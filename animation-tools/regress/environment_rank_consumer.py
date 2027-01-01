@@ -1,0 +1,66 @@
+"""Data-only environment rank controls: no raster bytes or media execution."""
+import sys,unittest,copy
+from pathlib import Path
+from unittest.mock import patch
+ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT),str(ROOT/'studio'),str(ROOT/'regress')]
+from render import environment_rank_consumer as C
+from regress.environment_rank_layers import fixture
+from regress.native_raster_plan import pin
+from finish import production_cels as PC
+from studio import media_authority as MA
+
+def build(other=False):
+    *_,g,e,layers,base,props=fixture(other)
+    d,p,o=C.E.rank_recipe(g,e,layers,base,['postface'],props)
+    qr=pin('request','renderrequest');er=pin('environment',C.E.KIND)
+    k=dict(rate='24',n=0,i=0,shot='shot')
+    doc=dict(request=qr,rate='24',i=0,shot='shot',production_eligible=False,authority='DISTINCT_ENVIRONMENT_RANK_CANDIDATE_ONLY',environment=d,holds=['source uncertainty','actor shadows/effects unresolved'],unresolved_native_layers=['shadow','effects'])
+    return qr,er,k,doc,p,o
+class Test(unittest.TestCase):
+    def test_two_layouts(self):
+        for other in (False,True):
+            q,e,k,d,p,o=build(other)
+            r=C.frame_recipe(q,e,k,d,p,o)
+            self.assertEqual(r['rgba_sha256'],d['environment']['depth_rank_candidate']['rgba_sha256'])
+            self.assertGreater(r['hidden_clean_underpaint_unknown_pixels'],0)
+            self.assertEqual(r['unresolved_native_layers'],['shadow','effects'])
+            for s in r['specs']:
+                self.assertTrue(s['id'].startswith('environment-rank-'))
+                self.assertEqual(s['kind'],C.RASTER)
+    def test_foreign_native_source(self):
+        q,e,k,d,p,o=build()
+        for x,y in [('i',1),('shot','foreign'),('rate','48')]:
+            with self.assertRaises(PC.Invalid):C.frame_recipe(q,e,dict(k,**{x:y}),d,p,o)
+        with self.assertRaises(PC.Invalid):C.frame_recipe(pin('foreign','renderrequest'),e,k,d,p,o)
+        s=C.frame_recipe(q,e,k,d,p,o)['specs'][0]
+        with self.assertRaises(PC.Invalid):C.validate_raster(dict(s,draft=True,kind=C.D.RASTER),s)
+    def test_hidden_evidence(self):
+        q,e,k,d,p,o=build();d['environment']['hidden_clean_underpaint_unknown_sha256']='x'
+        with self.assertRaises(PC.Invalid):C.frame_recipe(q,e,k,d,p,o)
+        q,e,k,d,p,o=build();d['holds']=[]
+        with self.assertRaises(PC.Invalid):C.frame_recipe(q,e,k,d,p,o)
+    def test_raster_pixel_fault(self):
+        q,e,k,d,p,o=build();p[0][0,0,0]^=1
+        with self.assertRaises(PC.Invalid):C.frame_recipe(q,e,k,d,p,o)
+    def test_ledger_scope(self):
+        q,e,k,d,p,o=build();r=C.frame_recipe(q,e,k,d,p,o)
+        r['passes']=[dict(rank=s['rank'],raster=pin(s['id'],C.RASTER)) for s in r.pop('specs')]
+        want={('24',0):k}
+        z=C.ledger_document(q,want,{('24',0):r})
+        self.assertFalse(z['production_eligible'])
+        for w,rows in [(dict(want,**{})|{('48',0):dict(k,rate='48')},{('24',0):r}),(want,{('24',0):dict(r,i=1)}),(want,{('24',0):dict(r,passes=[])})]:
+            with self.assertRaises(PC.Invalid):C.ledger_document(q,w,rows)
+    def test_no_media_without_scope(self):
+        with patch.object(C.CW,'selected_tree') as select,patch.object(C.W,'atomic_stage') as write:
+            with self.assertRaises(MA.Refused):C.select(None,None,{},[],[],C.RASTER_MODE,{})
+            with self.assertRaises(MA.Refused):C.select(None,None,{},[],[],C.LEDGER_MODE,{})
+            with self.assertRaises(PC.Invalid):C.stage_ledger(None,None,{},[],[],None,{})
+            with self.assertRaises(PC.Invalid):C.stage_raster(None,None,{},[],[],None,{})
+            select.assert_not_called();write.assert_not_called()
+    def test_exact_declaration(self):
+        q,e,k,d,p,o=build();s=C.frame_recipe(q,e,k,d,p,o)['specs'][0]
+        decl=dict(id=s['id'],kind=C.RASTER,path=C.PATH+s['id']+'.png',shot=s['shot'],frames=[s['i'],s['i']],draws={k:s[k] for k in ('rate','n','i','rank')})
+        self.assertEqual(C.declaration(C.RASTER_MODE,decl),decl)
+        for change in (dict(path='other.png'),dict(kind=C.D.RASTER),dict(frames=[0,1]),dict(draft=False)):
+            with self.assertRaises(PC.Invalid):C.declaration(C.RASTER_MODE,dict(decl,**change))
+if __name__=='__main__':unittest.main()
