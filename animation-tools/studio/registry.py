@@ -224,6 +224,8 @@ SUITES = {
     'finite_fracture':'regress/finite_fracture.py',
     'terminal_scene_diagnostic_routes':'regress/terminal_scene_diagnostic_routes.py',
     'typed_story_scene_factory':'regress/typed_story_scene_factory.py',
+    'chapter_scene_asset_source':'regress/chapter_scene_asset_source.py',
+    'chapter_actor_global_boundary':'regress/chapter_actor_global_boundary.py',
     'typed_scene_asset_source':'regress/typed_scene_asset_source.py',
     'scene_actor_intrinsic':'regress/scene_actor_intrinsic.py',
     'typed_scene_prop_intrinsic':'regress/typed_scene_prop_intrinsic.py',

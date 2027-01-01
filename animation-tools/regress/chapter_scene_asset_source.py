@@ -39,8 +39,69 @@ class Tests(unittest.TestCase):
                         # the actual independent source response context.
                         ctx['context_sha256']=X.sha({k:v for k,v in ctx.items() if k!='context_sha256'});bad['request_sha256']=X.sha({k:v for k,v in bad.items() if k!='request_sha256'})
                     with self.subTest(fault=fault):self.assertRaises(ValueError,C.source_scope,bad,ss,rr)
+    def test_exact_registered_chapter_source_roles_and_early_graph_refusal(self):
+        from studio import run as RUN,department_graph as DG,studio_app as APP,gateset as GS,policy as POL,scene_runtime_receipts as REC,registry as REG
+        from regress.scene_intrinsic_binding import pin
+        self.assertEqual(tuple(RUN.CHAPTER_SCENE_ASSET_MODES),C.MODES)
+        self.assertEqual(REG.SUITES['chapter_scene_asset_source'],'regress/chapter_scene_asset_source.py')
+        with tempfile.TemporaryDirectory() as t:
+            h=Path(t).resolve();p=h/'package.json';p.write_text('{}')
+            pkg=dict(id='package',kind='data',files=[str(p)])
+            rid='chapter-source-record';raw=RUN.stage_artifact_ids(pkg,h)[0]
+            src=dict(id='replay',run=['{py}',RUN.CHAPTER_SCENE_WORKER,'chapter-current-source-replay'],inputs=[raw,'spec'],makes=[dict(id=rid,kind=C.CSR_KIND,path='chapter-source-record.json')])
+            res=dict(id='research',run=['{py}',RUN.SERIES_RESEARCH_WORKER,RUN.SERIES_RESEARCH_MODE],inputs=[raw,rid],makes=[dict(id='research',kind=C.RR.KIND,path='series-research.json')])
+            sw,sd,so=DG.declaration('normalize-source','normalize',{'output_id':'normalized'})
+            rw,rd,ro=DG.declaration('normalize-reading','reader',{'output_id':'reading'})
+            norm=dict(id='normalize',run=['{py}',sw,'normalize-source'],inputs=[raw,rid],makes=so)
+            reading=dict(id='reader',run=['{py}',rw,'normalize-reading'],inputs=[raw,so[0]['id'],'a','b','reg','review','attest'],makes=ro)
+            ids=[raw,rid,'research',so[0]['id'],ro[0]['id']];source=dict(id='source-scene',needs=['package','replay','research','normalize','reader'],inputs=ids,run=['{py}',C.WORKER,C.SOURCE],makes=[C.declaration(C.SOURCE,'source-scene')])
+            work=dict(id='work-scene',needs=['source-scene'],inputs=['source-scene'],run=['{py}',C.WORKER,C.WORK],makes=[C.declaration(C.WORK,'work-scene')])
+            self.assertTrue(RUN.chapter_scene_asset_inputs(source,[pkg,src,res,norm,reading],ids,h));self.assertTrue(RUN.chapter_scene_asset_inputs(work,[source],['source-scene'],h))
+            for bad in (dict(src,diagnostic=True),dict(src,run=['{py}','other.py','fake']),dict(src,makes=[dict(id=rid,kind='original-story-source-record',path='original.json')])):
+                with self.assertRaises(ValueError):RUN.chapter_scene_asset_inputs(source,[pkg,bad,res,norm,reading],ids,h)
+            for st,kinds,gk in ((source,['data',C.CSR_KIND,C.RR.KIND,C.SN.SOURCE,C.SN.READING],'chapter-scene-source-context'),(work,[C.SOURCE],'chapter-scene-design-work')):
+                mode=st['run'][2];o=st['makes'][0];fn,code=GS.routed(mode,gk)
+                self.assertIs(fn,C.gate);self.assertIn(C.WORKER,code);self.assertTrue(all((ROOT/f).is_file() for f in code))
+                self.assertEqual(POL.POLICY['gates'][mode][gk],C.rules(mode));self.assertEqual(RUN.coordinator_mode(st),mode);self.assertTrue(RUN.media_stage(st));self.assertIn(mode,RUN.PRIVATE_GATE_READ_MODES);self.assertIn(mode,RUN.CODE_GUARD_MODES);self.assertEqual(RUN.coordinator_execution(mode),'in-process-metadata')
+                self.assertEqual(DG.declaration(mode,st['id'],{'output_id':o['id']}),(C.WORKER,'character-design',[o]))
+                self.assertEqual(C.MA.roster({'stages':[st]},[st['id']],RUN.coordinator_mode,RUN.MEDIA_MODES)[0]['mode'],mode)
+                for bad in (dict(st,diagnostic=True),dict(st,guard_inputs=['extra']),dict(st,inputs=st['inputs']+['foreign'])):
+                    with self.assertRaises(ValueError):RUN.coordinator_mode(bad)
+                with patch.object(C.TREE,'selected_tree',side_effect=AssertionError('unexpected private source read')) as read:
+                    with self.assertRaisesRegex(ValueError,'code-only'):RUN.coordinator_call(mode,None,{'stages':[st]},st['inputs'],[],None,declared=o)
+                    with self.assertRaises(ValueError):RUN.coordinator_call(mode,None,{'stages':[st]},st['inputs'],[],None,declared=o,approved_media=True)
+                    with self.assertRaisesRegex(ValueError,'canonical chapter source/cast ancestry'):APP.verify_data_graph({'stages':[st]})
+                    read.assert_not_called()
+                # Real registered receipt shape: only metadata fixture pins
+                # and two code guards, never an actual owner approval.
+                ps=[pin(i,k) for i,k in zip(st['inputs'],kinds)];gs=[pin('src:'+C.WORKER,'code'),pin('src:studio/scene_runtime_receipts.py','code')]
+                A={x['id']:dict(x,draft=False) for x in ps+gs};rec={i:(h/i,a) for i,a in A.items()};b=b'fixture metadata only'
+                w=REC.build(mode,False,o,b,rec,[q['id'] for q in ps],[q['id'] for q in gs]);files={o['path']:{'sha256':W.sha(b),'bytes':len(b)}}
+                self.assertTrue(REC.matches(st,w,files,w['selected'],w['guards'],A))
+                for fault in ('source','kind','guard','draft','mode','release'):
+                    bad=copy.deepcopy(w);arts=copy.deepcopy(A)
+                    if fault=='source':bad['selected'][0]['sha256']='e'*64
+                    elif fault=='kind':bad['selected'][0]['kind']='original-story-source-record'
+                    elif fault=='guard':bad['guards'].pop()
+                    elif fault=='draft':arts[bad['selected'][0]['id']]['draft']=True
+                    elif fault=='mode':bad['diagnostic']=True
+                    else:bad['production_release']=True
+                    self.assertFalse(REC.matches(st,bad,files,w['selected'],w['guards'],arts))
+            # Inspect only project JSON, not even a source path, before a
+            # signed stage grant. The actual ordinary runner rejects both
+            # no-media and bare approved_media requests before load.
+            project=h/'project.json'
+            forged=dict(source,run=['{py}','fake.py','anything'],inputs=[],needs=[])
+            project.write_bytes(W.canon(dict(name='forged-chapter',stages=[forged])))
+            with self.assertRaisesRegex(RUN.Invalid,'exact private canonical chapter scene asset source/work producer required'):RUN.load(project,h/'out')
+            project.write_bytes(W.canon(dict(name='canonical-chapter',stages=[source,work])))
+            with patch.object(RUN,'load',side_effect=AssertionError('private source graph load before authorization')) as load:
+                for approved in (False,True):
+                    r,status=RUN.run(project,h/'out',approved_media=approved)
+                    self.assertEqual(status,3);self.assertEqual(r['release']['problems'][0]['code'],'MEDIA_AUTHORITY_BLOCKED')
+                load.assert_not_called()
     def test_no_private_scope(self):
-        self.assertTrue(C.roles(C.SOURCE,['data',C.CSR.KIND,C.RR.KIND,C.SN.SOURCE,C.SN.READING]))
+        self.assertTrue(C.roles(C.SOURCE,['data',C.CSR_KIND,C.RR.KIND,C.SN.SOURCE,C.SN.READING]))
         self.assertFalse(C.roles(C.SOURCE,['data','original-story-source-record',C.RR.KIND,C.SN.SOURCE,C.SN.READING]))
         self.assertTrue(C.roles(C.WORK,[C.SOURCE]));self.assertFalse(C.roles(C.WORK,['typed-scene-asset-source-authority']))
         for mode in C.MODES:

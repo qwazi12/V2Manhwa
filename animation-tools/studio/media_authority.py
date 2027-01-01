@@ -66,6 +66,26 @@ def narrator_graph_before_read(project,project_raw,doc,tools,mode_fn,media_modes
     except (SG.Refused,ValueError,TypeError) as ex:raise Refused('private original narrator signature before-read refused: '+str(ex)) from ex
     return p
 
+def chapter_scene_graph_before_read(project,project_raw,doc,tools,mode_fn,media_modes,*,now=None):
+    """Signature-only early fence, before any private chapter source path or
+    current source byte hash. The ordinary MA.verify still independently
+    checks the actual current source grant later; this alone grants nothing."""
+    modes=('chapter-scene-asset-source-authority','chapter-scene-design-work-orders');workers=(['{py}','series/chapter_scene_asset_source.py'],)
+    ids=[s['id'] for s in project.get('stages',[]) if type(s) is dict and ((s.get('run') or [None,None])[:2] in workers or any(type(o) is dict and o.get('kind') in modes for o in s.get('makes',[])))]
+    if not ids:return
+    need(type(doc) is dict and set(doc)=={'payload','by','key_id','event','time','sig'},'private canonical chapter graph requires exact separate signed owner scope before any source read')
+    p=doc['payload'];need(type(p) is dict and set(p)=={'format','project','project_sha256','graph_sha256','source_scope_sha256','source_event','stages','tools_sha256','issued_at','expires_at'},'wrong private canonical chapter media scope')
+    need(p['format']==RULES and p['project']==project['name'] and p['project_sha256']==sha(project_raw) and p['graph_sha256']==SG.digest(project) and p['tools_sha256']==(SG.digest(tools) if tools is not None else None),'foreign private canonical chapter project/media scope')
+    need(isinstance(p['source_scope_sha256'],str) and re.fullmatch('[a-f0-9]{64}',p['source_scope_sha256']) and isinstance(p['source_event'],str) and p['source_event'] and isinstance(doc['event'],str) and doc['event'] and doc['sig'],'missing exact source event/scope or owner signature')
+    now=datetime.datetime.now(datetime.timezone.utc) if now is None else now
+    i,e=timevalue(p['issued_at']),timevalue(p['expires_at'])
+    need(i<=now<e and datetime.timedelta(0)<e-i<=datetime.timedelta(hours=24) and doc['time']==p['issued_at'],'private canonical chapter read scope expired or unbounded')
+    need(isinstance(p['stages'],list) and all(type(x) is dict and set(x)=={'id','mode','declaration_sha256'} for x in p['stages']),'wrong private canonical chapter stage roster')
+    need(p['stages']==roster(project,[x['id'] for x in p['stages']],mode_fn,media_modes) and all(any(x['id']==j and x['mode'] in modes for x in p['stages']) for j in ids),'private canonical chapter stage absent from exact owner scope')
+    try:need(SG.verify(facts(p,doc),doc['sig'],SG.PINNED,'owner')=='owner','exact enrolled owner media signature required')
+    except (SG.Refused,ValueError,TypeError) as ex:raise Refused('private canonical chapter signature before-read refused: '+str(ex)) from ex
+    return p
+
 @contextmanager
 def scope(doc,project_raw,tools,mode_fn,media_modes,project_path=None):
     token=_CTX.set((doc,project_raw,tools,mode_fn,media_modes,project_path))

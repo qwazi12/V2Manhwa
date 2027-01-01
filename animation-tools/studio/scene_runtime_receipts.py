@@ -10,6 +10,8 @@ import hashlib,importlib,re
 FORMAT='scene-runtime-metadata-receipt-1'
 EXECUTION='in-process-metadata'
 RT='motion/scene_runtime.py'
+CHAPTER_ASSET='series/chapter_scene_asset_source.py'
+MULTI_MODE_WORKERS=(RT,CHAPTER_ASSET)
 MOTION='typed-scene-runtime-motion-candidate'
 CAMERA='typed-scene-runtime-camera-world-candidate'
 ENV='typed-scene-local-environment-input'
@@ -20,6 +22,8 @@ PLAN='approved-typed-scene-runtime-plan'
 STAGE='approved-typed-scene-runtime-stage'
 SPECS={
  'typed-story-global-physical-work-roster':('motion/scene_global_physical_work.py',True,(PHYSICAL,'typed-scene-runtime-physical-calibration-candidate')),
+ 'chapter-scene-asset-source-authority':(CHAPTER_ASSET,False,()),
+ 'chapter-scene-design-work-orders':(CHAPTER_ASSET,False,()),
  'typed-scene-global-department-join':('studio/scene_global_department_join.py',True,('typed-scene-runtime-department-join','typed-scene-runtime-sound-roster','typed-scene-runtime-acoustic-work','typed-scene-global-actor-work-roster','typed-scene-local-environment-roster')),
  REVIEW:(RT,False,()),PLAN:(RT,False,()),STAGE:(RT,False,()),
  MOTION:('motion/scene_runtime_motion.py',True,()),
@@ -54,11 +58,11 @@ def roster(rows):
     need(ids==sorted(set(ids)),'runtime receipt parent roster not unique and canonical')
     return rows
 def rules(mode,u):
-    return u.rules(mode) if SPECS[mode][0]==RT else u.RULES
+    return u.rules(mode) if SPECS[mode][0] in MULTI_MODE_WORKERS else u.RULES
 def roles(mode,kinds,u):
-    return u.roles(mode,kinds) if SPECS[mode][0]==RT else u.roles(kinds)
+    return u.roles(mode,kinds) if SPECS[mode][0] in MULTI_MODE_WORKERS else u.roles(kinds)
 def declaration(mode,o,u):
-    return u.declaration(mode,o['id']) if SPECS[mode][0]==RT else u.declaration(o['id'])
+    return u.declaration(mode,o['id']) if SPECS[mode][0] in MULTI_MODE_WORKERS else u.declaration(o['id'])
 def inputs_ok(mode,S,G,A,*,st=None):
     worker,draft,draft_roles=SPECS[mode];u=module(worker)
     roster(S);roster(G);si={x['id'] for x in S};gi={x['id'] for x in G}

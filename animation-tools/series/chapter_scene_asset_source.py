@@ -9,7 +9,7 @@ metric geometry, motion, visual/camera approval or provider authorization.
 from collections import Counter
 from pathlib import Path
 from manifest import Manifest
-from series import chapter_source_record as CSR,research_record as RR,source_text
+from series import research_record as RR,source_text
 from plan import chapter_intent as CI,chapter_scene_assembly as CS,story,planner,schema as X
 from assets import design_jobs as DJ,design_adoption as DA,character_state_compatibility as ST
 from studio import source_normalization as SN,media_authority as MA,role_output as RO
@@ -18,7 +18,7 @@ from motion import worker as W
 from world import precipitation_coordinator as TREE
 WORKER='series/chapter_scene_asset_source.py'
 SOURCE='chapter-scene-asset-source-authority';WORK='chapter-scene-design-work-orders';MODES=(SOURCE,WORK)
-SOURCE_RULE=SOURCE+'-1';WORK_RULE=WORK+'-1'
+SOURCE_RULE=SOURCE+'-1';WORK_RULE=WORK+'-1';CSR_KIND='chapter-source-record'
 need=PC.need
 
 def rules(mode):return mode+'-1'
@@ -26,7 +26,7 @@ def declaration(mode,i):
     need(mode in MODES and PC.AD.ident(i),'invalid exact chapter scene asset source/work identity')
     return dict(id=i,kind=mode,path=RO.scoped(i,mode+'.json'))
 def roles(mode,kinds):
-    return Counter(kinds)==Counter({'data':1,CSR.KIND:1,RR.KIND:1,SN.SOURCE:1,SN.READING:1} if mode==SOURCE else {SOURCE:1})
+    return Counter(kinds)==Counter({'data':1,CSR_KIND:1,RR.KIND:1,SN.SOURCE:1,SN.READING:1} if mode==SOURCE else {SOURCE:1})
 def sha(x):return W.sha(W.canon(x))
 def pin(rec,i):return PC.pin(rec[i][1])
 def read(rec,i):return W.exact_json(rec[i][0].read_bytes(),'exact canonical chapter source metadata')
@@ -111,6 +111,7 @@ def jobs(scope):
 
 def derive(m,c,rec,s,g,mode):
     from gateset import Ctx
+    from series import chapter_source_record as CSR
     MA.active(mode);ids=[i for i in s if rec[i][1]['kind']!='code'];need(mode in MODES and roles(mode,(rec[i][1]['kind'] for i in ids)) and not [i for i in g if rec[i][1]['kind']!='code'] and m.source_ok() and all(not a['draft'] for _,a in rec.values()),'exact current independently authorized chapter scene source/reader work')
     PC.approved(c,m,ids);by={rec[i][1]['kind']:i for i in ids}
     if mode==WORK:
@@ -119,7 +120,7 @@ def derive(m,c,rec,s,g,mode):
             F=gate(Ctx(c.root,c.project,rec[i][0],m=m,id=i));PC.wait([r['verdict'] for r in F]==['PASS'],'current canonical chapter asset source replay refused')
         MA.active(WORK);a=read(rec,i);need(a['source_event']==m.d['source']['event'],'source grant changed')
         return dict(format=WORK_RULE,source_authority=pin(rec,i),source=a['source'],normalized=a['normalized'],reading=a['reading'],chapter_record=a['chapter_record'],research=a['research'],source_event=a['source_event'],scene_scope=a['scene_scope'],jobs=jobs(a['scene_scope']),authority='CANONICAL_CHAPTER_SCENE_DESIGN_WORK_ONLY_NO_CURRENT_ART_OR_INTRINSIC_APPROVAL',source_artwork_approved=False,provider_authorized=False,reuse_authorized=False,production_release=False)
-    pi,ri,qi,si,li=(by[k] for k in ('data',CSR.KIND,RR.KIND,SN.SOURCE,SN.READING))
+    pi,ri,qi,si,li=(by[k] for k in ('data',CSR_KIND,RR.KIND,SN.SOURCE,SN.READING))
     need({pi,ri}=={i for i in PC.selected(rec[qi][1]) if rec[i][1]['kind']!='code'} and {pi,ri}<=set(PC.selected(rec[si][1])) and {pi,si}<=set(PC.selected(rec[li][1])) and pi in PC.selected(rec[ri][1]),'foreign/guard-only canonical chapter source context/reader/research ancestry')
     for i,fn in ((ri,CSR.gate),(qi,RR.gate),(si,SN.source_gate),(li,SN.reading_gate)):
         F=fn(Ctx(c.root,c.project,rec[i][0],m=m,id=i));PC.wait(F and all(x['verdict']=='PASS' for x in F),'current exact canonical independent chapter gate held '+i)
@@ -142,7 +143,8 @@ def stage_metadata(m,root,project,s,g,output,declared,*,mode,approved_media=Fals
     except Exception:
         if f.is_file() and not f.is_symlink() and f.read_bytes()==b:f.unlink()
         raise
-    return dict(format=rules(mode),mode=mode,output={**declared,'sha256':W.sha(b)},selected=[pin(rec,i) for i in s],guards=[pin(rec,i) for i in g],provider_authorized=False,production_release=False)
+    from studio import scene_runtime_receipts as REC
+    return REC.build(mode,False,declared,b,rec,s,g)
 def gate(c):
     a=c.m.d['artifacts'][c.id];mode=a['kind'];rule='CSAS-01' if mode==SOURCE else 'CSAS-02'
     def row(v,msg):return [dict(rule=rule,verdict=v,entity=c.id,shot='all',unit='artifact',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=str(msg)[:300],expected='exact canonical chapter panel/cast identity and source work only, no design or art approval',evidence=dict(kind='declared' if v=='NEEDS REVIEW' else 'measured',source='current authorized canonical chapter, as-of research and independently reviewed chapter source reading',checker=WORKER,checker_version=rules(mode),artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))]
@@ -154,4 +156,4 @@ def gate(c):
         return row('PASS','exact current chapter source identity/work only; wardrobe/art/design/metric approvals remain owed')
     except (PC.Hold,MA.Refused) as e:return row('NEEDS REVIEW',e)
     except (Exception,SystemExit) as e:return row('FAIL',e)
-REGISTRY=[dict(id=i,family='canonical-chapter-scene-asset-source',department='character-design',purpose=p,applies_to=['studio'],inputs=[CSR.KIND,RR.KIND,SN.SOURCE,SN.READING,SOURCE,WORK],unit='artifact',tolerance='exact current chapter/panel/cast and canonical as-of identity; no state/approval inference',tolerance_source='current independently replayed source permission, reviewed chapter reader, panel evidence and as-of catalog',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='actual live canonical source authority and independent design approvals unavailable; metadata fixtures are not live production',faults=['chapter_scene_asset_source:test_two_chapter_control_scopes','chapter_scene_asset_source:test_no_private_scope']) for i,p in [('CSAS-01','exact chapter-origin panel/cast and source scene identity'),('CSAS-02','exact source-scene design work with current distinct wardrobe/art holds')]]
+REGISTRY=[dict(id=i,family='canonical-chapter-scene-asset-source',department='character-design',purpose=p,applies_to=['studio'],inputs=[CSR_KIND,RR.KIND,SN.SOURCE,SN.READING,SOURCE,WORK],unit='artifact',tolerance='exact current chapter/panel/cast and canonical as-of identity; no state/approval inference',tolerance_source='current independently replayed source permission, reviewed chapter reader, panel evidence and as-of catalog',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='actual live canonical source authority and independent design approvals unavailable; metadata fixtures are not live production',faults=['chapter_scene_asset_source:test_two_chapter_control_scopes','chapter_scene_asset_source:test_no_private_scope']) for i,p in [('CSAS-01','exact chapter-origin panel/cast and source scene identity'),('CSAS-02','exact source-scene design work with current distinct wardrobe/art holds')]]
