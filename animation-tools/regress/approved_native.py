@@ -60,20 +60,33 @@ class Tests(unittest.TestCase):
         m.register('segment-model','data',str(W.MODEL.resolve()))
         m.source('synthetic fixture data source only',True,sign['fixture-owner'])
         def stage(module,mode,i,selected,guards):
-            o=module.declaration(mode,i);q=dict(id=i+'-stage',run=['{py}',module.WORKER,mode],inputs=selected,guard_inputs=guards,makes=[o]);project['stages'].append(q)
+            o=module.declaration(mode,i);q=dict(id=i+'-stage',run=['{py}',module.WORKER,mode],inputs=selected,guard_inputs=guards,makes=[o]);# The fixture can deliberately replay the same declared
+            # artifact after a fresh disposable source grant.
+            project['stages']=[x for x in project['stages'] if x['id']!=q['id']]+[q]
             self.assertEqual(RUN.coordinator_mode(q),mode)
-            path=h/'.staging'/('fixture-'+str(os.getpid()))/(i+'-1');path.mkdir(parents=True)
+            version=m.d['artifacts'].get(i,{}).get('version',0)+1
+            path=h/'.staging'/('fixture-'+str(os.getpid()))/(i+'-'+str(version));path.mkdir(parents=True)
             module.stage_metadata(m,R,project,selected,guards,path,o,mode=mode,code_only=False)
             return put(i,o['kind'],(path/o['path']).read_bytes(),selected,guards)
-        review=stage(A,A.REVIEW,'review',['story','plan','src-record','kit','bindings','props','claims','calibration','fixture-design-jobs',*adoptions,*rigs],arts)
+        # Current native adaptive source profile requires the actual
+        # independently replayed metric procurement candidate as a guard
+        # on final layout. It uses exactly the same documentary role set
+        # as the owner/reviewer-confirmed review.
+        from motion import layout_requirements_record as MR
+        selected=['story','plan','src-record','kit','bindings','props','claims','calibration','fixture-design-jobs',*adoptions,*rigs]
+        work=stage(MR,MR.REQUEST,'metric-work',['story','plan','src-record'],[])
+        self.assertEqual(MR.gate(work)[0]['verdict'],'PASS',MR.gate(work))
+        candidate=stage(MR,MR.CANDIDATE,'metric-candidate',['metric-work',*selected],arts)
+        self.assertEqual(MR.gate(candidate)[0]['verdict'],'PASS',MR.gate(candidate))
+        review=stage(A,A.REVIEW,'review',selected,arts)
         d=A.CEL.read(review.file)
         for gate,rule,who in [(A.OWNER,A.OWNER_RULE,'fixture-owner'),(A.REVIEWER,A.SRC_RULE,'fixture-reviewer')]:
             m.record('review',gate,'PASS',A.decision(gate,d),rule,by=sign[who])
         stage(A,A.CONSTRAINT,'constraints',['plan','review',*rigs],arts)
-        stage(A,A.LAYOUT,'layout',['plan','constraints',*rigs],arts)
+        stage(A,A.LAYOUT,'layout',['plan','constraints',*rigs],[*arts,'metric-candidate'])
         return m,project,put,stage,rigs,sheets,arts
     def test_actual_walk_stage_motion_hold(self):
-        cases=[dict(text='A courier walks along a stone path.',actors={'courier':('tall',0,0,0)},props={},route=('path',0,.4)),dict(text='A clerk walks along a wooden hallway.',actors={'clerk':('small',0,0,0)},props={},route=('hallway',0,.3))]
+        cases=[dict(text='A courier walks along a path.',actors={'courier':('tall',0,0,0)},props={},route=('path',0,.4)),dict(text='A clerk walks along a hallway.',actors={'clerk':('small',0,0,0)},props={},route=('hallway',0,.3))]
         for case in cases:
             with patch.object(A.PC,'approved'),patch.object(A,'rig_guard'),patch.object(A,'current_actor_bindings',return_value=[]):
                 m,p,put,stage,rigs,sheets,arts=self.fixture(case)
@@ -98,11 +111,16 @@ class Tests(unittest.TestCase):
                 with self.assertRaises(Exception):stage(N,N.CAMERA,'camera-foreign',['plan','stage','motion',*rigs],arts)
     def test_unreviewed_phase_and_idle_hold(self):
         with patch.object(A.PC,'approved'),patch.object(A,'rig_guard'),patch.object(A,'current_actor_bindings',return_value=[]):
-            m,p,put,stage,rigs,sheets,arts=self.fixture(dict(text='A clerk waits.',actors={'clerk':('small',0,0,0)},props={}),wait=True)
+            m,p,put,stage,rigs,sheets,arts=self.fixture(dict(text='In a hallway, a clerk waits.',actors={'clerk':('small',0,0,0)},props={}),wait=True)
             P=A.CEL.read(m.file('plan'));L=A.CEL.read(m.file('layout'));bad=copy.deepcopy(L);bad['layout']['requests']['a01']['motion_phases']={}
             with self.assertRaises(Exception):N.stage_scope(P,bad)
             stage(N,N.STAGE,'stage',['plan','layout'],[])
             with self.assertRaisesRegex(Exception,'unknown/default/independently unreviewed'):stage(N,N.MOTION,'motion',['plan','layout','stage',*rigs,*sheets,*arts,'segment-model'],[])
+    def test_source_literal_material_remains_held_by_metric_candidate(self):
+        from motion import layout_requirements as MR
+        for text in ('A courier walks along a stone path.','A clerk walks along a wooden hallway.'):
+            p=authored(text);d=MR.request(W.canon(p['source']),W.canon(p))
+            self.assertTrue(any(x.get('field')=='material' for x in d['holds']),d['holds'])
     def test_native_profile_routes(self):
         q=PC.requirements('typed-text','wordless',['actor'],[24],character_mode='native-generated')
         for k in ('stage','motion','camera'):self.assertEqual(PC.expected_coordinator(k,character_mode='native-generated'),'approved-native-'+k)
