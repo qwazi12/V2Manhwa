@@ -34,6 +34,7 @@ MAGIC = (b'\x89PNG', b'IHDR', b'IDAT', b'RIFF', b'WAVEfmt', b'ftyp', b'moov')
 MEDIA_EXT = re.compile(r'(?i)\.(png|jpe?g|webp|gif|exr|tiff?|bmp|mp4|mov|mkv|webm|avi|m4v|wav|mp3|aac|m4a|flac|ogg)(?![a-z0-9])')
 DATA_ONLY_REVIEWED = frozenset({
     'typed_metric_discovery.py',
+    'provider_position.py',
     'typed_narration_requests.py',
     'provider_quote_input.py',
     'provider_spending_envelope.py',

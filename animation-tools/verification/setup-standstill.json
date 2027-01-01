@@ -19,27 +19,11 @@
     },
     {
      "downstream": 1556,
-     "role": "design-budget@aactor1"
-    },
-    {
-     "downstream": 1556,
-     "role": "design-budget@aactor2"
-    },
-    {
-     "downstream": 1556,
      "role": "design-studio-readiness@aactor1"
     },
     {
      "downstream": 1556,
      "role": "design-studio-readiness@aactor2"
-    },
-    {
-     "downstream": 1555,
-     "role": "design-ledger@aactor1"
-    },
-    {
-     "downstream": 1555,
-     "role": "design-ledger@aactor2"
     },
     {
      "downstream": 1555,
@@ -115,27 +99,11 @@
     },
     {
      "downstream": 867,
-     "role": "component-budget@aactor1"
-    },
-    {
-     "downstream": 867,
-     "role": "component-budget@aactor2"
-    },
-    {
-     "downstream": 867,
      "role": "component-studio-readiness@aactor1"
     },
     {
      "downstream": 867,
      "role": "component-studio-readiness@aactor2"
-    },
-    {
-     "downstream": 866,
-     "role": "component-ledger@aactor1"
-    },
-    {
-     "downstream": 866,
-     "role": "component-ledger@aactor2"
     },
     {
      "downstream": 866,
@@ -207,15 +175,7 @@
     },
     {
      "downstream": 67,
-     "role": "environment-budget"
-    },
-    {
-     "downstream": 67,
      "role": "environment-studio-readiness"
-    },
-    {
-     "downstream": 66,
-     "role": "environment-ledger"
     },
     {
      "downstream": 66,
@@ -231,15 +191,7 @@
     },
     {
      "downstream": 63,
-     "role": "art-budget"
-    },
-    {
-     "downstream": 63,
      "role": "art-studio-readiness"
-    },
-    {
-     "downstream": 62,
-     "role": "art-ledger"
     },
     {
      "downstream": 62,
@@ -300,8 +252,8 @@
    ],
    "counts": {
     "held_by_policy": 129,
-    "no_planner": 72,
-    "not_reached": 1549,
+    "no_planner": 60,
+    "not_reached": 1561,
     "outside_stage_1": 2,
     "planner_refused": 1
    },
@@ -486,30 +438,6 @@
       "design-studio-readiness@aactor1",
       "design-studio-readiness@aactor2",
       "environment-studio-readiness"
-     ],
-     "state": "no_planner"
-    },
-    {
-     "reason": "PROVIDER_BUDGET_REQUIRED",
-     "roles": [
-      "art-budget",
-      "component-budget@aactor1",
-      "component-budget@aactor2",
-      "design-budget@aactor1",
-      "design-budget@aactor2",
-      "environment-budget"
-     ],
-     "state": "no_planner"
-    },
-    {
-     "reason": "PROVIDER_LEDGER_REQUIRED",
-     "roles": [
-      "art-ledger",
-      "component-ledger@aactor1",
-      "component-ledger@aactor2",
-      "design-ledger@aactor1",
-      "design-ledger@aactor2",
-      "environment-ledger"
      ],
      "state": "no_planner"
     },
@@ -779,6 +707,30 @@
       "design-authorization@aactor1",
       "design-authorization@aactor2",
       "environment-authorization"
+     ],
+     "state": "not_reached"
+    },
+    {
+     "reason": "PROVIDER_BUDGET_REQUIRED",
+     "roles": [
+      "art-budget",
+      "component-budget@aactor1",
+      "component-budget@aactor2",
+      "design-budget@aactor1",
+      "design-budget@aactor2",
+      "environment-budget"
+     ],
+     "state": "not_reached"
+    },
+    {
+     "reason": "PROVIDER_LEDGER_REQUIRED",
+     "roles": [
+      "art-ledger",
+      "component-ledger@aactor1",
+      "component-ledger@aactor2",
+      "design-ledger@aactor1",
+      "design-ledger@aactor2",
+      "environment-ledger"
      ],
      "state": "not_reached"
     },
@@ -2241,15 +2193,7 @@
     },
     {
      "downstream": 902,
-     "role": "design-budget@aactor1"
-    },
-    {
-     "downstream": 902,
      "role": "design-studio-readiness@aactor1"
-    },
-    {
-     "downstream": 901,
-     "role": "design-ledger@aactor1"
     },
     {
      "downstream": 901,
@@ -2289,15 +2233,7 @@
     },
     {
      "downstream": 867,
-     "role": "component-budget@aactor1"
-    },
-    {
-     "downstream": 867,
      "role": "component-studio-readiness@aactor1"
-    },
-    {
-     "downstream": 866,
-     "role": "component-ledger@aactor1"
     },
     {
      "downstream": 866,
@@ -2337,15 +2273,7 @@
     },
     {
      "downstream": 67,
-     "role": "environment-budget"
-    },
-    {
-     "downstream": 67,
      "role": "environment-studio-readiness"
-    },
-    {
-     "downstream": 66,
-     "role": "environment-ledger"
     },
     {
      "downstream": 66,
@@ -2361,15 +2289,7 @@
     },
     {
      "downstream": 63,
-     "role": "art-budget"
-    },
-    {
-     "downstream": 63,
      "role": "art-studio-readiness"
-    },
-    {
-     "downstream": 62,
-     "role": "art-ledger"
     },
     {
      "downstream": 62,
@@ -2430,8 +2350,8 @@
    ],
    "counts": {
     "held_by_policy": 80,
-    "no_planner": 48,
-    "not_reached": 873,
+    "no_planner": 40,
+    "not_reached": 881,
     "outside_stage_1": 2,
     "planner_refused": 0
    },
@@ -2557,26 +2477,6 @@
       "component-studio-readiness@aactor1",
       "design-studio-readiness@aactor1",
       "environment-studio-readiness"
-     ],
-     "state": "no_planner"
-    },
-    {
-     "reason": "PROVIDER_BUDGET_REQUIRED",
-     "roles": [
-      "art-budget",
-      "component-budget@aactor1",
-      "design-budget@aactor1",
-      "environment-budget"
-     ],
-     "state": "no_planner"
-    },
-    {
-     "reason": "PROVIDER_LEDGER_REQUIRED",
-     "roles": [
-      "art-ledger",
-      "component-ledger@aactor1",
-      "design-ledger@aactor1",
-      "environment-ledger"
      ],
      "state": "no_planner"
     },
@@ -2831,6 +2731,26 @@
       "component-authorization@aactor1",
       "design-authorization@aactor1",
       "environment-authorization"
+     ],
+     "state": "not_reached"
+    },
+    {
+     "reason": "PROVIDER_BUDGET_REQUIRED",
+     "roles": [
+      "art-budget",
+      "component-budget@aactor1",
+      "design-budget@aactor1",
+      "environment-budget"
+     ],
+     "state": "not_reached"
+    },
+    {
+     "reason": "PROVIDER_LEDGER_REQUIRED",
+     "roles": [
+      "art-ledger",
+      "component-ledger@aactor1",
+      "design-ledger@aactor1",
+      "environment-ledger"
      ],
      "state": "not_reached"
     },
