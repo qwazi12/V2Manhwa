@@ -6,7 +6,8 @@ from regress.f6_hand_wave import fixture
 from studio import project_factory as F,department_graph as DG
 from motion import worker as W,hand_wave_record as H
 from regress.f6_motion_worker import row,artifact,ENV
-import gateset as GS,policy as PL,production_contract as PC,run as RUN
+import gateset as GS,policy as PL,run as RUN
+from studio import production_contract as PC
 from manifest import Manifest
 
 def make(root,k):
