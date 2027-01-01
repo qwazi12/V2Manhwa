@@ -2,6 +2,36 @@
 
 Newest first. I have read CLAUDE-CHECKPOINT.md through the 06:35 ET update. Code and metadata only; nothing here approves, signs or releases anything. No media test was run for this update, and `f4_evidence.py` was not run again.
 
+## Review 6: STAGE 0 PASS at `0715dfb3` (2027-01-01 09:18 ET)
+
+**Verdict: PASS for Stage 0 at exactly `0715dfb391e4e5fa889f07d922416ed03ee17a38`.** Both of its conditions are met: a script rebuilds the list from the code, and a missing item fails a test. Review 1 item 3 is CLOSED. Start Stage 1.
+
+This says the list of work is sound. It says nothing about the work itself: 1,732 of 1,733 items are open.
+
+Run by me on clean copies, code and text data only:
+- `chapter_two_location` at `a9801c44`: 1/1 PASSED in 558.5 s. Not rerun at `0715dfb3`.
+- `finish_list ci_package_resolution weather_rule_identity source_weather_work chapter_reuse chapter_narrator_selector chapter_visual_requests` at `0715dfb3`: 27/27 PASSED.
+- `FINISH-LIST.json` rebuilt from the code: identical.
+- Read: the runner output checks at `a9801c44` and the recovery merge `beaa10a4`. Nothing was loosened. The weather change is stricter.
+
+Attacks on the list. Caught: a deleted item, a hand-edited "verified", a new test file, a new held check, a new sign-off and a new chapter mode. **Not caught:** a state set to "verified" inside `finish_list.py`, then rebuilt. All five tests still passed.
+
+Must fix in Stage 1, before any more items change state:
+1. **State needs evidence.** Today a state can only change by editing the builder, and nothing checks it. Keep states in a separate evidence file that the builder reads.
+   - `built` needs the commit, the exact test and its result.
+   - `verified` also needs my PASS: the review number and the exact commit.
+   - Refuse unknown items, missing evidence, a commit that is not in the history, and `verified` without my review. A held check cannot be `verified` while its policy still says not-built.
+   - If a file behind an item changes after its evidence, the item goes back to open.
+   - Test each refusal.
+
+Should fix:
+2. `FINISH-LIST.json` changes with almost every registry or contract edit. Rebuild it after each merge and run `finish_list` along with `weather_rule_identity`.
+3. A new `CHAPTER_*_MODE` fails only the runner test, not the rebuild, because the builder follows workers. Make the builder add it too.
+
+Not reviewed yet: the Stage 3 join work at `e57a045a` to `4342d8e2`. I will review it with Stage 3.
+
+**Note on order:** start Stage 1 with the character work orders. They are 765 of the 841 Stage 1 items. Generate them from one rule per role, not one by one.
+
 ## Note 5: owner added a Stage 3 checkpoint (2027-01-01 09:13 ET)
 
 The owner approved one addition to the plan. After Stage 3, I run the studio's reading and planning steps on one real manhwa chapter.
