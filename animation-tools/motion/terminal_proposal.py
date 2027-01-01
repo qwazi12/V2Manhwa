@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 from motion import solve as S,stage as ST,worker as W,locomotion_chain as LC,terminal_footfall as TF,terminal_balance as TB
 from gates import temporal as T,support as SUP,grasp as GR
-INSPECT='terminal-footfall-inspection-1';AUTHOR='terminal-footfall-author-1';PROPOSAL='terminal-footfall-proposal-1';REBUILD='terminal-footfall-rebuild-1';PROOF='terminal-footfall-native-proof-1'
+INSPECT='terminal-footfall-inspection-1';AUTHOR='terminal-footfall-author-1';PROPOSAL='terminal-footfall-proposal-1';REBUILD='terminal-footfall-rebuild-1';EFFECT_CANDIDATE='terminal-footfall-effect-candidate-1';PROOF='terminal-footfall-native-proof-1'
 need=TB.need;finite=TB.finite;vector=TB.vector;seal=TB.seal
 class MissingAuthor(TB.Refused):pass
 
@@ -25,9 +25,18 @@ def source(plan_raw,layout_raw,stage_raw,rigs):
         need(L.get('plan_sha256')==raw_sha(plan_raw) and L.get('plan_semantic_sha256')==p.get('plan_sha256'),'stale exact metric-layout parent pin');layout=L['layout']
     else:layout=L # exact bare numeric fixture only; ordinary route must require registered metric-layout envelope
     need(not ST.problems(st) and TB.canon(ST.from_plan(p,layout))==TB.canon(st),'published source stage differs from exact plan/metric layout')
-    heads=[(q,(q.get('params') or {}).get(LC.PARAM)) for q in st['requests'] if LC.PARAM in (q.get('params') or {})];need(len(heads)==1 and len(st['people'])==1 and not st['things'],'bounded unloaded single-actor terminal proposal only')
-    q,r=heads[0];qs,ticks,_=LC.chain(st,r);LC.source(p,next(a for a in p['actions'] if a['id']==q['id']),r)
-    who=r['actor'];person=next(v for v in st['people'] if v['id']==who);key=person['skeleton'];need(type(rigs) is dict and set(rigs)=={key},'exact selected source rig only');rig=Path(rigs[key]).resolve();rig_sha,data=W.regular(rig,'terminal selected rig',capture=True);need(rig_sha==r['rig_sha256'],'stale or foreign calibrated rig')
+    heads=[(q,(q.get('params') or {}).get(LC.PARAM)) for q in st['requests'] if LC.PARAM in (q.get('params') or {})];need(len(heads)<=1 and len(st['people'])==1 and not st['things'],'bounded unloaded single-actor terminal proposal only')
+    person=st['people'][0];who=person['id'];key=person['skeleton'];need(type(rigs) is dict and set(rigs)=={key},'exact selected source rig only');rig=Path(rigs[key]).resolve();rig_sha,data=W.regular(rig,'terminal selected rig',capture=True)
+    if heads:
+        q,r=heads[0];qs,ticks,_=LC.chain(st,r);LC.source(p,next(a for a in p['actions'] if a['id']==q['id']),r);need(who==r['actor'] and rig_sha==r['rig_sha256'],'stale or foreign calibrated continuous gait rig')
+    else:
+        # A distinct ordinary told forward walk->stop source, not a way to
+        # waive the measured running witness of a continuous gait chain.
+        acts=p['actions'];qs=st['requests'];need(len(acts)==len(qs)==2 and [a['verb'] for a in acts]==['walk','stop'] and [q['verb'] for q in qs]==['walk','stop'] and all(a['actor']==who and a['role']=='told' and a['prov']['kind']=='source' for a in acts) and [q['id'] for q in qs]==[a['id'] for a in acts] and 'forward' in acts[0]['manner'] and acts[0].get('target') is None,'only exact explicitly forward told walk then stop supports ordinary terminal proposal')
+        q,stop=qs;target=q.get('target');need(type(target) is dict and set(target)=={'distance'} and finite(target['distance']) and target['distance']>0 and stop.get('target') is None and q['i'][1]==stop['i'][0] and not any(x.get('params') for x in qs),'exact unloaded metric walk/stop route, no action overrides')
+        from grey3d.motion3_clock import rational,exact_index
+        per=exact_index(rational(240)/rational(p['timing']['hz']),'ordinary source stop native clock');effect=p['timing']['actions'][acts[-1]['id']]['effect']*per;need(stop['i'][0]<effect<stop['i'][1] and stop['source_phases']['action'][1]==effect,'actual native source stop effect differs')
+        sid=p['opening']['people'][who]['support'];need(person['surface']==sid,'ordinary walk metric support not exact source opening support');ticks=[q['i'][0],stop['i'][0],effect];r=dict(format='walk-stop-source-1',actor=who,actions=[x['id'] for x in qs],surface=sid,distances_m=[target['distance']],stop_effect_i=effect,rig_sha256=rig_sha)
     pins=dict(plan_raw_sha256=raw_sha(plan_raw),layout_raw_sha256=raw_sha(layout_raw),stage_raw_sha256=raw_sha(stage_raw),plan_semantic_sha256=p['plan_sha256'],stage_semantic_sha256=S.stage_sha(st),rig_sha256=raw_sha(data))
     return p,L,st,q,r,qs,ticks,who,key,rig,pins
 
@@ -44,13 +53,13 @@ def inspect(plan_raw,layout_raw,stage_raw,rigs):
     solver=S.Solver(st,{key:rig});solver.plan();need(not solver.refused,'actual source gait planning refused: '+str(solver.refused)[:700]);P=solver.people[who];B=P.B;need(not B.grips and not B.holds_me and not B.spans and B.loose_from is None,'terminal proposal cannot infer contact load or another action')
     need(not any(x['actor']==who and x['i'][0]>=ticks[-1] and x['id'] not in r['actions'] and x['verb'] not in ('idle','look','nod') for x in st['requests']),'terminal rest cannot overwrite later source action')
     solver.feet(P);solver.height(P);P.pulled=np.zeros((solver.n,2));P.hand={};solver.settle(P)
-    a,b=ticks[-2:];need(a>=2 and b<solver.n and not P.air[a:b+1].any() and np.all(P.push[a:b+1]>0.),'exact source stop overlaps planned flight or unsupported normal reaction')
+    a,b=ticks[-2:];horizon=solver.n-1;need(a>=2 and b<horizon+1 and horizon-a+1<=1441 and not P.air[a:horizon+1].any() and np.all(P.push[a:horizon+1]>0.),'exact source stop/held tail overlaps unsupported normal/flight or exceeds bounded terminal horizon')
     sid=r['surface'];surface=solver.W.surfaces[sid];mu=surface['mu'];need(surface['level'] and finite(mu) and mu>0,'exact finite calibrated horizontal support required')
-    ext=B.ext[:,[0,2]]+P.pulled;need(np.max(np.abs(ext[a:b+1]))<1e-9,'unloaded terminal source has external force')
-    groups=[];contacts=[];cover={i:{} for i in range(a,b+1)}
+    ext=B.ext[:,[0,2]]+P.pulled;need(np.max(np.abs(ext[a:horizon+1]))<1e-9,'unloaded terminal source has external force')
+    groups=[];contacts=[];cover={i:{} for i in range(a,horizon+1)}
     for side in 'LR':
         for foot in B.stances[side]:
-            lo,hi=max(a,foot['a']),min(b,foot['b'])
+            lo,hi=max(a,foot['a']),min(horizon,foot['b'])
             if lo>hi:continue
             need(foot['surface']==sid and foot['mode']=='plant' and foot.get('path') is None,'terminal stance slides or changes finite support');gid=f'{side}:{foot["a"]}';nominal=np.asarray(foot['p'],float)[[0,2]];groups.append(dict(id=gid,foot=side,stance=[foot['a'],foot['b']],nominal_m=nominal.tolist(),yaw_deg=float(foot['yaw']),surface=sid,future=foot['a']>a))
             begin=lo
@@ -73,9 +82,9 @@ def inspect(plan_raw,layout_raw,stage_raw,rigs):
     need(set(v for x in pairs for v in x)=={g['id'] for g in groups},'terminal anchor reach scope unproved')
     C=P.C[:,[0,2]];pos=C[a];vel=(C[a]-C[a-1])*solver.hz;acc=(C[a]-2*C[a-1]+C[a-2])*solver.hz**2;person=next(x for x in st['people'] if x['id']==who);goal=np.asarray(person['at'])+LC.A.heading(person['facing'])[[0,2]]*sum(r['distances_m'])
     need(np.linalg.norm(P.cop[-1,[0,2]]-goal)<.002,'original nominal feet do not match source metric terminal route end')
-    dynamics=dict(format=TB.FORMAT,hz=int(solver.hz),ticks=list(range(a,b+1)),support_plane_y_m=float(surface['y']),start=dict(position_m=pos.tolist(),velocity_mps=vel.tolist(),acceleration_mps2=acc.tolist()),terminal_position_m=goal.tolist(),samples=[dict(i=k,height_m=float(P.hgt[k]),normal_accel_mps2=float(P.push[k]),friction=mu,external_accel_xz_mps2=[0.,0.]) for k in range(a,b+1)],reference_position_m=C[a:b+1].tolist(),assumptions=dict(horizontal_common_plane=True,angular_momentum_rate_Nm_per_kg=[0.,0.,0.]))
+    dynamics=dict(format=TB.FORMAT,hz=int(solver.hz),ticks=list(range(a,horizon+1)),support_plane_y_m=float(surface['y']),start=dict(position_m=pos.tolist(),velocity_mps=vel.tolist(),acceleration_mps2=acc.tolist()),terminal_position_m=goal.tolist(),samples=[dict(i=k,height_m=float(P.hgt[k]),normal_accel_mps2=float(P.push[k]),friction=mu,external_accel_xz_mps2=[0.,0.]) for k in range(a,horizon+1)],reference_position_m=C[a:horizon+1].tolist(),assumptions=dict(horizontal_common_plane=True,angular_momentum_rate_Nm_per_kg=[0.,0.,0.]))
     need(W.regular(rig,'terminal selected rig after inspection')[0]==pins['rig_sha256'] and P.sha==pins['rig_sha256'],'selected rig changed during terminal inspection')
-    return dict(format=INSPECT,authority='PLANNED_CALIBRATED_RIG_GEOMETRY_ONLY',production_eligible=False,pins=pins,actor=who,source_actions=r['actions'],support=sid,stop_effect_i=b,leg_length_m=float(P.M['leg']),groups=groups,contacts=contacts,reach_pairs=[list(pair) for pair in sorted(pairs)],surface=dict(id=sid,plane_y_m=float(surface['y']),polygon_xz_m=_poly(surface['poly']),friction=mu,source_sha256=TB.sha(next(s for s in st['surfaces'] if s['id']==sid))),terminal=dynamics)
+    return dict(format=INSPECT,authority='PLANNED_CALIBRATED_RIG_GEOMETRY_ONLY',production_eligible=False,pins=pins,actor=who,source_actions=r['actions'],route_kind='WALK_STOP' if r['format']=='walk-stop-source-1' else 'WALK_RUN_STOP',support=sid,stop_effect_i=b,held_through_i=horizon,leg_length_m=float(P.M['leg']),groups=groups,contacts=contacts,reach_pairs=[list(pair) for pair in sorted(pairs)],surface=dict(id=sid,plane_y_m=float(surface['y']),polygon_xz_m=_poly(surface['poly']),friction=mu,source_sha256=TB.sha(next(s for s in st['surfaces'] if s['id']==sid))),terminal=dynamics)
 
 def materialize(inspection,author):
     I=inspection;need(type(author) is dict and set(author)=={'format','inspection_sha256','pins','actor','source_actions','support','stop_effect_i','limits','footprint_margin_m','max_trials','future_anchors','reach','evidence'} and author['format']==AUTHOR and author['inspection_sha256']==TB.sha(I) and author['pins']==I['pins'] and all(author[k]==I[k] for k in ('actor','source_actions','support','stop_effect_i')),'stale or foreign independent terminal footfall author')
@@ -91,13 +100,52 @@ def materialize(inspection,author):
     reach=author['reach'];need(type(reach) is list and all(type(v) is dict and set(v)=={'a','b','max_distance_m','source_sha256'} and finite(v['max_distance_m']) and 0<v['max_distance_m']<=I['leg_length_m'] for v in reach) and sorted([sorted((v['a'],v['b'])) for v in reach])==I['reach_pairs'],'exact independently calibrated reach bound for every actual opposite material anchor required')
     return dict(format=TF.FORMAT,terminal=dict(I['terminal'],limits=author['limits'],evidence=author['evidence']),surfaces=[I['surface']],anchors=anchors,contacts=I['contacts'],reach=reach,max_trials=author['max_trials'],footprint_margin_m=author['footprint_margin_m'],evidence=author['evidence'])
 
+def effect_input(full,effect):
+    """Exact source stop effect may precede the final support/settling tick.
+    Freeze terminal COM at effect, verify every subsequent actual material
+    support hull at that exact goal. No hidden shift of source stopping time.
+    """
+    P=TB.spec(full);ticks=full['ticks'];need(type(effect) is int and effect in ticks and effect-ticks[0]+1>=8,'source stop effect outside exact native support horizon');split=effect-ticks[0]+1;goal=np.asarray(full['terminal_position_m']);margin=full['limits']['support_margin_m'];post=[]
+    for r,(_,n,b) in zip(full['samples'][split:],P[split:]):
+        ext=np.asarray(r['external_accel_xz_mps2']);force=float(np.linalg.norm(ext));cop=goal+r['height_m']/r['normal_accel_mps2']*ext;d=float(np.min(b-n@cop));need(force<=r['friction']*r['normal_accel_mps2']+TB.VERIFY_EPS and d>=margin-TB.VERIFY_EPS,f'post-stop exact rest unsupported at native tick {r["i"]}')
+        post.append(dict(i=r['i'],support_margin_m=d,normal_accel_mps2=r['normal_accel_mps2']))
+    pre=dict(full,ticks=ticks[:split],samples=full['samples'][:split],reference_position_m=full['reference_position_m'][:split]);return pre,post
+
+def effect_verify(s,effect,c):
+    need(type(c) is dict and set(c)=={'format','spec_sha256','status','production_eligible','assignment','terminal_spec_sha256','pre_spec_sha256','post_hold_sha256','terminal_candidate','attempts','total_candidates'} and c['format']==EFFECT_CANDIDATE and c['spec_sha256']==TB.sha(s) and c['status']=='REDUCED_ORDER_FOOTFALL_CANDIDATE' and c['production_eligible'] is False,'stale/foreign exact-effect terminal footfall candidate')
+    _,anchors,_=TF.validate(s);total=int(np.prod([len(a['candidates_m']) for a in anchors.values()]));need(type(c['total_candidates']) is int and c['total_candidates']==total and type(c['attempts']) is list and 1<=len(c['attempts'])<=min(total,s['max_trials']),'malformed advisory exact-effect search trace')
+    for j,a in enumerate(c['attempts']):
+        last=j==len(c['attempts'])-1;need(type(a) is dict and set(a)==({'assignment','status'} if last else {'assignment','status','reason'}) and (a['status']=='FEASIBLE_NUMERIC' if last else a['status'] in ('REFUSED','UNRESOLVED') and isinstance(a['reason'],str) and a['reason']) and type(a['assignment']) is dict and set(a['assignment'])==set(anchors) and all(vector(v) and v in anchors[k]['candidates_m'] for k,v in a['assignment'].items()),'malformed exact-effect advisory attempt')
+    need(c['attempts'][-1]['assignment']==c['assignment'] and len({TB.sha(a['assignment']) for a in c['attempts']})==len(c['attempts']),'foreign/duplicate selected source anchor in attempt trace')
+    full=TF.materialize(s,c['assignment']);pre,post=effect_input(full,effect);need(c['terminal_spec_sha256']==TB.sha(full) and c['pre_spec_sha256']==TB.sha(pre) and c['post_hold_sha256']==TB.sha(post),'exact source stop or post-stop support geometry differs');return TB.verify(pre,c['terminal_candidate'])
+
+def effect_search(s,effect):
+    # Finite independently authored candidate roster, no automatic grid or
+    # changes to exact source-native contact windows. Check actual rest tail
+    # first to prune candidates before expensive terminal COM optimization.
+    import heapq,math
+    _,anchors,_=TF.validate(s);ids=sorted(anchors);choices=[sorted(anchors[k]['candidates_m'],key=lambda p:(float(np.linalg.norm(np.asarray(p)-anchors[k]['nominal_m'])**2),tuple(p))) for k in ids];total=math.prod(len(x) for x in choices)
+    def score(ix):return sum(float(np.linalg.norm(np.asarray(choices[j][n])-anchors[ids[j]]['nominal_m'])**2) for j,n in enumerate(ix))
+    start=(0,)*len(ids);q=[(score(start),start)];seen={start};attempts=[]
+    while q and len(attempts)<s['max_trials']:
+        _,ix=heapq.heappop(q);assignment={k:list(choices[j][ix[j]]) for j,k in enumerate(ids)}
+        for j in range(len(ix)):
+            if ix[j]+1<len(choices[j]):
+                n=tuple(x+(z==j) for z,x in enumerate(ix))
+                if n not in seen:seen.add(n);heapq.heappush(q,(score(n),n))
+        try:
+            full=TF.materialize(s,assignment);pre,post=effect_input(full,effect);o=TB.solve(pre);c=dict(format=EFFECT_CANDIDATE,spec_sha256=TB.sha(s),status='REDUCED_ORDER_FOOTFALL_CANDIDATE',production_eligible=False,assignment=assignment,terminal_spec_sha256=TB.sha(full),pre_spec_sha256=TB.sha(pre),post_hold_sha256=TB.sha(post),terminal_candidate=o,attempts=attempts+[dict(assignment=assignment,status='FEASIBLE_NUMERIC')],total_candidates=total);effect_verify(s,effect,c);return c
+        except TB.Refused as e:
+            reason=str(e);uncertain=any(x in reason.lower() for x in ('time limit','not set','iteration limit','numerical difficulty','unknown model status','model_status is unknown','status code was not recognized'));attempts.append(dict(assignment=assignment,status='UNRESOLVED' if uncertain else 'REFUSED',reason=reason[:300]))
+    status='HOLD_SEARCH_LIMIT' if q else 'HOLD_UNRESOLVED_NUMERICAL' if any(x['status']=='UNRESOLVED' for x in attempts) else 'HOLD_NO_FEASIBLE_AUTHORED_CANDIDATE';return dict(format=EFFECT_CANDIDATE,spec_sha256=TB.sha(s),status=status,production_eligible=False,attempts=attempts,total_candidates=total)
+
 def propose(plan_raw,layout_raw,stage_raw,rigs,author):
     I=inspect(plan_raw,layout_raw,stage_raw,rigs)
     try:
         if author is None:raise MissingAuthor('source did not supply independent future terminal anchor author')
         s=materialize(I,author)
     except MissingAuthor as exc:return dict(format=PROPOSAL,status='HOLD_NO_AUTHORED_FUTURE_ANCHORS',production_eligible=False,pins=I['pins'],inspection_sha256=TB.sha(I),author_sha256=TB.sha(author) if author is not None else None,search_spec_sha256=None,candidate=None,reason=str(exc))
-    c=TF.search(s)
+    c=effect_search(s,I['stop_effect_i'])
     # HiGHS status 15 has uncertain model feasibility despite a reported
     # primal status; never equate an unrecognized/unknown model with proved
     # infeasibility. This receipt normalization is not a physical waiver.
@@ -110,7 +158,7 @@ def propose(plan_raw,layout_raw,stage_raw,rigs,author):
 
 def rederive(plan_raw,layout_raw,stage_raw,rigs,author,proposal):
     I=inspect(plan_raw,layout_raw,stage_raw,rigs);s=materialize(I,author);need(type(proposal) is dict and set(proposal)=={'format','status','production_eligible','pins','inspection_sha256','author_sha256','search_spec_sha256','candidate'} and proposal['format']==PROPOSAL and proposal['production_eligible'] is False and proposal['pins']==I['pins'] and proposal['inspection_sha256']==TB.sha(I) and proposal['author_sha256']==TB.sha(author) and proposal['search_spec_sha256']==TB.sha(s) and proposal['status']=='REDUCED_ORDER_FOOTFALL_CANDIDATE','no exact current feasible terminal footfall proposal')
-    TF.verify(s,proposal['candidate']);return I,s
+    effect_verify(s,I['stop_effect_i'],proposal['candidate']);return I,s
 
 def rebuild(plan_raw,layout_raw,stage_raw,rigs,author,proposal):
     I,s=rederive(plan_raw,layout_raw,stage_raw,rigs,author,proposal);assignment=proposal['candidate']['assignment'];changes=[]
@@ -137,13 +185,13 @@ class _RebuildSolver(S.Solver):
     def com(self,P):
         super().com(P)
         if P.B.id!=self.I['actor']:return
-        a,b=self.I['terminal']['ticks'][0],self.I['stop_effect_i'];need(not P.air[a:b+1].any() and np.all(P.push[a:b+1]>0.),'rebuilt actual terminal source overlaps unsupported normal/flight interval')
-        C=P.C[:,[0,2]].copy();e=P.B.ext[:,[0,2]]+P.pulled;need(np.max(np.abs(e[a:b+1]))<1e-9,'rebuilt terminal unloaded source external force')
-        terminal=dict(self.I['terminal'],limits=self.author_record['limits'],evidence=self.author_record['evidence'],start=dict(position_m=C[a].tolist(),velocity_mps=((C[a]-C[a-1])*self.hz).tolist(),acceleration_mps2=((C[a]-2*C[a-1]+C[a-2])*self.hz**2).tolist()),samples=[],reference_position_m=C[a:b+1].tolist())
-        for k in range(a,b+1):
+        a,b=self.I['terminal']['ticks'][0],self.I['stop_effect_i'];horizon=self.I['held_through_i'];need(not P.air[a:horizon+1].any() and np.all(P.push[a:horizon+1]>0.),'rebuilt actual terminal source overlaps unsupported normal/flight interval')
+        C=P.C[:,[0,2]].copy();e=P.B.ext[:,[0,2]]+P.pulled;need(np.max(np.abs(e[a:horizon+1]))<1e-9,'rebuilt terminal unloaded source external force')
+        terminal=dict(self.I['terminal'],limits=self.author_record['limits'],evidence=self.author_record['evidence'],start=dict(position_m=C[a].tolist(),velocity_mps=((C[a]-C[a-1])*self.hz).tolist(),acceleration_mps2=((C[a]-2*C[a-1]+C[a-2])*self.hz**2).tolist()),samples=[],reference_position_m=C[a:horizon+1].tolist())
+        for k in range(a,horizon+1):
             poly=_poly(self.soles(P,k));terminal['samples'].append(dict(i=k,height_m=float(P.hgt[k]),normal_accel_mps2=float(P.push[k]),friction=float(self.W.friction(self.I['support'])),external_accel_xz_mps2=[0.,0.],support_polygon_xz_m=poly))
-        result=TB.solve(terminal);C[a:b+1]=np.asarray(result['position_m']);C[b+1:]=np.asarray(terminal['terminal_position_m']);acc=np.zeros_like(C);acc[1:-1]=(C[2:]-2*C[1:-1]+C[:-2])*self.hz**2
-        p=P.cop[:,[0,2]];F=P.push;h=P.hgt;P.C=np.stack([C[:,0],P.Y,C[:,1]],1);P.lack=F[:,None]*p-(F[:,None]*C-h[:,None]*acc)-e;P.lack[[0,-1]]=0.;P.lack[P.air|(F<.05*S.G)]=0.;self.final_terminal_candidate=result
+        pre,post=effect_input(terminal,b);result=TB.solve(pre);C[a:b+1]=np.asarray(result['position_m']);C[b+1:]=np.asarray(terminal['terminal_position_m']);acc=np.zeros_like(C);acc[1:-1]=(C[2:]-2*C[1:-1]+C[:-2])*self.hz**2
+        p=P.cop[:,[0,2]];F=P.push;h=P.hgt;P.C=np.stack([C[:,0],P.Y,C[:,1]],1);P.lack=F[:,None]*p-(F[:,None]*C-h[:,None]*acc)-e;P.lack[[0,-1]]=0.;P.lack[P.air|(F<.05*S.G)]=0.;self.final_terminal_candidate=dict(pre=result,source_stop_effect_i=b,post_hold_sha256=TB.sha(post),held_through_i=horizon)
 
 def native_proof(plan_raw,layout_raw,stage_raw,rigs,author,proposal,rebuild_record):
     """Rerun actual native articulated source against exact selected proposal.
@@ -169,7 +217,10 @@ def native_proof(plan_raw,layout_raw,stage_raw,rigs,author,proposal,rebuild_reco
             obs=T.Motion(m,root);K=SUP.Contacts(obs);U=SUP.Units(obs,K);w=I['actor'];under,known=U.under((w,));air=known & ~np.array([bool(q) for q in under]);C=U.centre((w,))
             for a,b in native.people[w].B.flights:
                 spans=[(x+a,y+a) for x,y in SUP.runs(air[a:b+1])];x,y=max(spans,key=lambda q:q[1]-q[0],default=(a,a));need((y-x)/obs.hz>=.04,f'actual rebuilt planned run flight has no sustained measured wholly airborne interval at {a}');vy,side,u=SUP.free_fall(obs,C,x,y);need(abs(vy+SUP.G)<=.5 and side<=.5,'rebuilt actual native flight not ballistic');proof['actual_flight_witness'].append(dict(planned=[a,b],measured=[x,y],vertical_mps2=float(vy),side_mps2=float(side)))
-            proof['source_stop_witness']=LC.measure(m,native.stage,root)
+            if I['route_kind']=='WALK_RUN_STOP':proof['source_stop_witness']=LC.measure(m,native.stage,root)
+            else:
+                need(not native.people[w].B.flights,'ordinary walking unexpectedly planned running flight');walk,stop=native.stage['requests'];start=walk['i'][0];effect=I['stop_effect_i'];end=stop['i'][1];need(not any((b-a)/obs.hz>=.04 for a,b in SUP.runs(air[start:end+1])),'ordinary walking contains unplanned sustained airborne interval')
+                v=np.linalg.norm(np.gradient(C[:,[0,2]],1/obs.hz,axis=0),axis=1);peak=float(np.max(v[effect:end+1]));need(v[effect]<.15 and peak<.18,f'actual source ordinary stop still moving: {float(v[effect]):.6f} m/s, subsequent max {peak:.6f} m/s');fwd=LC.A.heading(next(x['facing'] for x in native.stage['people'] if x['id']==w));dist=float((C[end]-C[start])@fwd);need(abs(dist-walk['target']['distance'])<=.12,'actual ordinary walk terminal metric route differs');proof['source_stop_witness']=dict(format='ordinary-walk-stop-witness-1',status='PROVISIONAL_NUMERIC_REMEASUREMENT_FORCE_HELD',production_eligible=False,source_actions=I['source_actions'],stop_effect_i=effect,actual_stop_speed_mps=float(v[effect]),actual_max_followthrough_speed_mps=peak,actual_terminal_distance_m=dist,actual_running_flight_claim=False)
         for P in native.people.values():need(W.regular(P.path.resolve(),'terminal selected rig after native rebuild')[0]==I['pins']['rig_sha256'] and P.sha==I['pins']['rig_sha256'],'selected rig changed during native proof')
         proof['status']='HOLD_ACTUAL_CALIBRATED_WRENCH_SOURCE_AUTHORITY';proof['reason']='actual source-native/F3/flight/stop only; independent calibrated per-tick actual articulated pressure/force and source authorization absent'
     except (TB.Refused,S.Refused,ValueError,TypeError,KeyError,ArithmeticError,IndexError) as exc:proof['reason']=str(exc)[:1600]

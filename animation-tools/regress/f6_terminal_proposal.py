@@ -56,7 +56,7 @@ class Tests(unittest.TestCase):
     def test_unknown_solver_status_explicitly_unresolved_not_impossible(self):
         from unittest.mock import patch
         raw,I,a=self.controls[0];advisory=dict(format=P.TF.OUTPUT,spec_sha256='0'*64,status='HOLD_NO_FEASIBLE_AUTHORED_CANDIDATE',production_eligible=False,attempts=[dict(assignment={},status='REFUSED',reason='HiGHS status code was not recognized. (HiGHS Status 15: model_status is Unknown; primal_status is Infeasible)')],total_candidates=1)
-        with patch.object(P.TF,'search',return_value=advisory):q=P.propose(*raw,a)
+        with patch.object(P,'effect_search',return_value=advisory):q=P.propose(*raw,a)
         self.assertEqual(q['status'],'HOLD_UNRESOLVED_NUMERICAL');self.assertEqual(q['candidate']['attempts'][0]['status'],'UNRESOLVED');self.assertFalse(q['production_eligible'])
         with self.assertRaises(B.Refused):P.rebuild(*raw,a,q)
 
