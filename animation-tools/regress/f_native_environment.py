@@ -46,6 +46,11 @@ class Tests(unittest.TestCase):
             self.assertEqual(P.expected_coordinator('background-observation',character_mode=mode),'native-background-observation')
             self.assertIn('environment-art-work-orders',q['background-observation'].direct)
             self.assertIn('art-provider-model',q['environment-provider-request'].direct)
+            self.assertIn('environment-art-work-orders',q['environment-provider-request'].direct)
+            self.assertTrue(q['environment-art-jobs'].many)
+            self.assertTrue(q['environment-pack'].many)
+            self.assertIn('environment-art-jobs',q['environment-pack'].any_direct)
+
         old=P.requirements('typed-text','wordless',['a'],[24],character_mode='supplied')
         self.assertNotIn('environment-art-work-orders',old);self.assertIn('background-projection',old)
     def test_closed_routes_signed_media(self):
