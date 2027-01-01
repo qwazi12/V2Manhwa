@@ -10,7 +10,7 @@ from finish import production_cels as PC,production_cel_worker as CW
 from motion import worker as W
 from studio import media_authority as MA,role_output as RO
 from manifest import Manifest
-KIND='historical-character-readoption-jobs';RULES='historical-character-readoption-jobs-1'
+KIND='historical-character-readoption-jobs';RULES='historical-character-readoption-jobs-2'
 class Hold(ValueError):pass
 def need(ok,msg):
     if not ok:raise ValueError(msg)
@@ -30,6 +30,9 @@ def jobs(archive,archive_pin,current,source_pin,design,design_pin,candidates):
     unresolved=set(j['holds'])-{'NO_UNIQUE_CURRENT_APPROVED_PACK','FUTURE_AUTHORING_TOOL_MODEL_NOT_PINNED'}
     if unresolved:raise Hold('current source/design unresolved: '+', '.join(sorted(unresolved)))
     req=j['requirements'];need(req.get('independent_views') is True and not req.get('unresolved_expression_roles'),'incomplete source-driven independent role requirements')
+    from assets import character_state_compatibility as CS
+    scope=archive.get('current_state_compatibility');need(isinstance(scope,dict) and scope==req.get('current_state_compatibility') and scope.get('format')==CS.RULES and scope.get('entity')==archive['entity'] and scope.get('state')==archive['state'] and scope.get('sha256')==W.sha(W.canon({k:v for k,v in scope.items() if k!='sha256'})),'current exact canon character state compatibility differs from current design job')
+
     required={f'turnaround:{v}' for v in req['views']}|{f'expression:{v}' for v in req['expressions']}|{f"hand:{x['side']}:{x['face']}" for x in req['hand_views']}|{f"foot:{x['side']}:{x['view']}" for x in req['foot_views']}
     old={r['item']:r for r in archive['transfer']};need(len(old)==len(archive['transfer']) and set(candidates)==set(old),'complete exact historical candidate transfer roster required')
     found=set();out=[];used=set();seen=set()
@@ -52,7 +55,7 @@ def jobs(archive,archive_pin,current,source_pin,design,design_pin,candidates):
         x=dict(item=item,candidate=p,prior_source=r['source'],role=role,phase=phase,current_design_job=j['job_id'],current_source_spans=j['source_spans'],source_state_facts=req['source_state_facts'],owed=owed,prior_measurements_accepted=False,independent_review_required=True,owner_approval_transferred=False,dispatch_authorized=False)
         x['job']=W.sha(W.canon(x));out.append(x)
     missing=sorted(required-found)
-    return dict(format=RULES,archive=archive_pin,current_source=source_pin,current_design_jobs=design_pin,current_design_job=j['job_id'],entity=archive['entity'],state=archive['state'],actor=DA.stable_actor(archive['entity']),required_C2_roles=sorted(required),missing_current_roles=missing,jobs=out,status='HELD_MISSING_CURRENT_ROLE_ASSETS' if missing else 'CURRENT_INDEPENDENT_OBSERVATION_REQUIRED',authority='WORK_ORDERS_ONLY_NO_OBSERVED_GEOMETRY_OR_CURRENT_APPROVAL',art_approved=False,production_release=False,dispatch_authorized=False)
+    return dict(format=RULES,archive=archive_pin,current_source=source_pin,current_design_jobs=design_pin,current_design_job=j['job_id'],entity=archive['entity'],state=archive['state'],current_state_compatibility=scope,actor=DA.stable_actor(archive['entity']),required_C2_roles=sorted(required),missing_current_roles=missing,jobs=out,status='HELD_MISSING_CURRENT_ROLE_ASSETS' if missing else 'CURRENT_INDEPENDENT_OBSERVATION_REQUIRED',authority='WORK_ORDERS_ONLY_NO_OBSERVED_GEOMETRY_OR_CURRENT_APPROVAL',art_approved=False,production_release=False,dispatch_authorized=False)
 
 def derive(m,c,rec,selected,guards):
     ids=[i for i in selected if rec[i][1]['kind']!='code'];ai=DA._role(rec,ids,HCA.ARCHIVE);si=DA._role(rec,ids,'chapter-source-record');di=DA._role(rec,ids,'design-job-set');cs=[i for i in ids if rec[i][1]['kind']==HCA.CANDIDATE]

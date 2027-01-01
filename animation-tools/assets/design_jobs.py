@@ -18,7 +18,7 @@ from series import reader_bridge as RB
 from assets import pack as PACK
 from character import sheet as SH,skeleton as SK
 
-FORMAT='design-job-set-1';RULES='design-job-set-8';INTENT='design-authoring-intent-1';SELECTION='design-job-selection-1'
+FORMAT='design-job-set-1';RULES='design-job-set-9';INTENT='design-authoring-intent-1';SELECTION='design-job-selection-1'
 KIND='design-job-set'
 class Invalid(ValueError):pass
 def need(ok,msg):
@@ -183,13 +183,15 @@ def pack_palette(pack):
 def _reusable(m,ids,entity,statefacts,asof,req):
     # C3 pack state is exact creative state ID; no old geometry-only cache
     # HIT can stand in for art. No inferred neutral state.
-    states={x['value'] for x in statefacts if x['field'] in ('state','costume') and type(x['value']) is str}
-    assets=[x for x in asof.get('assets',[]) if x.get('entity')==entity and x.get('kind')=='asset-pack' and x.get('state') in states]
-    if len(states)!=1 or not assets:return None,'STATE_OR_AUTHORIZED_PACK_UNKNOWN'
-    state=next(iter(states))
+    from assets import character_state_compatibility as CS
+    try:scope=CS.source_state(entity,statefacts,asof)
+    except CS.Hold as e:return None,str(e)
+    state=scope['state'];states={state}
+    assets=[x for x in asof.get('assets',[]) if x.get('entity')==entity and x.get('kind')=='asset-pack' and x.get('state')==state]
+    if not assets:return None,'STATE_OR_AUTHORIZED_PACK_UNKNOWN'
     try:source_palette_constraints(asof,entity,state)
     except Invalid:return None,'CURRENT_SOURCE_PALETTE_SCOPE_UNRESOLVED'
-    matches=[];palette_conflict=False
+    matches=[];palette_conflict=False;state_conflicts=set()
     for i in ids:
         p,raw=pin(m,i)
         if p['kind']!='asset-pack':continue
@@ -197,6 +199,8 @@ def _reusable(m,ids,entity,statefacts,asof,req):
         if len(matching)!=1:continue
         d=W.exact_json(raw,'registered asset pack')
         if d.get('format')!=PACK.PACK or d.get('actor') not in ({entity} if re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,63}',entity or '') else set())|{'actor-'+W.sha(entity.encode())[:40]} or d.get('active_state') not in states:continue
+        try:CS.compatible(scope,d)
+        except CS.Hold as e:state_conflicts.add(str(e));continue
         source=d.get('source_views') or {}
         if not set(req['expressions'])<=set(source.get('expressions') or {}):continue
         try:matches_palette=palette_matches(asof,entity,state,pack_palette(d))
@@ -207,7 +211,7 @@ def _reusable(m,ids,entity,statefacts,asof,req):
         if m.d['artifacts'][i]['draft'] or not approved_live(m,i,'pack') or not approved_live(m,i,'visual-art'):continue
         if m.problems([i],PL.POLICY) or m.unwitnessed([i],PL.POLICY,GS.witness(m)):continue
         matches.append(p)
-    return (matches[0],None) if len(matches)==1 else (None,'CURRENT_SOURCE_MATERIAL_PALETTE_CHANGED_OR_MISSING' if palette_conflict else 'NO_UNIQUE_CURRENT_APPROVED_PACK')
+    return (matches[0],None) if len(matches)==1 else (None,'CURRENT_SOURCE_MATERIAL_PALETTE_CHANGED_OR_MISSING' if palette_conflict else sorted(state_conflicts)[0] if state_conflicts else 'NO_UNIQUE_CURRENT_APPROVED_PACK')
 
 def reader_protocol(m,plan_id,source_id,reader_ids,context=None):
     """A design register is the exact independently accepted plan reading's
@@ -301,9 +305,13 @@ def build(m,plan_id,source_id,*,source_mode,source_record_id=None,reader_ids=(),
         if any(x.get('subject')==entity for x in asof.get('conflicts',[])):holds.append('CANON_CONFLICT')
         reuse=None
         if ctx is not None and kind=='character' and entity and authorized and not holds:
-            reuse,why=_reusable(m,candidate_ids,entity,facts,asof,req)
-            if reuse:status='REUSE_APPROVED_EXACT_PACK'
-            elif why:holds.append(why);status='DESIGN_OR_REUSE_REVIEW'
+            from assets import character_state_compatibility as CS
+            try:req['current_state_compatibility']=CS.source_state(entity,facts,asof)
+            except CS.Hold as e:holds.append(str(e));status='DESIGN_OR_REUSE_REVIEW'
+            if not holds:
+                reuse,why=_reusable(m,candidate_ids,entity,facts,asof,req)
+                if reuse:status='REUSE_APPROVED_EXACT_PACK'
+                elif why:holds.append(why);status='DESIGN_OR_REUSE_REVIEW'
         if holds and status!='DESIGN_OR_REUSE_REVIEW':status='SOURCE_OR_DESIGN_REVIEW'
         if not tools:holds.append('FUTURE_AUTHORING_TOOL_MODEL_NOT_PINNED')
         # No provider dispatch authority is derived from work order.

@@ -16,7 +16,7 @@ from studio import signer as SG,media_authority as MA,role_output as RO
 from manifest import Manifest
 from series import source_text as ST
 ROOT=Path(__file__).resolve().parents[1]
-ARCHIVE='historical-character-archive';RULES='historical-character-archive-2'
+ARCHIVE='historical-character-archive';RULES='historical-character-archive-3'
 INTENT='historical-character-transfer-intent-1';CANDIDATE='historical-character-asset-candidate';CANDIDATE_RULE='historical-character-asset-candidate-1'
 MODES=(ARCHIVE,CANDIDATE)
 ROLES={'sheet':'character-sheet','skeleton':'skeleton','catalog':'asset-catalog','pack':'asset-pack','link':'approved-multiview-asset-pack','adoption':'candidate-design-adoption','articulation':'articulation','source':'chapter-source-record'}
@@ -41,17 +41,22 @@ def validate_intent(d):
     need(type(d['chapter']) is int and d['chapter']>=1 and all(type(d[k]) is str and d[k] for k in ('series','entity','state')),'invalid explicit chapter/actor/state scope')
     return d
 
-def current_catalog(ctx,intent,pack):
+def current_catalog(ctx,intent,pack,pack_doc=None,*,include_scope=False):
     """Prior pack must be exact currently authorized as-of asset, with one
     independently resolved state. A similar role/hash or future scope is not reuse."""
     need(type(ctx) is dict and ctx.get('chapter')==intent['chapter'],'wrong current chapter context')
     world=ctx.get('world_reference') or {};asof=world.get('catalog_as_of') or {}
     statefacts=DJ._state_facts(intent['entity'],asof)
-    states={x['value'] for x in statefacts if x['field'] in ('state','costume') and type(x['value']) is str}
-    need(states=={intent['state']},'current canonical costume/state unknown or conflicting')
+    from assets import character_state_compatibility as CS
+    scope=CS.source_state(intent['entity'],statefacts,asof)
+    need(scope['state']==intent['state'],'current canonical costume/state unknown or conflicting')
+    if scope['hair'] is not None or pack_doc is not None:CS.compatible(scope,pack_doc)
+    if DJ.source_palette_constraints(asof,intent['entity'],intent['state']):
+        need(pack_doc is not None and DJ.palette_matches(asof,intent['entity'],intent['state'],DJ.pack_palette(pack_doc)),'historical current source palette/lighting differs from exact prior pack')
     assets=[x for x in asof.get('assets',[]) if x.get('entity')==intent['entity'] and x.get('kind')=='asset-pack' and x.get('state')==intent['state'] and x.get('sha256')==pack['sha256']]
     need(len(assets)==1,'historical asset not unique exact currently authorized as-of catalogue pack')
-    return W.sha(W.canon(assets[0]))
+    digest=W.sha(W.canon(assets[0]))
+    return (digest,scope) if include_scope else digest
 
 def producer(m,project,artifact,worker,mode):
     """Metadata-only exact current producer declaration; no file/byte read."""
@@ -177,7 +182,7 @@ def archive_scope(m,c,rec,selected,guards):
         hold(DA.approved_live(old,eid,'pose-evidence'),'historical independent pose witness missing')
     cp=current['package']['id'];need(cp in rec and cp in m._upstream(cur) and current['package']['sha256']==rec[cp][1]['sha256'],'current exact source catalogue package missing')
     _,request=ST.source_text(rec[cp][0].read_bytes(),'chapter-package')
-    cat=current_catalog(request['chapter_context'],D,D['prior_roles']['pack'])
+    cat,state_scope=current_catalog(request['chapter_context'],D,D['prior_roles']['pack'],V['pack'],include_scope=True)
     selected_old=old._upstream(roles['sheet'])|old._upstream(roles['pack'])|old._upstream(roles['link'])
     items=roster_rows(old,allrec,selected_old,approved_art_refs(old,dict(V,_sheet_id=roles['sheet']),allrec,selected_old))
     prior_graph=[dict(pin=PC.pin(a),parents=a['parents'],guard_parents=a.get('guard_parents',[])) for i,(p,a) in sorted(allrec.items())]
@@ -186,7 +191,7 @@ def archive_scope(m,c,rec,selected,guards):
     need(W.sha(rec[prior_mid][0].read_bytes())==D['prior_manifest']['sha256'] and Manifest(old.path,project=old.project,trust=old.trust).d==old.d,'historical manifest changed')
     for i in roles.values():
         now=PC.exact(old,oldctx,i);need(now=={j:allrec[j] for j in now},'historical ancestry changed')
-    doc=dict(format=RULES,intent=PC.pin(rec[ti][1]),prior_manifest=D['prior_manifest'],prior_project=D['prior_project'],current_source=D['current_source'],prior_roles=D['prior_roles'],series=D['series'],chapter=D['chapter'],historical_chapter=oldsource['chapter'],entity=entity,state=D['state'],catalog_asset_sha256=cat,current_permission_sha256=own,prior_permission_sha256=prior_own,prior_closure_sha256=W.sha(W.canon(prior_graph)),transfer=items,authority='CURRENTLY_VERIFIED_PRIOR_ASSET_TRANSFER_CANDIDATES_ONLY',approval_transferred=False,production_release=False)
+    doc=dict(format=RULES,intent=PC.pin(rec[ti][1]),prior_manifest=D['prior_manifest'],prior_project=D['prior_project'],current_source=D['current_source'],prior_roles=D['prior_roles'],series=D['series'],chapter=D['chapter'],historical_chapter=oldsource['chapter'],entity=entity,state=D['state'],catalog_asset_sha256=cat,current_state_compatibility=state_scope,current_permission_sha256=own,prior_permission_sha256=prior_own,prior_closure_sha256=W.sha(W.canon(prior_graph)),transfer=items,authority='CURRENTLY_VERIFIED_PRIOR_ASSET_TRANSFER_CANDIDATES_ONLY',approval_transferred=False,production_release=False)
     return doc,old,allrec
 
 def declaration(mode,id,item=None):
