@@ -109,6 +109,7 @@ from film import semantic_jobs_record as SJR
 from studio import capability_record as CAP,source_routes as CSR,source_normalization as SN
 from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR, background_observation as BGO, background_projection_preflight as BPP, production_cels as PCR, art_execution as AEX
 from motion import narrator_disposition as ND
+from finish import sound_procurement as SPQ
 from finish import performance_record as PERFREC,speech_performance as SPE,mouth_calibration as MCL,speech_mouth_work as SMW
 from motion import blender_preview_worker as BP, preview_proof as PRV, camera_intent_worker as CAMI, layout_author_record as LAR
 from studio import legacy_on_record as LEG,provider_source_record as PSR,provider_doc_record as PDR
@@ -146,6 +147,7 @@ LSPCODE=['finish/local_sfx_package.py','finish/local_sfx_mix.py','finish/sound_a
 CCCODE=['assets/component_catalog.py','assets/component_jobs.py','assets/design_adoption.py','assets/design_returns.py','assets/design_dispatch.py','studio/source_routes.py']+PRODUCTIONCEL+PACK+CSRCODE
 CONT_CODE=['world/continuity_record.py','world/continuity_adoption.py','world/continuity_directives.py','world/continuity_channels.py','plan/continuity_obligations.py','world/plan_world.py','world/actor_state.py','grey3d/motion3_clock.py','studio/manifest.py']
 ROUTES={
+ SPQ.KIND:{'procurement':(SPQ.gate,['finish/sound_procurement.py','finish/sound_editorial.py','finish/sound_assets.py','finish/reviewed_sound.py','finish/sound_world_events.py','finish/sound_master.py','finish/narrator_inputs.py','studio/manifest.py','world/state_gate.py'])},
  RSB.KIND:{'reviewed-binding':(RSB.gate,['finish/reviewed_sound.py','finish/sound_assets.py','finish/sound_editorial.py','finish/sound_world_events.py','finish/local_sfx_mix.py','studio/manifest.py','studio/signer.py'])},
  CR.LEDGER:{'source-continuity':(CR.source,CONT_CODE)},
  CR.AUTHOR:{'continuity-authoring':(CR.author,CONT_CODE)},

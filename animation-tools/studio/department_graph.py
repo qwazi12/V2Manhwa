@@ -66,6 +66,7 @@ SINGLE={
  'returns':(RUN.CEL_WORKER,'drawing','production-cel-return-set','production-cel-returns.json'),
  'ledger':(RUN.RASTER_WORKER,'compositing','bloodshotlayers','native-layer-ledger.json'),
  'candidate':(RUN.CANDIDATE_WORKER,'render','bloodshot-render-candidate','candidate/render-candidate.json'),
+ 'sound-procurement':(RUN.SOUND_WORKER,'sound','sound-procurement-draft','sound-procurement.json'),
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 def declaration(mode,sid,params):
     if mode==RUN.OPTICAL_RECIPE_MODE:

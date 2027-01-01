@@ -168,4 +168,7 @@ def run_master(m,root,project,selected,guards=(),output=None,*,declared=None,cod
     except Exception:
         MC.cleanup_exact(p,q,SM.sha(raw));raise
     return receipt('sound-master',rec,selected,guards,outputs,samples_per_channel=D['clock']['samples_per_channel'],requires_gate=SM.RULES,production_approved=False)
+def procurement_stage(m,root,project,selected,guards,output,declared,*,code_only=True):
+    from finish import sound_procurement as SPQ
+    return SPQ.stage(m,root,project,selected,guards,output,declared,code_only=code_only)
 if __name__=='__main__':raise SystemExit('trusted in-process sound coordinator only; no standalone audio execution switch')
