@@ -60,6 +60,8 @@ def prepared_scope(project_raw, work, home):
     preview = DB.prepared_bindings(by,out,work['rates'],home)
     need(preview.keys() <= roles.keys(), 'foreign preview profile')
     bindings.update(preview)
+    from studio import design_work_inputs as DWI
+    bindings.update(DWI.bindings(by,out,home))
     assigned={s for row in bindings.values() for s in row}
     scope=dict(format=PC.FORMAT,project=project['name'],project_sha256=PC.sha(project_raw),
                source_mode='typed-text',source_sha256=out['src-story'][0]['hash'],cast=cast,
@@ -140,6 +142,8 @@ def propose(project_raw,scope_raw,scope_sha,home,*,manifest=None):
     rows=CSR.enrich(p,s,home,rows,manifest=manifest)
     from studio import typed_stage_requests as TS
     rows=TS.enrich(p,s,home,rows,req,manifest=manifest)
+    from studio import design_work_inputs as DWI
+    DWI.verify(p,s,home,by,out,manifest=manifest)
     return dict(format=RULES,project_sha256=PC.sha(project_raw),scope_sha256=scope_sha,roles=rows,authority='DECLARATION_ONLY_REPIN_AND_USE_CURRENT_RUNNER_GATES',media_authorized=False,execution_authorized=False,release_authorized=False)
 
 def compose_ready(project_raw,scope_raw,scope_sha,home,*,limit=32,manifest=None):

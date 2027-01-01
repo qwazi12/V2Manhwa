@@ -17,7 +17,7 @@ from series import reader_bridge as RB
 from assets import pack as PACK
 from character import sheet as SH,skeleton as SK
 
-FORMAT='design-job-set-1';RULES='design-job-set-9';INTENT='design-authoring-intent-1';SELECTION='design-job-selection-1'
+FORMAT='design-job-set-1';RULES='design-job-set-10';INTENT='design-authoring-intent-1';SELECTION='design-job-selection-1'
 KIND='design-job-set'
 class Invalid(ValueError):pass
 def need(ok,msg):
@@ -356,6 +356,9 @@ def gate(c):
         need(d==wanted,'design jobs differ from source obligations/current eligibility')
         if not a['draft']:
             from finish import production_cels as PC
+            from studio import design_work_inputs as DWI
+            if wanted['source_mode']=='typed-text' and ('character_order_scope' in c.project or any(st['id'] in DWI.ROOTS.values() for st in c.project['stages'])):
+                DWI.verify_live(m,c.project,PC.exact(m,c,c.id),wanted)
             need(r['selection'] and wanted['source_authorized'] and wanted['plan_reviewed'] and m.source_ok(),'non-draft design work order needs current source permission and independent reading approval')
             need(all(not v[0]['draft'] for i,v in S.items() if i!=c.id),'draft input ancestry cannot authorize non-draft job metadata')
             PC.approved(c,m,[*ids,*guards])
