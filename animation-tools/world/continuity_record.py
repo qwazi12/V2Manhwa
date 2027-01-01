@@ -25,7 +25,8 @@ def approved_requirements(m,c,rec,ids,guards):
     from finish import production_cels as PC
     selected=[i for i in ids if rec[i][1]['kind']!='code']
     need(len(selected)==1 and rec[selected[0]][1]['kind']=='plan-2' and rec[selected[0]][1].get('draft') is False,'exact approved current plan-2 required')
-    need(not [i for i in guards if rec[i][1]['kind']!='code'],'source obligations cannot use guard alias')
+    from studio import native_chapter_coverage as NC
+    NC.verify_guard(m,c,selected[0],guards)
     PC.wait(m.source_ok(),'current source authorization required for obligations record')
     PC.approved(c,m,[*ids,*guards])
     p=WG.read(rec[selected[0]][0]);v=CO.derive(p)
