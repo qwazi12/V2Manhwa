@@ -3267,7 +3267,7 @@ class DagFixture:
     def __init__(self,backend,clock=time.monotonic,sleep=time.sleep,budget_seconds=60,workers=1):
         self.backend=backend;self.clock=clock;self.sleep=sleep;self.budget_seconds=budget_seconds;self.workers=workers
 
-def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,mux_tools=None,media_authorization=None,expected_project_sha=None,*,_blank_inventory_scope=None,chapter_continuation=False):
+def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,mux_tools=None,media_authorization=None,expected_project_sha=None,*,_blank_inventory_scope=None,chapter_continuation=False,_character_inventory_scope=None):
     """Scope ALL downstream witness/replay calls to the same exact codec policy.
     Default code-only runs never launch a codec through the soundtrack gate.
     An authorized media run with pins has one bounded 30-minute codec scope;
@@ -3279,6 +3279,9 @@ def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,
     from studio import signer as SG
     authctx=nullcontext();blank_frontier=None
     try:
+        if _character_inventory_scope is not None and (approved_media is not True or release is not None
+                or dag is not None or not expected_project_sha or chapter_continuation or _blank_inventory_scope is not None):
+            raise MA.Refused('character proof requires a pinned signed graph and exclusive inventory replay')
         if chapter_continuation and (approved_media is not True or not expected_project_sha or release is not None or dag is not None or _blank_inventory_scope is not None):
             raise MA.Refused('chapter advance requires exact signed current project, no publication, DAG or blank replay')
         # Private global narration review must not let routine raw given
@@ -3323,16 +3326,24 @@ def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,
                     sr,pin=_blank_inventory_scope
                     blank_frontier=BC.frontier(raw,sr,pin,P,R,home,PL.POLICY,gateset.ROUTES,grant)
                 except (ValueError,TypeError,KeyError,OSError) as e:raise MA.Refused('blank inventory replay frontier invalid: '+str(e)) from e
+            if _character_inventory_scope is not None:
+                from studio import character_raster_scope as CRS
+                try:
+                    sr,pin=_character_inventory_scope
+                    blank_frontier=CRS.frontier(raw,sr,pin,P,R,home,PL.POLICY,gateset.ROUTES,grant)
+                    if not blank_frontier:raise ValueError('missing actor frontier')
+                except (ValueError,TypeError,KeyError,OSError) as e:
+                    raise MA.Refused('character inventory replay refused: '+str(e)) from e
             authctx=MA.scope(media_authorization,raw,mux_tools,coordinator_mode,MEDIA_MODES,Path(project).resolve())
         context=SW.ST.no_codec_scope() if approved_media is not True or mux_tools is None else SW.ST.codec_scope(mux_tools,time.monotonic()+1800)
         with authctx,context:
-            return _run(project,out,quiet,release,dag,approved_media,mux_tools,expected_project_sha,**({'blank_frontier':blank_frontier} if blank_frontier is not None else {}),**({'chapter_continuation':True} if chapter_continuation else {}))
+            return _run(project,out,quiet,release,dag,approved_media,mux_tools,expected_project_sha,**({'blank_frontier':blank_frontier} if blank_frontier is not None else {}),**({'chapter_continuation':True} if chapter_continuation else {}),**({'character_replay':True} if _character_inventory_scope is not None else {}))
     except (SW.ST.Bad,MA.Refused) as e:
         return dict(project=str(Path(project).name),stages=[],released=None,release=dict(blocked=True,source_authorised=False,problems=[dict(code='MEDIA_AUTHORITY_BLOCKED',artifact='project',gate=None,detail=str(e))])),3
     except Invalid as e:
         return dict(project=str(Path(project).name),invalid=e.args[0],stages=[],release=dict(blocked=True,source_authorised=False,problems=[])),2
 
-def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,mux_tools=None,expected_project_sha=None,*,blank_frontier=None,chapter_continuation=False):
+def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,mux_tools=None,expected_project_sha=None,*,blank_frontier=None,chapter_continuation=False,character_replay=False):
     try: P,home,out=load(project,out,expected_project_sha)
     except Invalid as x:
         if not quiet: [print('INVALID',b) for b in x.args[0]]
@@ -3655,7 +3666,8 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
         m.keep_events();auth=m.source_ok()
         complete=auth and {r['stage'] for r in S}==set(blank_frontier) and all(r['state'] in ('CURRENT','REGISTERED') for r in S)
         return dict(project=P['name'],runId=rid,manifest_rev=m.d.get('rev'),stages=S,released=None,
-                    blank_inventory_replay=True,frontier_complete=complete,producer_invoked=False,
+                    blank_inventory_replay=not character_replay,character_inventory_replay=character_replay,
+                    frontier_complete=complete,producer_invoked=False,
                     release=dict(blocked=True,source_authorised=auth,problems=[])),3
     if dag is not None:
         import dag_scheduler as D, dag_runner_adapter as A, manager as M
