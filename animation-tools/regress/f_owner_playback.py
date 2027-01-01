@@ -39,9 +39,14 @@ class Tests(unittest.TestCase):
             with self.subTest(k=k),tempfile.TemporaryDirectory() as t,patch.object(LN,'proven',return_value=True):
                 m,c,people,P=self.setup(Path(t),k)
                 with self.assertRaises(ValueError):OP.request(c,P)
+                semantic_before=OP.MR.manual_request(c,'sequence')
                 q=OP.independent_request(c,P);row=self.row(q)
                 with self.assertRaises(ValueError):OP.independent_submit(c,P,q,row,people['source'])
                 self.assertFalse(OP.independent_submit(c,P,q,row,people['reviewer'])['release'])
+                # The independent FIN05 resolution appends human evidence,
+                # not new decoder rows. Existing SEM review scope must stay
+                # identical; changed technical source would still invalidate.
+                self.assertEqual(OP.MR.manual_request(c,'sequence'),semantic_before)
                 q=OP.request(c,P);row=self.row(q)
                 for fault in ('reviewer','other-owner','rate','sample','unexamined','foreign-work','defect','normal-speed'):
                     r=copy.deepcopy(row);req=copy.deepcopy(q);person=people['source']
