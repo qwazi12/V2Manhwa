@@ -26,7 +26,7 @@ def source(k,root):
  l['requests'][wit['lift']]=dict(params=dict(lift_height_m=.045 if k==0 else .03,load_calibration=cal))
  l['requests'][wit['put_down']]=dict(params=dict(destination_surface='table_top',destination_xz=[float(v) for v in t['at']['p']]))
  T=p['timing']['actions'][wit['grip']];a,b=[x*10 for x in T['f']];e=T['effect']*10;l['requests'][wit['grip']]['motion_phases']=dict(approach=[a,a+10],close=[a+10,e],hold=[e,b])
- T=p['timing']['actions'][wit['release']];a,b=[x*10 for x in T['f']];e=T['effect']*10;l['requests'][wit['release']]=dict(motion_phases=dict(open=[a,e],withdraw=[e,b]))
+ T=p['timing']['actions'][wit['release']];a,b=[x*10 for x in T['f']];e=T['effect']*10;mid=e-1+(b-e+1)//2;l['requests'][wit['release']]=dict(motion_phases=dict(hold_before_open=[a,e-1],open=[e-1,mid],withdraw=[mid,b]))
  st=F.ST.from_plan(p,l);assert not F.ST.problems(st),F.ST.problems(st)
  return st,rig,p,l,wit
 
@@ -70,6 +70,11 @@ class Tests(unittest.TestCase):
         self.assertTrue(F.ST.problems(F.ST.from_plan(p,q)))
         q=copy.deepcopy(l);q['requests'][w['put_down']]['params']['destination_surface']='unknown'
         self.assertTrue(F.ST.problems(F.ST.from_plan(p,q)))
+        # The prior fixture opened from the request start, releasing the
+        # actual grip before the sealed source effect. It must still fail.
+        q=copy.deepcopy(l);T=p['timing']['actions'][w['release']];a,b=[x*10 for x in T['f']];e=T['effect']*10
+        q['requests'][w['release']]['motion_phases']=dict(open=[a,e],withdraw=[e,b])
+        self.assertTrue(any(x.get('field')==f"requests.{w['release']}.source_transport_effect" for x in F.ST.problems(F.ST.from_plan(p,q))))
         g=next(iter(m['supported_grips'].values()))['transport'];cal=copy.deepcopy(g['calibration'])
         for fault in ('mass','rig','friction','capacity'):
             c=copy.deepcopy(cal)
