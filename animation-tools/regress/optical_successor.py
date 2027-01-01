@@ -74,4 +74,43 @@ class Test(unittest.TestCase):
             with self.assertRaises(MA.Refused):O.prepare(None,None,None,[],[],{})
             c.assert_not_called()
         with self.assertRaises(PC.Invalid):O.stage(None,None,None,[],[],None,{})
+    def test_route_exact_metadata(self):
+        from studio import run as RUN,department_graph as D,studio_app as APP,lineage as L,registry as REG,policy as P,gateset as G
+        for mode in (O.REVIEW,O.MODE):
+            params=dict(output_id='result',shot='s',i=0,fps=24) if mode==O.REVIEW else dict(output_id='result')
+            worker,dept,os=D.declaration(mode,'result',params);o=os[0]
+            roles=[O.C.KIND,O.C.R.KIND,O.C.STYLE_PROOF,O.C.RECEIVER_PROOF,O.INTENT] if mode==O.REVIEW else ['renderrequest',O.ERC.LEDGER,O.IB.EXE_KIND,O.C.KIND,O.REVIEW]
+            ids=['source'+str(i) for i in range(len(roles))]
+            st=dict(id='result',run=['{py}',worker,mode],diagnostic=True,inputs=ids,makes=os)
+            self.assertEqual(RUN.coordinator_mode(st),mode);self.assertTrue(RUN.media_stage(st))
+            self.assertEqual(MA.roster({'stages':[st]},['result'],RUN.coordinator_mode,RUN.MEDIA_MODES)[0]['mode'],mode)
+            with self.assertRaises(ValueError):APP.verify_data_graph({'stages':[st]})
+            with self.assertRaises(ValueError):RUN.coordinator_mode(dict(st,diagnostic=False))
+            with self.assertRaises(MA.Refused):RUN.coordinator_call(mode,None,{'stages':[st]},ids,[],None,declared=o,approved_media=True)
+            w=dict(format=O.RULES,mode=mode,must_register_draft=True,production_eligible=False,authority='PRIVATE_OPTICAL_PIXEL_REVIEW_METADATA_ONLY' if mode==O.REVIEW else 'PRIVATE_OPTICAL_SUCCESSOR_PROVIDER_METADATA_ONLY',selected=[dict(id=i,kind=k) for i,k in zip(ids,roles)],output={k:o[k] for k in ('id','kind','path')}|{'sha256':'a'*64})
+            if mode==O.REVIEW:w.update(status='HELD',scope=dict(rate='24',shot='s',frames=[0,0]))
+            f={o['path']:{'sha256':'a'*64}};self.assertTrue(L.environment_matches(st,w,f));self.assertFalse(L.environment_matches(st,dict(w,selected=w['selected'][::-1]),f))
+        self.assertEqual(P.POLICY['gates'][O.KIND]['render-execution'],'not-built')
+        self.assertEqual(G.ROUTES[O.REVIEW]['independent-optical-pixel-review'][0],O.review_gate)
+        for r in O.REGISTRY:self.assertFalse(REG.checker_problem(r))
+    def test_registered_no_scope(self):
+        from manifest import Manifest
+        from studio import gateset as G,policy as P
+        from world import background_gate as BG
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp);m=Manifest(p/'manifest.json',project='fixture')
+            for kind,gate in [(O.REVIEW,'independent-optical-pixel-review'),(O.KIND,'optical-successor-provider')]:
+                f=p/(kind+'.json');f.write_text('{}');m.register(kind,kind,f.name,draft=True)
+                c=G.Ctx(ROOT,dict(name='fixture',stages=[]),f,m=m,id=kind)
+                with patch.object(BG,'closure') as closure:
+                    self.assertEqual(G.run_gates(m,kind,P.POLICY,c)[gate],'NEEDS REVIEW');closure.assert_not_called()
+    def test_review_intent_structure_and_unknown(self):
+        k=dict(rate='24',n=0,i=0,shot='s');base,can,rev,r,style,rp=one(k);rr=pin('recipe',O.C.R.KIND);s=pin('style',O.C.STYLE_PROOF);v=pin('receiver',O.C.RECEIVER_PROOF)
+        clock=dict(shot='s',frame=0,i=0,fps=24);u=O.units(r)
+        d=dict(format=O.REVIEW+'-1',candidate=can,recipe=rr,style_proof=s,receiver_proof=v,clock=clock,decoded_rgba_sha256='b'*64,units=u,observations=[dict(id=x,verdict='UNKNOWN',evidence='fixture unknown') for x in u],capability='unavailable',observer=None,owner=None,reviewer=None,authority='INDEPENDENT_ACTUAL_OPTICAL_PIXEL_AND_SEMANTIC_REVIEW_ONLY')
+        with self.assertRaises(PC.Hold):O.intent_shape(d)
+        d['owner']={k:None for k in O.SG.FORM}|{'sig':None};d['reviewer']=copy.deepcopy(d['owner'])
+        self.assertEqual(O.intent_shape(d),d) # only structure; never actual evidence
+        O.review_shape(d,can,rr,s,v,r,clock,'b'*64,allow_unknown=True)
+        with self.assertRaises(PC.Hold):O.review_shape(d,can,rr,s,v,r,clock,'b'*64)
 if __name__=='__main__':unittest.main()

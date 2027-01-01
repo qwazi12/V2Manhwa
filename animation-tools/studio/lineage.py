@@ -230,8 +230,15 @@ def environment_matches(st,w,files):
     try:
         from render import environment_frame_plan as E,environment_rank_layers as ERL,actor_shadow as ASG
         from finish import native_effect_work as NEW,native_effect_geometry as NEG
-        from render import native_optical_recipe as NOR,native_optical_proof as NOP
+        from render import native_optical_recipe as NOR,native_optical_proof as NOP,optical_successor as OSP
         o=st['makes'][0];f=files[o['path']];mode=st['run'][2]
+        if mode in (OSP.REVIEW,OSP.MODE):
+            roles=[p['kind'] for p in w['selected']]
+            if mode==OSP.REVIEW:
+                OSP.review_declaration(o);extra=w['authority']=='PRIVATE_OPTICAL_PIXEL_REVIEW_METADATA_ONLY' and w['status'] in ('HELD','INDEPENDENT_ACTUAL_PIXEL_REVIEW_ONLY') and w['scope']==dict(rate=str(o['fps']),shot=o['shot'],frames=o['frames']) and roles==[OSP.C.KIND,OSP.C.R.KIND,OSP.C.STYLE_PROOF,OSP.C.RECEIVER_PROOF,OSP.INTENT]
+            else:
+                OSP.declaration(o);n=roles.count(OSP.C.KIND);extra=w['authority']=='PRIVATE_OPTICAL_SUCCESSOR_PROVIDER_METADATA_ONLY' and n>0 and roles==['renderrequest',OSP.ERC.LEDGER,OSP.IB.EXE_KIND]+[OSP.C.KIND]*n+[OSP.REVIEW]*n
+            return st.get('diagnostic') is True and w['format']==OSP.RULES and w['mode']==mode and w['must_register_draft'] is True and w['production_eligible'] is False and extra and [p['id'] for p in w['selected']]==st['inputs'] and w['output']=={k:o[k] for k in ('id','kind','path')}|{'sha256':f['sha256']}
         if mode in NOP.MODES:
             NOP.declaration(mode,o);roles=[p['kind'] for p in w['selected']]
             return st.get('diagnostic') is True and w['format']==NOP.RULES and w['mode']==mode and w['must_register_draft'] is True and w['production_eligible'] is False and w['authority']=='PRIVATE_INDEPENDENT_OPTICAL_PROOF_METADATA_ONLY' and w['status'] in ('HELD','INDEPENDENT_SOURCE_PROOF_ONLY') and w['scope']==dict(rate=str(o['fps']),shot=o['shot'],frames=o['frames']) and [p['id'] for p in w['selected']]==st['inputs'] and roles[:2]==[NOR.KIND,NOP.INTENT] and all(k in ('panel','plate','production-cel','bloodshot-raster','environment-prop-rgba','depth-ranked-raster','environment-depth-ranked-raster') for k in roles[2:]) and w['output']=={k:o[k] for k in ('id','kind','path')}|{'sha256':f['sha256']}

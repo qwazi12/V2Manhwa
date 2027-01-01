@@ -70,6 +70,14 @@ SINGLE={
  'sound-procurement':(RUN.SOUND_WORKER,'sound','sound-procurement-draft','sound-procurement.json'),
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 def declaration(mode,sid,params):
+    if mode in RUN.OPTICAL_SUCCESSOR_MODES:
+        from render import optical_successor as OSP
+        if mode==OSP.REVIEW:
+            need(set(params)=={'output_id','shot','i','fps'},'exact actual optical pixel review rate/tick required')
+            o=dict(id=params['output_id'],kind=mode,path=f"{mode}/{params['output_id']}-{params['fps']}-{params['i']}.json",shot=params['shot'],frames=[params['i'],params['i']],fps=params['fps']);OSP.review_declaration(o)
+        else:
+            need(set(params)=={'output_id'},'exact complete optical successor output identity');o=dict(id=params['output_id'],kind=mode,path='optical-successor-provider.json');OSP.declaration(o)
+        return RUN.OPTICAL_SUCCESSOR_WORKER,'render' if mode==OSP.MODE else 'effects',[o]
     if mode==RUN.OPTICAL_RASTER_MODE:
         from render import native_optical_consumer as NCR
         need(set(params)=={'output_id','shot','i','fps'},'exact private optical raster rate/tick required')
@@ -243,6 +251,14 @@ def extend(project,requests,home,*,root=ROOT,policy=None):
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need(sorted(kinds[i] for i in selected)==sorted(['plan-2','audio-intent','narration','reviewed-narration-timing']),'exact narrator body candidate source roles required')
         if mode==RUN.NARRATOR_BODY_MODE:
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need(sorted(kinds[i] for i in selected)==sorted(['plan-2','audio-intent','narration','reviewed-narration-timing','narrator-body-review']),'exact narrator source and independent body selected roles required')
+        if mode in RUN.OPTICAL_SUCCESSOR_MODES:
+            from render import optical_successor as OSP
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};roles=[kinds[i] for i in selected]
+            if mode==OSP.REVIEW:
+                need(roles==[OSP.C.KIND,OSP.C.R.KIND,OSP.C.STYLE_PROOF,OSP.C.RECEIVER_PROOF,OSP.INTENT],'exact candidate, recipe, independent source proofs and pixel review intent required')
+                rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates];need(makes[0]['fps'] in rates,'optical pixel review rate outside project')
+            else:
+                n=roles.count(OSP.C.KIND);z=roles.count(OSP.REVIEW);need(n>0 and n==z and roles==['renderrequest',OSP.ERC.LEDGER,OSP.IB.EXE_KIND]+[OSP.C.KIND]*n+[OSP.REVIEW]*z,'exact whole source ledger, executable, optical candidate and review roster required')
         if mode==RUN.OPTICAL_RASTER_MODE:
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need([kinds[i] for i in selected]==['renderrequest','native-optical-recipe','native-optical-style-proof','native-optical-receiver-proof'],'exact request, optical recipe and two independent source proofs required')
             rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates];need(makes[0]['fps'] in rates,'optical raster rate outside project')
