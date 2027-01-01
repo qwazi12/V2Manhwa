@@ -136,6 +136,32 @@ class Tests(unittest.TestCase):
             with self.assertRaises((ValueError,RUN.Invalid)):
                 self.propose(home,bad,graph['scope'])
 
+    def test_performance_selects_current_plan_source_comparison_and_intent(self):
+        home,p,s=self.prepare(F.B)
+        graph=self.compose(home,p,s,128)
+        role=RUN.SOURCE_PERFORMANCE_MODES[0]
+        sid,=graph['scope']['bindings'][role]
+        doc=graph['project']
+        st=R.stage(doc,sid)
+        intent,=RUN.stage_artifact_ids(R.stage(doc,'src-audio-intent'),home)
+        self.assertEqual(st['inputs'],['auto-plan','story-source','story-reading',intent])
+        self.assertEqual(st['run'],['{py}',RUN.SOURCE_PERFORMANCE_WORKER,role])
+        self.assertFalse(st.get('diagnostic') or st.get('guard_inputs') or RUN.media_stage(st))
+        self.assertNotIn(RUN.SOURCE_PERFORMANCE_MODES[1],graph['scope']['bindings'])
+        for fault in ('swap','guard','remove','alias','draft','source'):
+            bad=deepcopy(doc)
+            t=R.stage(bad,sid)
+            if fault=='swap':t['inputs'][1:3]=t['inputs'][2:0:-1]
+            if fault=='guard':t['guard_inputs']=[t['inputs'].pop()]
+            if fault=='remove':t['needs'].pop()
+            if fault=='alias':t['makes'][0]['path']='wrong.json'
+            if fault=='draft':t['diagnostic']=True
+            if fault=='source':t['inputs'][-1]='audio-intent:changed'
+            with self.assertRaises(F.APP.Held):
+                F.APP.verify_data_graph(bad)
+            with self.assertRaises((ValueError,RUN.Invalid)):
+                self.propose(home,bad,graph['scope'])
+
     def test_multiple_locations_and_incomplete_review_do_not_compile(self):
         for scenes, pending in ((F.A, False), (F.B, True)):
             h, p, s = self.prepare(scenes, pending=pending)
