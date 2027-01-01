@@ -314,7 +314,9 @@ def master_findings(m,policy,id):
     """Read current registered exact parents and approvals; independently
     rederive package, PCM and source voice. Internal master, never final film."""
     try:
-        need(m.source_ok(),'source permission missing');before=security_closure(m,[id]);a=m.d['artifacts'][id];need(a['kind']=='sound-master','wrong sound master kind');G=json.loads(read(m.file(id),a['sha256']));ids={k:v['id'] for k,v in G['roles'].items()};par={p['id']:p for p in a['parents']};need(set(ids.values())<=set(par),'missing exact direct registered roles');need(all(m.d['artifacts'][i]['kind']=='code' for i in set(par)-set(ids.values())),'foreign non-code parent')
+        from finish import local_audio_scope as LA
+        A=m.d['artifacts'];need(not any(A[r['id']]['kind']==LA.KIND for r in A[id]['parents']),'scene-local effects-only package requires distinct signed master role, not global sound-master')
+        need(m.source_ok(),'source permission missing');before=security_closure(m,[id]);a=A[id];need(a['kind']=='sound-master','wrong sound master kind');G=json.loads(read(m.file(id),a['sha256']));ids={k:v['id'] for k,v in G['roles'].items()};par={p['id']:p for p in a['parents']};need(set(ids.values())<=set(par),'missing exact direct registered roles');need(all(m.d['artifacts'][i]['kind']=='code' for i in set(par)-set(ids.values())),'foreign non-code parent')
         for i,p in par.items():need(all(m.d['artifacts'][i][x]==p[x] for x in ('sha256','fp','version')),'stale sound master parent')
         # Explicit actual listening gate must be wired and current, not a generic
         # owner approval or a report string claiming someone listened.
