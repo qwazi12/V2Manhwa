@@ -449,6 +449,8 @@ def discover(m,project,home,*,root=CP.ROOT):
             plan=DB.registered(plan,home,work,pins,json_roots,R,envelope,unique_source)
             from studio import chapter_light_requests as LR
             plan=LR.registered(m,project,plan,work,pins,envelope)
+            from studio import chapter_frame_requests as FR
+            plan=FR.registered(m,project,plan,home,pins,envelope,unique_source)
             need(Manifest(m.path,project=m.project,trust=m.trust).d==m.d and m.source_ok(),'registered chapter source changed during discovery')
     except (ValueError,OSError,TypeError,KeyError,AttributeError,MA.Refused,CEL.Hold) as e:return held(e)
     plan['holds'] += [dict(scope='registered-discovery',reason=x) for x in holds]
