@@ -275,7 +275,7 @@ class Tests(unittest.TestCase):
         a=self.st('reader-first');b=self.st('reader-second');old_reader=P.source_outputs(a,self.base,self.policy,ROOT)[0]['id'];self.project['stages'].remove(a)
         idx=self.project['stages'].index(b)+1;self.project['stages'].insert(idx,a)
         a.pop('files');a.pop('assets');a.pop('kind');a.update(run=['{py}','plan/planner.py','{inputs}'],makes=[dict(id='reader-first-return',kind='data',path='read-a.json')],needs=[b['id']])
-        for role in ('plan','reading-comparison'):
+        for role in ('plan','original-plan','reading-comparison'):
             self.st(role)['inputs']=['reader-first-return' if x==old_reader else x for x in self.st(role)['inputs']]
         r=self.report();self.has(r,'READER_NOT_INDEPENDENT','plan')
         self.project,self.scope=self.fixture()

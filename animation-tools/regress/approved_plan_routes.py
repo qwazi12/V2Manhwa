@@ -22,6 +22,8 @@ class Tests(unittest.TestCase):
             if stage not in states:continue
             log=out/'logs'/f'{stage}.log';self.assertIn(states[stage]['state'],('RAN','CURRENT'),(states[stage],log.read_text()[-3000:] if log.is_file() else 'no log'))
         self.assertFalse(m.d['artifacts']['plan']['draft']);self.assertTrue(r['release']['blocked']);self.assertEqual(AP.gate(GS.Ctx(ROOT,P,m.file('plan'),m=m,id='plan'))[0]['verdict'],'PASS')
+        from policy import POLICY
+        verdict=m.verdict('plan','plan',POLICY['gates']['plan-2']['plan']);self.assertIsNotNone(verdict);self.assertNotEqual(verdict['verdict'],'FAIL',verdict);print('actual integrated plan gate:',P['name'],verdict['verdict'],sorted({x['rule'] for x in verdict['evidence'] if x['verdict']!='PASS'}),flush=True)
         # Same exact source IDs, but mutate one camera intent or source stage
         # rationale; re-sealing is not authority and must fail whole replay.
         raw=json.loads(m.file('plan').read_bytes());mut=copy.deepcopy(raw);mut['shots'][0]['prov']['why']+=' producer arbitrary override';mut=X.seal(mut);bad=out/'mutated-plan.json';bad.write_text(X.canon(mut));parents=[q['id'] for q in m.d['artifacts']['plan']['parents']];guards=[q['id'] for q in m.d['artifacts']['plan'].get('guard_parents',[])]
@@ -30,6 +32,14 @@ class Tests(unittest.TestCase):
         # canonical output bytes are otherwise unchanged.
         extra=out/'extra-candidate.json';extra.write_bytes(m.file('plan').read_bytes());m.register('extra-candidate','data',extra.name,parents=parents,draft=False);same=out/'copied-plan.json';same.write_bytes(extra.read_bytes());m.register('copied-plan','plan-2',same.name,parents=parents+['extra-candidate'],guard_parents=guards,draft=False);self.assertEqual(AP.gate(GS.Ctx(ROOT,P,same,m=m,id='copied-plan'))[0]['verdict'],'FAIL')
         return m
+    def test_plan_metadata_not_visual_asset(self):
+        import tempfile
+        from studio import obligations as O
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d);m=Manifest(p/'manifest.json',project='plan-asset-test');src=story.text_source('A guard waits.','typed story');(p/'story.json').write_text(X.canon(src));m.register('story','story-source','story.json',draft=True);plan=PP.make(src);(p/'plan.json').write_text(X.canon(plan));m.register('plan','plan-2','plan.json',parents=['story'],draft=True)
+            (p/'not-a-real-sheet.json').write_text('{}');m.register('real-asset-role','character-sheet','not-a-real-sheet.json',parents=['plan'],draft=True);pack=O.pack_from_run(m,dict(name='plan-asset-test'),ROOT);obs=O.generate(pack)
+            self.assertEqual(pack['assets'],[dict(id='real-asset-role')]);self.assertFalse(any(o['kind']=='asset' and o['entity']=='plan' for o in obs['obligations']));self.assertTrue(any(o['kind']=='shot' for o in obs['obligations']));self.assertTrue(any(o['kind']=='asset' and o['entity']=='real-asset-role' for o in obs['obligations']))
+            (p/'wrong.json').write_text('{"format":"reading-1"}');m.register('plan','plan-2','wrong.json',parents=['story'],draft=True);pack=O.pack_from_run(m,dict(name='plan-asset-test'),ROOT);self.assertTrue(any(x['code']=='WRONG KIND' and x['about']=='plan' for x in pack['found']))
     def test_actual_approved_original_story(self):
         f=SourceFixture();f.setUp();self.addCleanup(f.doCleanups);p,ids=f.source_fixture();P=json.loads(p.read_bytes());P['stages'].append(dict(id='plan',department='planning',needs=['source','first','second','register','review','source-normalization','reading-normalization'],inputs=[ids['source'],SN.SOURCE,SN.READING,*[ids[i] for i in ('first','second','register','review')]],run=['{py}','studio/source_normalization.py','compile-plan'],makes=[dict(id='plan',kind='plan-2',path='plan.json')]));p.write_bytes(W.canon(P))
         m=self.actual(p,f.home/'out',f.trust,f.people['owner']);d=json.loads(m.file('plan').read_bytes());self.assertEqual(d['status'],'COMPLETE');self.assertTrue(d['shots'] and d['actions'] and d['beats']);self.assertEqual(d['source'],story.text_source('A guard waits.','typed story'))

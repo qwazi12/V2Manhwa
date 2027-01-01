@@ -1260,7 +1260,7 @@ def pack_from_run(m, project, root):
         # The exact typed normalization outputs are story evidence, not a
         # rendered/design asset. Their own source/reading gates are mandatory.
         # Never apply this exemption to arbitrary derived metadata or visuals.
-        if not i.startswith('src:') and files[i]['kind'] not in ('story-source','story-reading',*source_meta):
+        if not i.startswith('src:') and files[i]['kind'] not in ('story-source','story-reading','plan-2',*source_meta):
             pack['assets'].append(dict(id=i))
         if files[i]['kind'] in source_meta:
             d=json.loads(m.file(i).read_text())
@@ -1296,6 +1296,8 @@ def pack_from_run(m, project, root):
         else:pack['parts']=[dict(r,held_in=i) for r in picture_records(read(i))]
     if 'plan' in held:
         pack['plan'] = read_plan(m.file(held['plan']))
+        if files[held['plan']]['kind']=='plan-2' and (not isinstance(pack['plan'],dict) or pack['plan'].get('format')!='plan-2'):
+            pack['found'].append(problem('WRONG KIND',held['plan'],'typed plan-2 has wrong canonical plan format','plan'))
         named = (Path(root) / project['plan']).resolve() if project.get('plan') else None
         if named and (not named.is_file() or sha(named) != files[held['plan']]['sha256']):
             miss('plan', 'the plan file the project names, which gates read, does not hold the same bytes as the plan on record')
