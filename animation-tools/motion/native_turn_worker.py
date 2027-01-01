@@ -45,7 +45,7 @@ def author_build(E,*,diagnostic=False):
     W.registered_code(E,ROOT/'motion/native_turn_worker.py',ROOT/'motion/native_loaded_turn.py',ROOT/'motion/loaded_turn_author.py',ROOT/'plan/loaded_turn_source.py',ROOT/'world/rigid_angular.py',ROOT/'world/body_parcels.py',ROOT/'motion/solve.py')
     si,S,_=pick(E,('data',),SELECT);exact(S,'format roles rigs','invalid exact native turn selection')
     role=S['roles'];exact(role,'plan layout geometry angular body intent feet model','missing/foreign role selection')
-    pi,p,_=selected(E,role['plan'],('plan-2','data'),'plan-2');li,le,_=selected(E,role['layout'],('metric-layout','data','world'),W.LAYOUT)
+    pi,p,_=selected(E,role['plan'],('plan-2',),'plan-2');li,le,_=selected(E,role['layout'],('metric-layout',),W.LAYOUT)
     plan,L,l=W.plan_and_layout(E,pi,li,True);need(plan==p and le==L,'selected source plan/layout mismatch')
     gi,g,_=selected(E,role['geometry'],('data',),GEOMETRY);ci,cal,_=selected(E,role['angular'],('data',),'rigid-angular-calibration-1')
     bi,body,_=selected(E,role['body'],('data',),'articulated-body-parcel-calibration-1');ii,intent,_=selected(E,role['intent'],('data',),'loaded-turn-metric-intent-1')
@@ -57,7 +57,7 @@ def author_build(E,*,diagnostic=False):
     need(type(S['rigs']) is dict and S['rigs'],'rig mapping absent')
     mapping={};used={si,pi,li,gi,ci,bi,ii,fi,mi}
     for key,r in S['rigs'].items():
-        rid,_,_=selected(E,r,('data','skeleton'),'skeleton-1');need(rid not in used,'aliased exact selected rig/role');used.add(rid);mapping[key]=rid
+        rid,_,_=selected(E,r,('skeleton',),'skeleton-1');need(rid not in used,'aliased exact selected rig/role');used.add(rid);mapping[key]=rid
     sk=W.skeleton_inputs(E,mapping,l,True);rigs={k:Path(E[v[0]]['path']) for k,v in sk.items()}
     need(set(intent['rig_sha256'])==set(mapping) and all(intent['rig_sha256'][k]==E[v]['sha256'] for k,v in mapping.items()),'metric intent differs from exact selected rig roster')
     need(len(used)==9+len(mapping) and all(i in used or x['kind'] in ('code','report') for i,x in E.items()),'aliased/foreign selected semantic input')
@@ -75,7 +75,7 @@ def author_record(E,pi,li,aid,*,diagnostic=False):
     d,_=W.read_json(E,aid,{AUTHOR});need(E[aid]['draft'] is True,'native turn source author artifact must be draft')
     exact(d,'format status production_eligible source_authority motion_generated contract plan layout rigs model stage_sha256 parents','invalid typed native turn authoring record')
     need(d['format']==AFORMAT and d['status']=='DRAFT_NATIVE_TURN_CONTRACT' and d['production_eligible'] is False and d['source_authority']=='UNVERIFIED' and d['motion_generated'] is False,'author record tries to authorize source or motion')
-    check_pin(pi,d['plan'],E);check_pin(li,d['layout'],E);data_parents(aid,E,[pi,li])
+    check_pin(pi,d['plan'],E);check_pin(li,d['layout'],E);need(E[pi]['kind']=='plan-2' and E[li]['kind']=='metric-layout','native turn author requires exact typed plan/layout');data_parents(aid,E,[pi,li])
     # All recorded semantic roles are direct data parents, never selected
     # through guard-only or merely referenced by a caller label.
     need(type(d['parents']) is dict and set(d['parents'])<={q['id'] for q in E[aid]['parents']},'author role omitted from exact data parents')
@@ -99,8 +99,8 @@ def stage_from_record(entries,plan_id,layout_id,author_id,*,diagnostic=False):
 def proof_build(E,*,diagnostic=False):
     need(diagnostic is True,'native-turn numerical replay remains diagnostic only')
     W.registered_code(E,ROOT/'motion/native_turn_worker.py',ROOT/'motion/solve.py',ROOT/'motion/native_loaded_turn.py',ROOT/'world/loaded_turn_transport.py',ROOT/'world/body_parcels.py')
-    pi,_,_=pick(E,('plan-2','data'),'plan-2');li,_,_=pick(E,('metric-layout','data','world'),W.LAYOUT);ai,_,_=pick(E,(AUTHOR,),AFORMAT)
-    si,stage,_=pick(E,('stage','data'),'stage-1');mi,M,raw=pick(E,('motion',),'motion-3');a=author_record(E,pi,li,ai,diagnostic=True)
+    pi,_,_=pick(E,('plan-2',),'plan-2');li,_,_=pick(E,('metric-layout',),W.LAYOUT);ai,_,_=pick(E,(AUTHOR,),AFORMAT)
+    si,stage,_=pick(E,('stage',),'stage-1');mi,M,raw=pick(E,('motion',),'motion-3');a=author_record(E,pi,li,ai,diagnostic=True)
     need(E[si]['draft'] and E[mi]['draft'],'native turn stage/motion must remain draft')
     exact_stage=stage_from_record(E,pi,li,ai,diagnostic=True);need(stage==exact_stage,'actual selected stage differs from exact native turn author')
     data_parents(si,E,[pi,li,ai]);model=a['model']['id'];check_pin(model,a['model'],E);need(Path(E[model]['path'])==W.MODEL.resolve(),'foreign model bytes')
