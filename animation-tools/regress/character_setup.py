@@ -123,7 +123,8 @@ class Tests(unittest.TestCase):
             self.assertEqual(stages[SI.MODE]['inputs'], [SAS.SOURCE, SAS.WORK, 'src:source.txt', 'src:choices.json'])
             stage = stages['scene-design-art-jobs']
             self.assertEqual(stage['inputs'], [SAS.WORK, SI.MODE, 'src:source.txt', 'src:setup-character-dispatch.json'])
-            self.assertEqual(stage['run'], ['{py}', 'assets/design_dispatch.py', 'design-art-jobs'])
+            self.assertEqual(stage['run'], ['{py}', APP.RUN.DESIGN_ART_WORKER, 'design-art-jobs'])
+            self.assertEqual(APP.RUN.coordinator_mode(stage), 'design-art-jobs')
             self.assertFalse(stage['diagnostic'])
             self.assertTrue(any(h['stage'] == SAS.WORK for h in report['factory_holds']))
 
