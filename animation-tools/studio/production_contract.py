@@ -398,6 +398,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     # binding gap is reported separately below. Never pretend ancestry proves
     # that renderer actually consumed the pixels.
     if native:r('native-obligation-intent','quality','native-obligation-intent',direct=('plan','motion','exposure','picture','sound-plan'),workers=('studio/native_obligation_intent.py',),exact_parents={'plan-2':1,'motion':1,'xsheet':1,'picture-plan':1,'sound-plan':1})
+    if native:r('actor-perception-envelope','world','actor-perception-envelope',direct=('plan','source-normalized','reading-comparison','audio-intent','source-performance-requirements','stage','motion',*rigs),mode='diagnostic',optional=True,workers=('world/actor_perception.py',))
     if native:r('finite-world-occlusion-candidate','world','finite-world-occlusion-candidate',direct=('background-layout','motion','camera','picture','environment-art-work-orders'),mode='diagnostic',optional=True,workers=('world/finite_occlusion.py',),exact_parents={'background-layout':1,'motion':1,'camera':1,'picture-plan':1,'environment-art-work-orders':1})
     r('render-request','render','renderrequest',direct=('motion','camera','exposure','picture',*packs),anc=('cel-returns','background-observation','actor-tracks','air-tracks'),guards=('prop-continuity-production',*(('approved-native-state-join','native-obligation-intent','source-performance-requirements') if native else ()),*(('approved-chapter-coverage',) if chapter else ())),workers=('render/request_production.py',))
     if native:
@@ -528,6 +529,7 @@ GATE_FLOOR={
  **{k:{'document'} for k in ('provider-budget','provider-preflight','provider-readiness','provider-ledger')},
  'approved-native-state-join':{'native-state-join'},
  'ordinary-prop-scene-visible-mask':{'observer-delivery'},'ordinary-prop-scene-amodal-job':{'amodal-job','native-amodal-packet-review'},'ordinary-prop-scene-amodal-mask':{'independent-amodal'},'ordinary-prop-scene-empty-plate':{'plate-replay'},
+ 'actor-perception-envelope':{'perception-envelope'},
  'finite-world-occlusion-candidate':{'finite-occlusion'},
  'ordinary-prop-scene-frame-acquisition':{'scene-acquisition'},'ordinary-prop-scene-frame-proof':{'scene-frame'},'ordinary-prop-rendered':{'scene-rendered'},'ordinary-prop-visual-video':{'delivered'},
  'source-performance-requirements':{'source-performance'},'source-performance-treatment':{'source-treatment'},
@@ -872,6 +874,17 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
             # Exact predecessor requirements and anti-cycle/dependency ancestry.
             missing=required_inputs(v.direct+v.guard_direct)-edges[i]
             if missing:issue('MISSING_DIRECT_INPUT',role,'missing direct required stages: '+', '.join(sorted(missing)),i)
+            # Exact optional source ambient proof is a single role group.
+            # If a current request is supplied to the project and a source
+            # sound stage supports the group, it cannot select only some of
+            # the air/source fields. No draft SAR result substitutes for them.
+            if role in ('sound-editorial','sound-procurement','reviewed-sfx-binding'):
+                ambient_roles=('air-spec','air-tracks','ambient-response-request')
+                present={k for k in ambient_roles if ids(k)&edges[i]}
+                if present or ids('ambient-response-request'):
+                    if present!=set(ambient_roles):issue('PARTIAL_AMBIENT_SOUND_SCOPE',role,'exact current air spec/tracks and source ambient request required together',i)
+                    for ar in present:
+                        if not any(dep in ids(ar) for dep,x in selected[i].values()):issue('AMBIENT_SOUND_GUARD_ONLY',role,'source ambient evidence must be directly selected: '+ar,i)
             missing=required_inputs(v.ancestors)-anc[i]
             if missing:issue('MISSING_ANCESTRY',role,'missing upstream required stages: '+', '.join(sorted(missing)),i)
             for other in v.any_ancestors:
