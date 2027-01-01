@@ -144,14 +144,14 @@ def approved_mini():
         if g!='look':m.record('film',g,'PASS',EV,rule_version=rv,by=OW if g=='playback' else None)
     m.source('test fixture',True,by=OW)
     return d,m
-d,m=approved_mini(); MF.promote(m,'film',PROMOTE_POLICY,d/'release/film.mov',AGREE(m)); n=Manifest(d/'manifest.json')
-report('TX-04','control: a permitted inert test payload is copied read-only and recorded (not codec evidence)',(d/'release/film.mov').read_bytes()==PREFIX and not os.access(d/'release/film.mov',os.W_OK) and len(n.d['releases'])==1 and len(list((d/'release').iterdir()))==1,f"fixture copied: {(d/'release/film.mov').exists()}, releases on record: {len(n.d['releases'])}")
+d,m=approved_mini(); r_=refuses(lambda:MF.promote(m,'film',PROMOTE_POLICY,d/'release/film.mov',AGREE(m))); n=Manifest(d/'manifest.json')
+report('TX-04','historical generic owner playback fixture cannot release; exact owner playback scope required',r_ and not (d/'release/film.mov').exists() and not n.d['releases'],f"legacy refused: {r_}; releases on record: {len(n.d['releases'])}")
 d,m=approved_mini(); real=SH.copyfile
 def swap(a,b,*k,**kw): Path(a).write_text('swapped after the check'); return real(a,b,*k,**kw)
 SH.copyfile=swap
 try: r_=refuses(lambda:MF.promote(m,'film',PROMOTE_POLICY,d/'release/film.mov',AGREE(m)))
 finally: SH.copyfile=real
-report('TX-05','the file is swapped between the check and the copy: nothing reaches the fixture release folder',r_ and not list((d/'release').iterdir()) and not Manifest(d/'manifest.json').d['releases'],f"refused: {r_}; files in the release folder: {len(list((d/'release').iterdir()))}; releases on record: {len(Manifest(d/'manifest.json').d['releases'])}")
+report('TX-05','historical generic scope refuses before copy; swap-in-copy positive setup deferred to exact scoped owner fixture',r_ and not list((d/'release').iterdir()) and not Manifest(d/'manifest.json').d['releases'],f"refused: {r_}; files in the release folder: {len(list((d/'release').iterdir()))}; releases on record: {len(Manifest(d/'manifest.json').d['releases'])}")
 d,m=approved_mini(); stale=Manifest(d/'manifest.json'); Manifest(d/'manifest.json').record('film','look','FAIL',[dict(rule='T',verdict='FAIL',observed='fixture: failed after the first tool read the manifest')],rule_version='t-1'); r_=refuses(lambda:MF.promote(stale,'film',PROMOTE_POLICY,d/'release/film.mov',AGREE(stale)))
 report('TX-06','a tool holding an older copy of the manifest, in which the fixture still passed, cannot promote it',r_ and not (d/'release/film.mov').exists(),f"refused: {r_}; copied: {(d/'release/film.mov').exists()}")
 # ================= step 4: signed decisions

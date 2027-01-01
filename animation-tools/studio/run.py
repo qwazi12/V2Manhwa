@@ -87,7 +87,7 @@ def release_target(P,release,POL):
     if st.get('diagnostic') or st.get('draft') or o.get('draft'):
         return issue('diagnostic or draft output is not a final film')
     film_gates=POL.get('gates',{}).get('film',{})
-    if (POL.get('human',{}).get('playback')!='owner' or film_gates.get('playback')!='owner-1'
+    if (POL.get('human',{}).get('playback')!='owner' or film_gates.get('playback')!='owner-playback-2'
         or any(not film_gates.get(k) or film_gates[k]=='not-built' for k in ('timeline','final-decoded','sequence','shot'))):
         return issue('final film policy is missing mandatory decoded-film, semantic or owner playback gates')
     suffix=Path(o['path']).suffix.lower()
@@ -108,9 +108,11 @@ def release_registered(m,i,POL,dest):
     except OSError:return issue('registered film bytes cannot be checked')
     rv=POL.get('gates',{}).get('film',{}).get('playback')
     v=m.verdict(i,'playback',rv)
-    if (POL.get('human',{}).get('playback')!='owner' or rv!='owner-1' or not v or v['verdict']!='PASS'
+    if (POL.get('human',{}).get('playback')!='owner' or rv!='owner-playback-2' or not v or v['verdict']!='PASS'
         or m._signed(v,'owner',action='verdict',i=i,gate='playback',rule_version=rv,finding='',decision=v['verdict'],evidence=v['evidence'])):
         return issue('owner-signed playback PASS for the exact registered final film is missing')
+    from film import owner_playback as OP
+    if why:=OP.validate_record(m,i,POL):return issue('current exact owner playback scope refused: '+why)
     return None
 obligations.PART_OF.setdefault('motion','movement')          # motion-3 is the movement of a film as much as the older bake is
 def closure(p,seen):

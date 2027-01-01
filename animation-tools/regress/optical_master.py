@@ -64,7 +64,7 @@ class T(unittest.TestCase):
         e=dict(format=O.RULES,authority='OPTICAL_MASTER_ACTUAL_DECODE_NOT_PLAYBACK_OR_RELEASE',intent=refs[0],admission=refs[1],sound_master=refs[2],output=dict(sha256='a'*64,bytes=10),command_sha256='b'*64,input_sha256='c'*64,decode_findings=[dict(rule='FIN-'+r,verdict='PASS' if r!='05' else 'NEEDS REVIEW') for r in ('02','03','04','05')],release_authority=False)
         w=dict(format=O.RULES,mode=O.MASTER,output=o|e['output'],selected=refs,execution_receipt=e,production_eligible=False,authority=e['authority'])
         f={o['path']:e['output']};self.assertTrue(L.optical_master_matches(s,w,f));self.assertFalse(L.optical_master_matches(s,dict(w,selected=refs[:-1]),f))
-        self.assertEqual(P.POLICY['gates']['film']['playback'],'owner-1')
+        self.assertEqual(P.POLICY['gates']['film']['playback'],'owner-playback-2')
         self.assertTrue(all(k in P.POLICY['gates']['film'] for k in ('sequence','shot','final-decoded','timeline')))
         for r in O.REGISTRY:self.assertFalse(REG.checker_problem(r))
     def test_final_dispatch_no_media(self):

@@ -123,7 +123,7 @@ def delivery_kind(kind,policy):
     if kind in policy.get('raw',[]) or kind in policy.get('internal',[]):return False
     gates,bad=gates_for(policy,kind)
     return (not bad and DELIVERY_GATES<=set(gates) and all(isinstance(r,str) and r and not r.startswith('not-') for r in gates.values())
-            and gates.get('playback')=='owner-1' and policy.get('human',{}).get('playback')=='owner')
+            and gates.get('playback')=='owner-playback-2' and policy.get('human',{}).get('playback')=='owner')
 
 def delivery_container(src,dest):
     """Secondary container/suffix sanity check, never a codec/playback proof.
@@ -470,6 +470,12 @@ class Manifest:
                 else: add('NO VERDICT','never checked',g)
             elif g in policy.get('human',{}) and (why:=s._signed(v,policy['human'][g],action='verdict',i=i,gate=g,rule_version=v['rule_version'],finding='',decision=v['verdict'],evidence=v['evidence'])):
                 add('UNSIGNED' if why=='unsigned' else 'BAD SIGNATURE',f"only a person ({policy['human'][g]}) answers this gate, with a signature: {why}",g)
+            elif a['kind']=='film' and g=='playback' and rv=='owner-playback-2' and v['verdict']=='PASS':
+                # Exact human playback scope is a read-only prerequisite,
+                # distinct from generic signed metadata and fresh machine replay.
+                from film import owner_playback as OP
+                why=OP.validate_record(s,i,policy)
+                if why:add('OWNER PLAYBACK SCOPE',why,g)
             elif v['verdict']=='FAIL': add('FAIL','; '.join(f"{e.get('rule','')} {e.get('shot','')} {e.get('observed','')}".strip() for e in v['evidence'] if e.get('verdict')=='FAIL')[:300] or 'failed',g)
             elif v['verdict']=='PASS' and not v['evidence']: add('NO EVIDENCE','recorded as PASS with no evidence',g)
             elif v['verdict']=='NOT APPLICABLE' and not (callable(s.confirms) and s.confirms(i,g)): add('NOT APPLICABLE','; '.join(dict.fromkeys(f"{e.get('rule')}: {(reason_of(e) or {}).get('type','no reason')}" for e in v['evidence']))[:240]+'. That is a claim, not a pass: it stands only when what the film owes has been worked out and nothing owes these rules',g)

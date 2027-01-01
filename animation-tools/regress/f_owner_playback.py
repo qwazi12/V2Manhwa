@@ -55,8 +55,8 @@ class Tests(unittest.TestCase):
                     if fault=='normal-speed':r['normal_speed']=False
                     with self.subTest(fault=fault),self.assertRaises(ValueError):OP.submit(c,P,req,r,person)
                 m.record('film','playback','PASS',[dict(rule='inert-generic',verdict='PASS',observed='generic signed summary')],OP.RULES,by=people['source'])
-                self.assertTrue(OP.validate_record(m,'film',P))
-                self.assertFalse(OP.submit(c,P,q,row,people['source'])['release']);self.assertEqual(OP.validate_record(m,'film',P),'')
+                self.assertTrue(OP.validate_record(m,'film',P));self.assertTrue(any(e['code']=='OWNER PLAYBACK SCOPE' for e in m.own('film',P)))
+                self.assertFalse(OP.submit(c,P,q,row,people['source'])['release']);self.assertEqual(OP.validate_record(m,'film',P),'');self.assertFalse(m.own('film',P))
                 v=m.verdict('film','timeline',P['gates']['film']['timeline']);E=copy.deepcopy(v['evidence']);E[0]['observed']+=' changed current proof';m.record('film','timeline','PASS',E,v['rule_version'],tool=v['tool'])
                 self.assertTrue(OP.validate_record(m,'film',P))
     def test_independent_defect_persists(self):

@@ -29,7 +29,9 @@ class Tests(unittest.TestCase):
     def test_valid_scope_and_nonplayable_boundary_control(self):
         self.sign();old=self.m.d['source']['scope'];self.mock_film();self.assertTrue(self.m.source_ok())
         self.assertEqual(self.m.d['source']['scope'],old);q=self.p/'fixture-copy.mov'
-        promote(self.m,'final',POL,q,self.witness);self.assertEqual(q.read_bytes(),PREFIX);self.assertEqual(len(self.m.d['releases']),1)
+        # Historical generic owner PASS is no longer a final delivery proof.
+        with self.assertRaises(Blocked):promote(self.m,'final',POL,q,self.witness)
+        self.assertFalse(q.exists());self.assertFalse(self.m.d['releases'])
     def test_source_changed_then_restored_reregister(self):
         self.sign();q=self.p/'source.txt';old=q.read_bytes()
         q.write_bytes(b'different');self.assertFalse(self.m.source_ok())
@@ -86,7 +88,7 @@ class Tests(unittest.TestCase):
             with self.assertRaises(Blocked):promote(self.m,i,p,dest,self.witness)
             self.assertFalse(dest.exists())
         self.assertFalse(delivery_kind('data',POL));self.assertFalse(delivery_kind('film',bad))
-        self.assertTrue(delivery_kind('film',POL))
+        self.assertFalse(delivery_kind('film',POL))
         with self.assertRaises(Blocked):promote(self.m,'final',POL,self.p/'wrong.mp4',self.witness)
         q=self.p/'invalid.mov';q.write_text('not a movie');self.m.register('badfilm','film',q.name,parents=['src:A'])
         for g,rv in POL['gates']['film'].items():self.m.record('badfilm',g,'PASS',E,rule_version=rv,by=self.people['owner'] if g=='playback' else None)
