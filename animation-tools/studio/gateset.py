@@ -118,7 +118,7 @@ LEGCODE=['studio/legacy_on_record.py','plan/coverage.py','gates/timeline.py','wo
 WINDCODE=['world/wind_worker.py','world/wind_adapter.py','world/motion3_air.py','motion/worker.py','grey3d/motion3_clock.py','gates/rendered.py']
 WSPCODE=['world/source_proof.py','assets/pack_gate.py','world/plan_world.py','motion/solve.py','world/wind_adapter.py','finish/cel_on_record.py']
 WORLDPLAN=NATIVE+['world/plan_world.py','world/actor_state.py','world/motion3_air.py','motion/stage.py','motion/solve.py','grey3d/motion3_clock.py']
-PACK=['assets/pack_gate.py','assets/pack.py','character/sheet.py','character/skeleton.py','design/provenance.py','assets/component_catalog.py']+ORIG
+PACK=['assets/pack_gate.py','assets/rig_successors.py','assets/pack.py','character/sheet.py','character/skeleton.py','design/provenance.py','assets/component_catalog.py']+ORIG
 PREVIEW=['motion/preview_proof.py','motion/blender_preview_worker.py','finish/native_guides.py','finish/cel_on_record.py','studio/manager.py','grey3d/motion3_clock.py','gates/rendered.py','studio/manifest.py','studio/signer.py']
 CELCODE=['finish/cel_on_record.py','assets/pack_gate.py','assets/pack.py','finish/xsheet.py','finish/layerplan.py','gates/rendered.py']
 PRODUCTIONCEL=['finish/production_cels.py','finish/art_authority_shape.py','assets/design_dispatch.py']+CELCODE+['finish/cel_visual_review.py','finish/cel_geometry_qc.py','finish/cel_join_qc.py','finish/art_dispatch.py','finish/art_execution.py','finish/art_dispatch_store.py','studio/art_executor_runtime.py','studio/art_terminal_verifier.py','studio/provider_guard.py','studio/manifest.py']
@@ -173,6 +173,7 @@ ROUTES={
  'original-story-source-record':{'source-context':(CSR.original_source_gate,['series/original_source_record.py','assets/design_jobs.py','studio/source_routes.py','studio/project_factory.py','studio/signer.py','studio/manifest.py']+SNCODE)},
  'character-design-observation':{'design-observation-data':(CSR.design_observation_gate,['assets/design_adoption.py','assets/design_returns.py','assets/design_dispatch.py','studio/source_routes.py']+PRODUCTIONCEL+PACK+CSRCODE)},
  'character-sheet-recipe':{'design-recipe':(CSR.design_recipe_gate,['assets/design_adoption.py','assets/design_returns.py','character/sheet.py','studio/source_routes.py']+PRODUCTIONCEL+PACK+CSRCODE)},
+ 'articulation-work-orders':{'articulation-work-orders':(CSR.articulation_orders_gate,['assets/rig_successors.py','studio/source_routes.py','character/articulation.py','character/skeleton.py']+PACK+CSRCODE)},
  **{kind:{'c2-metadata':(CSR.c2_metadata_gate,['assets/c2_metadata.py','studio/source_routes.py']+PACK+CSRCODE)} for kind in ('c2-design-draft','c2-design-set','c2-model-sheet','c2-sheet-unsigned')},
  'c2-sheet-signature':{'c2-sheet-signature':(CSR.c2_metadata_gate,['assets/c2_metadata.py','studio/source_routes.py']+PACK+CSRCODE)},
  'c2-unsigned-package':{'c2-package':(CSR.c2_package_gate,['assets/c2_package.py','studio/source_routes.py']+PACK+CSRCODE)},

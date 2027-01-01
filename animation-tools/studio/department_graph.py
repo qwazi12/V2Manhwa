@@ -18,6 +18,10 @@ def identifier(x):
 # role schemas, current receipts and owner permissions are independently replayed
 # at runtime by their actual coordinators.
 SINGLE={
+ 'canonical-skeleton':(RUN.RIG_SUCCESSOR_WORKER,'character-design','skeleton','skeleton.json'),
+ 'articulation-work-orders':(RUN.RIG_SUCCESSOR_WORKER,'character-design','articulation-work-orders','articulation-work-orders.json'),
+ 'canonical-asset-catalog':(RUN.RIG_SUCCESSOR_WORKER,'character-design','asset-catalog','asset-catalog.json'),
+ 'canonical-asset-pack':(RUN.RIG_SUCCESSOR_WORKER,'character-design','asset-pack','asset-pack.json'),
  'c2-design-draft':(RUN.C2_METADATA_WORKER,'character-design','c2-design-draft','design-set-draft.json'),
  'c2-design-set':(RUN.C2_METADATA_WORKER,'character-design','c2-design-set','design-set.json'),
  'c2-model-sheet':(RUN.C2_METADATA_WORKER,'character-design','c2-model-sheet','model-sheet.json'),

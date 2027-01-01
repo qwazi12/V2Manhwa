@@ -18,6 +18,7 @@ CDO_RULE='character-design-observation-2'
 CDR_RULE='character-sheet-recipe-2'
 CDA_RULE='candidate-design-adoption-4'
 C2P_RULE='c2-unsigned-package-1'
+AWO_RULE='articulation-work-orders-1'
 C2M_RULE='c2-metadata-1'
 C2SIG_RULE='c2-sheet-signature-1'
 C2_DESIGN_OWNER='c2-design-owner'
@@ -145,3 +146,8 @@ def c2_metadata_gate(c):
     from assets import c2_metadata as CM
     need(CM.RULES==C2M_RULE and CM.SIG_RULES==C2SIG_RULE,'C2 metadata rule drift')
     return CM.gate(c)
+
+def articulation_orders_gate(c):
+    from assets import rig_successors as RS
+    need(RS.ORDER_RULES==AWO_RULE,'articulation order rule drift')
+    return RS.order_gate(c)

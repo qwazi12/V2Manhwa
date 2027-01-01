@@ -22,7 +22,7 @@ sys.path.insert(0,str(R/'studio'))
 from manifest import Manifest, record_fingerprint, dependency_refs, sha
 from assets import pack as P
 
-RULES='pack-record-6'
+RULES='pack-record-7'
 REGISTRY=[
  dict(id='PAC-01',family='asset',purpose='current catalog/pack and all required ancestor files are exactly on record',
       applies_to=['studio'],checker='assets/pack_gate.py:_check',inputs=['manifest.json','asset-catalog','asset-pack'],unit='asset',tolerance='exact',tolerance_source='exact manifest and content comparison',department='assets',severity='blocking',controls=['c3_pack_gate:test_exact_catalog_and_pack'],faults=['c3_pack_gate:test_unregistered_art','c3_pack_gate:test_stale_parent','c3_pack_gate:test_foreign_catalog']),
@@ -127,21 +127,29 @@ def _record_refs(c,mode):
     else:
         cat_id,cat_path=_only(m,a,records,'asset-catalog');ca=records[cat_id][1]
         require(_only(m,ca,records,'character-sheet')[0]==sheet and _only(m,ca,records,'skeleton')[0]==skel,'pack and catalog disagree on current C2 parents')
-    # Find original signed catalog among DIRECT raw data inputs of catalog, by
-    # format and exact bytes. No ambiguous competing candidate is accepted.
-    candidates=[]
-    for ref in ca['parents']:
-        j=ref['id'];p,b=records[j]
-        if b['kind']!='data' or p.suffix.lower()!='.json':continue
-        try: d=P.read_json(p)
-        except (ValueError,OSError,UnicodeError):continue
-        if isinstance(d,dict) and d.get('format')==P.CATALOG:candidates.append((j,p,d))
-    require(len(candidates)==1,'expected one original signed catalog among direct registered data inputs')
-    raw_id,raw_path,raw=candidates[0]
-    require(records[raw_id][1]['sha256']==ca['sha256'],'registered catalog is not immutable original signed file copy')
     from assets.design_paths import scoped_base,SCOPE
-    s=P.read_json(sp);k=P.read_json(kp);root_scoped=s.get("path_scope")==SCOPE
-    base=scoped_base(s,raw_path.parent,m.root)
+    s=P.read_json(sp);k=P.read_json(kp);root_scoped=s.get('path_scope')==SCOPE
+    if root_scoped:
+        # A native catalog is itself the exact current owner-derived catalog.
+        # Its signature is replayed from current typed directional material,
+        # not from a generic copied source root or producer label.
+        from assets import rig_successors as RS
+        raw_id=cat_id;raw_path=cat_path;raw=P.read_json(raw_path)
+        require(RS.catalog_from_current(m,c,records,[r['id'] for r in ca['parents']],[r['id'] for r in ca.get('guard_parents',[])])==raw,'native catalog differs from current authorized directional derivation')
+        base=m.root
+    else:
+        # Legacy originally signed raw catalog direct parent; byte-identical.
+        candidates=[]
+        for ref in ca['parents']:
+            j=ref['id'];p,b=records[j]
+            if b['kind']!='data' or p.suffix.lower()!='.json':continue
+            try:d=P.read_json(p)
+            except (ValueError,OSError,UnicodeError):continue
+            if isinstance(d,dict) and d.get('format')==P.CATALOG:candidates.append((j,p,d))
+        require(len(candidates)==1,'expected one original signed catalog among direct registered data inputs')
+        raw_id,raw_path,raw=candidates[0]
+        require(records[raw_id][1]['sha256']==ca['sha256'],'registered catalog is not immutable original signed file copy')
+        base=raw_path.parent
     # Side files must be ancestors of the catalog, not merely related to the
     # pack. The catalog gate can only credit exactly what it depended on.
     catalog_records=_closure(m,cat_id,declared);by_path=defaultdict(list)

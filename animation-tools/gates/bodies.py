@@ -25,7 +25,7 @@ for d in ('studio', 'gates', 'character'):
 import temporal, support, grasp, timeline, observe, rendered as RD
 from manifest import sha
 
-VERSION = RULES = 'bnd-3'
+VERSION = RULES = 'bnd-4'
 WANT = {'BND-01': 'made from the character sheet on record', 'BND-02': 'stands on a skeleton on record as an input of this movement', 'BND-03': 'the articulation of this skeleton passed in this run',
         'BND-04': 'motion-3, right-handed, y up, metres', 'BND-05': 'every actor of the movement is drawn, or shown to be hidden, on every drawn frame',
         'BND-06': 'the layer on record for this actor, side and part, in the version now in force'}
@@ -133,10 +133,12 @@ def articulation(c):
         return [finding('ART-05','FAIL',c.id,'current original/legacy articulation source scope refused: '+str(e)[:200],missing=[c.id])]
 
 
-def not_ready(m, ins, makes, found):
+PRE_ARTICULATION={'design-art-jobs':'design-art-job-set','component-catalog-recipe':'component-catalog-recipe','component-materialized':'component-materialized','multiview-component-catalog':'multiview-component-catalog','approved-multiview-asset-pack':'approved-multiview-asset-pack','canonical-asset-catalog':'asset-catalog','canonical-asset-pack':'asset-pack','articulation-work-orders':'articulation-work-orders'}
+def not_ready(m, ins, makes, found, *, trusted_construction=None):
     """for studio/run.py, before a stage runs: a stage that takes a skeleton to animate or draw it also takes that skeleton's articulation, and it has passed.
     found(artifact, gate) is what this process found itself. -> problems in the form of Manifest.problems"""
     A = m.d['artifacts']; out = []
+    if trusted_construction in PRE_ARTICULATION and list(makes)==[PRE_ARTICULATION[trusted_construction]]:return out
     if all(k in ('skeleton', 'articulation', 'character-sheet') for k in makes): return out
     for i in [i for i in ins if A[i]['kind'] == 'skeleton']:
         mine = [j for j in ins if A[j]['kind'] == 'articulation' and any(p['id'] == i for p in A[j]['parents'])]; say = lambda text: out.append(dict(code='NOT READY', artifact=i, gate='articulation', detail=text))
