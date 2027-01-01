@@ -131,6 +131,42 @@ class Tests(unittest.TestCase):
         self.assertTrue(failed(self.run_check(),'MCAM-05'))
         self.setUp();self.P['shots'][0]['move']=self.S['shots'][0]['move']='dolly in';self.rebind()
         self.assertTrue(failed(self.run_check(),'MCAM-06'))
+    def test_full_native_path_rejects_returning_orthogonal_excursion(self):
+        # Two unrelated, actually solved native source fixtures. The authored
+        # motion request changes; the source action/actors/geometry/clock do not.
+        for k,move in enumerate(('dolly in','boom')):
+            for fault in (False,True):
+                with self.subTest(source=F.STORIES[k],move=move,fault=fault),tempfile.TemporaryDirectory() as t:
+                    P,S,M,C=copy.deepcopy(self.controls[k]);S['shots'][0]['move']=P['shots'][0]['move']=move
+                    shot=S['shots'][0]['id'];rows=C['samples'][shot];w,h=C['width'],C['height'];base=G.read_projection(rows[0],w,h)
+                    eye=base['eye'];target=np.array(rows[0]['target_m']);direction=base['d'] if k==0 else np.array([0.,1.,0.])
+                    for j,r in enumerate(rows):
+                        x=j/(len(rows)-1);phase=.5-.5*math.cos(math.pi*x)
+                        delta=direction*.08*phase+(base['r']*.15*math.sin(math.pi*x)**2 if fault else np.zeros(3))
+                        put_camera(r,eye+delta,target+delta,base['fov'],w,h)
+                    bind(P,S,M,C)
+                    root=Path(t);manifest=Manifest(root/'manifest.json','synthetic-camera-path')
+                    rig=next(iter(M['skeletons'].values()));name=Path(rig['path']).name
+                    shutil.copyfile(self.root/name,root/name);manifest.register('rig','skeleton',name,draft=True)
+                    for i,obj,kind,parents in [('plan',P,'plan',[]),('stage',S,'stage',['plan']),('motion',M,'motion',['stage','rig']),('camera',C,'camera',['plan','stage','motion','rig'])]:
+                        path=root/(i+'.json');path.write_bytes(G.canon(obj));manifest.register(i,kind,path.name,parents=parents,draft=True)
+                    got=G.gate(SimpleNamespace(id='camera',m=manifest,file=root/'camera.json'))
+                    f=next(r for r in got if r['rule']=='MCAM-06');self.assertEqual(f['verdict'],'FAIL' if fault else 'PASS',f)
+                    self.assertTrue(any(r['rule']=='MCAM-01' and r['verdict']=='PASS' for r in got))
+                    self.assertFalse(any(r['verdict']=='FAIL' for r in got if r['rule']!='MCAM-06'),got)
+                    art=next(r for r in got if r['rule']=='MCAM-09')
+                    self.assertEqual(reviewable(art),not fault)
+                    if fault:self.assertIn('0.1500 m',f['observed'])
+    def test_truck_full_path_and_curved_tracking_distinct(self):
+        # Independently measured positions/directions. Tracking schema allows
+        # subject-following paths; a pure perpendicular truck does not allow
+        # an intervening vertical excursion.
+        eye=np.array([[0.,1.,0.],[.04,1.15,0.],[.08,1.,0.]])
+        cams=[dict(eye=e,d=np.array([0.,0.,1.]),k=100.) for e in eye]
+        self.assertEqual(G.motion_semantics('truck',cams,eye)[0],'FAIL')
+        self.assertEqual(G.motion_semantics('tracking',cams,eye)[0],'PASS')
+        straight=[dict(c,eye=np.array([e[0],1.,0.])) for c,e in zip(cams,eye)]
+        self.assertEqual(G.motion_semantics('truck',straight,eye)[0],'PASS')
     def test_axis_declared_pair_order(self):
         who=self.S['shots'][0]['subject'][0];other='other-subject'
         self.M['skeletons'][other]=copy.deepcopy(self.M['skeletons'][who])

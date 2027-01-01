@@ -17,7 +17,7 @@ for d in (ROOT/'gates',ROOT):
 from grey3d.motion3_clock import MotionClock, ClockError, integer, rational, exact_index
 import rendered as R
 
-RULES=VERSION='mcam-4'
+RULES=VERSION='mcam-5'
 CHECKER=('gates/motion_camera.py',RULES)
 RATES=(24,48,60)
 NEAR=.05                     # m engineering clipping policy, independent of solver
@@ -244,7 +244,11 @@ def initial_parents(camera,stage,motion,plan):
 def motion_semantics(move,C,centres):
     eye=np.array([x['eye'] for x in C]);direc=np.array([x['d'] for x in C]);focal=np.array([x['k'] for x in C])
     de=eye[-1]-eye[0];travel=float(np.linalg.norm(de));max_pos=float(np.linalg.norm(eye-eye[0],axis=1).max());dev=max(angle(direc[0],v) for v in direc);df=float(np.max(np.abs(focal-focal[0]))/focal[0])
-    optical=direc[0];along=float(de@optical);side=float(np.linalg.norm(de-along*optical))
+    optical=direc[0];offset=eye-eye[0];projection=offset@optical;along=float(projection[-1])
+    side=float(np.linalg.norm(offset-projection[:,None]*optical,axis=1).max())
+    horizontal=float(np.linalg.norm(offset[:,[0,2]],axis=1).max())
+    vertical=float(np.max(np.abs(offset[:,1])))
+    axial=float(np.max(np.abs(projection)))
     fail=[];review=[]
     def no_move():
         if max_pos>STATIC_M:fail.append('eye translates')
@@ -254,15 +258,18 @@ def motion_semantics(move,C,centres):
         if df>PTOL:fail.append('focal length changes')
     if move=='static':no_move();no_turn();no_zoom()
     elif move in ('dolly in','dolly out'):
+        # Direction-defined modes constrain the whole path, not only its
+        # endpoint. A returning lateral/vertical arc is a mixed move.
+        # Tracking remains separately defined and may deliberately curve.
         no_turn();no_zoom();sign=1 if move=='dolly in' else -1
-        if sign*along<MIN_MOVE_M or side>max(.01,abs(along)*.05):fail.append('translation not in requested optical direction')
-        progression=(eye-eye[0])@optical*sign
+        if sign*along<MIN_MOVE_M or side>max(.01,abs(along)*.05):fail.append(f'translation not in requested optical direction (max cross-axis excursion {side:.4f} m)')
+        progression=projection*sign
         if (np.diff(progression)<-STATIC_M).any():fail.append('dolly reverses direction')
     elif move in ('boom','truck'):
         no_turn();no_zoom()
         if travel<MIN_MOVE_M:fail.append('no camera translation')
-        elif move=='boom' and np.linalg.norm(de[[0,2]])>max(.01,abs(de[1])*.05):fail.append('boom not vertical')
-        elif move=='truck' and (abs(de[1])>max(.01,travel*.05) or abs(along)>max(.01,travel*.05)):fail.append('truck not horizontal/perpendicular to lens')
+        elif move=='boom' and horizontal>max(.01,abs(de[1])*.05):fail.append(f'boom not vertical (max horizontal excursion {horizontal:.4f} m)')
+        elif move=='truck' and (vertical>max(.01,travel*.05) or axial>max(.01,travel*.05)):fail.append(f'truck not horizontal/perpendicular to lens (max vertical/axial excursions {vertical:.4f}/{axial:.4f} m)')
     elif move in ('pan','tilt'):
         no_move();no_zoom()
         if dev<MIN_MOVE_DEG:fail.append('no optical-axis rotation')
@@ -509,7 +516,7 @@ FAULTS={
     'MCAM-03':['test_wrong_look_metadata_and_bad_matrix','test_wrong_lens_metadata'],
     'MCAM-04':['test_subject_clipped_behind_near_plane','test_capsule_clips_when_joint_centres_still_inside','test_missing_skeleton_pixels_and_unsupported_insert_review'],
     'MCAM-05':['test_wrong_requested_angle_or_motion_type'],
-    'MCAM-06':['test_static_pose_manipulated_coherently_but_jitter','test_wrong_requested_angle_or_motion_type'],
+    'MCAM-06':['test_static_pose_manipulated_coherently_but_jitter','test_wrong_requested_angle_or_motion_type','test_full_native_path_rejects_returning_orthogonal_excursion','test_truck_full_path_and_curved_tracking_distinct'],
     'MCAM-07':['test_static_pose_manipulated_coherently_but_jitter'],
     'MCAM-08':['test_axis_declared_pair_order','test_reviewability_complete_vs_missing'],
     'MCAM-09':['test_reviewability_complete_vs_missing']}
