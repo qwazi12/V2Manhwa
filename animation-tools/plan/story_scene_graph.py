@@ -11,7 +11,7 @@ def need(ok,msg):
     if not ok:raise ValueError(msg)
 
 def applies(project):
-    kinds={'typed-story-global-physical-work-roster','typed-scene-local-environment-roster','typed-scene-runtime-physical-calibration-candidate','typed-scene-runtime-acoustic-work','typed-scene-runtime-department-join','typed-scene-runtime-sound-roster','typed-scene-local-environment-input','typed-scene-local-environment-view-work','typed-scene-runtime-physical-work-order','approved-scene-local-audio-intent','typed-scene-runtime-sound-work','typed-story-scene-asset-binding','typed-story-native-candidate','typed-scene-asset-source-authority','typed-scene-design-work-orders','typed-scene-prop-geometry-review','approved-typed-scene-prop-intrinsic-binding','approved-typed-scene-intrinsic-asset-binding','typed-scene-local-metric-work-orders','typed-scene-local-metric-review','approved-typed-scene-local-metric-return','typed-scene-runtime-plan-review','approved-typed-scene-runtime-plan','approved-typed-scene-runtime-stage','typed-scene-runtime-motion-candidate','typed-scene-runtime-camera-world-candidate','typed-scene-global-department-join','typed-scene-local-finishing-work'}
+    kinds={'approved-scene-global-state-admission','typed-story-global-physical-work-roster','typed-scene-local-environment-roster','typed-scene-runtime-physical-calibration-candidate','typed-scene-runtime-acoustic-work','typed-scene-runtime-department-join','typed-scene-runtime-sound-roster','typed-scene-local-environment-input','typed-scene-local-environment-view-work','typed-scene-runtime-physical-work-order','approved-scene-local-audio-intent','typed-scene-runtime-sound-work','typed-story-scene-asset-binding','typed-story-native-candidate','typed-scene-asset-source-authority','typed-scene-design-work-orders','typed-scene-prop-geometry-review','approved-typed-scene-prop-intrinsic-binding','approved-typed-scene-intrinsic-asset-binding','typed-scene-local-metric-work-orders','typed-scene-local-metric-review','approved-typed-scene-local-metric-return','typed-scene-runtime-plan-review','approved-typed-scene-runtime-plan','approved-typed-scene-runtime-stage','typed-scene-runtime-motion-candidate','typed-scene-runtime-camera-world-candidate','typed-scene-global-department-join','typed-scene-local-finishing-work'}
     return any((s.get('run') or [])[-1:] in ([k] for k in kinds) or any(o.get('kind') in kinds for o in s.get('makes',[])) for s in project.get('stages',[]))
 
 def validate(project,home,root,*,outputs=None,selected=None,guards=None):
@@ -29,6 +29,8 @@ def validate(project,home,root,*,outputs=None,selected=None,guards=None):
     from studio import scene_department_join as DJ
     from studio import scene_global_department_join as GJ
     from finish import scene_finishing_work as FW
+    from world import scene_global_state_admission as GS
+    from studio import scene_ordinary_plan as OP
     stages={s['id']:s for s in project['stages']}
     if outputs is None:outputs={i:PC.source_outputs(s,home,PL.POLICY,root) for i,s in stages.items()}
     owners={o['id']:(i,o) for i,os_ in outputs.items() for o in os_}
@@ -86,6 +88,24 @@ def validate(project,home,root,*,outputs=None,selected=None,guards=None):
     currents=set()
     for i,s in stages.items():
         os_=outputs[i];kinds={o['kind'] for o in os_}
+        if GS.KIND in kinds or s.get('run')==['{py}',GS.WORKER,GS.MODE]:
+            need(len(os_)==1 and os_[0]['kind']==GS.KIND and s.get('run')==['{py}',GS.WORKER,GS.MODE] and s.get('makes')==[GS.declaration(os_[0]['id'])] and not s.get('diagnostic'),'exact approved whole-source local state admission producer required')
+            rr=typed_inputs(i);need(not guards[i] and GS.roles(o['kind'] for o in rr.values()),'exact original current metric and all ordinary local state joins required')
+            wi=next(j for j,o in rr.items() if o['kind']==MW.KIND);ws=stages[owners[wi][0]]
+            need(ws.get('run')==['{py}',MW.WORKER,MW.MODE] and ws.get('makes')==[MW.declaration(wi)] and not ws.get('diagnostic'),'foreign original metric work producer')
+            seen=set()
+            for j in (j for j,o in rr.items() if o['kind']==GS.J.KIND):
+                js=owners[j][0];local=stages[js];lr=typed_inputs(js)
+                need(local.get('run')==['{py}',GS.J.WORKER,GS.J.KIND] and local.get('makes') in ([GS.J.declaration(j)],[GS.J.declaration(j,scoped=True)]) and not local.get('diagnostic'),'exact current ordinary local state join required')
+                pp=[x for x,o in lr.items() if o['kind']=='plan-2'];need(len(pp)==1 and pp[0] not in seen,'missing or duplicate ordinary source-local plan in whole-source state join');pi=pp[0];seen.add(pi);ps=owners[pi][0]
+                need(stages[ps].get('run')==['{py}',OP.WORKER,OP.MODE] and not stages[ps].get('diagnostic'),'foreign legacy or diagnostic local source plan')
+                roots=[x for x,o in typed_inputs(ps).items() if o['kind']==RT.PLAN];need(len(roots)==1,'missing exact approved local runtime plan')
+                ancestry=set();stack=list(roots)
+                while stack:
+                    x=stack.pop()
+                    if x in ancestry:continue
+                    ancestry.add(x);stack.extend(typed_inputs(owners[x][0]))
+                need(wi in ancestry,'local ordinary state join belongs to another original metric source scope')
         if GP.KIND in kinds or s.get('run')==['{py}',GP.WORKER,GP.MODE]:
             need(len(os_)==1 and os_[0]['kind']==GP.KIND,'exact single global physical work roster required')
             sid=exact_producer(os_[0]['id'],GP);rr=typed_inputs(sid)

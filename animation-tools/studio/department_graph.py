@@ -231,6 +231,10 @@ def declaration(mode,sid,params):
         from finish import scene_runtime_sound_roster as A
         need(set(params)=={'output_id'},'exact runtime sound roster identity')
         return A.WORKER,'sound',[A.declaration(params['output_id'])]
+    if mode==RUN.GLOBAL_STATE_ADMISSION_MODE:
+        from world import scene_global_state_admission as A
+        need(set(params)=={'output_id'},'exact global approved source state identity')
+        return A.WORKER,'world',[A.declaration(params['output_id'])]
     if mode in RUN.GLOBAL_NARRATOR_MODES+RUN.GLOBAL_AUDIO_MIX_MODES+(RUN.GLOBAL_AUDIO_ADMISSION_MODE,):
         from narration import global_narrator_production as N
         from finish import scene_global_audio_production as A,scene_global_audio_mix as M
@@ -1148,6 +1152,10 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from finish import scene_runtime_sound_roster as A
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
             need(A.roles(kinds[i] for i in selected) and set(selected)==available,'exact all ordered runtime sound work roles required')
+        if mode==RUN.GLOBAL_STATE_ADMISSION_MODE:
+            from world import scene_global_state_admission as A
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            need(A.roles(kinds[i] for i in selected) and set(selected)==available,'exact original metric work and all current ordinary state join roles required')
         if mode in RUN.GLOBAL_NARRATOR_MODES+RUN.GLOBAL_AUDIO_MIX_MODES+(RUN.GLOBAL_AUDIO_ADMISSION_MODE,):
             from narration import global_narrator_production as N
             from finish import scene_global_audio_production as A,scene_global_audio_mix as M

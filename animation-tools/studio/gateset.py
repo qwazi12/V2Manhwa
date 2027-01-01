@@ -898,6 +898,9 @@ from motion import chapter_scene_local_metric as CILR
 _cilr_code=list(dict.fromkeys(_cilm_code+NATIVE+[CILR.WORKER,'world/chapter_environment_native_material.py','motion/layout_approved.py','motion/layout_author.py','motion/layout.py','motion/stage.py','studio/art_terminal_verifier.py','studio/reader_attestation.py','studio/scene_runtime_receipts.py','studio/signer.py']))
 ROUTES[CILR.REVIEW]={'chapter-local-metric-review-data':(CILR.gate,_cilr_code)}
 ROUTES[CILR.RETURN]={'chapter-local-metric-return':(CILR.gate,_cilr_code)}
+from world import scene_global_state_admission as SGSA
+_sgsa_code=list(dict.fromkeys([SGSA.WORKER,'studio/scene_runtime_receipts.py','studio/media_authority.py','studio/role_output.py','world/precipitation_coordinator.py','motion/scene_ordinary_motion.py','motion/scene_ordinary_geometry.py','studio/scene_ordinary_plan.py']+ROUTES[SGSA.MW.KIND][next(iter(ROUTES[SGSA.MW.KIND]))][1]+ROUTES[SGSA.J.KIND]['native-state-join'][1]+[x for g in SGSA.PHYSICAL_GATES for x in ROUTES['motion'][g][1]]))
+ROUTES[SGSA.KIND]={'global-state-admission':(SGSA.gate,_sgsa_code)}
 def routed(kind,gate): return ROUTES.get(kind,{}).get(gate)
 def run_gates(m,i,policy,ctx):
     """answer every routed gate the policy requires of this file. Every gate is run every time: a verdict already on record is never taken

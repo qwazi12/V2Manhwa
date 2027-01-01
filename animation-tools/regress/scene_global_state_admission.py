@@ -81,4 +81,26 @@ class Tests(unittest.TestCase):
             c=NS(m=NS(d={'artifacts':{'x':dict(kind=G.KIND,draft=False,version=1,fp='a'*64,sha256='b'*64)}}),id='x');self.assertEqual(G.gate(c)[0]['verdict'],'NEEDS REVIEW')
             self.assertRaises(ValueError,G.stage_metadata,None,None,None,[],[],None,{},approved_media=True);read.assert_not_called();tree.assert_not_called()
         self.assertTrue(G.roles([G.MW.KIND,G.J.KIND]));self.assertTrue(G.roles([G.MW.KIND,G.J.KIND,G.J.KIND]));self.assertFalse(G.roles([G.MW.KIND]));self.assertFalse(G.roles([G.MW.KIND,'typed-story-global-physical-work-roster']))
+    def test_exact_private_registered_route_and_receipts(self):
+        from studio import run as RUN,department_graph as DG,media_authority as MA,studio_app as APP,scene_runtime_receipts as RR,policy as POL
+        import gateset as GS
+        from regress.scene_intrinsic_binding import pin
+        for n in (1,2):
+            kinds=[G.MW.KIND]+[G.J.KIND]*n;ids=['a'+str(i) for i in range(len(kinds))];o=G.declaration('proof-'+str(n))
+            st=dict(id='whole-state',run=['{py}',G.WORKER,G.MODE],inputs=ids,makes=[o]);graph=dict(name='source',stages=[st])
+            self.assertEqual(RUN.coordinator_mode(st),G.MODE);self.assertTrue(RUN.media_stage(st));self.assertIn(G.MODE,RUN.PRIVATE_GATE_READ_MODES);self.assertEqual(DG.declaration(G.MODE,st['id'],{'output_id':o['id']})[2],st['makes'])
+            self.assertEqual(MA.roster(graph,[st['id']],RUN.coordinator_mode,RUN.MEDIA_MODES)[0]['mode'],G.MODE)
+            self.assertIn(st,MA.ordinary_scene_stages(graph));self.assertEqual(POL.POLICY['gates'][G.KIND]['global-state-admission'],G.RULES)
+            self.assertEqual(GS.ROUTES[G.KIND]['global-state-admission'][0],G.gate)
+            with self.assertRaises(APP.Held):APP.verify_data_graph(graph)
+            with tempfile.TemporaryDirectory() as td:
+                path=Path(td)/'project.json';path.write_bytes(W.canon(graph))
+                with patch.object(RUN,'load',side_effect=AssertionError('private source read')),patch.object(RUN,'_run',side_effect=AssertionError('private source read')):
+                    for args in ({},{'approved_media':True},{'approved_media':True,'media_authorization':{}}):
+                        report,status=RUN.run(path,quiet=True,**args);self.assertEqual(status,3);self.assertTrue(report['release']['blocked'])
+            rec={i:{**pin(i,k),'draft':False} for i,k in zip(ids,kinds)};guards=['src:'+G.WORKER,'src:studio/scene_runtime_receipts.py'];rec.update({i:{**pin(i,'code'),'draft':False} for i in guards})
+            actual={i:(None,v) for i,v in rec.items()};raw=b'INERT SYNTHETIC RECEIPT ONLY';r=RR.build(G.MODE,False,o,raw,actual,ids,guards);files={o['path']:dict(sha256=W.sha(raw),bytes=len(raw))}
+            self.assertTrue(RR.matches(st,r,files,r['selected'],r['guards'],rec))
+            bad=copy.deepcopy(r);bad['selected'][0]['sha256']='f'*64;self.assertFalse(RR.matches(st,bad,files,r['selected'],r['guards'],rec))
+            for bad in (dict(st,diagnostic=True),dict(st,guard_inputs=['foreign']),dict(st,inputs=[])):self.assertRaises(ValueError,RUN.coordinator_mode,bad)
 if __name__=='__main__':unittest.main(verbosity=2)
