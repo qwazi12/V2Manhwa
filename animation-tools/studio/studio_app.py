@@ -78,7 +78,10 @@ def main(argv=None):
     if argv[:1]==['desk']:
         from studio import production_desk
         return production_desk.main(argv[1:])
-    p=argparse.ArgumentParser(description=__doc__+'\nUse desk to access the actual code-only production desk.');sub=p.add_subparsers(dest='action',required=True)
+    if argv[:1]==['compose']:
+        from studio import department_graph
+        return department_graph.main(argv[1:])
+    p=argparse.ArgumentParser(description=__doc__+'\nUse desk for the production job desk; compose for exact pinned department declarations without execution.');sub=p.add_subparsers(dest='action',required=True)
     a=sub.add_parser('prepare');a.add_argument('--entry-spec',required=True,type=Path);a.add_argument('--entry-sha256',required=True)
     a=sub.add_parser('run-data');a.add_argument('--entry-spec',required=True,type=Path);a.add_argument('--entry-sha256',required=True);a.add_argument('--report',required=True,type=Path);a.add_argument('--report-sha256',required=True);a.add_argument('--out',required=True,type=Path)
     a=sub.add_parser('status');a.add_argument('--report',required=True,type=Path);a.add_argument('--report-sha256',required=True)
