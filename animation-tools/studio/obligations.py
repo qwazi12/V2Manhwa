@@ -1090,7 +1090,7 @@ def reconcile(plan, findings, registry=None, trust=None, ledger=None, *, native_
             problems.append(problem('UNREADABLE FINDING', str(f)[:60], 'it is not a record with one rule, one entity, and a verdict of PASS, FAIL or NEEDS REVIEW'))
             continue
         original=consumed.get(f['key']) if isinstance(consumed,dict) and isinstance(f.get('key'),str) else None
-        if original is not None and f.get('gate')==({'SML':'listening','TMP':'temporal','SUP':'support','GRP':'grasp'}.get(f['rule'].split('-')[0],'soundtrack')) and not f.get('not_run') and f['verdict']!='FAIL' and {k:v for k,v in f.items() if k not in ('gate','not_run')}==original and f['key'] not in used_consumed:
+        if original is not None and f.get('gate')==({'SML':'listening','TMP':'temporal','SUP':'support','GRP':'grasp','ACT':'actors','WREC':'actors'}.get(f['rule'].split('-')[0],'soundtrack')) and not f.get('not_run') and f['verdict']!='FAIL' and {k:v for k,v in f.items() if k not in ('gate','not_run')}==original and f['key'] not in used_consumed:
             used_consumed.add(f['key']);continue
         said, who, label = f['verdict'], f.get('entity'), f"{f.get('rule')} on {f.get('entity')}"
         rule = registry.qualify(f.get('rule'), f.get('gate'))
@@ -1130,6 +1130,14 @@ def reconcile(plan, findings, registry=None, trust=None, ledger=None, *, native_
     rows=[]
     for o in plan['obligations']:
         key=(o['rule'],o['entity']);ordinary=given.get(key,[])
+        if o.get('native_actor_scope'):
+            a=motion_answers.get(key)
+            if a and not ordinary and set(a['original_keys'])<=used_consumed:
+                rows.append(dict(o,state=REVIEW if o['gaps'] else MET,judged=len(o['units']),reviewed=0,excused=0,missing=[],extra=[],duplicate=[],why=list(o['gaps']) or ['exact independent native half-open actor-state measurement'],original_keys=a['original_keys']));continue
+            # Do not reinterpret half-open ACT ranges as inclusive legacy
+            # sample intervals. Genuine current review/fault remains owed.
+            why=list(o['gaps'])+[str(f.get('verdict'))+': '+str(f.get('observed'))[:150] for f in ordinary]
+            rows.append(dict(o,state=FAILED if any(f['verdict']=='FAIL' for f in ordinary) else REVIEW if ordinary else MISSING,judged=0,reviewed=0,excused=0,missing=packed(o['units']),extra=[],duplicate=[],why=why or ['exact native actor-state sub-scope not independently measured']));continue
         if o.get('native_motion_scope'):
             a=motion_answers.get(key)
             if a and not ordinary and set(a['original_keys'])<=used_consumed:
@@ -1772,6 +1780,8 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
         plan['problems'] += pack['found']
         from studio import native_motion_coverage as NM
         plan,ma,mc,mn=NM.current(m,project,pack,plan,registry,policy,projection['findings'])
+        from studio import native_actor_coverage as NAC
+        plan,aa,ac=NAC.current(m,project,pack,plan,registry,policy,projection['findings']);ma.update(aa);mc.update(ac)
         result = reconcile(plan, optical_coverage_findings(pack, projection['findings']), registry, m.trust, m.ledger(), native_sound=native_sound_projection(m,pack,policy),native_motion=(ma,mc))
         result['native_physical_absent_scopes']=mn
         if 'native_role_selection' in pack:result['native_role_selection']=pack['native_role_selection']
