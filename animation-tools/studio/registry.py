@@ -306,6 +306,7 @@ SUITES = {
     'f5_population_work':'regress/f5_population_work.py','population_work_routes':'regress/population_work_routes.py',
     'f6_population_preflight':'regress/f6_population_preflight.py',
     'f_observer_legacy_scope':'regress/f_observer_legacy_scope.py',
+    'f_mode_boundary_inventory':'regress/f_mode_boundary_inventory.py',
     'f5_reaction_source':'regress/f5_reaction_source.py',
     'f_scene_design_adoption':'regress/f_scene_design_adoption.py',
     'sound_weather_fact':'regress/sound_weather_fact.py',
