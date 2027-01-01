@@ -819,7 +819,7 @@ def check(data, base=None):
 def _e(*a): return T.entry(*a, family='support', inputs=('motion-3', 'skeleton'))
 _S = ['still', 'walk', 'run', 'turn', 'stop', 'foot partly over an edge']
 REGISTRY = [
-    _e('SUP-01', 'surfaces are real polygons', 'surface', 'surfaces', {'planar_m': SINK}, 'MOV-01; FOUNDATION.md', _S, ['surface not planar', 'surface not convex', 'a sample number twice: no verdict on a broken clock']),
+    _e('SUP-01', 'surfaces are real polygons', 'surface', 'surfaces', {'planar_m': SINK}, 'MOV-01; FOUNDATION.md', _S, ['surface not planar', 'surface not convex', 'f3:a sample number twice: no verdict on a broken clock']),
     _e('SUP-02', 'nothing goes through a surface', 'actor', 'samples', SINK, 'movement.py MOV-01', _S + ['fall over an edge'], ['foot 3 cm in the ground', 'knee inside a block']),
     _e('SUP-03', 'claimed contacts are measured', 'surface contact', 'samples', {'touch_m': TOUCH, 'share': ON}, 'engineering choice', _S + ['on the heel only', 'on the toes only', 'rolling foot'], ['plant claimed past the edge', 'plant claimed in the air', 'sole claimed, one edge of it down', 'a contact claimed twice']),
     _e('SUP-04', 'no contact without a claim', 'actor', 'samples', {'rests_m': RESTS, 'slack_s': SLACK}, 'engineering choice', _S + ['rolling foot'], ['contact not claimed', 'hovering just above the ground', 'claim on one surface, feet on two', 'half of each foot on a surface that is not claimed', 'heels claimed, whole soles down']),

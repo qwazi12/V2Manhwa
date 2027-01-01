@@ -351,7 +351,7 @@ def check(data, base=None):
 def _e(*a): return T.entry(*a, family='contact', inputs=('motion-3', 'skeleton'))
 _C = ['grip and pull']
 REGISTRY = [
-    _e('GRP-01', 'the named hand is on the named person', 'grip', 'samples', {'gap_m': GAP, 'place_m': PLACE}, 'engineering choice', _C, ["grip on own arm labelled as the other person's", 'hand shaped for the other side', 'grip on another face than the one named', 'one hand in two holds at once', 'true in place of a sample number', 'a sample number twice: no verdict on a broken clock']),
+    _e('GRP-01', 'the named hand is on the named person', 'grip', 'samples', {'gap_m': GAP, 'place_m': PLACE}, 'engineering choice', _C, ["grip on own arm labelled as the other person's", 'hand shaped for the other side', 'grip on another face than the one named', 'one hand in two holds at once', 'true in place of a sample number', 'f3:a sample number twice: no verdict on a broken clock']),
     _e('GRP-02', 'palm and fingers on the skin, signed', 'grip', 'samples', {'gap_m': GAP, 'deep_m': DEEP}, 'audit GRIP-01 for the gap; depth engineering choice', _C, ['grip 3 cm off', 'grip 3 cm inside', 'two hands at one point']),
     _e('GRP-03', 'palm faces the limb', 'grip', 'samples', FACE, 'engineering choice', _C, ['palm turned away']),
     _e('GRP-04', 'fingers and thumb go round', 'grip', 'samples', {'finger': ROUND, 'thumb': THUMB, 'spread': SPREAD, 'fingers': ENOUGH}, 'engineering choice', _C, ['fist beside the wrist', 'thumb on the wrong side']),

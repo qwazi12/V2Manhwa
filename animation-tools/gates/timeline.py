@@ -164,10 +164,10 @@ def check_export(samples_n,hz,fps):
 def _e(id,purpose,unit,tol,source,controls,faults): return dict(id=id,family='timeline',purpose=purpose,applies_to='film',inputs=['plan','movement','delivered file'],unit=unit,tolerance=tol,tolerance_source=source,department='edit',severity='blocking',controls=controls,faults=faults)
 _M0='regress/m0.py'
 REGISTRY=[_e('TL-01','the movement has the planned frames','frames','none','plan',[_M0],[_M0]),_e('TL-02','frame times','frames',6e-4,'rounding of the bake',[_M0],[_M0]),_e('TL-03','shots follow each other','shots',1e-9,'plan',[_M0],[_M0]),
-    _e('TL-04','delivered frames counted and exactly spaced','frames','exact decoded ticks','decoded PTS and rational stream timebase',['even video times at 24, 48, 60'],['uneven video times at 48','uneven video times at 60']),
+    _e('TL-04','delivered frames counted and exactly spaced','frames','exact decoded ticks','decoded PTS and rational stream timebase',['f3_takeover:test_exact_decoded_ticks_reject_missing_reordered_offset','f3_takeover:test_actual_encoded_single_tick_fault_and_b_frame_control'],['f3_takeover:test_exact_decoded_ticks_reject_missing_reordered_offset','f3_takeover:test_actual_encoded_single_tick_fault_and_b_frame_control']),
     _e('TL-05','whole frames for every shot','shots',1e-6,'plan',[_M0],[_M0]),_e('TL-06','no drift at any authored cumulative boundary','shots','exact cumulative allocation','authored decimal shot lengths',[_M0],[_M0]),
-    _e('TL-07','the delivered file keeps the exact rate','frames','exact decoded ticks','as TL-04',['even video times at 24, 48, 60'],['59.94 delivered as 60']),
-    _e('TL-08','frames are native samples','frames','none','FOUNDATION.md space and time',['export at 24, 48 and 60 from 240 hz'],['48 from 120 hz'])]
+    _e('TL-07','the delivered file keeps the exact rate','frames','exact decoded ticks','as TL-04',['f3_takeover:test_exact_decoded_ticks_reject_missing_reordered_offset'],['f3_takeover:test_exact_decoded_ticks_reject_missing_reordered_offset','f3:TL-07 59.94 delivered as 60']),
+    _e('TL-08','frames are native samples','frames','none','FOUNDATION.md space and time',['f3_takeover:test_exact_rate_types_and_native_export','f3:export at 24, 48 and 60 from 240 hz'],['f3_takeover:test_exact_rate_types_and_native_export','f3:TL-08 48 from 120 hz'])]
 if __name__=='__main__':
     from pathlib import Path; R_=Path(__file__).resolve().parent.parent
     if len(sys.argv)>1 and sys.argv[1]=='video': R=check_delivered(sys.argv[2],int(sys.argv[3]),int(sys.argv[4]) if len(sys.argv)>4 else 24)
