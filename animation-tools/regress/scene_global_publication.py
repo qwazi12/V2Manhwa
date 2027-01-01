@@ -33,6 +33,7 @@ def graph(n):
     return dict(name='fixture-'+str(n),stages=S,render_mode='bloodshot')
 class Test(unittest.TestCase):
     def test_exact_two_structural_graphs_and_no_release(self):
+        self.assertNotIn('aggregate-final-playback',PL.POLICY['gates'][M.DECODED]);self.assertEqual(PL.POLICY['gates'][R.COMPLETE]['global-final-playback-complete'],R.rules(R.COMPLETE))
         for n in (1,2):
             p=graph(n);s=PUB.declaration_scope(p);self.assertEqual(set(s['rates']),{24,48,60});self.assertFalse(s['production_release'])
             self.assertIn('separate current owner',RUN.release_target(p,('local-film','local.mov'),PL.POLICY)['detail'])

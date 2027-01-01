@@ -354,7 +354,7 @@ POLICY=dict(
   'approved-scene-global-final-playback-complete':{'global-final-playback-complete':'approved-scene-global-final-playback-complete-1'},
   'approved-scene-global-mux-admission':{'global-av-mux-admission':'approved-scene-global-mux-admission-2'},
   'approved-scene-global-mux-output':{'global-av-mux-output':'approved-scene-global-mux-output-2'},
-  'approved-scene-global-mux-decoded':{'global-av-mux-decoded':'approved-scene-global-mux-decoded-2','aggregate-final-playback':'not-built'},
+  'approved-scene-global-mux-decoded':{'global-av-mux-decoded':'approved-scene-global-mux-decoded-2'},
   'chapter-global-audio-work':{'chapter-global-audio-work':'chapter-global-audio-work-1'},
   'approved-chapter-global-source-scope':{'chapter-global-source-scope':'approved-chapter-global-source-scope-1'},
   'approved-scene-global-state-admission':{'global-state-admission':'approved-scene-global-state-admission-2'},
