@@ -1759,6 +1759,7 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
         plan = generate({k: v for k, v in pack.items() if k != 'found'}, registry)
         plan['problems'] += pack['found']
         result = reconcile(plan, optical_coverage_findings(pack, projection['findings']), registry, m.trust, m.ledger(), native_sound=native_sound_projection(m,pack,policy))
+        if 'native_role_selection' in pack:result['native_role_selection']=pack['native_role_selection']
         result['native_policy_evidence'] = projection['policy_rows']
         result['native_policy_blockers'] = projection['policy_blockers']
         far = set(inputs or ()).union(*[m._all_upstream(i) for i in inputs or ()])
