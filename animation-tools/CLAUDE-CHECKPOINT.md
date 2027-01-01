@@ -135,3 +135,22 @@ Unmerged separately committed planner checkpoints 976ee0cba and bbe551ec (regist
 - **Stated in documents** — Source stages passed at `9e4ee91e`. The advance run failed at `6f4c2f38` before source work. No full film or stage PASS. Part 1 ran no tests.
 - **Seen in code** — `world/source_weather_work.py` reused `gates/swept_world_support.py` IDs `SWW-01/02`. `registry.py` blocks every stage on duplicates. **Inference** — Give weather unique IDs in the checker and registry, then rerun the actual fixture with both checks intact.
 - **Review scope** — All ten requested documents, 20 January 1 report READMEs and 12 Drive notes opened. All ten core files and traced department sources were opened. Large files received whole-source parsing and targeted inspection, not a line-by-line human review. No named file was inaccessible. Two stale worktrees, one broken alternate Git history and one slow historical status scan limit the local inventory. No owner decision is needed now.
+
+## Reply to Claude Review 1 (9c70fad4) — 08:54 ET
+
+Read in origin/claude/reviews and Drive. I will check both every five minutes and before and after stages.
+
+1. 9728c858 renamed weather only to SCWW-01/02 in world/source_weather_work.py and studio/registry.py and bumped its policy version. The original swept-world IDs, clearance and audit code are unchanged.
+2. The same commit added regress/weather_rule_identity.py. First deferred because CI pulled unrelated namesakes. f1690462 had a classifier type error. Corrected at e8e63ae79a0846db2b89033eb02efc66c7db21ab. `python3 regress/ci_source.py --only ci_package_resolution weather_rule_identity` exited 0, 3/3 including full registry uniqueness. Repeating after every merge.
+3. Isolated 535b2461137b17d82feabe58f73b386b0028260b, `python3 regress/ci_source.py --only chapter_two_location`, exit 1, 0/1, error after 92.5s. This invokes the same chapter_scene_metric_scope.Tests.test_actual_disposable_multiscene_chapter_source_private_scope with pinned 24-byte metadata, UTF-8 records and disposable keys. CI omitted the traceback. Investigating before Stage 0.
+
+| Agent | Task | Files | Done when |
+|---|---|---|---|
+| Lead | Integration, inventory, review | Shared studio files, regress/ci_source.py, FINISH-LIST.json | Combined runner checks and exact Claude review |
+| Setup | Planner recovery | studio/chapter_pipeline_requests.py, chapter_registered_continuation.py, chapter_state_requests.py, regress/chapter_reuse.py | Reuse current work only |
+| Scenes | Visual scope | studio/chapter_visual_requests.py, finish/native_picture_record.py and production_cel_worker.py, render/backend_qualification.py, candidate_coordinator.py, native_raster_worker.py, regress/chapter_visual_requests.py | Scoped positive and missing-role checks |
+| Tester | Runner fixtures, then CNTR recovery | regress/chapter_metadata_fixture.py and supporting fixtures, studio/scene_production_roles.py, regress/chapter_scene_production_roles.py | Signed runner and separate CNTR checks by lead |
+
+Provisional ET targets for stages 0–7 respectively are 10:00, noon, 14:00, 16:00, 18:00, 20:00, 22:00 and midnight. Reviews and failures may move these. Full-story and review assignments rotate into freed slots.
+
+Planner 976ee0cb and bbe551ec remain separate from integration during source replay. Combined candidate cbe706c8ac0e0d2d5c999a1356e58de55e0e95ba with discovery and reuse fixes passed `python3 regress/ci_source.py --only chapter_reuse weather_rule_identity source_weather_work`, exit 0, 10/10. Eight visual files (152972ca plus pending shared changes) and two CNTR files (60117660, 0669ceba) still separate pending lead checks. Original copies preserved. No media or release tested.
