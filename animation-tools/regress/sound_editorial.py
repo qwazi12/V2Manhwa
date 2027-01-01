@@ -39,6 +39,17 @@ class Tests(unittest.TestCase):
             elif field=='sound':F[field]['cues'].pop()
             else:F[field]['shots'][0]['i'][0]+=1
             with self.assertRaises(ValueError):E.build_ledger(**F)
+    def test_deterministic_placeholder_title_only(self):
+        for F0 in self.fixtures:
+            F=copy.deepcopy(F0);self.assertEqual(F['plan']['source']['title'],'untitled')
+            F['source']=copy.deepcopy(F['source']);F['source']['title']='typed story'
+            D=E.build_ledger(**F);B=D['source_binding'];self.assertTrue(B['placeholder_title_equivalent']);self.assertEqual(B['registered_title'],'typed story');self.assertEqual(B['plan_title'],'untitled');self.assertNotEqual(B['registered_source_sha256'],B['plan_source_sha256'])
+            for variant in ('arbitrary title','semantic change','gap change'):
+                Q=copy.deepcopy(F)
+                if variant=='arbitrary title':Q['source']['title']='unknown different series'
+                elif variant=='semantic change':Q['source']['units'][0]['text']+='changed'
+                else:Q['source']['gaps'].append('changed')
+                with self.assertRaises(ValueError):E.build_ledger(**Q)
     def test_voice_overlap_and_no_audio(self):
         F=copy.deepcopy(self.fixtures[0]);F['intent']['narration']='spoken';F['shots']['parents']['intent']=E.W.sha(E.W.canon(F['intent']));F['shots']['narration']=[dict(id='source-slot',text='original source narration',i=[0,720])]
         F['sound']=E.SP.build(F['motion'],F['shots'],F['wind'],F['skeletons'],F['motion_sha'])
