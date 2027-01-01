@@ -11,11 +11,60 @@ CHAPTER_RULES={'CAT-03','CAT-04','CAT-05','CAT-06','series/SER-09',
                *('intake/INT-%02d'%i for i in range(1,7)),
                *('coverage/COV-%02d'%i for i in range(1,7)),
                'timeline/TL-03','timeline/TL-05'}
-CHAPTER_MODES={'approved-chapter-coverage','source-continuity-requirements','approved-source-continuity'}
+CHAPTER_MODES={'approved-chapter-coverage','source-continuity-requirements','approved-source-continuity','reviewed-narration-timing','reviewed-narration-plan'}
 def need(ok,why):
     if not ok:raise ValueError(why)
 def is_chapter(m,p):
     return any(m.d['artifacts'][i]['kind']=='chapter-source-record' for i in m._upstream(p))
+def covered_retime(m,proof,retimed):
+    """Independent semantic crosswalk only. Exact signed narration timing and
+    original approved panel coverage remain separate caller prerequisites.
+    Recompute authoritative chapter downstream relation, don't trust copied
+    panel IDs, and don't use old camera/motion timestamps as new evidence.
+    """
+    from motion import worker as W
+    from series import chapter_coverage_record as C
+    from plan import chapter_intent as CI
+    q=W.exact_json(m.file(proof['roles']['source']['id']).read_bytes(),'original canonical chapter package')['request']
+    CI.verify_plan_context(retimed,q)
+    D=C.downstream(retimed,q)
+    need(D==proof['coverage']['downstream'],'reviewed narration retime changed exact canonical panel/reader-unit/beat/shot/omission roster')
+    original=W.exact_json(m.file(proof['roles']['plan']['id']).read_bytes(),'approved original chapter plan')
+    need(retimed['source']==original['source'] and retimed['reader']==original['reader'] and retimed['actions']==original['actions'],'reviewed narration retime changed exact source/reading/action meaning')
+    return D
+
+def original_for_timing(m,mode,ids):
+    from narration import source_review as SR
+    from motion import worker as W
+    if mode=='reviewed-narration-timing':
+        plans=[i for i in ids if m.d['artifacts'][i]['kind']=='plan-2']
+        need(len(plans)==1,'exact original source plan for reviewed chapter timing required')
+        return plans[0]
+    need(mode=='reviewed-narration-plan','unexpected source timing mode')
+    t=[i for i in ids if m.d['artifacts'][i]['kind']==SR.KIND]
+    need(len(t)==1,'exact reviewed narration timing direct role required')
+    return W.exact_json(m.file(t[0]).read_bytes(),'reviewed narration timing')['inputs']['original_plan']['id']
+
+def check_retime_guard(m,c,mode,ids,guards,retimed):
+    """Both timing and final plan constructors consume the same current
+    original approved panel coverage guard, no substitute by ancestry.
+    The actual independently replayed narration plan is the argument.
+    """
+    from finish import production_cels as PC
+    from motion import worker as W
+    from narration import source_review as SR
+    original=original_for_timing(m,mode,ids)
+    if not is_chapter(m,original):
+        need(not any(m.d['artifacts'][i]['kind']=='approved-chapter-coverage' for i in guards),'foreign chapter proof on nonchapter narration')
+        return None
+    cover=verify_guard(m,c,original,guards)
+    if mode=='reviewed-narration-plan':
+        t=next(i for i in ids if m.d['artifacts'][i]['kind']==SR.KIND)
+        need({i for i in PC.guarded(m.d['artifacts'][t]) if m.d['artifacts'][i]['kind']!='code'}=={cover},'reviewed timing did not consume this exact original approved chapter coverage guard')
+    proof=W.exact_json(m.file(cover).read_bytes(),'actual current approved original chapter coverage')
+    covered_retime(m,proof,retimed)
+    return cover
+
 def verify_guard(m,c,plan,guards):
     """Exact independently replayed current approved chapter proof required
     for chapter symbolic source obligations; typed prose needs none."""
@@ -29,12 +78,28 @@ def verify_guard(m,c,plan,guards):
         return None
     need(len(ids)==1,'one exact current approved chapter coverage guard required')
     i=ids[0];a=m.d['artifacts'][i]
-    need(a['kind']==A.KIND and a['draft'] is False and plan in PC.selected(a),'foreign or draft chapter coverage guard')
+    need(a['kind']==A.KIND and a['draft'] is False,'foreign or draft chapter coverage guard')
     raw=W.exact_json(m.file(i).read_bytes(),'approved chapter coverage guard')
-    need(raw['roles']['plan']==PC.pin(m.d['artifacts'][plan]) and raw['numeric']['unresolved']==[],'current exact plan coverage scope unresolved')
+    orig=raw['roles']['plan']['id']
+    need(orig in PC.selected(a) and raw['roles']['plan']==PC.pin(m.d['artifacts'][orig]) and raw['numeric']['unresolved']==[],'current exact original plan coverage scope unresolved')
     PC.approved(c,m,[i])
     fs=A.gate(Ctx(c.root,c.project,m.file(i),m=m,id=i))
     need(fs and all(f['verdict']=='PASS' for f in fs),'live independent approved chapter coverage replay failed')
+    if orig!=plan:
+        # Only independently reviewed narration timing successors may carry
+        # original panel coverage. Check actual current direct roles/guards and
+        # fully rederive the adopted plan, never accept a same-looking copy.
+        from narration import reviewed_coordinator as RC
+        a=m.d['artifacts'][plan];ids=PC.selected(a);g=PC.guarded(a)
+        need(orig in m._upstream(plan) and a['draft'] is False and {j for j in g if m.d['artifacts'][j]['kind']!='code'}=={i},'retimed plan lacks exact current original chapter approval guard')
+        plans=[s for s in c.project['stages'] if any(o['id']==plan for o in s.get('makes',[]))]
+        need(len(plans)==1 and plans[0].get('run')==['{py}',RC.COMMAND,'reviewed-narration-plan'],'foreign chapter plan successor')
+        PC.approved(c,m,[plan])
+        semantic=[j for j in ids if m.d['artifacts'][j]['kind']!='code']
+        need(original_for_timing(m,'reviewed-narration-plan',semantic)==orig,'retimed source plan bound to another original panel proof')
+        retimed=RC.document(m,'reviewed-narration-plan',semantic)
+        need(W.exact_json(m.file(plan).read_bytes(),'actual current reviewed chapter retime')==retimed,'retimed plan differs from exact independent narration replay')
+        need(check_retime_guard(m,c,'reviewed-narration-plan',semantic,g,retimed)==i,'retimed plan chapter coverage guard mismatch')
     return i
 
 def aliases(m,pack,proof):
@@ -76,8 +141,14 @@ def scope(m,project,root,policy,pack,owned,far,construction,inputs,witness):
         except (ValueError,KeyError,TypeError):continue
     if len(hits)!=1:return None
     st=hits[0];ids=st['inputs'];guards=st.get('guard_inputs',[]);ps=[i for i in ids if i in owned and owned[i]['kind']=='plan-2']
-    if len(ps)!=1 or not is_chapter(m,ps[0]):return None
-    plan=ps[0]
+    timed=construction in ('reviewed-narration-timing','reviewed-narration-plan')
+    if timed:
+        plan=original_for_timing(m,construction,ids)
+        if not is_chapter(m,plan):return None
+        need(plan in owned and plan in far,'exact original current chapter plan required for narrated constructor')
+    else:
+        if len(ps)!=1 or not is_chapter(m,ps[0]):return None
+        plan=ps[0]
     need(not m.problems([*ids,*guards],policy) and not m.unwitnessed([*ids,*guards],policy,witness),'chapter constructor exact current inputs are not independently approved')
     if construction==A.KIND:
         need(len(st['makes'])==1 and st['makes'][0]==A.declaration(st['makes'][0]['id']) and not guards,'exact closed chapter coverage bootstrap declaration required')
@@ -85,6 +156,15 @@ def scope(m,project,root,policy,pack,owned,far,construction,inputs,witness):
         proof=A.derive(m,root,project,ids,[])
         authority='EXACT_INDEPENDENT_CHAPTER_COVERAGE_PRECHECK_ONLY'
         cover=None
+    elif timed:
+        from narration import reviewed_coordinator as RC
+        c=Ctx(root,project,m.file(plan),m=m,id=plan)
+        doc=RC.document(m,construction,ids)
+        retimed=doc['plan'] if construction=='reviewed-narration-timing' else doc
+        cover=check_retime_guard(m,c,construction,ids,guards,retimed)
+        need(cover in owned and cover in far,'exact approved original chapter coverage guard required for reviewed retime')
+        proof=W.exact_json(m.file(cover).read_bytes(),'exact current original approved chapter coverage record')
+        authority='CURRENT_APPROVED_CHAPTER_COVERAGE_AND_EXACT_REVIEWED_RETIME_PRECHECK'
     else:
         c=Ctx(root,project,m.file(plan),m=m,id=plan)
         if construction=='approved-source-continuity':

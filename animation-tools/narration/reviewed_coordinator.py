@@ -53,6 +53,9 @@ def stage(m,root,project,selected,guards,output,declared,*,mode,code_only=True):
     paths={Path(rec[i][0]).resolve() for i in [*selected,*guards] if rec[i][1]['kind']=='code'}
     need({Path(root).resolve()/z for z in (COMMAND,'narration/source_review.py','narration/timing_record.py','narration/plan_timing.py','narration/align.py')}<=paths,'missing exact narration coordinator/checker code')
     PC.approved(c,live,[*selected,*guards]);D=document(live,mode,direct)
+    if mode in ('reviewed-narration-timing','reviewed-narration-plan'):
+        from studio import native_chapter_coverage as NC
+        NC.check_retime_guard(live,c,mode,direct,guards,D['plan'] if mode=='reviewed-narration-timing' else D)
     CW.snapshot_same(live,c,rec,selected,guards);CW.attempt_folder(live,p);q=MC.target(p,declared)
     raw=X.canon(D).encode() if mode=='reviewed-narration-plan' else W.canon(D)+b'\n'
     MC.create_parent(p,q)
@@ -60,6 +63,8 @@ def stage(m,root,project,selected,guards,output,declared,*,mode,code_only=True):
         with q.open('xb') as f:f.write(raw)
         MC.assert_only(p,q);need(W.sha(q.read_bytes())==W.sha(raw),'staged narration metadata changed')
         fresh=CW.snapshot_same(live,c,rec,selected,guards);need(document(fresh,mode,direct)==D,'live narration witness changed before commit')
+        if mode in ('reviewed-narration-timing','reviewed-narration-plan'):
+            NC.check_retime_guard(fresh,c,mode,direct,guards,D['plan'] if mode=='reviewed-narration-timing' else D)
     except Exception:
         MC.cleanup_exact(p,q,W.sha(raw));raise
     return dict(format='narration-coordinator-1',authority='STAGED_SOURCE_NARRATION_METADATA_ONLY',mode=mode,release=False,selected=MC.selected_pins(rec,selected),guards=MC.selected_pins(rec,guards),outputs={declared['id']:dict(path=declared['path'],kind=declared['kind'],sha256=W.sha(raw),bytes=len(raw))})

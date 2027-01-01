@@ -132,6 +132,8 @@ def gate(c):
         refs=d['inputs'];need({i for i,x in E.items() if x['kind']!='code'}=={x['id'] for x in refs.values()},'exact direct reviewed timing roles required')
         q=derive(m,*(refs[k]['id'] for k in ('nset','original_plan','source','reader')))
         need(W.canon(q)==W.canon(d),'reviewed timing differs from independent replay')
+        from studio import native_chapter_coverage as NC
+        NC.check_retime_guard(m,c,'reviewed-narration-timing',[i for i,x in E.items() if x['kind']!='code'],[r['id'] for r in a.get('guard_parents',[])],q['plan'])
         return [finding(c,'NRW-02','PASS','exact complete independent narration witness and source-bound native retiming; visual carry still owed')]
     except (Exception,SystemExit) as e:return [finding(c,'NRW-02','FAIL',e)]
 

@@ -88,7 +88,10 @@ def gate(c):
             t=W.exact_json(SN.read(E,timing[0]),'reviewed timing');orig=t['inputs']['original_plan']['id'];need(orig in m._upstream(c.id) and orig!=c.id,'reviewed timing does not retain original plan provenance')
             need(not m.d['artifacts'][orig]['draft'],'retimed production plan cannot use a draft original')
             F=gate(Ctx(c.root,c.project,m.file(orig),m=m,id=orig));need(F and all(f['verdict']=='PASS' for f in F),'reviewed narration original plan fails exact full semantic replay')
-            want=RC.document(m,'reviewed-narration-plan',[i for i,x in E.items() if x['kind']!='code'])
+            direct=[i for i,x in E.items() if x['kind']!='code']
+            want=RC.document(m,'reviewed-narration-plan',direct)
+            from studio import native_chapter_coverage as NC
+            NC.check_retime_guard(m,c,'reviewed-narration-plan',direct,[r['id'] for r in a.get('guard_parents',[])],want)
         else:want=derive(c,m,E,diagnostic=False)
         need(W.exact_json(c.file.read_bytes(),'plan')==want,'plan differs from independently recompiled exact source semantic/timing/camera/shot/state plan')
         from world import state_gate as WG
