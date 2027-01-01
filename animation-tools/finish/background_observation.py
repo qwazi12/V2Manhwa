@@ -13,7 +13,7 @@ sys.path[:0]=[str(ROOT),str(ROOT/'studio')]
 import signer as SG
 from manifest import Manifest
 from world import background_gate as G, background_plan as B
-RULES='background-observation-1'
+RULES='background-observation-2'
 KIND='background-observation'
 FORMAT='background-observation-1'
 OBS='background-plate-observation-1'
@@ -27,6 +27,7 @@ REGISTRY=[dict(id='BVO-0'+str(i),family='world',department='background',purpose=
         (1,'current exact E3 and finite geometry/depth ledger',['studio','frame'],'background_observation:test_control','background_observation:test_changed_result'),
         (2,'full plate pixel observations independently bound, no inferred actor-free image',['environment','frame'],'background_observation:test_control','background_observation:test_bad_mask'),
         (3,'unknown source/art/lighting/depth remains unwaivable',['environment','material'],'background_observation:test_missing','background_observation:test_missing')]]
+REGISTRY[1]['faults'] += ['source_review_identity:test_legacy_plate_scope','source_review_identity:test_native_plate_owner_event']
 need=G.need
 
 def ref(a):return {k:a[k] for k in ('id','kind','version','fp','sha256')}
@@ -108,9 +109,11 @@ def validate_observation(d,asset,plate,L,records,m,source_ancestors,obsparents,l
     valid=isinstance(sig,dict) and set(sig)==set(SG.FORM)|{'sig'} and all(sig.get(k)==x for k,x in expected.items() if k not in ('signer','key_id','event','time'))
     need(sig is None or valid,'invalid signed observation facts')
     if valid:
-        # Plate and independent observation signature must not come from same key.
-        valid=sig.get('key_id')!=plate['approval'].get('key_id') and not SG.counts({k:sig[k] for k in SG.FORM},sig['sig'],m.trust,'reviewer',ledger)
-        need(valid,'untrusted or non-independent plate observation signature')
+        # Exact independent reviewer enrollment and distinct actual owner key.
+        # The native catalog wrapper does not contain key_id.
+        from studio import source_review_identity as SRI
+        reviewer=SRI.role(m,sig,'reviewer',ledger)
+        SRI.apart(reviewer,SRI.plate_owner(m,asset,plate))
     # Signed review proves the observer's claim, not unknown source/physical truth.
     return g,labs,valid and bool(seen) and all(x=='OBSERVED_MATCH' for x in v.values())
 

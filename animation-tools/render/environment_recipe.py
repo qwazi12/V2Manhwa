@@ -10,7 +10,7 @@ import signer as SG
 from finish import background_observation as V,production_cels as PC,background_projection_preflight as BP,background_raster as BR
 from world import background_plan as B,background_gate as G,background_contracts as BC
 from render import environment_raster as E,native_raster_worker as W,raster_provenance as RPV,proof_on_record as P,request as RQ
-RULES='environment-surface-recipe-1'
+RULES='environment-surface-recipe-2'
 KIND='environment-surface-package'
 PROP_KIND='environment-prop-rgba'
 FORMAT='environment-surface-package-1'
@@ -50,8 +50,8 @@ def verify_signature(m,row,a,role):
     need(isinstance(sig,dict) and set(sig)==set(SG.FORM)|{'sig'} and
          all(sig.get(k)==v for k,v in expected.items() if k not in ('signer','key_id','time','event')),
          'surface signature wrong exact source/geometry/content scope')
-    need(not SG.counts({k:sig[k] for k in SG.FORM},sig['sig'],m.trust,role,m.ledger()),'surface '+role+' signature untrusted or stale')
-    return sig['key_id']
+    from studio import source_review_identity as SRI
+    return SRI.role(m,sig,role)
 
 def typed_rows(doc,r,rec,catalog,source_allowed):
     keys(doc,'format inputs observations authority','surface package')
@@ -138,17 +138,13 @@ def load(c):
         j=row['asset']['id'];b=rec[j][1];kind=b['kind']
         if not native:
             reviewer=verify_signature(m,row,b,'reviewer');owner=verify_signature(m,row,b,'owner')
-            need(reviewer!=owner,'surface review must be independent of owner approval')
+            from studio import source_review_identity as SRI
+            SRI.apart(reviewer,owner)
         if kind=='plate':
             z=catalog[j]
             need((row['shot'],row['i'],row['location'],row['state']['id'])==(z['guide_shot'],z['guide_i'],z['location'],z['state']) and set(row['surface_ids'])<=set(z['surfaces']),'foreign source plate camera/surface')
             if not native:
-                if z['approval'].get('format')=='environment-native-owner-plate-1':
-                    from world import environment_art_returns as EAR
-                    from studio.art_terminal_verifier import signed
-                    owner_key=signed(m,b,EAR.OWNER,EAR.OWNER_RULE,'owner')['key_id']
-                else:owner_key=z['approval']['key_id']
-                need(reviewer!=owner_key,'reviewer cannot independently observe own approved plate')
+                SRI.apart(reviewer,SRI.plate_owner(m,b,z))
         L=layout_at(row['rate']);sf=frame_record(L,row['shot'],row['i'])
         raw=RPV.stable(rec,j,P.MAX_PNG);rgba=RPV.decode_image(raw,[L.w,L.h],'plate' if kind=='plate' else 'raster')[:,:,[2,1,0,3]].copy()
         ob,ff=decode_observation(L,sf,row,rgba,kind)
@@ -230,4 +226,4 @@ REGISTRY=[dict(id=RULE,token='RULE',family='world',department='background',purpo
  severity='blocking',controls=['environment_recipe:test_control'],faults=['environment_recipe:test_foreign_source','environment_recipe:test_manifest_refusal','environment_recipe:test_alpha_contamination']),
  dict(id=HOLD,token='HOLD',family='world',department='background',purpose='unobserved source art and independent production visual/depth remain held',
  applies_to=['studio','environment'],checker='render/environment_recipe.py:gate',inputs=[KIND,PROP_KIND],unit='artifact',tolerance='independent source/visual evidence mandatory',
- tolerance_source='current registered source and independent capability',severity='blocking',controls=['environment_recipe:test_unknown_review'],faults=['environment_recipe:test_signature_required'])]
+ tolerance_source='current registered source and independent capability',severity='blocking',controls=['environment_recipe:test_unknown_review'],faults=['environment_recipe:test_signature_required','source_review_identity:test_second_owner_not_reviewer','source_review_identity:test_alias_same_key','source_review_identity:test_wrong_source_scope'])]

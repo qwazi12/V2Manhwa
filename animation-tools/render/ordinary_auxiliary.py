@@ -17,7 +17,7 @@ from studio import media_authority as MA,role_output as RO
 from film import mux_coordinator as MC
 import rendered as RD
 DESIGN='ordinary-auxiliary-design';RECIPE='ordinary-auxiliary-recipe';PAINT='ordinary-auxiliary-paint';MODES=(RECIPE,PAINT)
-DESIGN_RULE=DESIGN+'-1';RECIPE_RULE=RECIPE+'-2';PAINT_RULE=PAINT+'-2'
+DESIGN_RULE=DESIGN+'-1';RECIPE_RULE=RECIPE+'-2';PAINT_RULE=PAINT+'-3'
 OWNER='ordinary-auxiliary-authority';OWNER_RULE=OWNER+'-1';REVIEW='ordinary-auxiliary-design-review';REVIEW_RULE=REVIEW+'-1'
 ART='ordinary-auxiliary-art-review';ART_RULE=ART+'-1'
 WORKER='render/ordinary_auxiliary.py';EPS=1e-6
@@ -392,13 +392,19 @@ def pixels_for(c,m,rec,recipe):
         r=recipe['source']['plate'];need(pin(rec[r['id']][1])==r,'stale exact receiver plate')
         plate=RPV.decode_image(RPV.stable(rec,r['id'],P.MAX_PNG),recipe['size'],'plate')
     return paint_pixels(recipe,plate)
+def paint_review(m,id,a,recipe_id,recipe_artifact,doc,measured):
+    from studio import source_review_identity as SRI
+    owner=require_review(m,recipe_id,OWNER,OWNER_RULE,'owner',reviewer_scope(recipe_artifact,doc,'owner'))
+    reviewer=require_review(m,id,ART,ART_RULE,'reviewer',reviewer_scope(a,doc,'reviewer',measured))
+    return SRI.apart(reviewer,owner)
+
 def paint_proof(c,m,rec,id,*,review=True):
     MA.active(*PIXEL_MODES)
     a=rec[id][1];ids=PC.selected(a);by=group(rec,ids,PAINT);PC.approved(c,m,[*ids,*PC.guarded(a)]);doc=current_recipe(c,m,rec,by[RECIPE]);need(doc['request']==pin(rec[by['renderrequest']][1]),'foreign auxiliary request')
     expected=pixels_for(c,m,rec,doc);actual=RPV.decode_image(RPV.stable(rec,id,P.MAX_PNG),doc['size'],'raster')
     need(np.array_equal(actual,expected),'actual auxiliary source pixels differ from exact current finite replay')
     measured=dict(decoded_bgra_sha256=P.sha(actual.tobytes()),visible_pixels=int(np.count_nonzero(actual[:,:,3])),bytes_sha256=a['sha256'])
-    if review:require_review(m,id,ART,ART_RULE,'reviewer',reviewer_scope(a,doc,'reviewer',measured))
+    if review:paint_review(m,id,a,by[RECIPE],rec[by[RECIPE]][1],doc,measured)
     return doc,measured,actual
 
 def output(c,mode):
@@ -439,4 +445,5 @@ def stage(m,root,project,selected,guards,output,declared,*,mode,approved_media=F
     MC.assert_only(p,q)
     return dict(format=RECIPE_RULE if mode==RECIPE else PAINT_RULE,mode=mode,release=False,provider_authorized=False,selected=MC.selected_pins(rec,selected),guards=MC.selected_pins(rec,guards),output=dict(d,sha256=P.sha(raw),bytes=len(raw)))
 REGISTRY=[dict(id=i,family='ordinary-auxiliary',purpose=v,applies_to=['studio'],inputs=['exact current auxiliary source'],unit='record',tolerance='exact native frame/finite geometry and reviewed source pixel equality',tolerance_source='native geometry and independent exact signed source scope',department='compositing',severity='blocking',checker=WORKER+':'+fn,controls=['ordinary_auxiliary:test_design_and_foreground','ordinary_auxiliary:test_ordinary_runner_given_design'] if i=='OAR-01' else [],no_control_reason='actual reviewed media and independent approval pending owner authorization',faults=['ordinary_auxiliary:test_foreground_hold','ordinary_auxiliary:test_no_authority','ordinary_auxiliary:test_independent_metric_foreground_and_set_order','ordinary_auxiliary:test_ledger_exact_source_swap']) for i,v,fn in [('OAR-01','authored supported finite auxiliary design only','design_gate'),('OAR-02','actual approved source native auxiliary geometry and reviewed intent','recipe_gate'),('OAR-03','actual independent source raster pixel replay and art review','paint_gate')]]
+REGISTRY[-1]['faults'] += ['source_review_identity:test_aux_paint_distinct_owner']
 if __name__=='__main__':raise SystemExit('trusted signed ordinary runner only')
