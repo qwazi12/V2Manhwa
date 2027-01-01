@@ -4,6 +4,7 @@
     "continuation/actor_binding",
     "continuation/approved_narration",
     "continuation/audio_intent",
+    "continuation/department_profile",
     "continuation/design_selection",
     "continuation/environment_binding",
     "continuation/environment_documents",

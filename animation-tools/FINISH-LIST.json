@@ -16,6 +16,11 @@
       "stage": 1,
       "state": "open"
     },
+    "continuation/department_profile": {
+      "owner": "Setup",
+      "stage": 1,
+      "state": "open"
+    },
     "continuation/design_selection": {
       "owner": "Setup",
       "stage": 1,

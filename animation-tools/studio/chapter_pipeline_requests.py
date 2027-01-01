@@ -24,7 +24,7 @@ from studio import chapter_scene_ordinary as CRO,chapter_global_source_scope as 
 from world import chapter_global_state_admission as GST
 from finish import chapter_global_audio_work as GAW,chapter_local_audio_intent as LAI
 FORMAT='chapter-pipeline-continuation-1'
-FIELDS={'source_work','audio_intent','narration_metadata','narration_audio','approved_narration','actor_binding','prop_binding','environment_binding','environment_documents','metric_work','metric_returns','metric_documents','segment_model','design_selection','world_evidence','environment_evidence','visual_evidence'}
+FIELDS={'department_profile','source_work','audio_intent','narration_metadata','narration_audio','approved_narration','actor_binding','prop_binding','environment_binding','environment_documents','metric_work','metric_returns','metric_documents','segment_model','design_selection','world_evidence','environment_evidence','visual_evidence'}
 need=SP.need
 
 def _reuse_lookup(project,home,root,selected,guards):
@@ -61,6 +61,9 @@ def continuation(project,home,inputs,current_pins,*,root=ROOT):
     by,out,edges,anc,selected,guards=PC.project_structure(project,PL.POLICY,root,home)
     owners={o['id']:(sid,o) for sid,rows in out.items() for o in rows}
     reuse=_reuse_lookup(project,home,root,selected,guards)
+    from studio import chapter_department_orders as DO
+    department_orders={}
+    profile=production=None
     requests=[];holds=[];bindings=[];global_roles={};design_roster=[];narrator=None;wi=None
     def hold(scope,message):holds.append(dict(scope=scope,reason=str(message)))
     def role(p,k=None,source=False):
@@ -105,7 +108,7 @@ def continuation(project,home,inputs,current_pins,*,root=ROOT):
         return sid
     def result():
         p=DG.extend(project,requests,home,root=root)['project'] if requests else copy.deepcopy(project)
-        return dict(format=FORMAT,status='STATIC_GRAPH_PROPOSAL_ONLY',source_work=wi,requests=requests,scenes=bindings,global_roles=global_roles,design_work=design_roster,holds=holds,project=p,actual_source_grant_verified=False,can_execute=False,production_release=False)
+        return dict(format=FORMAT,status='STATIC_GRAPH_PROPOSAL_ONLY',source_work=wi,requests=requests,scenes=bindings,global_roles=global_roles,design_work=design_roster,production_profile=production,department_orders=department_orders,holds=holds,project=p,actual_source_grant_verified=False,can_execute=False,production_release=False)
     try:
         wp,work,wi=doc('source_work',C.WORK,C.WORK)
         need(work['format']==C.WORK_RULE and work['production_release'] is False and work['provider_authorized'] is False and work['source_event'],'foreign canonical chapter source work')
@@ -121,7 +124,17 @@ def continuation(project,home,inputs,current_pins,*,root=ROOT):
             rs=[f'turnaround:{x}' for x in req['views']]+[f'expression:{x}' for x in req['expressions']]+[f"hand:{x['side']}:{x['face']}" for x in req['hand_views']]+[f"foot:{x['side']}:{x['view']}" for x in req['foot_views']]
             need(len(rs)==len(set(rs)),'duplicate canonical design component requirement')
             design_roster.append(dict(canonical_job=j['job'],subject=j['subject'],state=j['state'],required_roles=rs,source_panels=j['panels'],holds=j['holds'],candidate_request_count=len(rs),provider_authorized=False))
-        if not inputs.get('actor_binding') or inputs.get('design_selection') is not None:
+        if 'department_profile' in inputs:
+            pp,profile,pi=doc('department_profile','data')
+            role(pp,'data',source=True)
+            need(owners[pi][0]=='src-department-profile','department profile must be the original factory source')
+            intent=doc('audio_intent','audio-intent')[1] if inputs.get('audio_intent') else None
+            production=DO.chapter_profile(profile,work['scene_scope'],project,intent)
+        else:
+            hold('department-setup','missing exact chapter department profile')
+        new_design=production is None or production['character_mode']=='native-generated'
+        need(new_design or inputs.get('design_selection') is None,'new design selection conflicts with existing character source')
+        if new_design and (not inputs.get('actor_binding') or inputs.get('design_selection') is not None):
             tools=[]
             for k in DD.TOOL:
                 found=[v for v in current_pins.values() if v['kind']==k]
@@ -216,6 +229,8 @@ def continuation(project,home,inputs,current_pins,*,root=ROOT):
             if scene in rr:
                 lp,ret=SP.document(rr[scene],LM.RETURN,current_pins);li=role(lp);producer(li,LM.RETURN)
                 need(ret['work']==mp and ret['source_event']==work['source_event'] and ret['proof']['intent']==LM.intent(metric,j) and ret['proof']['source_plan']['plan_sha256']==j['local_plan_sha256'] and ret['production_release'] is False,'wrong exact local metric return scene/source/intent')
+                if profile is not None:
+                    department_orders[scene]=DO.chapter_return(work,metric,j,ret['proof']['source_plan'],profile,project,intent['narration'])
             elif scene in dd:
                 docs=dd[scene];need(type(docs) is list and len(docs)>=5,'local metric needs exact supplied source root packet/geometry/calibration documents')
                 ds=[role(p,'data',source=True) for p in docs]
@@ -303,7 +318,7 @@ def main():
     a=p.parse_args();project=W.exact_json(a.project.read_bytes(),'declared project');inputs=W.exact_json(a.inputs.read_bytes(),'chapter continuation inputs');pins=W.exact_json(a.pins.read_bytes(),'current registered pin snapshot')
     # The operator supplies metadata envelope UTF-8 only. No artifact paths
     # are opened or inferred by the continuation planner.
-    for k in ('source_work','audio_intent','approved_narration','actor_binding','prop_binding','environment_binding','metric_work'):
+    for k in ('department_profile','source_work','audio_intent','approved_narration','actor_binding','prop_binding','environment_binding','metric_work'):
         if inputs.get(k):inputs[k]=dict(pin=inputs[k]['pin'],raw=inputs[k]['raw_utf8'].encode())
     if inputs.get('metric_returns'):
         inputs['metric_returns']={k:dict(pin=v['pin'],raw=v['raw_utf8'].encode()) for k,v in inputs['metric_returns'].items()}

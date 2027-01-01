@@ -125,6 +125,8 @@ def prepared(entry_spec_path,entry_spec_sha,report_path,report_sha):
     if spec['mode']=='typed-text' and spec['factory'].get('typed_scene_source_authority') is True:
         from studio import character_setup as CS
         CS.verify_prepared(spec,r,home)
+    from studio import chapter_department_orders as DO
+    DO.verify_prepared(spec,r,home,current)
     return r,project,current
 
 def run_data(entry_spec_path,entry_spec_sha,report_path,report_sha,out):

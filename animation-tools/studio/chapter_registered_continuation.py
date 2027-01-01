@@ -245,6 +245,10 @@ def discover(m,project,home,*,root=CP.ROOT):
                 need(len(good)<=1,'ambiguous current independently reviewed '+kind)
                 if good:inputs[key]=good[0][0];return good[0][1]
                 return None
+            profiles=[i for i,(sid,o) in owners.items() if sid=='src-department-profile']
+            if profiles:
+                need(len(profiles)==1,'ambiguous current department profile')
+                inputs['department_profile'],_=envelope(profiles[0],'data')
             ai=unique_source('audio-intent')
             if ai:
                 e,intent=envelope(ai['id'],'audio-intent');inputs['audio_intent']=e
