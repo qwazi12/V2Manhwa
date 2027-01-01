@@ -178,4 +178,57 @@ class Tests(unittest.TestCase):
                     z=select();self.assertIsNone(z['scope']);self.assertIn('ambiguous original',str(z['problems']))
                     m.file('cgss').write_bytes(b'{"changed":true}')
                     z=select();self.assertIsNone(z['scope']);self.assertIn('not exact current',str(z['problems']))
+    def test_exact_chapter_visual_global_source_roles_and_rates_no_typed_relabel(self):
+        from film import scene_global_visual_admission as V,scene_global_visual_master as VM,scene_global_visual_review as VR
+        from assets import chapter_scene_ordinary_actor_binding as CAB
+        from motion import scene_ordinary_motion as SOM
+        from studio import native_obligation_intent as NOI
+        with tempfile.TemporaryDirectory() as t:
+            for label,who,places,props in [('elm','Mira',['gallery'],['clock']),('cedar','Ivo',['station','yard'],['cup','pail'])]:
+                h=Path(t).resolve()/label;h.mkdir();m,P,w,d=chapter_scope_fixture(h,label,who,places,props)
+                def staged(i,o,parents,worker,mode,doc={},guard=(),stage=None):
+                    st=stage or dict(id='s-'+i,run=['{py}',worker,mode],inputs=parents,makes=[o],diagnostic=False,**({'guard_inputs':list(guard)} if guard else {}))
+                    if stage is None:P['stages'].append(st)
+                    f=h/'.store'/st['id']/'fixture-attempt'/o['path'];f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(W.canon(doc)+b'\n')
+                    m.register(i,o['kind'],str(f.relative_to(h)),parents=parents,guard_parents=list(guard),draft=False)
+                def given(i,k):
+                    f=h/(i+'.json');f.write_bytes(b'{}');m.register(i,k,f.name,draft=False)
+                # Structural exact current roles only, actual C2/C3, motion,
+                # picture, codec and artwork witnesses remain unavailable.
+                for name,k in [('rig','skeleton'),('sheet','character-sheet'),('pack','asset-pack'),('adoption',CAB.ROLES['adoption']),('articulation','articulation'),('model','data'),('chapter-intrinsic',CAB.I.BIND)]:given(name,k)
+                ids=['cgss'];vids=[]
+                for j in range(len(w['scenes'])):
+                    pi,mi,ri=f'plan-{j}',f'metric-{j}',f'runtime-{j}';li,si,rs,bi=f'layout-{j}',f'stage-{j}',f'runtime-stage-{j}',f'cab-{j}'
+                    lp=next(x for x in P['stages'] if x['id']==f'layout-stage-{j}');mt=S.read(m,mi)
+                    staged(li,lp['makes'][0],[pi,mi],CH.OP.WORKER,CH.OP.LAYOUT,mt['proof']['layout'],stage=lp)
+                    staged(rs,CH.RT.declaration(CH.RT.STAGE,rs),[ri,mi],CH.RT.WORKER,CH.RT.STAGE)
+                    staged(si,CH.OP.declaration(CH.OP.STAGE,si),[pi,li,rs],CH.OP.WORKER,CH.OP.STAGE,mt['proof']['stage'])
+                    staged(bi,CAB.declaration(bi),[pi,li,si,'chapter-intrinsic','rig','sheet','pack','adoption','articulation'],CAB.WORKER,CAB.MODE)
+                    mo,ca=f'motion-{j}',f'camera-{j}'
+                    staged(mo,SOM.declaration(SOM.MOTION,mo),[pi,li,si,bi,'rig','sheet','articulation','model'],SOM.WORKER,SOM.MOTION)
+                    staged(ca,SOM.declaration(SOM.CAMERA,ca),[pi,si,mo,bi,'rig'],SOM.WORKER,SOM.CAMERA,guard=['articulation'])
+                    sh,no,re=f'shots-{j}',f'noi-{j}',f'rendered-{j}'
+                    staged(sh,dict(id=sh,kind='shot-plan',path=sh+'.json'),[pi,mo,ca],'fixture.py','fixture')
+                    staged(no,NOI.declaration(no,scoped=True),[pi,mo],NOI.WORKER,NOI.KIND)
+                    staged(re,dict(id=re,kind='rendered',path=re+'.json'),[pi,mo,ca],'render/observed_render.py','observed-render')
+                    ids.extend([pi,mo,ca,sh,no,re])
+                    for rate in (24,48,60):
+                        v=f'video-{j}-{rate}';staged(v,dict(id=v,kind='video',path=v+'.json',fps=rate),[pi,mo,ca],'fixture.py','fixture');ids.append(v)
+                        if rate==48:vids.append(v)
+                m.d['source']={'event':w['source_event']}
+                def select(st):
+                    with patch.object(m,'source_ok',return_value=True):return S.select(m,P,OB.files_now(m),inputs=st['inputs'],guards=st.get('guard_inputs',[]),construction=RUN.coordinator_mode(st),stage_id=st['id'],witness=lambda *x:True)
+                st=dict(id='visual-admission',run=['{py}',V.WORKER,V.MODE],makes=[V.declaration('va')],inputs=ids,diagnostic=False);P['stages'].append(st)
+                z=select(st);self.assertEqual(z['scope'],'whole-source-construction',z['problems']);self.assertEqual(z['global_constructor']['source']['chapter_scope'],S.pin(m,'cgss'));self.assertFalse(z['production_release']);self.assertFalse(z['global_composition_verified'])
+                old=st['inputs'];given('typed-metric','typed-scene-local-metric-work-orders');m.d['source']={'event':w['source_event']};st['inputs']=['typed-metric']+old[1:]
+                z=select(st);self.assertIsNone(z['scope']);self.assertTrue(z['problems']);st['inputs']=old
+                P['stages'].pop();staged('va',V.declaration('va'),ids,V.WORKER,V.MODE);m.d['source']={'event':w['source_event']}
+                st=dict(id='visual-clip',run=['{py}',VM.WORKER,VM.CLIP],makes=[VM.declaration(VM.CLIP,'clip',48)],inputs=['va']+vids,diagnostic=False);P['stages'].append(st)
+                z=select(st);self.assertEqual(z['scope'],'whole-source-construction',z['problems']);self.assertEqual([[r['id'] for r in x['direct_selected']] for x in z['global_constructor']['scenes']],[[v] for v in vids])
+                st['makes']=[VM.declaration(VM.CLIP,'clip',60)];z=select(st);self.assertIsNone(z['scope']);self.assertIn('requested rate',str(z['problems']))
+                st['makes']=[VM.declaration(VM.CLIP,'clip',48)];P['stages'].pop()
+                staged('clip',VM.declaration(VM.CLIP,'clip',48),['va']+vids,VM.WORKER,VM.CLIP)
+                staged('master',VM.declaration(VM.MASTER,'master',48),['va','clip'],VM.WORKER,VM.MASTER);m.d['source']={'event':w['source_event']}
+                st=dict(id='visual-review',run=['{py}',VR.WORKER,VR.MODE],makes=[VR.declaration('review',48)],inputs=['va','clip','master'],diagnostic=False);P['stages'].append(st)
+                z=select(st);self.assertEqual(z['scope'],'whole-source-construction',z['problems']);self.assertFalse(any(r['direct_selected'] for r in z['global_constructor']['scenes']));self.assertFalse(z['global_composition_verified'])
 if __name__=='__main__':unittest.main(verbosity=2)

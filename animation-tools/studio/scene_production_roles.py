@@ -159,6 +159,9 @@ def whole_source_admission(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require
     expected={lanes[s]['plan_id'] for s in ordered};need(pd==expected and all(lanes[s]['plan'] is not None for s in ordered),'whole-source constructor must select all exact current ordinary local plans (one or many)')
     need(not any(({i}|actual_ancestors(m,i,guards=True))&set(plan_decls) for i in gi),'whole-source local proof is guard-only')
     global_roles(q,m,si)
+    ancestry=set(si)|set(gi)
+    for j in list(ancestry):ancestry|=actual_ancestors(m,j,guards=True)
+    need(not any(m.d['artifacts'][j]['kind'] in (CH.MW.KIND,CH.RT.PLAN,CH.RT.STAGE,CAB.KIND,'approved-chapter-global-source-scope') for j in ancestry),'canonical chapter source cannot be relabeled as typed-original whole-source admission')
     origin=whole_source_origin(m,files,D,si,wit,require_lineage)
     need(origin['source']==work['source'] and origin['reading']==work['reading'] and origin['source_event']==work['source_event'] and origin['canonical_scenes']==ordered and origin['clock']==assembly['clock'],'foreign whole-source selected source/reader/canonical clock')
     selected_by_scene={s:[] for s in ordered};shared=[]
@@ -283,6 +286,49 @@ def chapter_global_audio_diagnostic(m,project,files,D,st,si,gi,pd,lanes,work,ass
     rows=[dict(r,direct_selected=[]) for r in base['scenes']]
     source=dict(base['source'],chapter_scope=cp,join_sha256=doc['scope_sha256'])
     return dict(mode=A.MODE,constructor=st['id'],source=source,selected=sorted(si),guards=[],scenes=rows,shared=[cp,pin(m,ai)],diagnostic=True,actual_audio_verified=False,actual_narrator_verified=False,global_composition_verified=False,production_release=False)
+
+def chapter_whole_visual(m,project,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage):
+    from film import scene_global_visual_admission as V,scene_global_visual_master as VM,scene_global_visual_review as VR
+    from studio import chapter_global_source_scope as C
+    q=global_mode(st);need(q in (V.MODE,VM.CLIP,VM.MASTER,VR.MODE) and not gi and assembly.get('origin')==CH.ORIGIN,'exact canonical chapter global visual constructor required')
+    global_roles(q,m,si)
+    full=set(si)
+    for i in si:full|=actual_ancestors(m,i)
+    A=m.d['artifacts']
+    need(not any(A[i]['kind'] in (MW.KIND,RT.PLAN,RT.STAGE,ACTOR) for i in full),'typed-original source role cannot be relabeled as canonical chapter global visual scope')
+    ci=one_exact({i for i in full if A[i]['kind']==C.KIND},'current independent canonical chapter visual source scope')
+    cp,doc,base=chapter_current_source_predecessor(m,project,files,D,ci,pd,lanes,work,assembly,wit,require_lineage)
+    ordered=[r['scene'] for r in base['scenes']];current={lanes[s]['plan_id'] for s in ordered}
+    local={s:[] for s in ordered};shared=[]
+    for i in sorted(si):
+        k=A[i]['kind'];anc={i}|actual_ancestors(m,i);scope=anc&current
+        if i==ci or k in (V.KIND,VM.CLIP,VM.MASTER,VR.KIND):
+            need(i in D and global_mode(D[i][0])==k,'foreign exact canonical chapter shared visual predecessor')
+            NRS.declared_current(m,files,i,D[i],require_lineage=require_lineage)
+            global_roles(k,m,semantic(m,i))
+            need(ci in anc and scope==current,'shared whole chapter visual predecessor omits canonical current source/scene')
+            if k==V.KIND:need(ci in semantic(m,i) and not any(A[j]['kind']==MW.KIND for j in semantic(m,i)),'chapter global visual admission must directly select current CGSS')
+            shared.append(pin(m,i));continue
+        need(len(scope)==1,'whole chapter local visual role has no unique exact local ordinary plan')
+        sid=one_exact([s for s in ordered if lanes[s]['plan_id'] in scope],'current exact chapter local visual scene')
+        exact_lane_ancestry(m,[i],lanes[sid]);local[sid].append(pin(m,i))
+    if q==V.MODE:
+        need([x['id'] for x in shared]==[ci],'chapter global visual admission requires directly selected canonical chapter source scope')
+        for sid in ordered:
+            want=Counter({'plan-2':1,'motion':1,'camera':1,'shot-plan':1,'native-obligation-intent':1,'rendered':1,'video':3})
+            r=local[sid];need(Counter(x['kind'] for x in r)==want,'missing/mixed exact canonical chapter all-rate local visual roles '+sid)
+            need({D[x['id']][1].get('fps') for x in r if x['kind']=='video'}=={24,48,60},'missing or duplicate exact chapter local visual delivery rate '+sid)
+    else:
+        rate=st['makes'][0]['fps'];need(rate in (24,48,60),'wrong exact chapter global visual rate')
+        for x in shared:
+            if x['kind'] in (VM.CLIP,VM.MASTER,VR.KIND):need(D[x['id']][1].get('fps')==rate,'foreign canonical chapter shared visual delivery rate')
+        if q==VM.CLIP:
+            for sid in ordered:
+                r=local[sid];need(Counter(x['kind'] for x in r)==Counter({'video':1}) and D[r[0]['id']][1].get('fps')==rate,'missing/foreign same-scene chapter local video at requested rate '+sid)
+        else:need(not any(local.values()),'chapter whole-source visual successor cannot consume local singleton video/master')
+    rows=[dict(r,direct_selected=local[r['scene']]) for r in base['scenes']]
+    source=dict(base['source'],chapter_scope=cp,join_sha256=doc['scope_sha256'])
+    return dict(mode=q,constructor=st['id'],source=source,selected=sorted(si),guards=[],scenes=rows,shared=shared,global_composition_verified=False,production_release=False)
 
 def exact_lane_ancestry(m,roots,lane):
     """Even a pre-ordinary metric, runtime or source-only guard can belong
@@ -453,7 +499,7 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
             ctx['plan_id']=pi;ctx['roles']={};ctx['pending']=[];ctx['problems']=[]
             for role,(kind,gate,worker,workmode) in role_types(origin).items():
                 hits=[i for i,q in D.items() if q[1]['kind']==kind and q[0].get('run')==['{py}',worker,workmode] and not q[0].get('diagnostic') and plans_in(D,i,plan_decls)=={pi}]
-                if origin==CH.ORIGIN and role in ('pictures','soundtrack'):
+                if origin==CH.ORIGIN and role=='soundtrack':
                     # Original-text private modes cannot stand in for a
                     # chapter-origin ordinary successor not yet implemented.
                     need(not hits,'chapter-local ordinary downstream role requires its own exact source-origin route '+role)
@@ -477,6 +523,9 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
                         selected=semantic(m,j);need(ctx['roles']['actor-binding']['id'] in selected and ctx['roles']['stage']['id'] in selected,'chapter native output missing exact directly selected chapter actor/stage')
                         need(not any(A[i]['kind']==ACTOR for i in selected),'original actor binding cannot substitute for canonical chapter actor')
                         need(ctx['roles']['layout' if role=='movement' else 'movement']['id'] in selected,'chapter native output missing exact local geometry/movement')
+                    if origin==CH.ORIGIN and role=='pictures':
+                        selected=semantic(m,j)
+                        need({ctx['roles'][k]['id'] for k in ('movement','camera')}<=selected and ctx['roles']['actor-binding']['id'] in actual_ancestors(m,j),'chapter rendered witness missing exact local motion/camera and approved chapter actor ancestry')
                     ctx['roles'][role]=pp
                 except Exception as e:ctx['problems'].append(dict(role=role,id=j,reason=str(e)))
             ctx['delivery']=current_delivery(m,files,D,ctx,wit,require_lineage,rates,project.get('render_mode','bloodshot'),plan_decls)
@@ -502,6 +551,8 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
         if whole_mode in GLOBAL_ADMISSION_MODES:
             if whole_mode=='approved-chapter-global-source-scope':
                 out['global_constructor']=chapter_whole_source(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage)
+            elif origin==CH.ORIGIN and whole_mode in ('approved-scene-global-visual-admission','scene-global-visual-clip','approved-scene-global-visual-master','approved-scene-global-visual-review'):
+                out['global_constructor']=chapter_whole_visual(m,project,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage)
             else:
                 need(origin!=CH.ORIGIN,'whole-source actual chapter-origin admission requires dedicated canonical panel/source verification; no original typed relabel')
                 out['global_constructor']=whole_source_admission(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage,plan_decls)
