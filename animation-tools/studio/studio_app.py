@@ -41,7 +41,7 @@ def verify_data_graph(project):
         need(mode not in RUN.PERFORMANCE_REFERENCE_MODES,"actual performance reference source/candidate ancestry requires signed private media scope")
         need(mode!=RUN.SCENE_PERFORMANCE_WORK_MODE,"actual local speech and actor ancestry require exact signed private media read scope")
         need(mode!=RUN.SCENE_GLOBAL_PHYSICAL_WORK_MODE,'source-global physical work requires exact signed private source read scope; not code-only')
-        need(mode not in RUN.CHAPTER_ACTOR_INTRINSIC_MODES+RUN.CHAPTER_DESIGN_MODES+RUN.CHAPTER_SCENE_ASSET_MODES,'actual canonical chapter source/cast ancestry requires exact signed private source scope')
+        need(mode not in (RUN.CHAPTER_LOCAL_SCOPE_MODE,)+RUN.CHAPTER_ACTOR_INTRINSIC_MODES+RUN.CHAPTER_DESIGN_MODES+RUN.CHAPTER_SCENE_ASSET_MODES,'actual canonical chapter source/cast ancestry requires exact signed private source scope')
         need(mode!=RUN.SCENE_GLOBAL_ACTOR_WORK_MODE,'actual source-global actor work ancestry requires exact signed private media scope')
         need(mode!=RUN.SCENE_ACTOR_VIEW_WORK_MODE,'actual source-local actor view ancestry requires exact signed private media scope')
         need(mode!=RUN.SCENE_ACTOR_DRAWING_WORK_MODE,'actual source-local actor drawing ancestry requires exact signed private media scope')

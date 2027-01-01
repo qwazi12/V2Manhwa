@@ -100,3 +100,59 @@ def registered(m,root,project,ids):
     fresh=Manifest(m.path,project=m.project,trust=m.trust)
     need(fresh.d==m.d and fresh.source_ok(),'chapter origin scope changed during verification')
     return CN.sealed(dict(format='registered-chapter-local-metric-scope-1',source_event=work['source_event'],inputs={k:PC.pin(A[i]) for k,i in roles.items()},chapter_source=pins,scope=scope,authority='SOURCE_PANEL_AND_LOCAL_METRIC_PROCUREMENT_ONLY',production_blocking=True,production_release=False),'registered_scope_sha256')
+
+KIND=MODE='chapter-local-metric-scope';RULES='registered-'+FORMAT;WORKER='plan/chapter_scene_metric_scope.py'
+def declaration(i):
+    from studio import role_output as RO
+    from finish import production_cels as PC
+    need(PC.AD.ident(i),'invalid current chapter local metric scope ID')
+    return dict(id=i,kind=KIND,path=RO.scoped(i,KIND+'.json'))
+
+def roles(kinds):
+    from collections import Counter
+    from plan import chapter_native_record as NR
+    return Counter(kinds)==Counter((C.WORK,NR.SCHEDULE,COV.KIND))
+
+def declared_scope(project,o,s,g,rec):
+    ids=[i for i in s if rec[i][1]['kind']!='code']
+    hits=[st for st in project['stages'] if st.get('run')==['{py}',WORKER,MODE] and st.get('makes')==[o]]
+    need(o==declaration(o['id']) and len(hits)==1 and hits[0].get('diagnostic') is True and set(hits[0]['inputs'])==set(ids) and not hits[0].get('guard_inputs') and not [i for i in g if rec[i][1]['kind']!='code'] and roles(rec[i][1]['kind'] for i in ids),'exact current chapter draft scope declaration/roles')
+    return hits[0],ids
+
+def stage_metadata(m,root,project,s,g,output,declared,*,approved_media=False):
+    from studio import media_authority as MA,scene_runtime_receipts as REC
+    from finish import production_cel_worker as CW
+    from world import precipitation_coordinator as TREE
+    need(approved_media is True,'exact independently signed private chapter scope required')
+    MA.active(MODE);MA.require(m,project,MODE,declared)
+    folder=CW.attempt_folder(m,output);live,c,rec=TREE.selected_tree(m,root,project,s,g)
+    _,ids=declared_scope(project,declared,s,g,rec)
+    d=registered(live,root,project,ids);b=W.canon(d)+b'\n'
+    def fresh():
+        n,ct,re=TREE.selected_tree(live,root,project,s,g);need(re==rec and n.source_ok() and n.d==live.d,'source/coverage/current scene work changed')
+    fresh();W.atomic_output(folder,{declared['path']:b});f=folder/declared['path']
+    try:fresh();need(f.read_bytes()==b,'chapter local source metric scope bytes changed')
+    except Exception:
+        if f.is_file() and not f.is_symlink() and f.read_bytes()==b:f.unlink()
+        raise
+    return REC.build(MODE,True,declared,b,rec,s,g)
+
+def gate(c):
+    from studio import media_authority as MA
+    from finish import production_cels as PC
+    from manifest import Manifest
+    from pathlib import Path
+    a=c.m.d['artifacts'][c.id]
+    def row(rule,v,msg):return dict(rule=rule,verdict=v,entity=c.id,shot='all',unit='artifact',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=str(msg)[:300],expected='current independently approved chapter source identity, draft actual local source plan and coverage only; no art or physical approval',evidence=dict(kind='measured' if v!='NEEDS REVIEW' else 'declared',source='exact current registered canonical chapter panel and local source scope replay',checker=WORKER,checker_version=RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))
+    try:
+        need(a['kind']==KIND and a['draft'] is True,'chapter local metric procurement is draft only')
+        MA.active(MODE);o=declaration(c.id);MA.require(c.m,c.project,MODE,o)
+        m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=PC.exact(m,c,c.id);s=PC.selected(a);g=PC.guarded(a)
+        st,ids=declared_scope(c.project,o,s,g,rec);rel=Path(a['path']);want=Path(o['path']);scoped=rel.parts==want.parts or (len(rel.parts)==len(want.parts)+3 and rel.parts[:2]==('.store',st['id']) and rel.parts[3:]==want.parts)
+        need(rec[c.id][1]==a and scoped and not rel.is_absolute() and '..' not in rel.parts and rec[c.id][0]==m.root.resolve()/rel and rec[c.id][0]==Path(c.file).resolve(),'foreign exact chapter metric work output')
+        d=registered(m,c.root,c.project,ids);need(c.file.read_bytes()==W.canon(d)+b'\n' and PC.exact(Manifest(m.path,project=m.project,trust=m.trust),c,c.id)==rec and Manifest(m.path,project=m.project,trust=m.trust).d==m.d,'stale canonical chapter scope or altered output')
+        return [row('CLMS-01','PASS','exact current source/panel/identity/local timing procurement scope'),row('CLMS-02','NEEDS REVIEW','current per-panel source-design/intrinsic review, exact local metric geometry, independent measured narration and native physical/visual gates separately required')]
+    except (PC.Hold,MA.Refused) as e:return [row('CLMS-01','NEEDS REVIEW',e)]
+    except (Exception,SystemExit) as e:return [row('CLMS-01','FAIL',e)]
+
+REGISTRY=[dict(id=i,family='chapter-local-metric-scope',department='planning',purpose=p,applies_to=['studio'],inputs=[C.WORK,'chapter-native-schedule',COV.KIND,KIND],unit='artifact',tolerance='exact registered chapter source and independently current scene/metric procurement scope',tolerance_source='canonical panel/cast/source design work and exact independent natural schedule, never approved metric/physical authority',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='actual independently reviewed live chapter design source and private source permission not available; pure source fixtures are not gate evidence',faults=['chapter_scene_metric_scope:test_one_and_many_scene_source_bound_metric_scope','chapter_scene_metric_scope:test_registered_private_boundary']) for i,p in [('CLMS-01','exact chapter-origin local metric work source scope'),('CLMS-02','local intrinsic, calibration, physical and measured narration authority remains owed')]]

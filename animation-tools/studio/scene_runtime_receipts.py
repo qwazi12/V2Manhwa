@@ -27,6 +27,7 @@ SPECS={
  'approved-chapter-scene-actor-intrinsic-binding':(CHAPTER_INTRINSIC,False,()),
  'chapter-scene-design-dispatch-request':(CHAPTER_DESIGN,False,()),
  'chapter-scene-design-art-jobs':(CHAPTER_DESIGN,False,()),
+ 'chapter-local-metric-scope':('plan/chapter_scene_metric_scope.py',True,('chapter-native-schedule','chapter-coverage')),
  'typed-story-global-physical-work-roster':('motion/scene_global_physical_work.py',True,(PHYSICAL,'typed-scene-runtime-physical-calibration-candidate')),
  'chapter-scene-asset-source-authority':(CHAPTER_ASSET,False,()),
  'chapter-scene-design-work-orders':(CHAPTER_ASSET,False,()),
