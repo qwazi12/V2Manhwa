@@ -1929,7 +1929,7 @@ class DagFixture:
     def __init__(self,backend,clock=time.monotonic,sleep=time.sleep,budget_seconds=60,workers=1):
         self.backend=backend;self.clock=clock;self.sleep=sleep;self.budget_seconds=budget_seconds;self.workers=workers
 
-def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,mux_tools=None,media_authorization=None,expected_project_sha=None):
+def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,mux_tools=None,media_authorization=None,expected_project_sha=None,*,_blank_inventory_scope=None):
     """Scope ALL downstream witness/replay calls to the same exact codec policy.
     Default code-only runs never launch a codec through the soundtrack gate.
     An authorized media run with pins has one bounded 30-minute codec scope;
@@ -1939,8 +1939,10 @@ def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,
     from studio import media_authority as MA
     from contextlib import nullcontext
     from studio import signer as SG
-    authctx=nullcontext()
+    authctx=nullcontext();blank_frontier=None
     try:
+        if _blank_inventory_scope is not None and (approved_media is not True or release or dag is not None):
+            raise MA.Refused('blank inventory replay requires exact signed media scope and no release or DAG')
         if approved_media is True:
             if media_authorization is None:raise MA.Refused('media run requested without separate signed owner authorization')
             P,home,target=load(project,out,expected_project_sha)
@@ -1949,17 +1951,23 @@ def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,
             if not mp.is_file():raise MA.Refused('prepare and sign the exact current project source before requesting media')
             raw=Path(project).read_bytes()
             live=Manifest(mp,project=P['name'],trust=SG.PINNED)
-            MA.verify(live,P,raw,media_authorization,mux_tools,coordinator_mode,MEDIA_MODES)
+            grant=MA.verify(live,P,raw,media_authorization,mux_tools,coordinator_mode,MEDIA_MODES)
+            if _blank_inventory_scope is not None:
+                from studio import blank_cel_contract as BC
+                try:
+                    sr,pin=_blank_inventory_scope
+                    blank_frontier=BC.frontier(raw,sr,pin,P,R,home,PL.POLICY,gateset.ROUTES,grant)
+                except (ValueError,TypeError,KeyError,OSError) as e:raise MA.Refused('blank inventory replay frontier invalid: '+str(e)) from e
             authctx=MA.scope(media_authorization,raw,mux_tools,coordinator_mode,MEDIA_MODES,Path(project).resolve())
         context=SW.ST.no_codec_scope() if approved_media is not True or mux_tools is None else SW.ST.codec_scope(mux_tools,time.monotonic()+1800)
         with authctx,context:
-            return _run(project,out,quiet,release,dag,approved_media,mux_tools,expected_project_sha)
+            return _run(project,out,quiet,release,dag,approved_media,mux_tools,expected_project_sha,**({'blank_frontier':blank_frontier} if blank_frontier is not None else {}))
     except (SW.ST.Bad,MA.Refused) as e:
         return dict(project=str(Path(project).name),stages=[],released=None,release=dict(blocked=True,source_authorised=False,problems=[dict(code='MEDIA_AUTHORITY_BLOCKED',artifact='project',gate=None,detail=str(e))])),3
     except Invalid as e:
         return dict(project=str(Path(project).name),invalid=e.args[0],stages=[],release=dict(blocked=True,source_authorised=False,problems=[])),2
 
-def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,mux_tools=None,expected_project_sha=None):
+def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,mux_tools=None,expected_project_sha=None,*,blank_frontier=None):
     try: P,home,out=load(project,out,expected_project_sha)
     except Invalid as x:
         if not quiet: [print('INVALID',b) for b in x.args[0]]
@@ -1987,7 +1995,7 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
     def log(level,msg,**k):
         with open(out/'logs'/'run.jsonl','a') as f: f.write(json.dumps(dict(timestamp=now(),level=level,service='studio.run',runId=rid,project=P['name'],message=msg,**k))+'\n')
         if not quiet: print(f"{level:5} {msg}"+(''.join(f' {a}={b}' for a,b in k.items() if a in('stage','state'))),flush=True)
-    for d in (out/'.staging').glob('*'):                        # folders left by a runner that was killed; a live runner's folder is left alone
+    for d in (() if blank_frontier is not None else (out/'.staging').glob('*')):                        # folders left by a runner that was killed; a live runner's folder is left alone
         try: dead=not alive(int(d.name.rsplit('-',1)[1]))
         except Exception: dead=True
         if dead: shutil.rmtree(d,ignore_errors=True)
@@ -1998,6 +2006,8 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
     m=Manifest(out/'manifest.json',project=P['name']); gateset.reset_witness(m)
     from render import return_cache
     return_cache.clear(m);src=P.get('source',{})
+    if blank_frontier is not None and (m.d['source'].get('origin')!=src.get('origin','') or not m.source_ok()):
+        shutil.rmtree(stg,ignore_errors=True);return blocked('blank inventory replay requires unchanged registered signed source')
     if m.d['source'].get('origin')!=src.get('origin',''): m.source(src.get('origin',''),False,note=src.get('note',''))          # never True from a project file
     def views():
         """point OUT/<path> at the version on record for every published file; return the ones that could not be pointed"""
@@ -2022,8 +2032,8 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
             m._load(); keep={Path(a['path']).parts[:3] for a in m.d['artifacts'].values()}
             for g in store.glob('*/*'):
                 if ('.store',g.parent.name,g.name) not in keep: rm(g)
-    lost=views()
-    if not lost: sweep()
+    lost=[] if blank_frontier is not None else views()
+    if not lost and blank_frontier is None:sweep()
     rel=lambda p:os.path.relpath(p,out); fmt=lambda x,stage:x.replace('{py}',sys.executable).replace('{out}',str(out)).replace('{root}',str(R)).replace('{stage}',str(stage)).replace('{inputs}',str(stg/'inputs.json')); made={}; S=[]
     def worker_argv(args,stage):
         # A rapid same-size edit/revert can otherwise import a timestamp-based
@@ -2038,6 +2048,9 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
         p=(R/f).resolve(); i=f'{kind}:{p.stem}'; a=m.d['artifacts'].get(i)
         try: fx=json.loads(p.read_text()).get('fixture') is True
         except Exception: fx=False
+        if blank_frontier is not None:
+            if not a or (a['kind'],a['path'],a['sha256'],bool(a.get('draft')),a.get('draws'))!=(kind,rel(p),sha(p),fx,shows) or a.get('parents') or a.get('guard_parents'):raise ValueError('blank inventory replay refuses stale/missing given source '+i)
+            return i
         if not a or sha(p)!=a['sha256'] or bool(a.get('draft'))!=fx or a.get('draws')!=shows: m.register(i,kind,rel(p),draft=fx,draws=shows,note='given to the project'+(' as a FIXTURE: a draft, never releasable' if fx else ''))
         return i
     def sources(files,declared=None):
@@ -2046,6 +2059,12 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
             p=(R/f).resolve(); i='src:'+(os.path.relpath(p,R) if inside(p,(R,)) else os.path.relpath(p,home))
             kind=declared if declared in ('panel','data','report') else 'code' if p.suffix=='.py' else 'data'
             rows.append((i,kind,rel(p)))
+        if blank_frontier is not None:
+            for i,k,p in rows:
+                a=m.d['artifacts'].get(i)
+                if not a or (a['kind'],a['path'],a['sha256'])!=(k,p,sha(m.root/p)) or a.get('parents') or a.get('guard_parents') or a.get('draft') or a.get('draws'):
+                    raise ValueError('blank inventory replay refuses stale/missing source or implementation '+i)
+            return list(dict.fromkeys(i for i,_,_ in rows))
         return m.register_source_batch(rows)
     def a_film(more=()): return bool(P.get('plan') or P.get('coverage')) or any(k not in POL['raw'] and k not in POL['parts'] for k in [a['kind'] for a in m.d['artifacts'].values()]+list(more))
     def above(ids): return list(dict.fromkeys([*ids,*sorted(set().union(*(m._all_upstream(i) for i in ids)))])) if ids else []
@@ -2088,6 +2107,7 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
         if set(makes)&{'soundtrack','rendered','video','film'}: more+=voice.owed(m,P,True)
         direct_inputs=list(ins); ins=far; probs=m.problems(ins,POL)+m.unwitnessed(ins,POL,gateset.witness(m))+obligations.run_problems(m,P,R,POL,inputs=ins,construction=trusted_construction,direct_inputs=direct_inputs,direct_guards=list(guards))[0]; return probs+more+(on_the_side() if kinds&{'bake','motion'} or set(makes)&set(POL['picture']) else [])
     for st in P['stages']:
+        if blank_frontier is not None and st['id'] not in blank_frontier:continue
         if dag is not None and 'run' in st:continue
         sid=st['id']; row=dict(stage=sid,state='',why=[],attempts=0,draft=False,makes=[],gates={}); S.append(row)
         try:
@@ -2169,6 +2189,8 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
                 return a['kind']==o['kind'] and f.is_file() and not (o['kind'] in POL['raw'] and media_signature(f)) and sha(f)==a['sha256'] and a.get('note','').endswith('key '+key) and lineage.proven(m,o['id'],st) and bool(a.get('draft'))==draft and sorted((p['id'],p['fp'],p['version']) for p in a['parents'])==snap and sorted((p['id'],p['fp'],p['version'],p['sha256']) for p in a.get('guard_parents',[]))==guard_snap and record_fingerprint(a)==a['fp']
             if all(current(o) for o in st['makes']): row['state']='CURRENT'; log('INFO','outputs are current, not run again',stage=sid,state='CURRENT')
             else:
+                if blank_frontier is not None:
+                    row.update(state='BLOCKED',why=['blank inventory replay refuses stale/missing output; no producer/provider was invoked']);continue
                 lost=[i for i in views() if i in ins]
                 if lost: row.update(state='FAILED',why=[f'OUT could not be pointed at the version of {i} on record, so this stage was not run on it' for i in lost]); log('ERROR','inputs could not be brought in line with the record',stage=sid,state='FAILED'); continue
                 tries=1+int(st.get('retries',1)); ok=False; sd=None; why=''
@@ -2249,8 +2271,17 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
                 with MA.stage_scope(m,P,mode,st['makes'][0]):
                     for o in st['makes']: row['gates'][o['id']]=gateset.run_gates(m,o['id'],POL,gateset.Ctx(R,P,m.file(o['id']),None,m,o['id']))
             else:
-                for o in st['makes']: row['gates'][o['id']]=gateset.run_gates(m,o['id'],POL,gateset.Ctx(R,P,m.file(o['id']),None if coordinator_mode(st) else rerun,m,o['id']))
+                for o in st['makes']: row['gates'][o['id']]=gateset.run_gates(m,o['id'],POL,gateset.Ctx(R,P,m.file(o['id']),None if blank_frontier is not None or coordinator_mode(st) else rerun,m,o['id']))
         except Exception as x: row.update(state='FAILED',why=row['why']+[f'the runner could not finish this stage ({type(x).__name__}: {str(x)[:140]}). Nothing it made was recorded']); log('ERROR',row['why'][-1][:160],stage=sid,state='FAILED')
+    if blank_frontier is not None:
+        # Deliberately no downstream lineage/whole-film/release path. The
+        # second phase consumes only fresh same-process gate witnesses.
+        shutil.rmtree(stg,ignore_errors=True)
+        m.keep_events();auth=m.source_ok()
+        complete=auth and {r['stage'] for r in S}==set(blank_frontier) and all(r['state'] in ('CURRENT','REGISTERED') for r in S)
+        return dict(project=P['name'],runId=rid,manifest_rev=m.d.get('rev'),stages=S,released=None,
+                    blank_inventory_replay=True,frontier_complete=complete,producer_invoked=False,
+                    release=dict(blocked=True,source_authorised=auth,problems=[])),3
     if dag is not None:
         import dag_scheduler as D, dag_runner_adapter as A, manager as M
         # Register inputs before constructing the scheduler.

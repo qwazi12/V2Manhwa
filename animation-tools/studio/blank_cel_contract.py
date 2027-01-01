@@ -26,7 +26,7 @@ def proof(m,project,scope,by,outs,root,policy):
     need(Path(m.trust).resolve()==Path(SG.PINNED).resolve(),'conditional branch requires actual enrolled production manifest')
     m=Manifest(m.path,project=m.project,trust=m.trust)
     need(m.project==project['name'],'foreign production manifest')
-    B=scope['bindings'];A=m.d['artifacts']
+    B=scope['bindings'];A=m.d['artifacts'];producers={}
     def role(k,kind,*,many=False):
         ids=B.get(k,[])
         need(type(ids) is list and ids and len(ids)==len(set(ids)) and (many or len(ids)==1),'missing exact current '+k+' stage roster')
@@ -35,7 +35,11 @@ def proof(m,project,scope,by,outs,root,policy):
             need(i in by and i in outs and len(outs[i])==1,'unknown or ambiguous '+k+' output stage')
             o=outs[i][0];a=A.get(o['id'])
             need(o['kind']==kind and a and a['kind']==kind and not a.get('draft') and a['id']==o['id'],'foreign/draft '+k+' registered artifact')
-            if 'run' in by[i]:need(m.file(o['id']).absolute()==(m.root/o['path']).absolute(),'foreign output path for '+k)
+            if 'run' in by[i]:
+                path=Path(a['path']).parts
+                need(len(path)>=4 and path[:2]==('.store',i) and Path(*path[3:])==Path(o['path']),'foreign immutable stage output path for '+k)
+                producers[o['id']]=by[i]
+
             out.append(o['id'])
         return out
     seq=role('cel-sequence',IO.SEQ)[0];jobs=role('cel-jobs',PC.JOB_KIND)[0]
@@ -44,6 +48,8 @@ def proof(m,project,scope,by,outs,root,policy):
     # Independent current exact media grant must precede ANY deep closure or
     # private source/image lookup. The ordinary scope also binds this project.
     c=GS.Ctx(root,project,m.file(seq),m=m,id=seq);IO.read_scope(c,IO.SEQ)
+    import lineage
+    need(all(lineage.proven(m,i,st) for i,st in producers.items()),'current exact immutable runner lineage receipt missing')
     need(m.source_ok() and A[source]['sha256']==scope['source_sha256'] and source in m._all_upstream(jobs),'missing current exact source scope')
     need(PC.dispatch_policy(policy) and policy['gates'].get(IO.SEQ,{}).get('cel-sequence-observation')==IO.SEQ_RULE and IO.SEQ_REVIEW not in policy['gates'][IO.SEQ] and policy['human'].get(IO.SEQ_REVIEW)=='reviewer','conditional owner/reviewer policy is not installed')
     # All upstream complete machine witnesses, actual current bytes and exact
@@ -62,3 +68,31 @@ def proof(m,project,scope,by,outs,root,policy):
     need(rec==PC.exact(Manifest(m.path,project=m.project,trust=m.trust),c,seq),'current registered scope changed')
     need(not any(B.get(k) for k in PAINT_ONLY),'paint-only/provider roles cannot be declared in a proven blank-only branch')
     return dict(authority='CURRENT_INDEPENDENT_ZERO_RGBA_SOURCE_SCOPE_ONLY',job_set=PC.pin(j),sequence=PC.pin(a),cels=d['cels'])
+
+def frontier(project_raw,scope_raw,scope_sha,project,root,home,policy,routes,grant):
+    """Exact bounded replay frontier. No new work/permission can arise here.
+
+    All missing nonpaint roles are structural failures. The one permissible
+    incomplete branch cannot become production-ready without actual proof.
+    """
+    from studio import production_contract as G
+    import run as R
+    s=G.scope_data(scope_raw,scope_sha,project_raw,project)
+    report=G.examine(project_raw,scope_raw,scope_sha,policy=policy,routes=routes,root=root,home=home)
+    faults=report['structural_faults'];B=s['bindings']
+    need(faults and all(f['code']=='MISSING_ROLE' and f['role'] in PAINT_ONLY for f in faults),'only unproven paint-role omissions are permitted before blank proof replay')
+    need(not any(B.get(k) for k in PAINT_ONLY),'blank replay cannot include any paint/provider execution branch')
+    need(B.get('cel-jobs') and B.get('cel-transparent') and B.get('transparent-raster') and len(B.get('cel-sequence',[]))==1,'complete declared blank candidate, sequence and raster roster required')
+    by={r['id']:r for r in project['stages']};end=B['cel-sequence'][0];selected=set()
+    def visit(i):
+        if i in selected:return
+        selected.add(i)
+        for d in by[i].get('needs',[]):visit(d)
+    visit(end)
+    need(set(B['cel-jobs']+B['cel-transparent'])<=selected,'blank evidence must be actual direct sequence ancestry')
+    need(R.coordinator_mode(by[end])==IO.SEQ,'missing exact canonical private sequence producer')
+    # This is an explicitly restricted signed request; even a separately
+    # valid broader grant is not used to access downstream work here.
+    owed={i for i in selected if 'run' in by[i] and R.coordinator_mode(by[i]) in R.MEDIA_MODES}
+    need({x['id'] for x in grant['stages']}==owed,'exact signed media stage roster must equal the replay frontier; no downstream or missing grant')
+    return frozenset(selected)

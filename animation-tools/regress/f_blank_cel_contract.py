@@ -17,18 +17,22 @@ class Tests(unittest.TestCase):
         # descendant, followed by regenerated same-artifact pins.
         w.fx.put('story','data',{'story':'synthetic metadata original source'})
         w.fx.put('jobs',PC.JOB_KIND,self.t.order,['visitor-pack','clerk-pack','story'])
+        def published(i):
+            a=m.d['artifacts'][i];q=m.root/'.store'/i/'synthetic-version'/(i+'.json');q.parent.mkdir(parents=True,exist_ok=True);q.write_bytes(m.file(i).read_bytes())
+            m.register(i,a['kind'],q.relative_to(m.root).as_posix(),parents=[p['id'] for p in a['parents']],draws=a.get('draws'),shot=a.get('shot'),frames=a.get('frames'))
+        published('jobs')
         for i in self.t.rows:
             a=m.d['artifacts'][i]
-            m.register(i,PC.CEL_KIND,m.file(i).relative_to(m.root).as_posix(),parents=['jobs'],draws=a['draws'],shot=a['shot'],frames=a['frames'])
-        ids=['jobs',*self.t.rows];rec={i:(m.file(i),m.d['artifacts'][i]) for i in ids};d=IO.sequence_content(m,rec,ids);w.fx.put(w.i,IO.SEQ,d,ids);m.source('exact disposable independently authorized root',True,w.people['source-owner']);self.d=d
+            m.register(i,PC.CEL_KIND,m.file(i).relative_to(m.root).as_posix(),parents=['jobs'],draws=a.get('draws'),shot=a.get('shot'),frames=a.get('frames'));published(i)
+        ids=['jobs',*self.t.rows];rec={i:(m.file(i),m.d['artifacts'][i]) for i in ids};d=IO.sequence_content(m,rec,ids);w.fx.put(w.i,IO.SEQ,d,ids);published(w.i);m.source('exact disposable independently authorized root',True,w.people['source-owner']);self.d=d
         self.records={i:(m.file(i),m.d['artifacts'][i]) for i in {w.i}|m._all_upstream(w.i)}
         rows=self.t.rows={}
         for b in d['transparent_review_scope']:
             i=b['cel']['id'];j=b['job'];c=NS(m=m,id=i);rows[i]=[T.CVR.finding(c,'CELV-01','PASS','inert stand-in for independently witnessed actual RGBA',j,'measured'),T.CVR.finding(c,'CELV-02','PASS','inert stand-in for independent zero RGBA',j+'/transparent','measured')]
         self.rows=rows
         self.scope={'bindings':{'cel-jobs':['jobs'],'cel-sequence':[w.i],'cel-transparent':list(rows),'source':['story']},'source_sha256':m.d['artifacts']['story']['sha256']}
-        self.outs={i:[dict(id=i,kind=m.d['artifacts'][i]['kind'],path=m.file(i).relative_to(m.root).as_posix())] for i in [w.i,'jobs','story',*rows]}
-        self.by={i:{'id':i,'run':['fixture']} for i in self.outs};self.project=dict(name=m.project)
+        self.outs={i:[dict(id=i,kind=m.d['artifacts'][i]['kind'],path=i+'.json')] for i in [w.i,'jobs','story',*rows]}
+        self.by={i:{'id':i,'run':['fixture']} for i in self.outs};self.by['story']={'id':'story','files':['story.json']};self.project=dict(name=m.project)
         self.srows=self.t.gate(rows)
         with patch.object(PC,'make_jobs',return_value=self.t.order),patch.object(T.PL,'POLICY',self.policy):
             self.jrows=PC.jobs_gate(NS(m=m,id='jobs',file=m.file('jobs')))
@@ -39,7 +43,7 @@ class Tests(unittest.TestCase):
         with ExitStack() as st:
             st.enter_context(patch.object(SG,'PINNED',self.m.trust))
             st.enter_context(patch.object(IO,'read_scope',side_effect=None if private else IO.Hold('no signed private evidence')))
-            st.enter_context(patch.object(PC,'approved'))
+            st.enter_context(patch.object(PC,'approved'));st.enter_context(patch('lineage.proven',return_value=True))
             st.enter_context(patch.object(PC,'exact',return_value=self.records) if private else patch.object(PC,'exact',side_effect=AssertionError('no private reads')))
             st.enter_context(patch.object(GS,'witness_rows',side_effect=lambda m,i,*x:self.rows_used.get(i)))
             return B.proof(self.m,self.project,self.scope if scope is None else scope,self.by,self.outs,R,self.policy)
@@ -54,6 +58,9 @@ class Tests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'no signed private'):self.call(private=False)
         for i in self.rows:
             with self.assertRaises(ValueError):self.call(rows={k:r for k,r in self.rows.items() if k!=i})
+        o=self.outs['jobs'][0];o['path']='wrong.json'
+        with self.assertRaisesRegex(ValueError,'foreign immutable'):self.call()
+        o['path']='jobs.json'
         q=copy.deepcopy(self.scope);q['source_sha256']='1'*64
         with self.assertRaisesRegex(ValueError,'source scope'):self.call(q)
     def test_missing_duplicate_foreign_and_paint_roles_fail_closed(self):
