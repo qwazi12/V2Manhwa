@@ -72,6 +72,9 @@ class Tests(unittest.TestCase):
                             if mode==OPT.O.PLATE:params['frame']=0
                             if mode in OPT.M.MODES:params['logical']='all' if mode in (OPT.EV.KIND,OPT.N.KIND) else 'part' if mode in (OPT.N.COVER,OPT.N.DEPTH) else '__background__'
                         worker,dept,st['makes']=DG.declaration(mode,i,params)
+                    elif mode=='renderer-profile-recommendation':
+                        from studio import renderer_profile_advice as RA
+                        st['makes']=[RA.declaration(o['id'])]
                     elif mode=='department-work-roster':
                         from studio import department_work_roster_record as DWR
                         st['makes']=[DWR.declaration(o['id'])]
