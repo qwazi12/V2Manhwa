@@ -167,6 +167,8 @@ SUITES = {
     'typed_narration_requests':'regress/typed_narration_requests.py',
     'provider_quote_input':'regress/provider_quote_input.py',
     'provider_spending_envelope':'regress/provider_spending_envelope.py',
+    'typed_picture_requests':'regress/typed_picture_requests.py',
+    'typed_scene_successor':'regress/typed_scene_successor.py',
     'typed_shot_requests':'regress/typed_shot_requests.py',
     'typed_plan_bindings':'regress/typed_plan_bindings.py',
     'typed_scene_discovery':'regress/typed_scene_discovery.py',

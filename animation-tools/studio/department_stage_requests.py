@@ -119,7 +119,7 @@ def _params(row, scene):
     if name in TERMINAL:
         params['terminal_i'] = scene['clock']['native_samples']-1
     if name in ('shots','exposure','picture','actor-tracks','actor-visibility','air-tracks',
-                'prop-continuity-production','sound-plan','source-continuity-requirements'):
+                'prop-continuity-production','sound-plan','source-continuity-requirements','guides'):
         params['scoped'] = True
     return params
 
@@ -521,6 +521,8 @@ def prepare(project, home, orders, expected_sha256, *, scope=None):
     if local_rows:
         from studio import typed_shot_requests as TSR
         requests.extend(TSR.propose(project,home,graph,profile,scenes,local_rows,bound,reports))
+        from studio import typed_picture_requests as TPR
+        requests.extend(TPR.propose(project,home,graph,profile,scenes,local_rows,bound,reports))
     if requests:
         # Check the union for conflicting output paths, even when each
         # independent request would have extended the graph in isolation.

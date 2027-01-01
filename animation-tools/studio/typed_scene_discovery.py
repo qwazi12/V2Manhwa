@@ -252,6 +252,10 @@ def after_layout(m,project,home,project_path,base_sha,stages,graph,fields,inputs
             need(_timing(m,project,graph,stages,grant,sid,pins[aid],work)==timing,phase)
         MA.active(SP.M.MODE)
         if not successor['requests']:
+            if local_plans:
+                from studio import typed_scene_successor as TSS
+                return TSS.after_scenes(m,project,home,project_path,base_sha,stages,
+                                        graph,packet,successor,local_plans)
             return CA.held('ordinary scene stages already declared; current independent scene review required')
         phase = 'changed graph or append-only scene proposal unavailable'
         path = CA.store_next(project_path,successor['project'],base_sha)
