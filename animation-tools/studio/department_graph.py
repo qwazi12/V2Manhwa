@@ -201,6 +201,10 @@ def declaration(mode,sid,params):
         from motion import grounded_jump_authority as GJA
         need(set(params)=={'output_id'},'exact grounded jump source calibration role')
         return RUN.GROUND_JUMP_AUTH_WORKER,'layout',[GJA.declaration(mode,params['output_id'])]
+    if mode in RUN.METRIC_SOURCE_MODES:
+        from motion import layout_requirements_record as MR
+        need(set(params)=={"output_id"},"exact source metric role")
+        return RUN.METRIC_SOURCE_WORKER,"layout",[MR.declaration(mode,params["output_id"])]
     if mode in RUN.APPROVED_LAYOUT_MODES:
         from motion import layout_approved as AAG
         need(set(params)=={'output_id'},'exact approved adaptive geometry role')
@@ -566,6 +570,14 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             forbidden=OPT.NONOPTICAL if profile=='optical' else OPT.OPTICAL
             need(not ((prior|added)&forbidden) and (mode!='master' if profile=='optical' else mode!='optical-master'),'mixed ordinary and optical production finishing profiles')
 
+        if mode in RUN.METRIC_SOURCE_MODES:
+            from collections import Counter
+            from motion import layout_requirements_record as MR
+            kinds={o["id"]:o["kind"] for n in q["needs"] for o in out[n]};c=Counter(kinds[i] for i in selected)
+            need(c["story-source"]==c["plan-2"]==1,"exact source normalized story and plan")
+            auth=sum(c[k] for k in MR.SOURCE_KINDS);need(auth<=1,"exact one documentary source authority")
+            if mode==MR.REQUEST:need(sum(c.values())==2+auth and set(selected)==available,"exact direct metric work-order roles")
+            else:need(c[MR.REQUEST]==1 and c["skeleton"]>0 and c["data"]>=5 and all(kinds[i]=="articulation" for i in available-set(selected)),"exact work order, measured inputs and articulation guards")
         if mode==RUN.ACTOR_PERCEPTION_MODE:
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};c=Counter(kinds[i] for i in selected)

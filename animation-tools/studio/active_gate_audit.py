@@ -24,6 +24,8 @@ LOCALIZED={
     'ordinary-prop-scene-amodal-job/amodal-job':('render/ordinary_prop_scene_media.py','OPSM-02'),
     'ordinary-prop-scene-amodal-mask/independent-amodal':('render/ordinary_prop_scene_media.py','OPSM-03'),
     'ordinary-prop-scene-empty-plate/plate-replay':('render/ordinary_prop_scene_media.py','OPSM-04'),
+    'metric-source-work-order/metric-source':('motion/layout_requirements_record.py','MSW-01'),
+    'metric-source-candidate/metric-source':('motion/layout_requirements_record.py','MSC-01'),
     'finite-world-occlusion-candidate/finite-occlusion':('world/finite_occlusion.py',('FINITE-OCCLUSION-01','FINITE-OCCLUSION-02')),
     'ordinary-prop-scene-frame-acquisition/scene-acquisition':('render/ordinary_prop_scene_bridge.py','OPS-01'),
     'ordinary-prop-scene-frame-proof/scene-frame':('render/ordinary_prop_scene_bridge.py','OPS-02'),

@@ -141,6 +141,7 @@ PRE_ARTICULATION={'historical-current-component-geometry':'historical-current-co
 # consumers that do not create motion, character art or a release. The runner
 # validates the exact worker command and output roster independently.
 GUARDED_RIG_OUTPUTS={
+    'metric-source-candidate':{'metric-source-candidate'},
     'approved-native-camera':{'camera'},
     'grounded-jump-force-work-order':{'grounded-jump-force-work-order'},'grounded-jump-calibration-review':{'grounded-jump-calibration-review'},'grounded-jump-source-authority':{'grounded-jump-source-authority'},'adaptive-geometry-review':{'adaptive-geometry-review'},'approved-adaptive-constraints':{'approved-adaptive-constraints'},'approved-adaptive-layout':{'metric-layout'},
     'layout':{'metric-layout','report'},'camera':{'camera','report'},

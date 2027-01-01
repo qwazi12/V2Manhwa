@@ -19,6 +19,9 @@ class Tests(unittest.TestCase):
     def fixture(self):
         sound_mode=getattr(self,'sound_mode','procedural');render_mode=getattr(self,'render_mode','bloodshot');rates=getattr(self,'rates',[24,48,60]);cast=getattr(self,'cast',['hero','friend']);source_mode=getattr(self,'source_mode','typed-text');audio_mode=getattr(self,'audio_mode','spoken')
         extra={'optical-actor-coverage':('actor-raster',),'optical-actor-depth':('actor-raster',),'optical-occlusion':('actor-raster','optical-actor-coverage','optical-actor-depth')} if render_mode=='optical' else {}
+        if 'ambient-response-request' in self.req:
+            for role in ('sound-editorial','sound-procurement','reviewed-sfx-binding'):
+                if role in self.req:extra[role]=(*extra.get(role,()),'air-spec','air-tracks','ambient-response-request')
         ids={r:'s-'+r.replace('@','-') for r in self.req};order=[];seen=set()
         def visit(i):
             if i in seen:return
