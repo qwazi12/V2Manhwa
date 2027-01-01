@@ -145,11 +145,13 @@ def private_env(runtime):
     return {'PATH':'/usr/bin:/bin','HOME':str(runtime),'TMPDIR':str(runtime),'LANG':'C','LC_ALL':'C','TZ':'UTC','PYTHONNOUSERSITE':'1','PYTHONDONTWRITEBYTECODE':'1','OMP_NUM_THREADS':'1','OPENBLAS_NUM_THREADS':'1','VECLIB_MAXIMUM_THREADS':'1'}
 
 class ProcessWorker:
-    def __init__(self,manifest_path,project,capability_pins,*,verify_capability,clock=time.monotonic,sleep=time.sleep,term_grace=.5,kill_grace=2.,fixture=False):
+    def __init__(self,manifest_path,project,capability_pins,*,verify_capability,clock=time.monotonic,sleep=time.sleep,term_grace=.5,kill_grace=2.,fixture=False,runtime_refs=None):
         need(isinstance(capability_pins,dict) and all(D.token(k) and isinstance(v,D.Ref) for k,v in capability_pins.items()),'independently pinned registered capability roster required')
         from studio.data_worker_review import ReviewedCapability
         need(type(fixture) is bool and (callable(verify_capability) if fixture else type(verify_capability) is ReviewedCapability),'actual data worker requires fixed independent cryptographic reviewer, not caller callback')
         self.fixture=fixture
+        self.runtime_refs=dict(runtime_refs or {})
+        need(all(k in capability_pins and isinstance(v,tuple) and len(v)==2 and v[0]!=v[1] and all(isinstance(x,D.Ref) for x in v) for k,v in self.runtime_refs.items()),'exact runtime qualification and diagnostic guard pair required')
         self.manifest_path=Path(manifest_path);self.project=project;self.pins=dict(capability_pins);self.verify_capability=verify_capability
         self.clock=clock;self.sleep=sleep;self.term_grace=term_grace;self.kill_grace=kill_grace;self.availability=None
         need(0<term_grace<=5 and 0<kill_grace<=10,'invalid process reap grace')
@@ -226,6 +228,9 @@ class ProcessWorker:
         return Spec(L,cap,runtime,script,boot,profile,stdout,stderr,cmd,private_env(runtime),refs,pin,hash_file(profile),hash_file(boot))
     def start(self,L):
         try:
+            if not self.fixture:
+                runtime=self.runtime_refs.get(L.stage_id)
+                need(runtime is not None and all(r in L.guard_refs for r in runtime),'missing exact independent data-worker runtime qualification/diagnostic guards')
             s=self.prepare(L)
             availability=self.doctor() if self.availability is None else self.availability
             need(availability['available'],availability['reason'])
@@ -235,7 +240,11 @@ class ProcessWorker:
             need(self.clock()<L.deadline,'deadline reached before sandboxed process')
             m=Manifest(self.manifest_path,project=self.project)
             need(all(M.fresh_ref(m,r.id)==r for r in (*s.refs,*L.guard_refs)),'registered selected or guard inputs changed before sandboxed launch')
-            if not self.fixture:need(self.verify_capability(m,s.capability,s.cap) is True,'independent worker review changed before launch')
+            if not self.fixture:
+                need(self.verify_capability(m,s.capability,s.cap) is True,'independent worker review changed before launch')
+                m=Manifest(self.manifest_path,project=self.project)
+                from studio import dag_worker_runtime
+                need(dag_worker_runtime.require_start(m,s,qualification_ref=runtime[0],diagnostic_ref=runtime[1]) is True,'actual independent runtime admission absent')
             need(hash_file(s.profile)==s.profile_sha256 and hash_file(s.boot)==s.boot_sha256 and hash_file(s.script)==D.Ref.from_dict(s.cap['script']).sha256,'private execution policy or code changed before launch')
         except (WorkerError,M.ManagerError,D.ScheduleError,OSError,ValueError,subprocess.SubprocessError) as e:
             raise D.LaunchRejected(str(e)) from e

@@ -107,6 +107,12 @@ class Tests(unittest.TestCase):
     def test_actual_worker_requires_fixed_reviewer(self):
         with self.assertRaisesRegex(W.WorkerError,'fixed independent cryptographic reviewer'):
             W.ProcessWorker(self.out/'manifest.json','fixture',self.pins,verify_capability=lambda *_:True)
+    def test_actual_runtime_missing_before_prepare(self):
+        from studio.data_worker_review import ReviewedCapability
+        w=W.ProcessWorker(self.out/'manifest.json','fixture',self.pins,verify_capability=ReviewedCapability({'a':self.pins['a']}))
+        L=self.launch(self.backend())
+        with patch.object(w,'prepare',side_effect=AssertionError('unexpected private preparation')),self.assertRaisesRegex(D.LaunchRejected,'missing exact independent data-worker runtime'):
+            w.start(L)
     def test_parallel_serial_manifest_data_equivalence(self):
         r=self.run_mock(2);self.assertEqual(r['states'],dict.fromkeys(('a','b','c'),'RAN'),r);self.assertEqual(self.kernel.peak,2)
         first={i:self.m.file(i+'.out').read_bytes() for i in ('a','b','c')};self.assertEqual(json.loads(first['c'])['value'],3)
