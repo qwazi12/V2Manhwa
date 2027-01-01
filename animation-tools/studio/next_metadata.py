@@ -55,6 +55,10 @@ def prepared_scope(project_raw, work, home):
     if 'reader-commitment-set' in roles:
         from studio import reader_stage_requests as RS
         bindings.update(RS.prepared_bindings(project,home))
+    from studio import department_stage_bindings as DB
+    preview = DB.prepared_bindings(by,out,work['rates'],home)
+    need(preview.keys() <= roles.keys(), 'foreign preview profile')
+    bindings.update(preview)
     assigned={s for row in bindings.values() for s in row}
     scope=dict(format=PC.FORMAT,project=project['name'],project_sha256=PC.sha(project_raw),
                source_mode='typed-text',source_sha256=out['src-story'][0]['hash'],cast=cast,
@@ -81,6 +85,12 @@ def propose(project_raw,scope_raw,scope_sha,home,*,manifest=None):
     q=Path(src[0]['path']);declared=Path(by[bound['source'][0]]['files'][0]);declared=declared if declared.is_absolute() else ROOT/declared
     need(q.is_file() and (q.is_relative_to(home) or q.is_relative_to(ROOT)) and declared.absolute()==q and not declared.is_symlink(),'raw source must be an exact local declared regular file')
     need(PC.sha(q.read_bytes())==s['source_sha256'],'current source bytes differ')
+    if 'character_order_scope' in p:
+        from studio import department_stage_bindings as DB
+        exact_preview = DB.prepared_bindings(by,out,s['rates'],home)
+        if exact_preview:
+            need({k:v for k,v in bound.items() if k.startswith('preview-request@')}==exact_preview,
+                 'missing or swapped preview role binding')
     native_reader='character_order_scope' in p and 'reader-commitment-set' in req
     if native_reader:
         from studio import reader_stage_requests as RS, reader_commit_reveal as CR

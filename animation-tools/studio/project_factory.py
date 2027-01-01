@@ -142,7 +142,7 @@ def create(spec_bytes,spec_sha256,home):
     holds=[];stages=[];inputs={};raws={};ids={};st_ids=set();source_paths=set()
     def hold(stage,why,author='source/production owner'):
         holds.append(dict(stage=stage,reason=why,required_from=author))
-    def source_stage(label,r,kind='data',*,given=False):
+    def source_stage(label,r,kind='data',*,given=False,department='intake'):
         # Only hash the provider tool roots. Verification of their contents
         # belongs to the registered gates under the exact signed graph.
         b=ref_bytes(r,home,label,capture=not given or kind=='audio-intent')
@@ -154,7 +154,7 @@ def create(spec_bytes,spec_sha256,home):
         source_paths.add(p)
         sid='src-'+label;need(ID.fullmatch(sid),'source role unsafe')
         ref=dict(path=str(p),sha256=r['sha256'],id=i,stage=sid);raws[i]=b;inputs[label]=ref
-        stages.append(dict(id=sid,department='intake',kind=kind,files=[str(p)],assets={str(p):{'sha256':r['sha256'],'is':'exact caller-pinned '+label}}));st_ids.add(sid);return ref
+        stages.append(dict(id=sid,department=department,kind=kind,files=[str(p)],assets={str(p):{'sha256':r['sha256'],'is':'exact caller-pinned '+label}}));st_ids.add(sid);return ref
     def output(i,k,p):return dict(id=i,kind=k,path=p)
     def stage(i,dept,needs,cmd,outputs):
         need(i not in st_ids and set(needs)<=st_ids,'factory dependency absent or duplicate')
@@ -339,7 +339,7 @@ def create(spec_bytes,spec_sha256,home):
             refs=s['preview_requests']
             need(type(refs) is list and len(refs)==len(expected),'missing or repeated preview request')
             for n,(ref,request) in enumerate(zip(refs,expected.values())):
-                raw=source_stage('preview-request-'+str(n),ref)
+                raw=source_stage('preview-request-'+str(n),ref,department='layout')
                 need(raws[raw['id']]==canon(request),'preview request differs from ordered rate and pose')
     need(not scene_opt or (q is None and src['format']=='typed-text' and pair is not None),'typed scene pipeline opt-in requires exact original typed source and independent reader pair')
     if q is None and src['format']=='typed-text' and pair is not None:

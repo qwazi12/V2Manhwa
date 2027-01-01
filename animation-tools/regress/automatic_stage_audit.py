@@ -174,6 +174,10 @@ class Tests(unittest.TestCase):
                 self.assertEqual((root['path'], root['sha256']), (ref['path'], ref['sha256']))
                 self.assertEqual(PC.strict(S.APP.ref(ref, home)), document)
                 preview_roots[key] = root['stage']
+                self.assertEqual(scope['bindings'][key], [root['stage']])
+                for scene in setup['scenes']:
+                    self.assertEqual(scene['roles'][key]['stages'], [root['stage']])
+                    self.assertEqual(scene['roles'][key]['status'], BOUND)
             for scene in setup['scenes']:
                 self.assertEqual(scene['preview']['source_requests'], roster['source_requests'])
         return home, project, current, scope, work, chars, orders, setup, preview_roots
@@ -287,12 +291,36 @@ class Tests(unittest.TestCase):
                         execution_authorized=False)
         print(json.dumps(evidence, sort_keys=True))
         parts = [group + '=' + '/'.join(str(counts[group][k]) for k in CATEGORIES) for group in sorted(counts)]
+        if story=='one':
+            SUMMARY.append('Unresolved automatic roles ' + ' '.join(sorted(
+                k for g in groups.values() for k,r in g.items() if r['category']=='no_planner')))
         SUMMARY.append(f'{story} BLOCKED ' + ' '.join(parts)
                        + f' unique={len(commands)}/{len(offers)} hidden={sum(masked.values())}')
 
     def test_ordinary_prepare_and_replay(self):
         self.audit('two', S.F.A)
         self.audit('one', S.F.B, nod=True)
+
+    def test_preview_request_swaps_and_stale_bytes(self):
+        import copy
+        home, project, _, scope, work, _, _, _, previews = self.prepare(S.F.B, False)
+        self.assertEqual(len(previews), 6)
+        a, b = list(previews)[:2]
+        for mode in ('swap','drop'):
+            changed = copy.deepcopy(scope)
+            bound = changed['bindings']
+            if mode == 'swap':
+                bound[a], bound[b] = bound[b], bound[a]
+            else:
+                changed['auxiliary'].extend(bound.pop(a))
+            with self.assertRaisesRegex(ValueError,'preview role binding'):
+                NM.propose(PC.canon(project)+b'\n', PC.canon(changed), PC.digest(changed), home)
+        root = next(st for st in project['stages'] if st['id']==previews[a])
+        path = Path(root['files'][0])
+        self.assertTrue(path.is_relative_to(home))
+        path.write_bytes(path.read_bytes()+b' ')
+        with self.assertRaises(ValueError):
+            NM.prepared_scope(PC.canon(project)+b'\n',work,home)
 
     def test_missing_proof_is_never_a_stage(self):
         rule = PC.requirements('typed-text', cast=['actor'], rates=[24, 48, 60], **S.PROFILE)['plan']

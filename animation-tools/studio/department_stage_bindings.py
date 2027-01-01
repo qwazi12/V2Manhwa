@@ -22,6 +22,37 @@ FORMAT = 'department-stage-bindings-1'
 MODES = frozenset((*PX.MODES, *T.MODES, *PV.MODES))
 
 
+def preview_documents(rates):
+    return {f'preview-request@{rate}:{pose}':dict(format=BP.REQUEST, rate=rate,
+            pose=pose, engine='CYCLES_CPU') for rate in rates for pose in sorted(BP.POSES)}
+
+
+def prepared_bindings(by, out, rates, home):
+    """Re-open only the factory's exact, unapproved, local request metadata."""
+    from studio import project_factory as PF
+    from motion import worker as W
+    available = {i for i in by if i.startswith('src-preview-request-')}
+    if not available:
+        return {}
+    docs = preview_documents(rates)
+    ids = ['src-preview-request-'+str(n) for n in range(len(docs))]
+    need(set(ids)==available, 'incomplete or foreign preview source set')
+    result = {}
+    for sid,(key,expected) in zip(ids, docs.items()):
+        st = by[sid]
+        need(len(out[sid])==1 and st.get('department')=='layout' and not st.get('diagnostic')
+             and st.get('kind')=='data', 'wrong preview source department or type')
+        o = out[sid][0]
+        path = Path(o['path'])
+        need(o.get('source') and o['kind']=='data' and path.is_relative_to(Path(home).resolve())
+             and path.suffix=='.json' and st.get('files')==[str(path)],
+             'untrusted preview request path')
+        digest, raw = W.regular(str(path),'preview request',capture=True)
+        need(digest==o['hash'] and raw==PF.canon(expected),'changed or exchanged preview source')
+        result[key] = [sid]
+    return result
+
+
 def preview_roster(scene, profile):
     """The existing private execution worker supports only Cycles CPU.
     These are required request documents, never authority to use a backend.
@@ -29,12 +60,10 @@ def preview_roster(scene, profile):
     rules = DS.contract(scene, profile)
     need('preview-backend' in rules and 'preview-observer-capability' in rules,
          'ordinary native preview roles required')
-    sources = {}
-    for rate in profile['rates']:
-        for pose in sorted(BP.POSES):
-            role = f'preview-request@{rate}:{pose}'
-            need(role in rules and rules[role].mode == 'source', 'missing preview request role')
-            sources[role] = dict(format=BP.REQUEST, rate=rate, pose=pose, engine='CYCLES_CPU')
+    sources = preview_documents(profile['rates'])
+    for role in sources:
+        need(role in rules and rules[role].mode=='source' and rules[role].department=='layout',
+             'missing preview request role')
     counts = Counter()
     for part in DS.frame_scopes(scene):
         counts[part['fps']] += (part['stop']-part['start']) // part['step']
