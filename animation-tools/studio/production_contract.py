@@ -554,11 +554,23 @@ def source_outputs(st,home,policy,root):
         out.append(dict(id=i,kind=kind,path=str(p),fps=None,source=True,hash=(st.get('assets',{}).get(f) or {}).get('sha256')))
     return out
 
+class OutputPaths:
+    """Exact casefolded path-prefix uniqueness in O(path depth).
+    Empty tuple preserves the old conservative conflict semantics."""
+    def __init__(self):self.tree={}
+    def add(self,parts):
+        node=self.tree
+        for part in parts:
+            need(None not in node,'conflicting output path')
+            node=node.setdefault(part,{})
+        need(not node,'conflicting output path')
+        node[None]=True
+
 def project_structure(p,policy,root,home):
     need(isinstance(p,dict) and ident(p.get('name')) and isinstance(p.get('stages'),list) and p['stages'],'invalid declared project')
     from studio import legacy_fence
     legacy=legacy_fence.issues(p,root);need(not legacy,'; '.join(legacy))
-    by={};out={};ids=set();paths=set();edges={}
+    by={};out={};ids=set();paths=OutputPaths();edges={}
     for st in p['stages']:
         i=st.get('id');need(ident(i) and i not in by and ident(st.get('department')),'duplicate/invalid stage or department')
         need(('run'in st)!=('files'in st),'stage is neither exactly command nor source')
@@ -572,7 +584,7 @@ def project_structure(p,policy,root,home):
             need(isinstance(o['id'],str) and o['id'] and o['id'] not in ids,'duplicate output artifact id '+str(o['id']));ids.add(o['id'])
             if 'run'in st:
                 q=Path(o['path']);need(not q.is_absolute() and '..' not in q.parts and all(not x.startswith('.') for x in q.parts),'unsafe project output path')
-                key=tuple(x.casefold() for x in q.parts);need(not any(key[:len(z)]==z or z[:len(key)]==key for z in paths),'conflicting output path');paths.add(key)
+                paths.add(tuple(x.casefold() for x in q.parts))
         by[i]=st;out[i]=v;edges[i]=set(d)
     # Reuse the *actual* current closed runner selection validator, including
     # exact complement guard_inputs for a whole omitted dependency. A guard
