@@ -67,17 +67,25 @@ def root_doc(m,i,label):
 def merge_events(ledger,seen):
     need(type(ledger) is dict and all(ledger.get(k,v)==v for k,v in seen.items()),'signed reader protocol event replay conflicts with recorded decision');ledger.update(seen)
 
+def protocol_slot(C,phase,job=None):
+    # Namespaced slots share the durable manifest decision ledger but cannot
+    # collide with enrolled signed event IDs (which must be 32 hex digits).
+    return 'rcr:'+phase+':'+SG.digest(dict(scope=C['scope'],work_order=C['work_order'],job=job))
+
+def freeze_slot(seen,C,phase,value,job=None):
+    k=protocol_slot(C,phase,job);need(seen.get(k,value)==value,'first exact reader protocol '+phase+' slot is immutable; changed decision requires a new addressed work order');seen[k]=value
+
 def commitment_set(c,m,order_id,commit_ids,*,accepted_at,checked_at,ledger):
     """Phase 1 verifies only hash commitment documents, not response bytes."""
     C,d=current(c,m,order_id);at=moment(accepted_at);need(at<=moment(checked_at),'commit-set acceptance clock is in future');order_at=moment(m.d['artifacts'][order_id]['registered']);need(order_at<=at,'acceptance predates registered addressed work order')
-    need(type(commit_ids) in (list,tuple) and len(commit_ids)==2 and len(set(commit_ids))==2 and order_id not in commit_ids,'exact two distinct root commitment document artifacts');by={j['id']:j for j in d['jobs']};rows=[];seen={};events=set();keys=set();names=set();responses=set()
+    need(type(commit_ids) in (list,tuple) and len(commit_ids)==2 and len(set(commit_ids))==2 and order_id not in commit_ids,'exact two distinct root commitment document artifacts');by={j['id']:j for j in d['jobs']};rows=[];seen=dict(m.ledger());merge_events(seen,ledger);events=set();keys=set();names=set();responses=set()
     for i in commit_ids:
         p,doc=root_doc(m,i,'signed reader response commitment');need(isinstance(doc,dict) and doc.get('job_id') in by,'foreign commitment job')
         b=commit_body(C,by[doc['job_id']],doc.get('response_sha256'));z=verify_doc(doc,b,m,'commitment',seen,events,at,order_at)
         who=RA.principal_identity(z['by']);need(who not in names and z['key_id'] not in keys and b['response_sha256'] not in responses,'same/aliased reader, reused signing key or copied raw response commitment')
-        keys.add(z['key_id']);names.add(who);responses.add(b['response_sha256']);rows.append(dict(document=p,commitment=doc))
+        freeze_slot(seen,C,'commitment',SG.digest(doc),b['job_id']);keys.add(z['key_id']);names.add(who);responses.add(b['response_sha256']);rows.append(dict(document=p,commitment=doc))
     need({r['commitment']['job_id'] for r in rows}==set(by),'incomplete addressed job commitment roster');rows.sort(key=lambda r:r['commitment']['job_id'])
-    result=dict(format=RULES,kind=COMMIT_SET,**C,accepted_at=accepted_at,commitments=rows,authority='TWO_CURRENT_SIGNED_RESPONSE_HASHES_ONLY_NO_RAW_REVEAL',blind_timing_proved=False,semantic_approved=False,provider_authorized=False,production_release=False);result['pair_sha256']=SG.digest(result);merge_events(ledger,seen);return result
+    result=dict(format=RULES,kind=COMMIT_SET,**C,accepted_at=accepted_at,commitments=rows,authority='TWO_CURRENT_SIGNED_RESPONSE_HASHES_ONLY_NO_RAW_REVEAL',blind_timing_proved=False,semantic_approved=False,provider_authorized=False,production_release=False);result['pair_sha256']=SG.digest(result);freeze_slot(seen,C,'pair',result['pair_sha256']);merge_events(ledger,seen);return result
 
 def commit_selected(c,m,record_id,*,checked_at,ledger):
     """Current registered phase-one artifact, independently replayed before phase two."""
@@ -85,7 +93,7 @@ def commit_selected(c,m,record_id,*,checked_at,ledger):
     p=pin(m,record_id,COMMIT_SET);cc=Ctx(c.root,c.project,m.file(record_id),m=m,id=record_id);fresh,S=WG.snapshot(cc);a=S[record_id][0];need(all(S[r['id']][0]['kind']=='code' for r in a.get('guard_parents',[])),'commitment set guard may only contain code')
     ids=[r['id'] for r in a['parents'] if S[r['id']][0]['kind']!='code'];need(len(ids)==3 and S[ids[0]][0]['kind']==RO.KIND and all(S[i][0]['kind']=='data' for i in ids[1:]),'exact current work order and two commitment docs selected directly')
     doc=W.exact_json(m.file(record_id).read_bytes(),'committed phase one');seen=dict(ledger);wanted=commitment_set(cc,fresh,ids[0],ids[1:],accepted_at=doc['accepted_at'],checked_at=checked_at,ledger=seen)
-    need(doc==wanted and WG.snapshot(cc)[1]==S,'registered phase-one commitment set differs or became stale');merge_events(ledger,seen);return p,doc
+    need(doc==wanted and WG.snapshot(cc)[1]==S,'registered phase-one commitment set differs or became stale');durable=fresh.d.get('events',{});need(durable.get(protocol_slot(doc,'pair'))==doc['pair_sha256'] and all(durable.get(protocol_slot(doc,'commitment',x['commitment']['job_id']))==SG.digest(x['commitment']) and durable.get(x['commitment']['signed']['event'])==seen[x['commitment']['signed']['event']] for x in doc['commitments']),'phase-one pair and reader commitments must be durably accepted before issuing a reveal');merge_events(ledger,seen);return p,doc
 
 def reveal_body(commit_pin,commit_set,commitment):
     return dict(format=REVEAL,**{k:commitment[k] for k in ('scope','work_order','source','request_sha256','request_seal','source_sha256','job_id','reader','reader_kind','response_sha256')},commitment_set=commit_pin,pair_sha256=commit_set['pair_sha256'],commitment_sha256=SG.digest(commitment))
@@ -101,7 +109,7 @@ def verify_reveals(c,m,commit_id,reveal_ids,*,accepted_at,checked_at,ledger):
     need(type(reveal_ids) in (list,tuple) and len(reveal_ids)==2 and len(set(reveal_ids))==2 and not set(reveal_ids)&{r['document']['id'] for r in rows},'exact distinct reveal documents after commitment pair');events={r['commitment']['signed']['event'] for r in rows};returned=[]
     for i in reveal_ids:
         q,doc=root_doc(m,i,'signed reader response reveal');need(isinstance(doc,dict) and doc.get('job_id') in by,'foreign reveal job');b=by[doc['job_id']];want=reveal_body(p,d,b);z=verify_doc(doc,want,m,'reveal',seen,events,at,after)
-        need(moment(z['time'])>after and z['key_id']==b['signed']['key_id'] and z['by']==b['signed']['by'],'early reveal or different accountable key from commitment');returned.append(dict(document=q,reveal=doc))
+        need(moment(z['time'])>after and z['key_id']==b['signed']['key_id'] and z['by']==b['signed']['by'],'early reveal or different accountable key from commitment');freeze_slot(seen,d,'reveal',SG.digest(doc),b['job_id']);returned.append(dict(document=q,reveal=doc))
     need({r['reveal']['job_id'] for r in returned}==set(by),'incomplete/duplicate reveal job roster');returned.sort(key=lambda r:r['reveal']['job_id']);merge_events(ledger,seen);return p,d,returned
 
 def revealed_pair(c,m,commit_id,reveal_ids,response_ids,*,accepted_at,checked_at,ledger,read_response=None):
@@ -122,7 +130,7 @@ def revealed_pair(c,m,commit_id,reveal_ids,response_ids,*,accepted_at,checked_at
     for raw in raws:RD.opened(reg,W.sha(raw),'studio-commit-reveal-comparator',accepted_at)
     comp=RD.compare(text,raws,reg,review=None,chapter_request=chapter)
     receipt=dict(format=RULES,kind=REVEAL_SET,scope=d['scope'],work_order=d['work_order'],commitment_set=p,pair_sha256=d['pair_sha256'],accepted_at=accepted_at,reveals=rows,responses=pin_by,register_sha256=W.sha(W.canon(reg,ascii=False)+b'\n'),comparison_sha256=W.sha(W.canon(comp,ascii=False)+b'\n'),authority='EXACT_BOTH_SIGNED_REVEALS_AND_RAW_PAIR_COMPARED_NO_SEMANTIC_APPROVAL',blind_timing_proved=False,semantic_approved=False,provider_authorized=False,production_release=False)
-    merge_events(ledger,seen);return receipt,reg,comp
+    freeze_slot(seen,d,'reveal-pair',SG.digest(receipt));merge_events(ledger,seen);return receipt,reg,comp
 
 REGISTER_KIND='reader-reveal-register';COMPARISON_KIND='reader-reveal-comparison';MODES=(*MODES,REGISTER_KIND,COMPARISON_KIND)
 PATHS.update({REGISTER_KIND:'reader-reveal-register.json',COMPARISON_KIND:'reader-reveal-comparison.json'})
@@ -138,7 +146,7 @@ def derive_selected(c,m,mode,ids,*,accepted_at,checked_at,ledger):
     need(mode in (REGISTER_KIND,COMPARISON_KIND) and len(ids)==1 and A[ids[0]]['kind']==REVEAL_SET,'separate register/comparison requires current exact revealed-pair receipt only')
     from gateset import Ctx
     rid=ids[0];rc=Ctx(c.root,c.project,m.file(rid),m=m,id=rid);p=pin(m,rid,REVEAL_SET);live,S=WG.snapshot(rc);a=S[rid][0];need(all(S[z['id']][0]['kind']=='code' for z in a.get('guard_parents',[])),'reveal receipt may have code-only guards');inputs=[z['id'] for z in a['parents'] if S[z['id']][0]['kind']!='code'];need(len(inputs)==5,'exact direct reveal receipt input roles');old=W.exact_json(m.file(rid).read_bytes(),'registered revealed pair receipt');want,reg,comp=revealed_pair(rc,live,inputs[0],inputs[1:3],inputs[3:],accepted_at=old['accepted_at'],checked_at=checked_at,ledger=ledger)
-    need(old==want and WG.snapshot(rc)[1]==S,'separately requested register/comparison mismatches live reveal receipt');return reg if mode==REGISTER_KIND else comp
+    need(old==want and WG.snapshot(rc)[1]==S,'separately requested register/comparison mismatches live reveal receipt');need(live.d.get('events',{}).get(protocol_slot(old,'reveal-pair'))==SG.digest(old),'phase-two pair must be durably accepted before publishing separate register/comparison');return reg if mode==REGISTER_KIND else comp
 
 def raw_document(d):return W.canon(d,ascii=False)+b'\n'
 

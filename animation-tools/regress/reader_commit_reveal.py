@@ -26,7 +26,7 @@ class Tests(unittest.TestCase):
         for j in self.d['jobs']:
             b=RC.signing_commitment(self.c,self.m,'order',j['id'],W.sha(self.raws[j['id']]));self.commits.append(RC.sign_for_test_or_explicit_reader(b,self.people[j['reader']],'commitment'))
         for i,b in zip(('commit-a','commit-b'),self.commits):self.data(i,b)
-        self.authorize();at=RC.now();ledger=dict(self.m.ledger());d=RC.commitment_set(self.c,self.m,'order',['commit-a','commit-b'],accepted_at=at,checked_at=RC.now(),ledger=ledger);self.write('pair',RC.COMMIT_SET,d,['order','commit-a','commit-b']);self.assertEqual(RC.gate(self.ctx('pair'))[0]['verdict'],'PASS');self.pair=d;return d
+        self.authorize();at=RC.now();ledger=dict(self.m.ledger());d=RC.commitment_set(self.c,self.m,'order',['commit-a','commit-b'],accepted_at=at,checked_at=RC.now(),ledger=ledger);self.write('pair',RC.COMMIT_SET,d,['order','commit-a','commit-b']);self.assertRaisesRegex(ValueError,'durably accepted',RC.signing_reveal,self.c,self.m,'pair',self.d['jobs'][0]['id']);self.assertEqual(RC.gate(self.ctx('pair'))[0]['verdict'],'PASS');self.m.keep_events();self.pair=d;return d
     def phase2(self,*,early=False):
         self.reveals=[]
         for j in self.d['jobs']:
@@ -39,7 +39,7 @@ class Tests(unittest.TestCase):
         self.phase1();self.assertNotIn('response-a',self.m.d['artifacts']);self.phase2();reads=[]
         def loader(i):reads.append(i);return self.m.file(i).read_bytes()
         d,reg,comp=self.accept(loader);self.assertEqual(reads,['response-a','response-b']);self.assertEqual([r['did'] for r in reg['entries']],['registered','registered','opened','opened']);self.assertEqual(len({r['file_sha256'] for r in reg['entries'][:2]}),2);self.assertEqual(comp['disagreements'],[]);self.assertFalse(d['semantic_approved']);self.assertFalse(d['blind_timing_proved']);self.assertFalse(d['production_release'])
-        self.write('revealed',RC.REVEAL_SET,d,['pair','reveal-a','reveal-b','response-a','response-b']);self.assertEqual(RC.gate(self.ctx('revealed'))[0]['verdict'],'PASS');self.write('register',RC.REGISTER_KIND,reg,['revealed']);self.write('comparison',RC.COMPARISON_KIND,comp,['revealed']);self.assertEqual(RC.gate(self.ctx('register'))[0]['verdict'],'PASS');self.assertEqual(RC.gate(self.ctx('comparison'))[0]['verdict'],'PASS')
+        self.write('revealed',RC.REVEAL_SET,d,['pair','reveal-a','reveal-b','response-a','response-b']);self.assertEqual(RC.gate(self.ctx('revealed'))[0]['verdict'],'PASS');self.m.keep_events();self.write('register',RC.REGISTER_KIND,reg,['revealed']);self.write('comparison',RC.COMPARISON_KIND,comp,['revealed']);self.assertEqual(RC.gate(self.ctx('register'))[0]['verdict'],'PASS');self.assertEqual(RC.gate(self.ctx('comparison'))[0]['verdict'],'PASS')
     def test_phase_faults(self):
         self.phase1();self.phase2(early=True);reads=[]
         with self.assertRaisesRegex(ValueError,'early reveal|clock'):self.accept(lambda i:reads.append(i))
@@ -64,6 +64,10 @@ class Tests(unittest.TestCase):
         # Deliberate disposable enrollment fault: both distinct principals use
         # one key. Independently valid signatures are still not independent.
         first=self.people[a['reader']];second=b['reader'];path=Path(self.trust)/'allowed_signers';public=Path(str(first.key)+'.pub').read_text().strip();path.write_text(path.read_text()+'\n'+second+' '+public+'\n');alias=SG.Signer(first.key,second);body={k:v for k,v in b.items() if k!='signed'};self.data('commit-b',RC.sign_for_test_or_explicit_reader(body,alias,'commitment'));self.authorize();self.assertRaisesRegex(ValueError,'reused signing key',RC.commitment_set,self.c,self.m,'order',['commit-a','commit-b'],accepted_at=RC.now(),checked_at=RC.now(),ledger={})
+    def test_first_commit_slots_durable_and_immutable(self):
+        self.phase1();self.m.keep_events();fresh=Manifest(self.m.path,project=self.m.project,trust=self.trust);self.assertTrue(any(k.startswith('rcr:pair:') for k in fresh.ledger()));self.m=fresh;self.c=Ctx(ROOT,self.P,self.m.path,m=self.m,id=None)
+        self.assertEqual(RC.gate(self.ctx('pair'))[0]['verdict'],'PASS')
+        old=self.commits[1];body={k:v for k,v in old.items() if k!='signed'};body['response_sha256']='9'*64;new=RC.sign_for_test_or_explicit_reader(body,self.people[body['reader']],'commitment');self.data('commit-b',new);self.authorize();self.assertRaisesRegex(ValueError,'immutable',RC.commitment_set,self.c,self.m,'order',['commit-a','commit-b'],accepted_at=RC.now(),checked_at=RC.now(),ledger={})
     def test_raw_creation_after_commit_refused(self):
         self.phase1(raw_time='2099-01-01T00:00:00Z');self.phase2();self.assertRaisesRegex(ValueError,'creation',self.accept)
     def test_commit_key_and_replay_faults(self):
