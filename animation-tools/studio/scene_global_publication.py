@@ -11,8 +11,10 @@ REVIEW='approved-scene-global-final-playback-review'
 COMPLETE='approved-scene-global-final-playback-complete'
 MUX=('approved-scene-global-mux-admission','approved-scene-global-mux-output','approved-scene-global-mux-decoded')
 LOCAL_SOURCE={'approved-typed-scene-runtime-plan','approved-chapter-scene-runtime-plan'}
+CHAPTER_SOURCE='approved-chapter-global-source-scope'
+CHAPTER_STATE='approved-chapter-global-state-admission'
 LOCAL_MODES={'approved-scene-ordinary-plan','approved-chapter-scene-ordinary-plan','approved-scene-ordinary-layout','approved-chapter-scene-ordinary-layout','approved-scene-ordinary-stage','approved-chapter-scene-ordinary-stage','approved-scene-ordinary-motion','approved-scene-ordinary-camera'}
-GLOBAL={'approved-scene-global-state-admission','approved-scene-global-visual-admission','scene-global-visual-clip','approved-scene-global-visual-master','approved-scene-global-visual-review','approved-scene-global-audio-admission','approved-scene-global-audio-master','approved-scene-global-audio-pcm',*MUX,REVIEW,COMPLETE}
+GLOBAL={CHAPTER_SOURCE,CHAPTER_STATE,'approved-scene-global-state-admission','approved-scene-global-visual-admission','scene-global-visual-clip','approved-scene-global-visual-master','approved-scene-global-visual-review','approved-scene-global-audio-admission','approved-scene-global-audio-master','approved-scene-global-audio-pcm',*MUX,REVIEW,COMPLETE}
 def need(v,s):
     if not v:raise ValueError(s)
 
@@ -29,6 +31,7 @@ def declaration_scope(project):
     from studio import run as RUN
     from film import scene_global_final_review as R,scene_global_mux as M
     by={};stages=project['stages']
+    need(len({s['id'] for s in stages})==len(stages),'duplicate declared publication stage')
     for st in stages:
         for o in st.get('makes',[]):
             need(o['id'] not in by,'duplicate declared publication artifact')
@@ -46,9 +49,19 @@ def declaration_scope(project):
             s,x=by[rs[k]];need(RUN.coordinator_mode(s)==k and x['fps']==rate,'foreign same-rate global mux artifact');RUN.scene_global_mux_inputs(s,stages,s['inputs'])
             roles={by[z][1]['kind']:z for z in s['inputs']}
             need(all(roles[t]==rs[t] for t in M.MODES[:n]),'same-rate final review selects unrelated exact mux ancestry')
-            b={k0:roles[v] for k0,v in M.BASE.items()}
+            # Match the mux worker's two mutually exclusive state producers.
+            # RUN independently checks the direct chapter source shared by
+            # the state, visual and audio admissions before this mapping.
+            state=M.CHAPTER_STATE if M.CHAPTER_STATE in roles else M.STATE
+            b={k0:roles[state if k0=='state_admission' else v] for k0,v in M.BASE.items()}
             if n==0:selected=b
             need(b==selected,'source or art/audio roles changed within exact mux chain')
+        if state==M.CHAPTER_STATE:
+            from studio import chapter_final_requests as FR
+            def parents(j):return by[j][0]['inputs']
+            sources=[j for j in parents(selected['state_admission']) if j in by and by[j][1]['kind']==CHAPTER_SOURCE]
+            need(len(sources)==1,'missing exact canonical chapter source')
+            FR.chapter_links(selected,sources[0],parents)
         common={k:selected[k] for k in ('state_admission','visual_admission','audio_admission','audio_master','audio_pcm')}
         if base is None:base=common
         need(common==base,'all reviewed final masters need same exact global source/visual/audio/state inputs')
@@ -79,6 +92,9 @@ def current_scope(m,project,witness,policy):
     need(d['format']==R.rules(COMPLETE) and d['owner_release_required'] is True and d['production_release'] is False and d['all_rates_independently_reviewed'] is True and set(d['rates'])=={'24','48','60'},'foreign current all-rate complete evidence')
     def pin(j):
         a0=a[j];return {k:a0[k] for k in ('id','kind','version','fp','sha256')}
+    state=RO.declared_output(project,g['common_roles']['state_admission'],
+                             CHAPTER_STATE if d.get('origin')=='canonical-chapter-panels' else 'approved-scene-global-state-admission')
+    need(a[state['id']]['kind']==state['kind'],'registered global state origin differs from final playback')
     for k,j in g['common_roles'].items():need(d['common_roles'][k]==pin(j),'foreign actual global selected common input '+k)
     for rate,r in g['rates'].items():
         q=d['rates'][str(rate)];need(q['rate']==[rate,1] and all(q[k]==pin(j) for k,j in r.items()),'foreign actual final mixed review rate pins')
