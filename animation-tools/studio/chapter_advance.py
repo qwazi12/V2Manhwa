@@ -97,6 +97,9 @@ def after_run(m,P,home,project_path,base_sha,stages):
     if TLD.applies(P):return TLD.after_run(m,P,home,project_path,base_sha,stages)
     from studio import typed_return_requests as TR
     if TR.applies(P):return TR.after_run(m,P,home,project_path,base_sha,stages)
+    from studio import typed_actor_requests as TA
+    actor=TA.after_run(m,P,home,project_path,base_sha,stages)
+    if actor is not None:return actor
     from studio import typed_metric_discovery as TMD
     if TMD.applies(P):return TMD.after_run(m,P,home,project_path,base_sha,stages)
     from series import chapter_scene_asset_source as C

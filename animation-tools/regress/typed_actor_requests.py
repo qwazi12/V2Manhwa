@@ -107,7 +107,7 @@ class Tests(unittest.TestCase):
                 T.RUN.load(item['path'],None,expected_project_sha=item['sha256'])
             return caught.exception.args[0]
         faults = refusals(a)
-        self.assertTrue(any('executor:' in reason and 'selected direct inputs' in reason for reason in faults))
+        self.assertTrue(any('delivery:' in reason and 'selected direct inputs' in reason for reason in faults))
         doc = result['project']
         self.assertEqual(refusals(D.F.ref(h,'actor-graph.json',doc)),faults)
         target = h/'actor-proposal.json'
