@@ -62,7 +62,8 @@ class Role:
     any_ancestors:tuple[str,...]=()
     guard_direct:tuple[str,...]=() # exact mandatory guard-only dependency roles
 
-def requirements(source_mode,audio_mode,cast,rates):
+def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural'):
+    need(sound_mode in ('procedural','local-sfx'),'explicit supported sound execution mode required')
     need(source_mode in ('typed-text','chapter-package') and audio_mode in ('spoken','wordless'),'explicit source/audio mode required')
     need(isinstance(cast,list) and cast and all(ident(x) for x in cast) and len(set(cast))==len(cast),'exact nonempty actor roster required')
     need(rates and all(type(x) is int and x in RATES for x in rates) and len(set(rates))==len(rates),'invalid rate roster')
@@ -179,8 +180,17 @@ def requirements(source_mode,audio_mode,cast,rates):
     r('background-observation','visual-qc','background-observation',direct=('background-requests',),anc=('background-plates','background-layout'),workers=('finish/background_observation.py',))
     r('background-projection','background','background-projection-preflight',direct=('background-requests','background-observation'),mode='diagnostic',workers=('finish/background_projection_preflight.py',))
     r('sound-plan','sound','sound-plan',direct=('motion','shots',*rigs,'wind-source','wind-contract','wind-pin','wind-field'),workers=('finish/soundplan.py',))
-    r('sound-worker','sound',{'sound-worker-pcm':3,'sound-worker-report':1,'soundtrack':1},direct=('sound-plan','motion','shots','audio-intent',*rigs,'wind-source','wind-contract','wind-pin','wind-field',*narr),workers=('finish/sound_coordinator.py',))
-    r('sound-master','sound','sound-master',direct=('sound-worker','sound-plan','motion','shots','audio-intent',*narr),workers=('finish/sound_coordinator.py',))
+    if sound_mode=='local-sfx':
+        r('local-sfx-sources','sound','local-sfx-source',mode='supplied',many=True,optional=True)
+        r('local-sfx-request-review','sound','data',mode='source',many=True)
+        r('reviewed-sfx-binding','sound','reviewed-sfx-binding',direct=('source-normalized','reading-comparison','plan','stage','motion','shots','audio-intent','sound-plan','wind-source','wind-contract','wind-pin','wind-field',*rigs,'local-sfx-request-review','local-sfx-sources'),workers=('finish/reviewed_sound.py',))
+        r('local-sfx-mix-reviews','sound','data',mode='source',many=True)
+        r('local-sfx-mix-plan','sound','local-sfx-mix-plan',direct=('reviewed-sfx-binding','local-sfx-mix-reviews'),workers=('finish/local_sfx_mix.py',))
+        r('sound-worker','sound',{'local-sfx-stem-pcm':3,'local-sfx-stem-report':1},direct=('local-sfx-mix-plan',),workers=('finish/local_sfx_package.py',))
+        r('sound-master','sound','local-sfx-master',direct=('sound-worker','local-sfx-mix-plan'),workers=('finish/local_sfx_package.py',))
+    else:
+        r('sound-worker','sound',{'sound-worker-pcm':3,'sound-worker-report':1,'soundtrack':1},direct=('sound-plan','motion','shots','audio-intent',*rigs,'wind-source','wind-contract','wind-pin','wind-field',*narr),workers=('finish/sound_coordinator.py',))
+        r('sound-master','sound','sound-master',direct=('sound-worker','sound-plan','motion','shots','audio-intent',*narr),workers=('finish/sound_coordinator.py',))
     # Current render request schema has motion/camera/xsheet/picture/design
     # roles. Actual source cel/background ancestry is REQUIRED, but the typed
     # binding gap is reported separately below. Never pretend ancestry proves
@@ -213,7 +223,8 @@ def requirements(source_mode,audio_mode,cast,rates):
         # Need 9 exact roles. sound-worker contributes report+mix only, NOT
         # effects/voice/descriptor. Existing runner stage-level needs cannot
         # select those siblings; static exact parent count exposes that seam.
-        k={'motion':1,'shot-plan':1,'renderrequest':1,'bloodshot-render-candidate':1,'rendered':1,'sound-plan':1,'sound-worker-report':1,'sound-master':1,'sound-worker-pcm':1}
+        k={'motion':1,'shot-plan':1,'renderrequest':1,'bloodshot-render-candidate':1,'rendered':1,'sound-plan':1}
+        k.update({'local-sfx-stem-report':1,'local-sfx-master':1,'local-sfx-stem-pcm':1} if sound_mode=='local-sfx' else {'sound-worker-report':1,'sound-master':1,'sound-worker-pcm':1})
         mi=r(f'mux-intent@{f}','final','final-mux-intent',direct=parents,rate=f,workers=('film/mux_coordinator.py',),exact_parents=k)
         r(f'film@{f}','final','film',direct=(*parents,mi),rate=f,workers=('film/mux_coordinator.py',),exact_parents={**k,'final-mux-intent':1})
     # No invented release stage. Actual last film gates and existing
@@ -252,13 +263,14 @@ GATE_FLOOR={
  'production-art-raw':{'raw-delivery','live-delivery'},'production-cel-delivery':{'delivery','live-delivery'},'production-cel':{'visual-art'},'production-cel-return-set':{'visual-art'},
  'background-layout':{'layout','source-proof'},'background-plate-catalog':{'catalog','visual-art'},'background-requests':{'background-plan','visual'},'background-observation':{'background-observation','production-visual'},
  'story-source':{'normalize-source'},'story-reading':{'normalize-reading'},
+ 'reviewed-sfx-binding':{'reviewed-binding'},'local-sfx-mix-plan':{'mix-intent'},'local-sfx-source':{'source','source-rights','source-listening','rights-listening'},'local-sfx-stem-pcm':{'pcm'},'local-sfx-stem-report':{'package','listening'},'local-sfx-master':{'master','final-consumer'},
  'sound-plan':{'soundplan'},'sound-worker-pcm':{'sound-worker-pcm'},'sound-worker-report':{'sound-worker-report','listening'},'sound-master':{'sound-master'},'soundtrack':{'soundtrack'},
  'renderrequest':{'request','render'},'bloodshot-executable':{'source-record'},'bloodshot-backend':{'backend','bloodshot-isolation','bloodshot-execute'},'bloodshot-raster':{'bloodshot-raster'},'bloodshotlayers':{'bloodshot-pixels','bloodshot-art','raster-provenance'},'bloodshot-render-candidate':{'bloodshot-render-worker','render-proof','render-raster-provenance','isolated-execution'},
  'video':{'delivered'},'rendered':{'rendered'},'final-mux-intent':{'master-intent','master-mux'},'film':{'timeline','final-decoded','sequence','shot','playback'},
  'coverage':{'coverage-file'},
 }
-OWNER_FLOOR={'playback','render','bloodshot-art','master-mux','preview-render','art-dispatch','bloodshot-execute'}
-REVIEWER_FLOOR={*(k+'-review' for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation'}
+OWNER_FLOOR={'source-rights','playback','render','bloodshot-art','master-mux','preview-render','art-dispatch','bloodshot-execute'}
+REVIEWER_FLOOR={'source-listening',*(k+'-review' for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation'}
 def finishing_gate_versions():
     """Use actual shipped implementations, not old hardcoded rule strings.
     Static scope still cannot confer machine/reviewer/owner approval."""
@@ -274,7 +286,9 @@ def finishing_gate_versions():
 
 def scope_data(raw,pin,project_raw,project):
     need(isinstance(raw,bytes) and hash_ok(pin) and sha(raw)==pin,'independently pinned production scope required')
-    s=strict(raw);exact(s,'format project project_sha256 source_mode source_sha256 audio_mode cast rates bindings auxiliary','production scope')
+    s=strict(raw);required=set('format project project_sha256 source_mode source_sha256 audio_mode cast rates bindings auxiliary'.split())
+    need(type(s) is dict and set(s) in (required,required|{'sound_mode'}),'wrong production scope fields')
+    need(s.get('sound_mode','procedural') in ('procedural','local-sfx'),'unknown sound mode')
     need(s['format']==FORMAT and s['project']==project['name'] and s['project_sha256']==sha(project_raw) and hash_ok(s['source_sha256']),'scope not bound to exact project/source')
     need(s['rates']==rates_of(project),'independent scope rate differs from project rates')
     need(isinstance(s['bindings'],dict) and isinstance(s['auxiliary'],list),'role bindings and auxiliary roster required')
@@ -336,9 +350,11 @@ def project_structure(p,policy,root,home):
         guards[i]={x:v for x,v in available.items() if x not in selected[i]}
     return by,out,edges,closure(by,edges),selected,guards
 
-def expected_coordinator(role):
-    if role=='sound-worker':return 'sound-stems'
-    if role=='sound-master':return 'sound-master'
+def expected_coordinator(role,sound_mode='procedural'):
+    if role=='reviewed-sfx-binding':return 'reviewed-sfx-binding'
+    if role=='local-sfx-mix-plan':return 'local-sfx-plan'
+    if role=='sound-worker':return 'local-stems' if sound_mode=='local-sfx' else 'sound-stems'
+    if role=='sound-master':return 'local-master' if sound_mode=='local-sfx' else 'sound-master'
     if role=='cel-jobs':return 'jobs'
     if role=='cel-returns':return 'returns'
     if role in ('actor-raster','background-raster','transparent-raster'):return 'raster'
@@ -353,7 +369,8 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
     rules/command lineage before running. Returns candidate preflight contract
     only for complete canonical stage mapping, with all known holds separate."""
     root=Path(root).resolve();home=Path(home or root).resolve();p=strict(project_raw);s=scope_data(scope_raw,scope_sha,project_raw,p)
-    req=requirements(s['source_mode'],s['audio_mode'],s['cast'],s['rates'])
+    sound_mode=s.get('sound_mode','procedural');req=requirements(s['source_mode'],s['audio_mode'],s['cast'],s['rates'],sound_mode)
+    pcm_kind='local-sfx-stem-pcm' if sound_mode=='local-sfx' else 'sound-worker-pcm';report_kind='local-sfx-stem-report' if sound_mode=='local-sfx' else 'sound-worker-report'
     by,outs,edges,anc,selected,guards=project_structure(p,policy,root,home)
     faults=[];holds=[];rows=[];mapped={};bound={};versions=finishing_gate_versions()
     def issue(code,role,detail,stage=None,hold=False):
@@ -419,7 +436,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                 bad=[j for j in anc[i] if by[j].get('diagnostic')]
                 if bad:issue('DRAFT_ANCESTRY',role,'production depends on draft branch: '+', '.join(sorted(bad)),i,hold=True)
             if role=='sound-worker':
-                names={Path(x['path']).name for x in o if x['kind']=='sound-worker-pcm'}
+                names={Path(x['path']).name for x in o if x['kind']==pcm_kind}
                 if names!={'effects.wav','voice.wav','mix.wav'}:issue('SOUND_STEM_SCOPE',role,'three exact effects/voice/mix PCM output filenames required',i)
             # Selecting only a raw receipt from a typed predecessor is not
             # a valid dependency. Require that role's primary artifact(s), with
@@ -428,11 +445,11 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                 for j in ids(pred)&edges[i]:
                     have=Counter(o['kind'] for dep,o in selected[i].values() if dep==j)
                     needk=dict(req[pred].kinds)
-                    if pred=='sound-worker' and v.exact_parent_kinds is not None:needk={'sound-worker-pcm':1,'sound-worker-report':1}
+                    if pred=='sound-worker' and v.exact_parent_kinds is not None:needk={pcm_kind:1,report_kind:1}
                     for k,n in needk.items():
                         if have[k]<n:issue('REQUIRED_ARTIFACT_SELECTION',role,f'{j}: selected {have[k]} {k}, requires {n}',i)
                     if pred=='sound-worker' and v.exact_parent_kinds is not None:
-                        pcm=[Path(o['path']).name for dep,o in selected[i].values() if dep==j and o['kind']=='sound-worker-pcm']
+                        pcm=[Path(o['path']).name for dep,o in selected[i].values() if dep==j and o['kind']==pcm_kind]
                         if pcm!=['mix.wav'] and 'inputs' in st:issue('WRONG_MUX_PCM',role,'exact selected PCM must be mix.wav, not effects/voice siblings',i)
             for pred in v.guard_direct:
                 for j in ids(pred)&edges[i]:
@@ -462,11 +479,11 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                 if not worker.is_file() or worker.suffix!='.py' or not (worker==root or root in worker.parents or worker==home or home in worker.parents):
                     issue('WORKER_PATH_UNRESOLVED',role,'no actual existing declared Python stage entrypoint',i,hold=True)
                 coordinator=None
-                if expected_coordinator(role) is not None:
+                if expected_coordinator(role,sound_mode) is not None:
                     from studio import run as RUN
                     try:coordinator=RUN.coordinator_mode(st)
                     except ValueError as e:issue('COORDINATOR_MODE_INVALID',role,str(e),i)
-                    want=expected_coordinator(role)
+                    want=expected_coordinator(role,sound_mode)
                     if coordinator!=want:issue('COORDINATOR_WORKER_REQUIRED',role,'exact in-process coordinator mode '+want+' required; subprocess cannot reconstruct witnesses',i)
                 if worker.is_file() and worker.suffix=='.py' and coordinator is None:
                     try:

@@ -89,6 +89,17 @@ class Tests(unittest.TestCase):
         self.has(r,'LIVE_EXECUTOR_UNPROVEN','art-authorization',held=True)
         self.has(r,'NATIVE_RASTER_MATERIALIZATION_UNPROVEN','native-raster-plan',held=True)
         self.assertTrue({'prop-continuity','background-observation','observed-render','film@48'}<=set(x['id'] for x in r['canonical_roles']))
+    def test_local_sound_roles_never_mixed_with_procedural(self):
+        local=P.requirements('typed-text','spoken',['hero','friend'],[24,48,60],sound_mode='local-sfx')
+        self.assertEqual(dict(local['sound-worker'].kinds),{'local-sfx-stem-pcm':3,'local-sfx-stem-report':1})
+        self.assertEqual(dict(local['sound-master'].kinds),{'local-sfx-master':1})
+        for f in (24,48,60):
+            for r in (local[f'mux-intent@{f}'],local[f'film@{f}']):
+                k=dict(r.exact_parent_kinds)
+                self.assertTrue({'local-sfx-master','local-sfx-stem-pcm','local-sfx-stem-report'}<=set(k))
+                self.assertFalse({'sound-master','sound-worker-pcm','sound-worker-report'}&set(k))
+        self.assertEqual(P.expected_coordinator('sound-worker','local-sfx'),'local-stems')
+        self.assertEqual(P.expected_coordinator('sound-master','local-sfx'),'local-master')
     def test_exact_provider_guard_inventory(self):
         a=self.req['art-authorization'];self.assertEqual(dict(a.exact_parent_kinds),{
             'production-cel-job-set':1,'provider-request':1,'provider-budget':1,'provider-preflight':1,'provider-readiness':1,'provider-ledger':1})
