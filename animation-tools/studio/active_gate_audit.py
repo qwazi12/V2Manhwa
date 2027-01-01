@@ -93,6 +93,7 @@ LOCALIZED={
     'reader-reveal-register/reader-protocol':('studio/reader_commit_reveal.py', 'RCR-03'),
     'reader-reveal-comparison/reader-protocol':('studio/reader_commit_reveal.py', 'RCR-04'),
     'renderrequest/request':('render/request_production.py', 'ARQ-01'),
+    'motion/swept-world-solids':('gates/swept_world_solids.py',('SWO-01','SWO-02')),
     'motion/swept-world-support':('gates/swept_world_support.py',('SWW-01','SWW-02')),
     'motion/swept-body':('gates/swept_body.py',('SWB-01','SWB-02')),
     'motion/support':('gates/support.py', ('SUP-01', 'SUP-02', 'SUP-03', 'SUP-04', 'SUP-05', 'SUP-06', 'SUP-07', 'SUP-08', 'SUP-09', 'SUP-10', 'SUP-11', 'SUP-12')),

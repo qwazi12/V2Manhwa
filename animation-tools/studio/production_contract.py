@@ -165,6 +165,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     else:r('layout','layout','metric-layout',direct=('plan',*rigs),anc=(*arts,*reuse_anc),workers=('motion/layout.py','studio/project_factory.py'))
     if native:
         r('native-segment-model','motion','data',mode='supplied')
+        r('swept-world-source-documents','world','data',mode='source',many=True,optional=True)
         r('swept-body-source-documents','world','data',mode='source',many=True,optional=True)
         r('terminal-phase-author','motion','data',mode='source',optional=True)
         r('terminal-anchor-author','motion','data',mode='source',optional=True)
@@ -184,7 +185,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('grounded-jump-force-diagnosis','motion','grounded-jump-force-diagnosis',direct=('motion','grounded-jump-force-work-order','grounded-jump-force-calibration-review','grounded-jump-force-model-proof'),mode='diagnostic',optional=True,workers=('motion/grounded_jump_force_diagnostics.py',))
         r('grounded-jump-force-model-proof','motion','grounded-jump-force-model-proof',direct=('motion','grounded-jump-force-work-order','grounded-jump-force-calibration-review'),mode='diagnostic',optional=True,workers=('motion/grounded_jump_force.py',))
         r('stage','layout','stage',direct=('plan','layout','grounded-jump-source-authority'),workers=('motion/approved_native.py',))
-        r('motion','motion','motion',direct=('plan','layout','stage',*rigs,*native_rig_roles,'native-segment-model'),guards=('prop-force-calibration-inputs','swept-body-source-documents'),anc=(*arts,*reuse_anc),workers=('motion/approved_native.py',))
+        r('motion','motion','motion',direct=('plan','layout','stage',*rigs,*native_rig_roles,'native-segment-model'),guards=('prop-force-calibration-inputs','swept-body-source-documents','swept-world-source-documents'),anc=(*arts,*reuse_anc),workers=('motion/approved_native.py',))
         r('camera','camera','camera',direct=('plan','stage','motion',*rigs),guards=tuple(arts),workers=('motion/approved_native.py',))
     else:
         r('stage','layout','stage',direct=('plan','layout'),workers=('motion/worker.py',))
@@ -616,7 +617,7 @@ GATE_FLOOR={
  'grounded-jump-force-diagnosis':{'force-diagnosis'},'grounded-jump-force-work-order':{'force-work'},'grounded-jump-force-calibration-review':{'force-calibration','grounded-jump-force-reviewer','grounded-jump-force-owner'},'grounded-jump-force-model-proof':{'force-model'},
  'grounded-jump-calibration-review':{'calibration-scope','grounded-jump-calibration-owner','grounded-jump-calibration-reviewer'},'grounded-jump-source-authority':{'source-authority'},
  'metric-source-work-order':{'metric-source'},'metric-source-candidate':{'metric-source'},
- 'adaptive-geometry-review':{'geometry-review','adaptive-metric-owner','adaptive-metric-source-review'},'approved-adaptive-constraints':{'approved-constraints'},'metric-layout':{'layout','review'},'stage':{'stage'},'motion':{'temporal','support','swept-body','swept-world-support','grasp','export','bound'},'camera':{'camera'},
+ 'adaptive-geometry-review':{'geometry-review','adaptive-metric-owner','adaptive-metric-source-review'},'approved-adaptive-constraints':{'approved-constraints'},'metric-layout':{'layout','review'},'stage':{'stage'},'motion':{'temporal','support','swept-body','swept-world-support','swept-world-solids','grasp','export','bound'},'camera':{'camera'},
  'world-source-evidence':{'source-evidence'},'world-directives':{'source-proof'},'world-compile':{'compile','source-proof'},'actor-state-plan':{'plan','source-proof'},'actor-visibility':{'visibility'},'actor-state-tracks':{'actors','actor-art'},
  'source-continuity-requirements':{'source-obligations'},'approved-source-continuity':{'approved-source-continuity'},'approved-continuity-authoring':{'approved-continuity-authoring','source-authority'},'approved-continuity-compile':{'approved-continuity-compile'},
  'source-continuity':{'source-continuity','native-proof'},'continuity-authoring':{'continuity-authoring','source-authority'},'continuity-world-compile':{'continuity-compile','native-visual-proof'},'native-continuity-proof':{'native-continuity-proof'},
