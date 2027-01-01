@@ -303,6 +303,12 @@ def from_plan(plan, layout=None, *, narrator_disposition=None):
     digest = hashlib.sha256(json.dumps({k:v for k,v in plan.items() if k!='plan_sha256'},sort_keys=True,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
     if plan.get('plan_sha256') != digest:
         un.append(dict(field='plan_sha256',why='plan changed after its semantic seal'))
+    # The structural COMPLETE label says only that words were read. Any
+    # unresolved source semantics (including ambiguity) remain blockers for
+    # the motion engine; a diagnostic may expose the exact missing decision,
+    # but must never manufacture an action or silently hide that decision.
+    for issue in plan.get('unresolved', []):
+        un.append(dict(field='plan.unresolved.'+str(issue.get('unit','unknown')),why='unresolved source '+str(issue.get('kind','unknown'))+': '+str(issue.get('words',''))+'; '+str(issue.get('why','independent reading required'))))
     hz = rational(HZ); plan_hz = rational((plan.get('timing') or {}).get('hz')); per = exact_index(hz / plan_hz, 'native samples per plan frame')
     def at(f): return integer(f,'plan frame index') * per
     def take(section, id, field, why):
