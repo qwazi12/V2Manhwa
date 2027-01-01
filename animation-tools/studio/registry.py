@@ -63,6 +63,7 @@ SUITES = {
     'native_aperture':'regress/native_aperture.py',
     'aperture_adapter':'regress/aperture_adapter.py',
     'aperture_work':'regress/aperture_work.py',
+    'approved_chapter_coverage':'regress/approved_chapter_coverage.py',
     'chapter_integrity_routes':'regress/chapter_integrity_routes.py',
     'chapter_source_integrity':'regress/chapter_source_integrity.py',
     'precipitation_retention':'regress/precipitation_retention.py',

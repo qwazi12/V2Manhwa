@@ -219,6 +219,9 @@ def duck_intent_gate(c):
 def reader_commit_reveal_gate(c):
     from studio import reader_commit_reveal as RC
     return RC.gate(c)
+def approved_chapter_coverage_gate(c):
+    from series import approved_chapter_coverage as AC
+    return AC.gate(c)
 def chapter_source_integrity_gate(c):
     from series import source_integrity as SI
     return SI.gate(c)
@@ -276,6 +279,7 @@ def approved_render_request_gate(c):
     return ARQ.gate(c)
 ROUTES={
  **{k:{'reader-protocol':(reader_commit_reveal_gate,SNCODE+['studio/reader_commit_reveal.py','studio/reader_attestation.py','studio/reader_work_orders.py','studio/manifest.py','studio/signer.py','plan/readings.py'])} for k in ('reader-commitment-set','reader-reveal-set','reader-reveal-register','reader-reveal-comparison')},
+ 'approved-chapter-coverage':{'approved-chapter-coverage':(approved_chapter_coverage_gate,['series/approved_chapter_coverage.py','series/chapter_coverage_record.py','series/research_continuity.py','series/research_record.py','series/catalog.py','plan/chapter_intent.py','studio/source_normalization.py','studio/manifest.py','studio/signer.py']+CSRCODE)},
  'chapter-source-integrity':{'source-integrity':(chapter_source_integrity_gate,['series/source_integrity.py','series/chapter_source_record.py','series/catalog.py','series/reader_bridge.py','series/source_text.py','studio/signer.py','studio/manifest.py']+CSRCODE)},
  SERSEARCH.KIND:{'series-research':(SERSEARCH.gate,['series/research_record.py','series/chapter_source_record.py','series/source_text.py','plan/chapter_intent.py','world/state_gate.py']+CSRCODE)},
  SERHIST.KIND:{'series-research-continuity':(SERHIST.gate,['series/research_continuity.py','series/research_record.py','series/chapter_source_record.py','series/source_text.py','plan/chapter_intent.py','world/state_gate.py','series/catalog.py']+CSRCODE)},
@@ -537,7 +541,7 @@ ROUTES={
  'xsheet':{'xsheet':(XS.gate,['finish/xsheet.py','finish/cel_performance_binding.py','finish/performance_exposure.py','plan/planner.py','plan/story.py','motion/worker.py','grey3d/motion3_clock.py','gates/rendered.py'])},
  'picture-plan':{'layerplan':(LP.gate,['finish/layerplan.py','finish/xsheet.py','grey3d/motion3_clock.py','gates/rendered.py'])},
  'sound-plan':{'soundplan':(SP.gate,['finish/soundplan.py','finish/xsheet.py','world/wind_adapter.py','world/motion3_air.py','grey3d/motion3_clock.py','gates/rendered.py'])},
- 'renderrequest':{'request':(approved_render_request_gate,['render/request.py','render/request_production.py','world/approved_native_state_join.py','world/prop_production.py','studio/manifest.py','studio/signer.py','gates/rendered.py'])},
+ 'renderrequest':{'request':(approved_render_request_gate,['render/request.py','render/request_production.py','series/approved_chapter_coverage.py','world/approved_native_state_join.py','world/prop_production.py','studio/manifest.py','studio/signer.py','gates/rendered.py'])},
  'renderresult':{'backend':(RB.gate,['render/backends.py','render/request.py','gates/rendered.py'])},
  'bloodshot-raster':{'bloodshot-raster':(BS.raster_gate,BLOOD+['studio/source_review_identity.py','render/raster_source_evidence.py','studio/media_authority.py','assets/historical_character_archive.py']),'raster-source-evidence':(NRS.gate,BLOOD+['studio/source_review_identity.py','render/raster_source_evidence.py','render/native_raster_worker.py','finish/semantic_raster_binding.py','render/native_raster_materialize.py','render/raster_provenance.py','finish/semantic_raster_binding.py','studio/media_authority.py','assets/historical_character_archive.py'])},
  'bloodshotlayers':{'bloodshot-pixels':(BS.gate,BLOOD+['studio/source_review_identity.py','render/raster_source_evidence.py','studio/media_authority.py','assets/historical_character_archive.py']),'raster-provenance':(RPV.gate,['studio/source_review_identity.py','render/raster_source_evidence.py','studio/media_authority.py','assets/historical_character_archive.py','render/ordinary_auxiliary.py','render/raster_provenance.py','finish/semantic_raster_binding.py','render/proof_on_record.py','render/bloodshot_layers.py','render/request.py','finish/cel_on_record.py','finish/cel_visual_review.py','finish/production_cels.py','finish/art_execution.py','studio/art_terminal_verifier.py','world/background_contracts.py','world/background_plan.py','studio/manifest.py','grey3d/motion3_clock.py','gates/rendered.py'])},

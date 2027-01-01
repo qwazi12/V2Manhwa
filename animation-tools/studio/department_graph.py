@@ -42,6 +42,7 @@ SINGLE={
  'c2-sheet-approved':(RUN.C2_METADATA_WORKER,'character-design','character-sheet','character-sheet.json'),
  'rank-provider':(RUN.CANDIDATE_WORKER,'render','depth-ranked-candidate-provider','ranked-provider.json'),
  **{k:(RUN.READER_PROTOCOL_WORKER,'intake',k,k+'.json') for k in RUN.READER_PROTOCOL_MODES},
+ RUN.APPROVED_CHAPTER_COVERAGE_MODE:(RUN.APPROVED_CHAPTER_COVERAGE_WORKER,'planning','approved-chapter-coverage','approved-chapter-coverage.json'),
  RUN.SOURCE_INTEGRITY_MODE:(RUN.SOURCE_INTEGRITY_WORKER,'intake','chapter-source-integrity','chapter-source-integrity.json'),
  RUN.SERIES_CONTINUITY_MODE:(RUN.SERIES_RESEARCH_WORKER,'intake','series-research-continuity','series-research-continuity.json'),
  RUN.SERIES_RESEARCH_MODE:(RUN.SERIES_RESEARCH_WORKER,'intake','series-research','series-research.json'),
@@ -613,6 +614,11 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};k=[kinds[i] for i in selected]
             expected=['reader-work-orders','data','data'] if mode==RC.COMMIT_SET else [RC.COMMIT_SET,*['data']*4] if mode==RC.REVEAL_SET else [RC.REVEAL_SET]
             need(k==expected and set(selected)==available,'exact ordered addressed reader commitments/reveals and raw response scopes')
+        if mode==RUN.APPROVED_CHAPTER_COVERAGE_MODE:
+            from series import approved_chapter_coverage as AC
+            from collections import Counter
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            need(Counter(kinds[i] for i in selected)==Counter(AC.ROLES.values()) and set(selected)==available,'exact current source, approved history, original plan and chapter research scope')
         if mode==RUN.SOURCE_INTEGRITY_MODE:
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};roles=[kinds[i] for i in selected]
             need(len(roles)>=3 and roles[:2]==['data','data'] and all(k in ('panel','data') for k in roles[2:]) and set(selected)==available,'exact raw chapter package/replay spec/original evidence only')

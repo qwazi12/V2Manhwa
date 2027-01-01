@@ -128,6 +128,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('plan','planning','plan-2',direct=(*source_plan_roles,'reviewed-narration-timing'),workers=('narration/reviewed_coordinator.py',),exact_parents={**plan_kinds,'reviewed-narration-timing':1})
     else:r('plan','planning','plan-2',direct=source_plan_roles,workers=('studio/source_normalization.py',),exact_parents=plan_kinds)
     if chapter:
+        r('approved-chapter-coverage','planning','approved-chapter-coverage',direct=('source','character-source-context','series-research','original-plan' if audio_mode=='spoken' else 'plan','series-research-continuity'),workers=('series/approved_chapter_coverage.py',))
         r('coverage','planning','coverage',anc=('plan','chapter-panels'))
         if native:r('chapter-coverage','planning','chapter-coverage',direct=('source','character-source-context','series-research','original-plan' if audio_mode=='spoken' else 'plan'),mode='diagnostic',workers=('series/chapter_coverage_record.py',),exact_parents={'data':1,'chapter-source-record':1,'series-research':1,'plan-2':1})
     mouth_source=()
@@ -386,7 +387,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     # roles. Actual source cel/background ancestry is REQUIRED, but the typed
     # binding gap is reported separately below. Never pretend ancestry proves
     # that renderer actually consumed the pixels.
-    r('render-request','render','renderrequest',direct=('motion','camera','exposure','picture',*packs),anc=('cel-returns','background-observation','actor-tracks','air-tracks'),guards=('prop-continuity-production',*(('approved-native-state-join',) if native else ())),workers=('render/request_production.py',))
+    r('render-request','render','renderrequest',direct=('motion','camera','exposure','picture',*packs),anc=('cel-returns','background-observation','actor-tracks','air-tracks'),guards=('prop-continuity-production',*(('approved-native-state-join',) if native else ()),*(('approved-chapter-coverage',) if chapter else ())),workers=('render/request_production.py',))
     if native:
         r('prop-render-work','render','prop-render-work',direct=('render-request','background-layout','prop-continuity-production','stage','actor-tracks','environment-props'),workers=('render/prop_render_work.py',))
         r('prop-layer-scope','render','prop-layer-scope',direct=('render-request','prop-render-work'),workers=('render/prop_layer_scope.py',))
@@ -498,6 +499,7 @@ GATE_FLOOR={
  'aperture-work':{'aperture-work'},
  'precipitation-retention-model':{'precipitation-retention-model'},
  **{k:{'reader-protocol'} for k in ('reader-commitment-set','reader-reveal-set','reader-reveal-register','reader-reveal-comparison')},
+ 'approved-chapter-coverage':{'approved-chapter-coverage'},
  'chapter-source-integrity':{'source-integrity'},
  'qualified-precipitation-work':{'qualified-precipitation-work'},
  'precipitation-model-request':{'precipitation-model-request'},'precipitation-model-qualification':{'precipitation-model-qualification'},
@@ -663,6 +665,7 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if role=='reader-work-orders':return 'reader-work-orders'
     if role=='prior-chapter-source-context':return 'chapter-current-source-replay'
     if role in ('reader-commitment-set','reader-reveal-set','reader-reveal-register','reader-reveal-comparison'):return role
+    if role=='approved-chapter-coverage':return role
     if role=='chapter-source-integrity':return role
     if role=='prior-series-research':return 'series-research'
     if role=='series-research-continuity':return role

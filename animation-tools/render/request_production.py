@@ -5,7 +5,7 @@ from motion import worker as W
 from studio import role_output as RO
 from render import request as RQ
 from manifest import Manifest
-MODE='approved-render-request';WORKER='render/request_production.py';KIND='renderrequest';PATH='approved-render-request.json';RULES='approved-render-request-3'
+MODE='approved-render-request';WORKER='render/request_production.py';KIND='renderrequest';PATH='approved-render-request.json';RULES='approved-render-request-4'
 def need(ok,msg):
     if not ok:raise ValueError(msg)
 def declaration(o):
@@ -17,7 +17,8 @@ def roles(rec,selected,guards):
     proof=[i for i in g if rec[i][1]['kind']=='prop-continuity-production']
     need(all(rec[i][1].get('draft') is False for i in chosen),'all selected inputs must be explicit non-draft records')
     joined=[i for i in g if rec[i][1]['kind']=='approved-native-state-join']
-    need(len(proof)==1 and len(joined)<=1 and len(g)==1+len(joined) and all(rec[i][1].get('draft') is False for i in proof+joined),'exact current non-draft independent prop and optional native state proof must be guard-only')
+    chapter=[i for i in g if rec[i][1]['kind']=='approved-chapter-coverage']
+    need(len(proof)==1 and len(joined)<=1 and len(chapter)<=1 and len(g)==1+len(joined)+len(chapter) and all(rec[i][1].get('draft') is False for i in proof+joined+chapter),'exact current non-draft prop/native/chapters proof must be guard-only')
     need(not (set(chosen)&set(g)),'selected/guard overlap')
     return dict(movement=by['motion'][0],camera=by['camera'][0],xsheet=by['xsheet'][0],layerplan=by['picture-plan'][0],designs=by['asset-pack']),proof[0]
 def proof_identity(packet,rec,r):
@@ -41,6 +42,14 @@ def derive(m,c,rec,selected,guards):
         j=join[0];f=NJ.gate(Ctx(c.root,c.project,m.file(j),m=m,id=j));need(f and all(q['verdict']=='PASS' for q in f),'independent current native state join not clear')
         v=W.exact_json(m.file(j).read_bytes(),'current independent state join')
         need(all(v['roles'][k]==PC.pin(rec[i][1]) for k,i in [('motion',r['movement']),('camera',r['camera']),('prop-proof',proof)]),'foreign world join guard scope')
+    cp=[i for i in guards if rec[i][1]['kind']=='approved-chapter-coverage']
+    upstream=m._upstream(r['movement']);chapter=any(m.d['artifacts'][i]['kind']=='chapter-source-record' for i in upstream)
+    need(not chapter or len(cp)==1,'chapter render request requires exact approved independent panel/plan coverage')
+    if cp:
+        from series import approved_chapter_coverage as AC
+        j=cp[0];f=AC.gate(Ctx(c.root,c.project,m.file(j),m=m,id=j));need(f and all(q['verdict']=='PASS' for q in f),'independent chapter coverage not clear')
+        v=W.exact_json(m.file(j).read_bytes(),'current approved chapter coverage')
+        need(all(v['roles'][k]['id'] in upstream for k in ('source','chapter','plan','research','history')),'foreign original chapter/plan coverage guard')
     return RQ.build(m,POLICY,r)
 def stage(m,root,project,selected,guards,output,declared):
     declaration(declared);p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
