@@ -13,7 +13,7 @@ from motion import worker as W
 from world import record_worker as REC,source_state_effects as SSE,state_gate as WG
 from finish import sound_world_events as SWORLD
 import soundplan as SP,sound_worker as SW,shot_plan as SH
-RULES='sound-editorial-5';KIND='sound-editorial';FORMAT=KIND+'-1'
+RULES='sound-editorial-6';KIND='sound-editorial';FORMAT=KIND+'-1'
 FILENAME='sound-editorial.json'
 # Conservative semantic questions only, not sound profile assignment.
 FAMILIES={
@@ -41,7 +41,7 @@ def equivalent_source(source,plan):
     return bound,dict(registered_title=source.get('title'),plan_title=bound.get('title'),registered_source_sha256=W.sha(W.canon(source)),plan_source_sha256=W.sha(W.canon(bound)),same_units_sha256=source.get('sha256'),placeholder_title_equivalent=not same(source,bound))
 # Bounded sentinel vocabulary, not a general semantic/acoustic reader.
 # Exact source words can lie outside the reader's action-verb anchor.
-ACOUSTIC_CLAIM=re.compile(r'\b(?:sounds?|noises?|noisy|noisily|audible|inaudible|silence|silent(?:ly)?|quiet(?:ly)?|loud(?:ly)?|hear(?:s|ing|d)?|heard|listen(?:s|ed|ing)?|bang(?:s|ed|ing)?|clatter(?:s|ed|ing)?|thud(?:s|ded|ding)?|click(?:s|ed|ing)?|squeak(?:s|ed|ing)?|rattle(?:s|d|ing)?|clang(?:s|ed|ing)?|crash(?:es|ed|ing)?|ring(?:s|ing)?|rang|echo(?:es|ed|ing)?|hiss(?:es|ed|ing)?|whistle(?:s|d|ing)?)\b',re.I)
+ACOUSTIC_CLAIM=re.compile(r'\b(?:sounds?|noises?|noisy|noisily|audible|inaudible|silence|silent(?:ly)?|quiet(?:ly)?|loud(?:ly)?|hear(?:s|ing|d)?|heard|listen(?:s|ed|ing)?|bang(?:s|ed|ing)?|clatter(?:s|ed|ing)?|thud(?:s|ded|ding)?|click(?:s|ed|ing)?|squeak(?:s|ed|ing)?|rattle(?:s|d|ing)?|clang(?:s|ed|ing)?|crash(?:es|ed|ing)?|ring(?:s|ing)?|rang|echo(?:es|ed|ing)?|hiss(?:es|ed|ing)?|whistle(?:s|d|ing)?|footsteps?|rustl(?:e|es|ed|ing)|creak(?:s|ed|ing)?|drip(?:s|ped|ping)?|trickl(?:e|es|ed|ing)|splash(?:es|ed|ing)?|murmur(?:s|ed|ing)?|chirp(?:s|ed|ing)?|buzz(?:es|ed|ing)?|hum(?:s|med|ming)?|roar(?:s|ed|ing)?|rumbl(?:e|es|ed|ing)|whisper(?:s|ed|ing)?|crackl(?:e|es|ed|ing)|scrap(?:e|es|ed|ing)|breath(?:s|e|es|ed|ing)?|cough(?:s|ed|ing)?|sob(?:s|bed|bing)?|groan(?:s|ed|ing)?|scream(?:s|ed|ing)?)\b',re.I)
 def acoustic_source_obligations(units,source_rows,shots=()):
     """One raw-source acoustic question per unit, retaining every exact hit.
     Lexical evidence may describe a sound, its absence, dialogue, a name or
