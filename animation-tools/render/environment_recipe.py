@@ -163,7 +163,16 @@ def materialize(c,rate,shot,i):
     """Real data path, registered exact sources to numeric raster memory.
     Package itself must be approved. Existing production gates deliberately
     prevent this until the independent source/visual consumers are built."""
-    m,rec,a,q,layout_at,rows,cat,ob,back,digests,faces=load(c);PC.approved(c,m,[c.id])
+    loaded=load(c);m=loaded[0];PC.approved(c,m,[c.id])
+    result=expected_memory(c,loaded,rate,shot,i)
+    fresh(c,m,loaded[1],True)
+    return result
+
+def expected_memory(c,loaded,rate,shot,i):
+    """Internal independent observation preparation only. Upstream verified
+    by load(); no production standing, no output registration. Allows visual
+    evidence to inspect the exact expected layer before package approval."""
+    m,rec,a,q,layout_at,rows,cat,ob,back,digests,faces=loaded
     rate=str(rate);L=layout_at(rate);F={k:RPV.jd(rec,q['inputs'][k]['id']) for k in RQ.ROLES}
     entries=W.native(q,F)
     uses=[dict(rate=e['entry']['rate'],n=e['entry']['n'],i=i,shot=shot,layer=e['layer']['id'],drawn_i=None)
@@ -185,7 +194,9 @@ def materialize(c,rate,shot,i):
     out=E.frame(L,f,cat,ob,{j:back[j] for j in used},{j:digests[j] for j in used},applicable)
     bg=BR.compose_pixels(mp,BP.summary(L,f,cat,ob),{j:back[j] for j in used},{j:digests[j] for j in used})
     out['background_rgba']=bg['rgba']
-    fresh(c,m,rec,True)
+    out['background_labels']=mp['geometry']['labels']
+    out['background_depth']=mp['geometry']['depth']
+    fresh(c,m,rec)
     return out,receipt(a,q,uses,out,rows)
 
 def gate(c):
