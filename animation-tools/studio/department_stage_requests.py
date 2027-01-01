@@ -24,6 +24,7 @@ CLI = {'shots':'shot-plan', 'exposure':NP.MODES[0], 'picture':NP.MODES[1],
 TERMINAL = {'source-ambient-response','precipitation-contact-budget','prop-continuity-production'}
 TYPED = ('typed-story-scene-assembly','typed-story-scene-jobs','typed-story-scene-join',
          'typed-scene-department-roster')
+FRAMES = {'ordinary-prop-actor-frame-semantics','face-hand-frame-proof','native-frame-observation'}
 ROOTS = {'source':'src-story', 'reader-first':'src-reader-first', 'reader-second':'src-reader-second',
          'reader-register':'src-reader-register', 'reader-review':'src-reading-review',
          'reader-attestations':'src-reader-attestations', 'reader-roster':'src-reader-roster',
@@ -85,6 +86,27 @@ def _mode(row):
     return row['coordinator'] or CLI.get(name) or (name if name=='native-obligation-intent' else None)
 
 
+def frame_orders(row, scene):
+    """Derive the exact per-frame output scope. No image or evidence is inferred."""
+    name = row['role']
+    need(name in FRAMES and row['many'] and row['applicable'] and
+         [r for r in scene['orders'] if r['role']==name]==[row], 'wrong scene frame order')
+    for part in frame_scopes(scene):
+        rate, shot = part['fps'], part['shot']
+        for tick in range(part['start'],part['stop'],part['step']):
+            sid = 'dept-'+PC.digest([row['id'],row['order_sha256'],shot,rate,tick])[:36]
+            params = dict(output_id=sid)
+            if name=='ordinary-prop-actor-frame-semantics':
+                params['clock']=dict(shot=shot,frame=tick//part['step'],i=tick,fps=[rate,1])
+            else:
+                params.update(fps=rate,shot=shot,i=tick)
+            worker, dept, makes = DG.declaration(row['coordinator'],sid,params)
+            need(len(makes)==1 and makes[0].get('shot')==shot and makes[0].get('fps')==rate and
+                 makes[0].get('frames')==[tick,tick+1] and dept==row['department'] and
+                 dict(row['kinds'])=={makes[0]['kind']:1}, 'wrong native frame declaration')
+            yield dict(worker=worker, params=params, output=makes[0])
+
+
 def _params(row, scene):
     name = row['role']
     # Use the source order digest, never an operator's arbitrary shot/stage IDs.
@@ -120,7 +142,7 @@ def _shape(row, rule, scene):
             params['scoped'] = True
     try:
         worker, department, makes = DG.declaration(mode, sid, params)
-    except (ValueError,TypeError,KeyError, RUN.Invalid) as e:
+    except (ValueError,TypeError,KeyError,ImportError,RUN.Invalid) as e:
         return 'additional exact parameters required for '+mode+' ('+str(e)[:180]+')'
     if worker not in rule.workers or department != rule.department:
         return 'registered worker or department differs from the production contract for '+mode
@@ -321,6 +343,13 @@ def _scene(project, home, scene, profile, graph, bound, fixed, shared, *, local)
             continue
         missing = [d for v in deps.values() for d in v if d not in bound]
         detail = _shape(row,rule,scene)
+        if k in FRAMES:
+            # Keep a compact deterministic roster, not thousands of paths in
+            # every entry report. Expand it only to address actual evidence.
+            example = next(frame_orders(row,scene))
+            record.update(frame_count=sum((s['stop']-s['start'])//s['step'] for s in frames),
+                          first_output=example['output'])
+            detail = 'current independent evidence at every exact shot, rate and frame required from '+', '.join(rule.any_direct)
         if not detail and (rule.any_direct or rule.any_ancestors):
             detail = 'independent selection from the exact scoped evidence required'
         if detail:
@@ -378,9 +407,29 @@ def prepare(project, home, orders, expected_sha256, *, scope=None):
     need(path.is_relative_to(home) and path.suffix.lower() in ('.txt','.json','.md') and
          path==Path(by['src-story']['files'][0]), 'expected local text or chapter metadata')
     digest, raw = W.regular(str(path),'current source',capture=True)
-    text,_=source_text(raw,profile['source_mode'])
+    text,chapter=source_text(raw,profile['source_mode'])
     need(digest==source['hash'] and story.text_source(text,'typed story')['sha256']==profile['source_sha256'],
          'foreign department source')
+    # In a partial graph the independent candidates must still be the ones
+    # whose comparison supplied the orders. A fresh container hash alone
+    # cannot turn a substituted reading into current source evidence.
+    from plan import readings as RD
+    def reader(label):
+        sid = ROOTS[label]
+        need(sid in by,'missing independent reader root '+label)
+        info = out[sid][0]
+        p = Path(info['path'])
+        need(p.is_relative_to(home) and p==Path(by[sid]['files'][0]) and
+             p.suffix.lower() in ('.json','.txt'), 'exact local reader metadata required')
+        pin, data = W.regular(str(p),label,capture=True)
+        need(pin==info['hash'],'changed current reader source '+label)
+        return data
+    review = W.exact_json(reader('reader-review'),'review') if 'reader-review' in roots else None
+    compared = RD.compare(text,[reader('reader-first'),reader('reader-second')],
+                          W.exact_json(reader('reader-register'),'register'),
+                          review=review,chapter_request=chapter)
+    need(not (compared['disagreements'] or compared['ungrounded'] or compared['reading']['unresolved'])
+         and X.sha(compared['reading'])==profile['reading_sha256'], 'foreign or unresolved department reading')
     fixed, bound = {}, roots
     if scope is not None:
         scope_raw, pin = scope
@@ -435,3 +484,77 @@ def prepare(project, home, orders, expected_sha256, *, scope=None):
                 bundle=dict(format=DG.RULES,render_mode=profile['render_mode'],requests=requests),
                 execution_authorized=False,provider_authorized=False,media_authorized=False,
                 production_ready=False,production_release=False)
+
+
+def registered(project, home, continuation):
+    """Map actual chapter-local orders to the existing continuation's declarations.
+
+    Call immediately after chapter_registered_continuation inside the ordinary
+    runner. Local chapter workers have their own required source authority.
+    They must never be rebound as global production roles.
+    """
+    from motion import scene_ordinary_motion as SOM
+    from studio import chapter_scene_ordinary as CRO
+    scope = continuation['department_orders']
+    need(continuation['can_execute'] is False and continuation['production_release'] is False and
+         scope and continuation['production_profile'], 'current registered scene orders required')
+    profile = dict(continuation['production_profile'],source_mode='chapter-package',rates=PC.rates_of(project))
+    requests = continuation['requests']
+    doc = DG.extend(project,requests,home)['project'] if requests else project
+    need(doc==continuation['project'],'chapter continuation differs from closed graph')
+    by,out,_,anc,selected,guards = PC.project_structure(doc,PL.POLICY,DG.ROOT,home)
+    owner = {o['id']:s for s,os in out.items() for o in os}
+    local = {z['scene']:z for z in continuation['scenes']}
+    need(len(local)==len(continuation['scenes']) and set(scope)<=set(local),
+         'missing or duplicate registered scene bindings')
+    modes = {'plan':CRO.PLAN,'layout':CRO.LAYOUT,'stage':CRO.STAGE,'motion':SOM.MOTION,'camera':SOM.CAMERA}
+    alias = {'shots':'shot_plan','exposure':'xsheet','guides':'guide','approved-native-state-join':'state_join',
+             'prop-continuity-production':'prop_proof','source-continuity-requirements':'continuity_requirements',
+             'approved-source-continuity':'continuity_ledger','approved-continuity-authoring':'continuity_author',
+             'approved-continuity-compile':'continuity_compile','background-layout':'background_layout',
+             'environment-art-work-orders':'environment_art_work','render-candidate':'candidate',
+             'layer-ledger':'ledger','renderer-backend':'backend','observed-render':'rendered'}
+    alias.update({'visual-video@'+str(rate):'video_'+str(rate) for rate in profile['rates']})
+    reports = {}
+    used = set()
+    for key,scene in scope.items():
+        z = local[key]
+        need(key==scene['scene'],'foreign local department scene')
+        req = contract(scene,profile)
+        plan = owner[z['plan']]
+        need(owner[z['local_metric']] in anc[plan], 'chapter plan lacks current scene metric')
+        current, unresolved = {}, {}
+        for row in scene['orders']:
+            name = row['role']
+            if not row['applicable']:
+                continue
+            rule = req[name]
+            value = z.get(alias.get(name,name.replace('-','_')))
+            if not isinstance(value,str) or value not in owner or rule.mode in ('source','supplied'):
+                unresolved[name] = dict(reason=row['next_action'],dependencies=row['dependencies'])
+                continue
+            sid = owner[value]
+            st = by[sid]
+            need(sid not in used and 'run' in st and not st.get('diagnostic') and
+                 Counter(o['kind'] for o in out[sid])==Counter(dict(rule.kinds)),
+                 'duplicate, draft or wrong chapter stage '+name)
+            if name in modes:
+                need(RUN.coordinator_mode(st)==modes[name],'wrong chapter worker '+name)
+            else:
+                need(st['run'][1] in rule.workers and
+                     (row['coordinator'] is None or RUN.coordinator_mode(st)==row['coordinator']),
+                     'foreign chapter producer '+name)
+            if name in ('layout','stage','motion','camera'):
+                need(z['plan'] in selected[sid],'wrong local plan for '+name)
+            if name in ('camera','actor-visibility','picture','guides','sound-plan'):
+                need(set(z['articulations'])==set(guards[sid]) and
+                     set(z['rigs'])<=set(selected[sid]),'wrong current rig or articulation guard for '+name)
+            if rule.rate is not None:
+                need(all(o.get('fps')==rule.rate for o in out[sid]), 'wrong chapter delivery rate')
+            used.add(sid)
+            current[name]=dict(order_sha256=row['order_sha256'],stage=sid,output=value,
+                               selected=list(selected[sid]),guards=list(guards[sid]))
+        reports[key]=dict(source_plan_sha256=scene['source_plan_sha256'],declarations=current,
+                          outstanding=unresolved,frame_scopes=list(frame_scopes(scene)))
+    return dict(format=FORMAT,scenes=reports,holds=continuation['holds'],execution_authorized=False,
+                media_authorized=False,production_ready=False,production_release=False)
