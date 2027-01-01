@@ -373,7 +373,7 @@ POLICY=dict(
   'production-cel-job-set':{'cel-jobs':PCR.RULES,'art-dispatch':AD.AUTH_RULES},
   'native-cel-observer-capability':{'cel-observer-capability':'native-cel-observer-capability-1','cel-observer-capability-review':'cel-observer-capability-review-3'},
   'native-cel-picture-observation':{'cel-picture-observation':'native-cel-picture-observation-1'},
-  'native-cel-sequence-observation':{'cel-sequence-observation':'native-cel-sequence-observation-1','cel-sequence-review':'cel-sequence-review-2'},
+  'native-cel-sequence-observation':{'cel-sequence-observation':'native-cel-sequence-observation-2','cel-sequence-review':'cel-sequence-review-2'},
   'production-art-raw':{'raw-delivery':PCR.RULES,'live-delivery':PLG.RULES},
   'production-cel-delivery':{'delivery':PCR.RULES,'live-delivery':PLG.RULES},
   'production-cel':{'visual-art':PCR.RULES},

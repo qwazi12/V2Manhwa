@@ -90,6 +90,7 @@ SUITES = {
     'sound_listening_work_order':'regress/sound_listening_work_order.py',
     'f_cel_picture_review_work_order':'regress/f_cel_picture_review_work_order.py',
     'f_cel_independent_review_work_order':'regress/f_cel_independent_review_work_order.py',
+    'f_cel_transparent_sequence':'regress/f_cel_transparent_sequence.py',
     'source_backed_render_declarations':'regress/source_backed_render_declarations.py',
     'optical_world_source':'regress/optical_world_source.py',
     'native_sound_coverage':'regress/native_sound_coverage.py',
