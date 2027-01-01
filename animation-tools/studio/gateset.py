@@ -129,7 +129,7 @@ BSCODE=['render/isolated_backend.py','render/candidate_coordinator.py','render/w
 SNCODE=['studio/source_normalization.py','series/source_text.py','plan/story.py','plan/readings.py','plan/schema.py','plan/planner.py','world/state_gate.py']
 PERFCODE=['finish/performance_record.py','finish/performance_exposure.py','finish/performance_work_orders.py','finish/native_guides.py','assets/design_jobs.py','studio/project_factory.py']+CELCODE+PACK+SNCODE
 NOCCODE=['render/native_occlusion_record.py','render/native_occlusion.py','render/environment_recipe.py','render/environment_visual.py','render/native_raster_worker.py','render/native_raster_materialize.py','render/raster_provenance.py','render/proof_on_record.py','studio/observer.py','studio/signer.py','finish/background_observation.py','studio/manifest.py']+PRODUCTIONCEL
-DRCCODE=['render/depth_rank_consumer.py']+NOCCODE
+DRCCODE=['render/depth_rank_consumer.py','render/bloodshot_layers.py','render/request.py']+NOCCODE
 LSPCODE=['finish/local_sfx_package.py','finish/local_sfx_mix.py','finish/sound_assets.py','finish/sound_editorial.py','finish/sound_worker.py','finish/sound_master.py','studio/manifest.py','studio/signer.py','gates/soundtrack.py']
 CCCODE=['assets/component_catalog.py','assets/component_jobs.py','assets/design_adoption.py','assets/design_returns.py','assets/design_dispatch.py','studio/source_routes.py']+PRODUCTIONCEL+PACK+CSRCODE
 CONT_CODE=['world/continuity_record.py','world/continuity_adoption.py','world/continuity_directives.py','plan/continuity_obligations.py','world/plan_world.py','world/actor_state.py','grey3d/motion3_clock.py','studio/manifest.py']
@@ -150,8 +150,8 @@ ROUTES={
  LSP.MASTER:{'master':(LSP.master_gate,LSPCODE)},
  LSM.KIND:{'mix-intent':(LSM.gate,['finish/local_sfx_mix.py','finish/reviewed_sound.py','finish/sound_assets.py','finish/sound_editorial.py','finish/sound_master.py','finish/sound_worker.py','studio/signer.py','studio/manifest.py'])},
  NOC.KIND:{'native-occlusion':(NOC.gate,NOCCODE)},
- NOC.COVER:{'coverage-observation':(NOC.support_gate,NOCCODE)},
- NOC.DEPTH:{'depth-observation':(NOC.support_gate,NOCCODE)},
+ NOC.COVER:{'coverage-observation':(NOC.coverage_gate,NOCCODE)},
+ NOC.DEPTH:{'depth-observation':(NOC.depth_gate,NOCCODE)},
  SED.KIND:{'editorial':(SED.gate,['finish/sound_editorial.py','finish/soundplan.py','finish/sound_worker.py','world/wind_adapter.py','studio/source_normalization.py','grey3d/motion3_clock.py','studio/manifest.py'])},
  SAS.KIND:{'bindings':(SAS.gate,['finish/sound_assets.py','finish/sound_editorial.py','studio/manifest.py','grey3d/motion3_clock.py'])},
  'local-sfx-source':{'source':(SAS.source_gate,['finish/sound_assets.py','studio/manifest.py','world/state_gate.py']),'rights-listening':(SAS.source_review_gate,['finish/sound_assets.py','studio/manifest.py','studio/signer.py','world/state_gate.py'])},
