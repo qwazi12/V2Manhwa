@@ -65,6 +65,26 @@ def derive(m,selected,root,project):
     SG.verify(X.review_facts(X.review_subject(P),rr,stamp,SG.NS),stamp.get('sig'),live.trust,'reviewer')
     need(Manifest(m.path,project=m.project,trust=m.trust).d==m.d,'manifest changed during original source replay')
     return dict(format=RULES,authority='ORIGINAL_TYPED_TEXT_SOURCE_ONLY',source=pin(live,raw),normalized=pin(live,source),reading=pin(live,reading),plan=pin(live,plan),reader_pair=[pin(live,i) for i in readers+reg+review],permission_sha256=hashlib.sha256(W.canon(z)).hexdigest(),art_approved=False,provider_authorized=False,production_release=False,source_artwork=False)
+def stage_metadata(m,root,project,selected,guards,output,declared,*,mode='original-source',code_only=True):
+    """Trusted coordinator only: current source/reader proof, atomic metadata."""
+    from finish import production_cel_worker as CW
+    from finish import art_dispatch as AD
+    need(type(code_only) is bool and mode=='original-source','invalid original source coordinator mode')
+    if code_only:
+        need(output is None,'code-only preview cannot stage')
+        return dict(format=RULES,authority='CODE_ONLY_NO_SOURCE_AUTHORITY',provider_authorized=False,production_release=False)
+    name='original-source-record.json'
+    need(type(declared) is dict and set(declared)=={'id','kind','path'} and declared['kind']==KIND and declared['path']==name and AD.ident(declared['id']),'wrong original source metadata declaration')
+    p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
+    d=derive(live,selected,root,project);CW.snapshot_same(live,c,rec,selected,guards)
+    raw=W.canon(d)+b'\n';W.atomic_output(p,{name:raw});f=p/name
+    try:
+        CW.snapshot_same(live,c,rec,selected,guards);need(f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw),'staged original source metadata changed')
+    except Exception:
+        if p.resolve()==p and f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw):f.unlink()
+        raise
+    from finish import production_cels as PC
+    return dict(format=RULES,mode=mode,output=dict(id=declared['id'],kind=KIND,path=name,sha256=W.sha(raw)),selected=[PC.pin(rec[i][1]) for i in selected],guards=[PC.pin(rec[i][1]) for i in guards],provider_authorized=False,production_release=False,authority='SOURCE_METADATA_ONLY')
 def gate(c):
     a=c.m.d['artifacts'][c.id]
     def row(v,msg):return dict(rule='OSR-01',verdict=v,entity=c.id,shot='all',unit='item',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=str(msg)[:300],expected='current signed original story source and exact independently reviewed readers, no source artwork or release',evidence=dict(kind='measured',source='actual immutable registered source/reading/plan bytes and current owner/reviewer signatures',checker='series/original_source_record.py',checker_version=RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))
