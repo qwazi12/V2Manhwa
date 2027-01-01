@@ -13,7 +13,7 @@ from regress.chapter_scene_intrinsic_metric_work import Tests as Fixture
 from regress.layout_requirements import fixture as metric_fixture
 from regress.f6_motion import F
 
-def cases(home,series,actor,locations,props):
+def cases(home,series,actor,locations,props,*,explicit=False,production_shaped_rig=False):
     args=list(Fixture().fixture(home,series,actor,'waits',locations,props,height=F.BODIES['tall']['height']))
     q,S,R,work,wp,actors,ap,prop,pp,geometry,env,ep=args
     schedule=CN.propose_schedule(PP.make(S,reading=R,delivery_rates=(24,48,60)),R,q)
@@ -21,9 +21,14 @@ def cases(home,series,actor,locations,props):
     for n,local in enumerate(schedule['scenes']):
         scene=local['scene'];z=er[scene];p=local['plan'];h=home/('local-'+str(n));h.mkdir()
         K,B,_,rigs=metric_fixture(p,h)
+        if explicit:
+            for act in p['actions']:
+                assert act['verb']=='wait';i,j=p['timing']['actions'][act['id']]['f'];K['action_bindings'][act['id']]=dict(source='independent explicit numerical fixture idle phase',motion_phases={'breathe':[10*i,10*j]})
         for a in actors['actors']:
             if a['source_entity'] not in B['bindings']:continue
-            key=B['bindings'][a['source_entity']];r=W.exact_json(rigs[key],'fixture rig');r['character']=a['asset_actor'];rigs[key]=W.canon(r);B['rig_sha256'][key]=W.sha(rigs[key]);a['rig']['sha256']=W.sha(rigs[key])
+            key=B['bindings'][a['source_entity']];r=W.exact_json(rigs[key],'fixture rig');r['character']=a['asset_actor']
+            if production_shaped_rig:r['fixture']=False # inert metadata specimen only, not an actual enrolled production rig
+            a['sheet']['sha256']=r['sheet']['sha256'];rigs[key]=W.canon(r);B['rig_sha256'][key]=W.sha(rigs[key]);a['rig']['sha256']=W.sha(rigs[key])
             a['source_geometry_sha256']=L.sha(r)
         G={k:K[k] for k in ('objects','surfaces','anchors')};sid=p['places'][0]['surfaces'][0]['id'];mat=p['places'][0]['surfaces'][0]['material'];mat=mat if mat not in N.UNKNOWN else 'brick'
         app=dict(surface_materials={sid:mat},palette={mat:[30+n,70,120]},panel_states=[dict(panel=panel['panel'],crop_sha256=panel['crop_sha256'],analysis_sha256=panel['analysis_sha256'],source_claims_sha256=E.sha(dict(environment=panel['environment_claims'],facts=panel['source_environment_facts'],events=panel['source_environment_events'],elements=panel['elements'])),weather=None,lighting=None,sky=None) for panel in z['environment']['panels']])
