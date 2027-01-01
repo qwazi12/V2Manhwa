@@ -1,0 +1,165 @@
+"""Exact typed-native policy ownership versus legacy per-picture asset rules.
+
+This projection never marks a semantic, visual or physical obligation met.
+Registered source/metadata gates remain mandatory, with current actual
+machine witnesses and any human approvals. Unknown/malformed/unmapped
+findings remain in legacy reconciliation, as do ALL failures/reviews.
+Only non-applicable legacy pre-art obligations are temporarily deferred on
+explicit closed source-only construction, never on a film/release.
+"""
+import collections
+from pathlib import Path
+# Deliberately bounded reviewed ownership table, not all policy 'internal'
+# kinds, a JSON suffix, arbitrary files or renderer labels.
+# kind : (exact trusted modes, document format, required machine/human gates)
+OWNERS={
+ 'story-source':(('normalize-source',),'story-source-1',('normalize-source',)),
+ 'story-reading':(('normalize-reading',),'reading-1',('normalize-reading',)),
+ 'plan-2':(('compile-plan','reviewed-narration-plan'),'plan-2',('plan',)),
+ 'reader-work-orders':(('reader-work-orders',),'reader-work-orders-1',('reader-work-orders',)),
+ 'reader-commitment-set':(('reader-commitment-set',),'reader-commit-reveal-1',('reader-protocol',)),
+ 'reader-reveal-set':(('reader-reveal-set',),'reader-commit-reveal-1',('reader-protocol',)),
+ 'reader-reveal-register':(('reader-reveal-register',),'reading-register-1',('reader-protocol',)),
+ 'reader-reveal-comparison':(('reader-reveal-comparison',),'readings-compared-1',('reader-protocol',)),
+ 'source-continuity-requirements':(('source-continuity-requirements',),'source-continuity-requirements-1',('source-obligations',)),
+ 'approved-source-continuity':(('approved-source-continuity',),'source-continuity-1',('approved-source-continuity',)),
+ 'metric-source-work-order':(('metric-source-work-order',),'metric-source-work-order-record-1',('metric-source',)),
+ 'metric-source-candidate':(('metric-source-candidate',),'metric-source-candidate-record-1',('metric-source',)),
+ 'adaptive-geometry-claims-generated':(('adaptive-geometry-claims-generated',),'adaptive-geometry-claims-1',('generated-metric-claims',)),
+ 'adaptive-geometry-review':(('adaptive-geometry-review',),'adaptive-geometry-review-1',('geometry-review','adaptive-metric-owner','adaptive-metric-source-review')),
+ 'design-job-set':(('design-jobs',),'design-job-set-1',('design-jobs',)),
+}
+# Exact source-only constructors; no physical layout, art, motion or final.
+SOURCE_ONLY={
+ 'source-continuity-requirements':('plan-2',),
+ 'approved-source-continuity':('plan-2','source-continuity-requirements'),
+ 'metric-source-work-order':('plan-2','story-source'),
+ 'adaptive-geometry-claims-generated':('plan-2','story-source'),
+}
+# Generic old panel/shot-time families are not prerequisites of these exact
+# approved native source metadata constructors. Retain them explicitly owed
+# in full result until independently scoped successor coverage exists.
+PRE_ART_RULES={'timeline/TL-03','timeline/TL-05','coverage/COV-04','CAT-COV-02','CAT-COV-03','CAT-COV-04','CAT-COV-05','CAT-COV-07'}
+def need(ok,why):
+    if not ok:raise ValueError(why)
+
+def declared(m,project,files,policy,i):
+    from studio import run as RUN
+    from motion import worker as W
+    import gateset as GS
+    a=m.d['artifacts'][i];kind=a['kind'];modes,fmt,gates=OWNERS[kind]
+    need(i in files and not files[i]['stale'] and a['draft'] is False and files[i]['kind']==kind,'typed metadata is draft, missing or stale')
+    hits=[(st,o) for st in project.get('stages',[]) for o in st.get('makes',[]) if o.get('id')==i]
+    need(len(hits)==1,'typed metadata has no unique exact closed declaration');st,out=hits[0]
+    mode=RUN.coordinator_mode(st);need(mode in modes and st.get('diagnostic') is not True and out.get('kind')==kind,'foreign or open metadata worker declaration')
+    need(set(st['inputs'])=={r['id'] for r in a['parents'] if m.d['artifacts'][r['id']]['kind']!='code'},'selected semantic metadata parents differ')
+    need(set(st.get('guard_inputs',[]))=={r['id'] for r in a.get('guard_parents',[]) if m.d['artifacts'][r['id']]['kind']!='code'},'metadata guard role differs')
+    p=(m.root/out['path']);need(p.resolve()==m.file(i).resolve() and p.is_file(),'typed metadata not current declared output')
+    d=W.exact_json(m.file(i).read_bytes(),'exact typed native coverage metadata')
+    need(isinstance(d,dict) and d.get('format')==fmt,'wrong canonical metadata format')
+    if kind in ('reader-commitment-set','reader-reveal-set'):need(d.get('kind')==kind,'wrong typed reader protocol phase')
+    if kind=='plan-2':need(d.get('reader',{}).get('recorded_as')=='live' and not d.get('unresolved'),'unapproved/unresolved plan not native source coverage')
+    # Missing/invented policy gate cannot become a metadata exemption.
+    q=policy['gates'].get(kind,{})
+    need(set(q)==set(gates) and all(type(v) is str and v and not v.startswith('not-') for v in q.values()),'wrong exact native metadata policy gate roster')
+    need(all(g in policy.get('human',{}) or GS.ROUTES.get(kind,{}).get(g) for g in q),'native metadata gate has no actual route')
+    return dict(id=i,kind=kind,mode=mode,gate_versions=dict(q),version=a['version'],fingerprint=a['fp'],sha256=a['sha256'])
+
+def pre_art_scope(m,project,policy,owned,far,construction,inputs,witness):
+    from studio import run as RUN
+    if inputs is None or construction not in SOURCE_ONLY:return None
+    kinds={m.d['artifacts'][i]['kind'] for i in far if i in m.d['artifacts']}
+    if kinds&{'motion','bake','rendered','video','film','soundtrack','chapter-source-record'}:return None
+    matches=[]
+    for st in project.get('stages',[]):
+        try:
+            if RUN.coordinator_mode(st)!=construction or st.get('diagnostic') or not set(st['inputs'])<=far:continue
+            direct=set(st['inputs']);seen=[i for i in direct if i in owned and owned[i]['kind']=='plan-2']
+            if len(seen)!=1:continue
+            p=seen[0];ks={m.d['artifacts'][i]['kind'] for i in direct}
+            if not set(SOURCE_ONLY[construction])<=ks:continue
+            if m.problems([p],policy) or m.unwitnessed([p],policy,witness):continue
+            matches.append(p)
+        except (ValueError,TypeError,KeyError,AttributeError):continue
+    return matches[0] if len(matches)==1 else None
+
+def project(m,project,root,policy,pack,findings,registry,*,inputs=None,construction=None,witness=None):
+    """Return exact policy-owned metadata projection, unmodified remaining
+    scene findings, original policy evidence, and any current policy hold.
+    All legacy semantic/art obligations stay in result except false art
+    obligations on specifically validated non-art metadata records."""
+    from studio import obligations as O
+    from motion import worker as W
+    import registry as REG,gateset as GS,observer
+    far=set(m.d['artifacts']) if inputs is None else set(inputs).union(*[m._all_upstream(i) for i in inputs])
+    if witness is None:witness=GS.witness(m)
+    # Preserve supplied/legacy standalone coverage unchanged. This adapter
+    # is only the exact closed native source-normalization + compiled-plan
+    # graph, even before all its later departments are registered.
+    from studio import run as RUN
+    modes=set()
+    for st in project.get('stages',[]):
+        try:modes.add(RUN.coordinator_mode(st))
+        except (ValueError,TypeError,KeyError):pass
+    if not {'normalize-source','compile-plan'}<=modes:
+        return dict(pack=pack,findings=list(findings),policy_rows=[],owned={},policy_blockers=[],pre_art_plan=None)
+    active={i:r for i,r in m.d['artifacts'].items() if r['kind'] in OWNERS}
+    owned={};issues=[];source_grant=False
+    try:source_grant=m.source_ok()
+    except (Exception,SystemExit):pass
+    for i,a in active.items():
+        # Exact non-draft current source authorization and closed role. If
+        # not validated do not silently drop a single legacy asset finding.
+        try:
+            need(source_grant,'current owner-authorized source scope required')
+            owned[i]=declared(m,project,pack['files'],policy,i)
+        except (ValueError,KeyError,TypeError,OSError,AttributeError) as e:
+            if i in far and a['draft'] is False:issues.append(dict(code='NATIVE RECORD SCOPE HOLD',artifact=i,gate='coverage',detail=str(e)[:240]))
+    # Retain any explicitly declared coverage-file asset semantics; only the
+    # old automatic single id row is replaced with exact policy ownership.
+    counts=collections.Counter(r['id'] for r in pack.get('assets',[]) if isinstance(r,dict) and isinstance(r.get('id'),str))
+    # These source roles are already excluded by pack_from_run; even a
+    # unique row for one of them was therefore explicitly requested by
+    # the project and must not be discarded.
+    preexcluded={'story-source','story-reading','plan-2','reader-work-orders','reader-commitment-set','reader-reveal-set','reader-reveal-register','reader-reveal-comparison'}
+    cleaned=dict(pack,assets=[r for r in pack.get('assets',[]) if not (isinstance(r,dict) and set(r)=={'id'} and r['id'] in owned and owned[r['id']]['kind'] not in preexcluded and counts[r['id']]==1)])
+    for i in owned:
+        if i in far:
+            issues+=m.own(i,policy)
+            issues+=m.unwitnessed([i],policy,witness)
+    keys=collections.Counter(f.get('key') for f in findings if isinstance(f,dict));filtered=[];policy_rows=[];cache={};digests={}
+    for f in findings:
+        accept=False
+        try:
+            e=f['evidence'];i=e['artifact'];r=owned[i];gate=f['gate'];rv=r['gate_versions'][gate]
+            need(f['verdict'] in ('PASS','NOT APPLICABLE') and not f.get('not_run') and not f.get('legacy') and keys[f['key']]==1,'not exact current successful policy row')
+            rule=registry.qualify(f['rule'],gate);need(rule is not None,'unknown registry rule')
+            row=registry.by_id[rule];checker=str(e['checker']).partition(':')[0];primary=str(row['checker']).partition(':')[0]
+            # Schema checks report whole plan in its local "plan" namespace;
+            # never turn such a summary into a per-person/action PASS.
+            plan_summary=r['kind']=='plan-2' and gate=='plan' and checker=='plan/schema.py' and row.get('module')=='plan/schema.py' and f['entity']=='plan'
+            need((f['entity']==i and set(REG.kinds_of(row))=={REG.STUDIO}) or plan_summary,'not an exact artifact policy finding')
+            # PLN-18 is deliberately reviewed rather than measured: lineage()
+            # verifies the exact signed source review. Only its actual current
+            # successful full plan witness qualifies, never a generic reviewed row.
+            reviewed_lineage=(plan_summary and rule=='PLN-18' and row['checker']=='plan/schema.py:lineage' and e.get('kind')=='reviewed' and isinstance(e.get('reviewer'),str) and bool(e['reviewer'].strip()) and not m.own(i,policy))
+            need(checker==primary and (e.get('kind')=='measured' or reviewed_lineage),'foreign checker or proxy finding')
+            if checker not in digests:digests[checker]=observer.code_of(Path(root)/checker)
+            need(e.get('checker_sha256')==digests[checker],'stale checker closure')
+            k,why=O.read_key(f);need(not why and all(str(r[n])==k[n] for n in ('version','fingerprint','sha256')) and k['artifact']==i,'stale policy finding key')
+            if (i,gate) not in cache:cache[i,gate]=GS.witness_rows(m,i,r['version'],r['fingerprint'],gate,rv) or []
+            exact={k:v for k,v in f.items() if k not in ('gate','not_run')}
+            need(exact in cache[i,gate] and witness(i,r['version'],r['fingerprint'],gate,rv) in ('PASS','NOT APPLICABLE'),'no exact current machine evidence')
+            if f['verdict']=='NOT APPLICABLE':need(isinstance(f.get('reason'),dict) and f['reason'].get('type'),'missing independently stated applicability reason')
+            accept=True
+        except (ValueError,TypeError,KeyError,AttributeError,OSError):pass
+        (policy_rows if accept else filtered).append(f)
+    plan=pre_art_scope(m,project,policy,owned,far,construction,inputs,witness)
+    unique={}
+    for p in issues:unique[(p['code'],p.get('artifact'),p.get('gate'),p.get('detail'))]=p
+    return dict(pack=cleaned,findings=filtered,policy_rows=policy_rows,owned=owned,policy_blockers=list(unique.values()),pre_art_plan=plan)
+
+def defer(obligation,projection):
+    """Never clear/settle the obligation; only defer exact missing legacy
+    plan work for a currently independently verified source-only constructor."""
+    return bool(projection['pre_art_plan'] and obligation.get('artifact')==projection['pre_art_plan'] and obligation.get('role')=='plan' and obligation.get('state')=='MISSING' and (obligation.get('rule') in PRE_ART_RULES or obligation.get('rule') is None and obligation.get('entity') in ('none:panel','none:transition')))
