@@ -79,6 +79,31 @@ class Tests(unittest.TestCase):
                 snap=D.MG.D.Snapshot(tuple(D.MG.D.Ref.from_dict(r) for r in v['snapshot']['refs']),v['snapshot']['policy_key'])
                 restarted.manager.begin(v['claim_id'],'one','fixture-current-attempt',snap,v['definition_sha256'],S,prior_head=v['journal_head'])
                 with self.assertRaises(ValueError):restarted.reassign(v,'backup',head=restarted.status()['head'],reason='begun cannot transfer')
+    def test_media_read_json_stage_cannot_be_reserved_as_code_only(self):
+        # Both actual declared output kinds require media scope despite JSON
+        # suffix. These are deliberately inert worker declarations: no actual
+        # media, code process, or production approval is exercised.
+        for k,kind in enumerate(('environment-art-observation','native-render-frame-observation')):
+            with self.subTest(kind=kind),tempfile.TemporaryDirectory() as tmp:
+                x=Case(Path(tmp),k);a,b,c=x.names;stage=x.project['stages'][1]
+                stage['makes'][0]['kind']=kind
+                self.assertTrue(D.safe_metadata(stage['makes'][0]))
+                self.assertTrue(D.RUN.media_stage(stage))
+                ps=write(x.pf,x.project);scope=json.loads(x.sf.read_text());scope['project_sha256']=ps;x.ss=write(x.sf,scope)
+                x.conf.update(project_sha256=ps,scope_sha256=x.ss);x.cs=write(x.cf,x.conf);x.d=x.open()
+                st=x.snapshot();rows={r['stage']:r for r in st['queue']}
+                self.assertEqual(rows[a]['manager_state'],'READY')
+                self.assertEqual(rows[a]['state'],'PRODUCTION_HELD')
+                self.assertFalse(rows[a]['eligible_workers'])
+                self.assertEqual(rows[c]['state'],'READY_CODE_ONLY')
+                with self.assertRaises(ValueError):x.d.claim('one',3*S,stage=a,head=st['head'])
+                self.assertEqual(len(x.d.manager.load()[1]['claims']),0)
+                # A lower-level legacy Manager reservation is not transferable
+                # as a current desk handoff or runner binding.
+                q,m=x.d._record();snap=x.d.manager.stage_snapshot(m,q,a)
+                legacy=x.d.manager.claim(a,'one',snap,3*S)
+                with self.assertRaisesRegex(ValueError,'actual media stage'):
+                    x.d.handoff(legacy['claim_id'],'one')
     def test_credit_production_and_time_holds(self):
         for kw,state in (({'credits':1},'PAID_OR_CREDIT_HELD'),({'mode':'PRODUCTION'},'PRODUCTION_HELD'),({'time_est':11*S},'TIME_HELD')):
             with tempfile.TemporaryDirectory() as tmp:

@@ -152,6 +152,8 @@ class Desk:
                     state='BLOCKED';reasons.append('known/reserved cost exceeds cap; current work requires budget reconciliation')
                 elif mode['quote_micro']!=0 or mode['credits_units']!=0:state='PAID_OR_CREDIT_HELD';reasons.append('zero authorized paid/credit execution only')
                 elif self.static_issues.get(sid):state='BLOCKED';reasons+=self.static_issues[sid]
+                elif RUN.media_stage(s):
+                    state='PRODUCTION_HELD';reasons.append('stage requires actual independently authorized media access or execution, even if it only emits JSON')
                 elif any(not safe_metadata(o) for o in s['makes']):
                     state='PRODUCTION_HELD';reasons.append('output is not a code-only metadata handoff; no media/production authorization')
                 elif mode['estimated_wall_ns']>min(int(spec.timeout*1e9),max(0,st['budget']['wall_budget_ns']-st['budget']['elapsed_wall_ns'])):
@@ -179,7 +181,8 @@ class Desk:
             need(isinstance(retry_claim,str) and retry_claim and isinstance(repair_reason,str) and repair_reason.strip(),'repair requires explicit prior claim and reason')
         rows=[r for r in st['queue'] if (stage is None or r['stage']==stage) and worker in r['eligible_workers'] and ((r['state']=='REPAIR_REQUIRED' and retry_claim==r['last_claim']) if retry_requested else r['state']=='READY_CODE_ONLY')]
         need(rows,'no exact eligible code-only claim (repair requires explicit prior claim and reason)')
-        row=rows[0];need(type(lease_ns) is int and lease_ns>=row['estimated_wall_ns'],'claim lease shorter than declared work estimate')
+        row=rows[0];need(not RUN.media_stage(self.stages[row['stage']]),'signed media scope cannot be reserved as code-only')
+        need(type(lease_ns) is int and lease_ns>=row['estimated_wall_ns'],'claim lease shorter than declared work estimate')
         q,m=self._record();need(q['head']==head,'manager changed before claim')
         execution_scope=None
         if row['state']=='REPAIR_REQUIRED':
@@ -380,7 +383,7 @@ class Desk:
         state,_=self.manager.readiness(m,q,c['stage']);need(state=='CLAIMED','expired/stale claim requires actual reconciliation')
         spec,_=q['jobs'][c['stage']];need(self.meta[c['stage']]['work_mode']=='CODE_ONLY' and c['reserved_micro']==0 and self.meta[c['stage']]['credits_units']==0,'not a permitted code-only reservation')
         ids=[r['id'] for r in c['snapshot']['refs']]
-        need(not self.static_issues.get(c['stage']) and all(safe_metadata(o) for o in self.stages[c['stage']]['makes']),'not exact safe metadata scope')
+        need(not RUN.media_stage(self.stages[c['stage']]) and not self.static_issues.get(c['stage']) and all(safe_metadata(o) for o in self.stages[c['stage']]['makes']),'not exact safe metadata scope; actual media stage requires separate authority')
         need(not self.path_problems(m,ids) and not self.manager.issues(m,ids) and not self.witness_problems(m,ids),'current input integrity/witness missing; stop and reconcile')
         prior=MG.retry_predecessor(q,c);proof=MG.retry_terminal(m,q,prior)
         retry_history=None if prior is None else dict(claim=prior['claim_id'],ordinal=prior['ordinal'],status=prior['status'],
