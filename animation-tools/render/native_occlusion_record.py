@@ -70,9 +70,30 @@ def actor_measure(d,expected,support,actual,source,scope):
     witness_shape(d['metric_depth_witness'])
     return dict(layer=layer,receipt=receipt)
 
+def require_source_scope(c,kind):
+    """Validate typed parent metadata before any private source hash/read."""
+    A=c.m.d['artifacts'];a=A[c.id];ids=[r['id'] for r in a['parents']]
+    kinds=[A[i]['kind'] for i in ids]
+    need(a['kind']==kind and len(ids)==len(set(ids)),'wrong/duplicate selected actor or occlusion evidence')
+    if kind==KIND:
+        core=('renderrequest',ER.KIND,EV.KIND);parts=('bloodshot-raster',COVER,DEPTH)
+        need(all(kinds.count(k)==1 for k in core) and len({kinds.count(k) for k in parts})==1 and set(kinds)<=set(core+parts),'exact selected request/environment evidence/actor observations required')
+    else:
+        core=('renderrequest','bloodshot-raster','picture-plan' if kind==COVER else COVER)
+        optional=('optical-metric-observation-intent',ER.KIND,'optical-actor-metric-surface-reference')
+        need(kind in (COVER,DEPTH) and all(kinds.count(k)==1 for k in core) and all(kinds.count(k)<=1 for k in optional) and set(kinds)<=set(core+optional),'exact selected actor measurement parents required')
+    from studio import media_authority as MA
+    from assets import historical_character_archive as HA
+    from render import optical_metric_worker as OMW
+    try:
+        MA.active(kind,KIND,'production-optical-source-proof')
+        HA.require_read_scope(c.m,c.project,c.id,OMW.WORKER,kind)
+    except (MA.Refused,HA.Hold) as e:raise PC.Hold('independently signed current native optical actor/occlusion source read scope required') from e
+
 def inputs(c):
     """Real current manifest input closure; role scopes use selected parents,
     never a caller-provided source file or guard-only data."""
+    require_source_scope(c,KIND)
     from gateset import Ctx
     m=G.Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=G.closure(m,c.id,G.declared_paths(c));p,a=rec[c.id]
     need(all(c.m.d['artifacts'].get(i)==b for i,(_,b) in rec.items()) and a['kind']==KIND and p==Path(c.file).resolve(),'wrong/stale occlusion observation')
@@ -234,6 +255,7 @@ def support_gate(c,rule,expected_kind):
             evidence=dict(kind='declared' if v=='NEEDS REVIEW' else 'measured',source='actual selected native actor measurement inputs',
                 artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],checker='render/native_occlusion_record.py',checker_version=RULES))
     try:
+        require_source_scope(c,expected_kind)
         m=G.Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=G.closure(m,c.id,G.declared_paths(c));p,a=rec[c.id];kind=a['kind']
         need(kind==expected_kind and kind in (COVER,DEPTH) and p==Path(c.file).resolve() and all(c.m.d['artifacts'].get(i)==b for i,(_,b) in rec.items()),'wrong/stale actor observation')
         selected=PC.noncode(a,rec);intent=[i for i in selected if rec[i][1]['kind']=='optical-metric-observation-intent'];pkg=[i for i in selected if rec[i][1]['kind']==ER.KIND];physical=[i for i in selected if rec[i][1]['kind']=='optical-actor-metric-surface-reference'];need(len(selected)==len(PC.selected(a)) and len(intent)==len(pkg)<=1 and len(physical)<=len(intent) and len(selected)-len(intent)-len(pkg)-len(physical)==3,'exact selected actor measurement parents required')
@@ -289,7 +311,7 @@ REGISTRY=[
       applies_to=['character','environment','frame'],checker='render/native_occlusion_record.py:gate',
       inputs=[KIND,COVER,DEPTH],unit='native-occlusion-frame',tolerance='independent observer and complete source evidence mandatory',
       tolerance_source='approved current source and observer runtime capability',severity='blocking',
-      controls=['native_occlusion_record:test_declared_numeric'],faults=['native_occlusion_record:test_alpha_unknown','native_occlusion_record:test_fake_depth_witness','native_occlusion_record:test_registered_missing']),
+      controls=['native_occlusion_record:test_declared_numeric'],faults=['native_occlusion_record:test_alpha_unknown','native_occlusion_record:test_fake_depth_witness','native_occlusion_record:test_registered_missing','f_optical_native_environment_profile:test_actor_occlusion_source_fenced_before_hash_decode']),
  dict(id=COVER_RULE,token='COVER_RULE',family='render',department='compositing',purpose='separate exact native actor support input and current independent reviewer',
       applies_to=['character','frame'],checker='render/native_occlusion_record.py:coverage_gate',inputs=[COVER,'bloodshot-raster','picture-plan','renderrequest'],unit='native-occlusion-frame',
       tolerance='independent expected coverage exact native input scope; no self-certification',tolerance_source='registered source and independent reviewed geometry',

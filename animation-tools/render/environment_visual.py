@@ -111,7 +111,23 @@ def measure(layer,ids,actual,observed):
     return dict(known=int(known.sum()),unknown=int((geo&~known).sum()),rgba_sha256=V.digest(actual),mask_sha256=V.digest(mask),
         depth_sha256=V.digest(V.canonical_depth(d)),metric_depth_pixels=int(want.sum()),authority='NUMERIC_COMPARISON_ONLY')
 
+def require_source_scope(c):
+    # Check exact typed registered role shape using metadata only; no image
+    # path lookup, closure hash, codec or reader before independent signed
+    # current stage and original layer-observation producer permission.
+    a=c.m.d['artifacts'][c.id];A=c.m.d['artifacts'];ids=[r['id'] for r in a['parents']]
+    kinds=[A[i]['kind'] for i in ids]
+    need(a['kind']==KIND and len(ids)==len(set(ids)) and kinds.count(R.KIND)==kinds.count('renderrequest')==1 and kinds.count(RAW_KIND)==kinds.count(OBS_KIND)>0 and len(kinds)==2+kinds.count(RAW_KIND)+kinds.count(OBS_KIND),'exact package/request and one raw/measurement pair per required layer')
+    from studio import media_authority as MA
+    from assets import historical_character_archive as HA
+    from render import optical_metric_worker as OMW
+    try:
+        MA.active(KIND,'native-occlusion-observation','production-optical-source-proof')
+        HA.require_read_scope(c.m,c.project,c.id,OMW.WORKER,KIND)
+    except (MA.Refused,HA.Hold) as e:raise PC.Hold('independently signed current optical source-layer observation read scope required') from e
+
 def inspect(c):
+    require_source_scope(c)
     from gateset import Ctx
     m=G.Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=G.closure(m,c.id,G.declared_paths(c));p,a=rec[c.id]
     need(all(c.m.d['artifacts'].get(i)==b for i,(_,b) in rec.items()) and a['kind']==KIND and p==Path(c.file).resolve(),'wrong/stale observation record')
@@ -120,6 +136,7 @@ def inspect(c):
     raw=[i for i in selected if rec[i][1]['kind']==RAW_KIND];meas=[i for i in selected if rec[i][1]['kind']==OBS_KIND]
     need(len(packages)==len(requests)==1 and len(raw)==len(meas)>0 and len(selected)==2+len(raw)+len(meas),'exact package/request and one raw/measurement pair per required layer')
     pkg,req=packages[0],requests[0]
+    PC.approved(c,m,PC.selected(a)+PC.guarded(a))
     d=RPV.jd(rec,c.id);keys(d,'format package request rate shot i layers authority','environment-layer observation')
     need(d['format']==FORMAT and d['authority']=='INDEPENDENT_MEASUREMENT_ONLY' and d['package']==pin(rec[pkg][1]) and d['request']==pin(rec[req][1]),'observation source scope or authority differs')
     need(d['rate'] in ('24','48','60') and type(d['i']) is int and a.get('shot')==d['shot'] and a.get('frames')==[d['i'],d['i']],'wrong observation native clock')
@@ -179,4 +196,4 @@ REGISTRY=[
       applies_to=['environment','frame'],checker='render/environment_visual.py:gate',
       inputs=[KIND,OBS_KIND,R.KIND],unit='environment-layer',
       tolerance='independent capability and complete verified ownership mandatory',tolerance_source='observer enrollment, exact source and scope',
-      severity='blocking',controls=['environment_visual:test_unknown_retained'],faults=['environment_visual:test_receipt_absent','environment_visual:test_manifest_missing_parents'])]
+      severity='blocking',controls=['environment_visual:test_unknown_retained'],faults=['environment_visual:test_receipt_absent','environment_visual:test_manifest_missing_parents','f_optical_native_environment_profile:test_source_read_fenced_before_hash_and_decode'])]

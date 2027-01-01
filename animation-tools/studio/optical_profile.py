@@ -42,12 +42,13 @@ def profile_issues(project):
             if mode=='bloodshot' and cmd==['{py}','film/optical_master.py',OM.MASTER]:bad.append(str(stage.get('id'))+': optical master in ordinary profile')
     return bad
 
-def add(r,rates,sound_mode):
+def add(r,rates,sound_mode,*,native=False,source_mode='typed-text'):
     p='render-request';b='layer-ledger'
     # Distinct independently supplied intents bind exact source/depth
     # observations, never derived from candidate alpha or a proxy pose.
-    r('optical-environment-props','background',ER.PROP_KIND,direct=('background-layout',),many=True,optional=True)
-    r('optical-environment-package-intent','quality',M.INTENT,mode='supplied')
+    if not native:
+        r('optical-environment-props','background',ER.PROP_KIND,direct=('background-layout',),many=True,optional=True)
+        r('optical-environment-package-intent','quality',M.INTENT,mode='supplied')
     r('optical-environment-measurement-intent','quality',M.INTENT,mode='supplied',many=True)
     # Separate actual acquisition branch. It remains an input obligation
     # when actor depth is owed; absent views are a hard runtime HOLD, not
@@ -62,7 +63,18 @@ def add(r,rates,sound_mode):
 
     r('optical-actor-coverage-intent','quality',M.INTENT,mode='supplied',many=True)
     r('optical-actor-depth-intent','quality',M.INTENT,mode='supplied',many=True)
-    r('optical-environment-package','background',ER.KIND,direct=(p,'background-layout','background-catalog','optical-environment-package-intent'),any_=('source','optical-environment-props'),workers=(M.WORKER,))
+    if native:
+        # Current exact owner-approved typed source art (not a raw imported
+        # package or late detached intent). Native package validates all
+        # source refs against selected layout and source-asset ancestry.
+        # Existing EV independent actual layer/metric observations consume
+        # this exact package unchanged.
+        from render import native_environment_package as NEP
+        raw=('source','source-normalized') if source_mode=='typed-text' else ()
+        scoped=('chapter-panels','chapter-source-archives') if source_mode=='chapter-package' else ()
+        r('optical-environment-package','background',ER.KIND,direct=(p,'background-layout','background-catalog',*raw),any_=(*scoped,'environment-props'),workers=(NEP.WORKER,))
+    else:
+        r('optical-environment-package','background',ER.KIND,direct=(p,'background-layout','background-catalog','optical-environment-package-intent'),any_=('source','optical-environment-props'),workers=(M.WORKER,))
     r('optical-environment-layer','background',EV.RAW_KIND,direct=(p,'optical-environment-package'),many=True,workers=(M.WORKER,),exact_parents={'renderrequest':1,ER.KIND:1})
     r('optical-environment-measurement','visual-qc',EV.OBS_KIND,direct=(p,'optical-environment-package'),any_=('optical-environment-layer','optical-environment-measurement-intent'),many=True,workers=(M.WORKER,),exact_parents={'renderrequest':1,ER.KIND:1,EV.RAW_KIND:1,M.INTENT:1})
     r('optical-environment-observation','visual-qc',EV.KIND,direct=(p,'optical-environment-package'),any_=('optical-environment-layer','optical-environment-measurement'),many=True,workers=(M.WORKER,))
@@ -93,14 +105,37 @@ def add(r,rates,sound_mode):
         intent=r(f'mux-intent@{f}','finishing',OM.INTENT,direct=(admission,'sound-master'),rate=f,workers=(WORKERS[OM.INTENT],),exact_parents={OR.ADMISSION:1,sound:1})
         r(f'film@{f}','finishing','film',direct=(intent,admission,'sound-master'),rate=f,workers=(WORKERS[OM.MASTER],),exact_parents={OM.INTENT:1,OR.ADMISSION:1,sound:1})
 
-def coordinator(role):
+def coordinator(role,*,native=False):
     stem=role.split('@',1)[0]
+    if native and stem=='optical-environment-package':
+        from render import native_environment_package as NEP
+        return NEP.MODE
     return {'optical-calibrated-view-job':CA.JOB,'optical-calibrated-pose-view':CA.VIEW,'optical-actor-reference':CA.REF,'optical-environment-package':ER.KIND,'optical-environment-layer':EV.RAW_KIND,'optical-environment-measurement':EV.OBS_KIND,'optical-environment-observation':EV.KIND,'optical-actor-coverage':N.COVER,'optical-actor-depth':N.DEPTH,'optical-occlusion':N.KIND,'optical-source-frame':OP.RAW,'optical-source-proof':Q.SOURCE,'optical-execution':Q.EXECUTION,'optical-review':Q.REVIEW,'optical-qualification':Q.KIND,'optical-mask':O.MASK,'optical-plate':O.PLATE,'optical-clip':O.VIDEO,'optical-parts':O.KIND,'optical-admission':OR.ADMISSION,'mux-intent':OM.INTENT,'film':OM.MASTER}.get(stem)
 
-def exact_roles(role,kinds):
+def unexpected_guards(role,selected,guards,*,native=False):
+    """Only native source-package selected-stage source siblings may remain
+    immutable noncode guards. They cannot satisfy an actual selected art ref."""
+    noncode=[(dep,x) for dep,x in guards.values() if x['kind']!='code']
+    if native and role=='optical-environment-package':
+        from render import native_environment_package as NEP
+        kinds=set(NEP.SOURCE_KINDS)|{ER.PROP_KIND}
+        source_deps={dep for dep,x in selected.values() if x['kind'] in kinds}
+        noncode=[(dep,x) for dep,x in noncode if dep not in source_deps or x['kind'] not in kinds]
+    return noncode
+
+def exact_roles(role,kinds,*,native=False):
     """Order is part of the shipped worker contract. Variable world/actor
     evidence is counted independently; source proof later checks every frame."""
-    mode=coordinator(role)
+    mode=coordinator(role,native=native)
+    if native and role=='optical-environment-package':
+        from render import native_environment_package as NEP
+        C=Counter(kinds);core={'renderrequest','background-layout','background-plate-catalog'}
+        # Native package actual worker accepts dynamic exact source/prop
+        # references order-independently, but never a caller-provided legacy
+        # metric intent, old package, or unrelated artifact. Runtime replays
+        # full exact source and asset pin roster.
+        need_source=sum(C[k] for k in NEP.SOURCE_KINDS)>0
+        return need_source and all(C[k]==1 for k in core) and set(C)<=core|set(NEP.SOURCE_KINDS)|{ER.PROP_KIND}
     if mode in M.MODES:M.roles(mode,kinds);return True
     if mode in CA.MODES:CA.roles(mode,kinds);return True
     if mode==OP.RAW:return kinds==['renderrequest','bloodshotlayers',N.KIND,'world-source-evidence',OP.DELIVERY]

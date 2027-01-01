@@ -268,8 +268,10 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     # Current NRP gate exists, but worker/materializer have no ordinary
     # output-registration route. The roster is diagnostic, never a production
     # raster ancestor; exact selected RPV source pairs remain the authority.
-    if native:
-        r('native-environment-surface-package','background','environment-surface-package',direct=('render-request','background-layout','background-catalog'),any_=('environment-props',),workers=('render/native_environment_package.py',),optional=True)
+    if native and render_mode!='optical':
+        raw_bg=('source','source-normalized') if source_mode=='typed-text' else ()
+        scoped_bg=('chapter-panels','chapter-source-archives') if source_mode=='chapter-package' else ()
+        r('native-environment-surface-package','background','environment-surface-package',direct=('render-request','background-layout','background-catalog',*raw_bg),any_=(*scoped_bg,'environment-props'),workers=('render/native_environment_package.py',),optional=True)
     r('native-raster-plan','compositing','native-raster-plan',direct=('render-request','cel-jobs','cel-returns','background-catalog'),mode='diagnostic',workers=('render/native_raster_plan.py',))
     r('actor-raster','compositing','bloodshot-raster',direct=('render-request','cel-returns'),any_=('cel-painted',),many=True,exact_parents={'renderrequest':1,'production-cel':1,'production-cel-return-set':1},workers=('render/native_raster_worker.py',))
     r('background-raster','compositing','bloodshot-raster',direct=('render-request','background-catalog'),any_=('background-plates',),many=True,exact_parents={'renderrequest':1,'plate':1,'background-plate-catalog':1},workers=('render/native_raster_worker.py',))
@@ -285,7 +287,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     # Backend contract carries exact signed independent isolation and owner
     # permission, not arbitrary executable path or provider tool. The backend
     # is an exact mandatory guard, not a source raster/selected candidate role.
-    if render_mode=='optical':OPT.add(r,rates,sound_mode)
+    if render_mode=='optical':OPT.add(r,rates,sound_mode,native=native,source_mode=source_mode)
     else:
         r('renderer-executable','render','bloodshot-executable',mode='supplied')
         r('renderer-backend','render','bloodshot-backend',direct=('render-request','layer-ledger','renderer-executable'),workers=('render/isolated_backend.py',),exact_parents={'renderrequest':1,'bloodshotlayers':1,'bloodshot-executable':1})
@@ -449,7 +451,7 @@ def project_structure(p,policy,root,home):
 
 def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',character_mode='supplied',source_mode='typed-text',render_mode='bloodshot'):
     if role in ('precipitation-authoring','precipitation-spec','precipitation-tracks','precipitation-exposure'):return role
-    if render_mode=='optical' and OPT.coordinator(role):return OPT.coordinator(role)
+    if render_mode=='optical' and OPT.coordinator(role,native=character_mode!='supplied'):return OPT.coordinator(role,native=character_mode!='supplied')
     if character_mode!='supplied':
         from studio import native_environment_contract as NEC
         if role in NEC.MODES:return NEC.MODES[role]
@@ -636,10 +638,12 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
             if render_mode=='optical':
                 typed=[x['kind'] for _,x in selected[i].values() if x['kind']!='code']
                 # Exact declared optical stages must match the shipped role order.
-                try:ok=OPT.exact_roles(role,typed)
+                try:ok=OPT.exact_roles(role,typed,native=character_mode!='supplied')
                 except (ValueError,TypeError,KeyError):ok=False
                 if not ok:issue('OPTICAL_SELECTED_ROLE_ORDER',role,'selected optical typed parent roster/order differs from actual worker',i)
-                if OPT.coordinator(role) and any(x['kind']!='code' for _,x in guards[i].values()):issue('OPTICAL_NONCODE_GUARD',role,'actual optical workers permit only exact implementation-code guards',i)
+                if OPT.coordinator(role,native=character_mode!='supplied'):
+                    noncode=OPT.unexpected_guards(role,selected[i],guards[i],native=character_mode!='supplied')
+                    if noncode:issue('OPTICAL_NONCODE_GUARD',role,'optical worker guard scope exceeds exact allowed implementation/source sibling roles',i)
                 # Unsupported measurement branches have no trusted creator; a
                 # library or raw files are not executable production evidence.
                 if set(expected)&OPT.UNBUILT:issue('OPTICAL_MEASUREMENT_PROOF_HELD',role,'exact numeric/import writer is not independent approved physical depth/visual evidence; actual enrolled observation remains held',i,hold=True)
