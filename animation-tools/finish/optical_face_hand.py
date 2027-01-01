@@ -12,8 +12,8 @@ from character import skeleton as SK
 from motion import worker as W
 from grey3d.motion3_clock import MotionClock
 from narration import source_review as SR
-KIND='optical-face-hand-coverage';RULES=KIND+'-2';WORKER='finish/optical_face_hand.py'
-REVIEW='optical-face-hand-raw-observation';REVIEW_RULE=REVIEW+'-1'
+KIND='optical-face-hand-coverage';RULES=KIND+'-3';WORKER='finish/optical_face_hand.py'
+REVIEW='optical-face-hand-raw-observation';REVIEW_RULE=REVIEW+'-2'
 BASE={'plan-2':'plan','stage':'stage','motion':'motion','camera':'camera','picture-plan':'picture','production-optical-part-observation':'parts'}
 need=F.need;hold=F.hold
 
@@ -135,16 +135,16 @@ def review_rows(doc,rows,masks):
     for f in doc['frames']:
         q=f['clock'];r=q['fps'][0];n=q['frame']
         for a in f['actors']:
-            if a['face']['visible'] or any(x['visible'] for x in a['hands']):owed[(r,n,a['actor'])]=(f,a)
+            if F.owed_actor(a):owed[(r,n,a['actor'])]=(f,a)
     seen=set();last=None;mask=None
     for row in rows:
         need(type(row) is dict and set(row)=={'rule','verdict','observed','measurement'} and row['rule']==REVIEW and row['verdict']=='PASS','invalid independent actual optical raw face-hand observation')
-        x=row['measurement'];need(set(x)=={'image_sha256','clock','actor','face','hands','observed','method'} and x['method']=='INDEPENDENT_ACTUAL_OPTICAL_GROUP_MEASUREMENT_NO_RENDERER_LABELS_OR_PROJECTED_MARKS','raw observation cannot be projected or ordinary candidate proxy')
-        q=x['clock'];k=(q['fps'][0],q['frame'],x['actor']);need(k in owed and k not in seen,'duplicate/foreign actual optical frame actor observation')
+        x=row['measurement'];q=x['clock'];k=(q['fps'][0],q['frame'],x['actor']);fields={'image_sha256','clock','actor','face','hands','observed','method'}|({'appearance'} if k in owed and 'appearance' in owed[k][1] else set());need(set(x)==fields and x['method']=='INDEPENDENT_ACTUAL_OPTICAL_GROUP_MEASUREMENT_NO_RENDERER_LABELS_OR_PROJECTED_MARKS','raw observation cannot be projected or ordinary candidate proxy')
+        need(k in owed and k not in seen,'duplicate/foreign actual optical frame actor observation')
         f,a=owed[k];need(PC.same(q,f['clock']) and x['image_sha256']==f['image']['sha256'],'wrong actual optical frame identity')
         fk=(str(k[0]),k[1])
         if fk!=last:mask=masks(fk);last=fk
-        F.raw_actor(a,{v:x[v] for v in ('actor','face','hands','observed')},mask);seen.add(k)
+        F.raw_actor(a,{v:x[v] for v in fields-{'image_sha256','clock','method'}},mask);seen.add(k)
     hold(seen==set(owed),'actual all-rate optical face-hand reviewer coverage incomplete: missing '+str(len(set(owed)-seen)))
     return len(seen)
 
@@ -168,7 +168,7 @@ def gate(c):
         a=c.m.d['artifacts'][c.id];need(a['kind']==KIND and not a['draft'],'exact actual optical face-hand coverage')
         ids=PC.selected(a);role,_,_=direct(c.m,ids);declaration(authorized(c,role));rec=PC.exact(c.m,c,c.id)
         d,masks=derive(c,c.m,rec,ids,PC.guarded(a));need(W.exact_json(SM.read(c.file,a['sha256']),'optical face hand')==compact(d),'stored optical face-hand scope differs')
-        owed=any(a['face']['visible'] or any(h['visible'] for h in a['hands']) for f in d['frames'] for a in f['actors'])
+        owed=any(F.owed_actor(a) for f in d['frames'] for a in f['actors'])
         rows=[]
         if owed:
             try:rows=signed(c.m,c.m.d['artifacts'][role['parts']],REVIEW,REVIEW_RULE,'reviewer')['evidence']

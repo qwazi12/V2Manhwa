@@ -14,8 +14,8 @@ from character import skeleton as SK,sheet as SH
 from grey3d.motion3_clock import MotionClock
 from motion import worker as W
 from narration import source_review as SR
-KIND='face-hand-frame-proof';RULES=KIND+'-4';WORKER='finish/face_hand_proof.py'
-REVIEW='face-hand-raw-observation';REVIEW_RULE=REVIEW+'-1'
+KIND='face-hand-frame-proof';RULES=KIND+'-5';WORKER='finish/face_hand_proof.py'
+REVIEW='face-hand-raw-observation';REVIEW_RULE=REVIEW+'-2'
 BASE={'plan-2':'plan','stage':'stage','motion':'motion','camera':'camera','picture-plan':'picture','native-render-frame-observation':'frame'}
 need=MF.need;hold=MF.hold
 STATES=('visible','partial','occluded','out')
@@ -195,12 +195,17 @@ def actor_scope(actor,sk,pack,pose,cam,state,frame,mask,*,identity=None):
     measure={p['id']:part_joints(p,expected[p['id']],obs.get(p['id']),M,J,canvas,mask) for p in parts}
     f=face_scope(actor,parts,measure,pack,canvas,dict(origin=J['head'],axes=axes['head'],front_center=sk.data['patches']['head_front']['center'],radius=sk.data['parts']['head']['radius']),cam,state)
     projected={k:px(M,J[k],*canvas) for s in 'LR' for k in (s+'wrist',s+'index1',s+'little1')}
-    return dict(actor=actor,face=f,hands=[hand_scope(actor,s,parts,measure,pack,canvas,mask,projected=projected) for s in 'LR'],pose_sha256=W.sha(W.canon(pose)),**({'asset_actor':identity[actor]['asset_actor'],'actor_binding':identity[actor]} if identity else {}))
+    from finish import final_attachment_evidence as FA
+    appearance=FA.scope(actor,sk.data,pack,J,M,frame,mask)
+    return dict(actor=actor,face=f,appearance=appearance,hands=[hand_scope(actor,s,parts,measure,pack,canvas,mask,projected=projected) for s in 'LR'],pose_sha256=W.sha(W.canon(pose)),**({'asset_actor':identity[actor]['asset_actor'],'actor_binding':identity[actor]} if identity else {}))
+
+def owed_actor(scope):return scope['face']['visible'] or any(h['visible'] for h in scope['hands']) or scope.get('appearance',{}).get('owed',False)
 
 def raw_actor(scope,o,mask=None):
     """Independent actual group identification, count and seam observations.
     Never substitute projected coordinates for a raw observed shape."""
-    need(type(o) is dict and set(o)=={'actor','face','hands','observed'} and o['actor']==scope['actor'] and type(o['observed']) is str and len(o['observed'].strip())>=20,'missing independent whole actor face/hand observation')
+    fields={'actor','face','hands','observed'}|({'appearance'} if 'appearance' in scope else set())
+    need(type(o) is dict and set(o)==fields and o['actor']==scope['actor'] and type(o['observed']) is str and len(o['observed'].strip())>=20,'missing independent whole actor face/hand observation')
     f=scope['face'];z=o['face']
     if not f['visible']:
         need(z=={'state':f['visibility']},'hidden/out head cannot claim actual facial observation')
@@ -234,6 +239,9 @@ def raw_actor(scope,o,mask=None):
         need(type(z['digits']) is list and len(z['digits'])==len(set(z['digits'])) and set(z['digits'])==set(h['visible_digits']) and z['extra_digits'] is False,'wrong actual digit identity/duplicate/extra fingers')
         need(z['count']==h['count_required'] and (z['count'] is None or type(z['count']) is int),'five-digit count cannot be inferred on a partially hidden hand')
         need(z['joins']==h['joints']['visible_joins'],'missing/foreign independently observed actual wrist/finger attachment seams')
+    if 'appearance' in scope:
+        from finish import final_attachment_evidence as FA
+        FA.verify(scope['appearance'],o['appearance'],mask)
     return True
 
 def direct(m,ids):
@@ -316,15 +324,15 @@ def derive(c,m,rec,ids,guards):
 
 def raw_review(m,frame_id,d,mask):
     from studio.art_terminal_verifier import signed
-    owed={z['actor']:z for z in d['actors'] if z['face']['visible'] or any(h['visible'] for h in z['hands'])}
+    owed={z['actor']:z for z in d['actors'] if owed_actor(z)}
     if not owed:return []
     try:v=signed(m,m.d['artifacts'][frame_id],REVIEW,REVIEW_RULE,'reviewer')
     except Exception as e:raise PC.Hold('current independent actual whole face/hand observation missing') from e
     rows={}
     for r in v['evidence']:
         need(type(r) is dict and set(r)=={'rule','verdict','observed','measurement'} and r['rule']==REVIEW and r['verdict']=='PASS','invalid independent actual raw face/hand review')
-        z=r['measurement'];need(set(z)=={'image_sha256','clock','actor','face','hands','observed','method'} and z['image_sha256']==d['image']['sha256'] and z['clock']==d['clock'] and z['method']=='INDEPENDENT_ACTUAL_GROUP_MEASUREMENT_NO_RENDERER_LABELS_OR_PROJECTED_MARKS' and z['actor'] not in rows,'foreign/duplicate source frame group observation')
-        rows[z['actor']]={k:z[k] for k in ('actor','face','hands','observed')}
+        z=r['measurement'];fields={'image_sha256','clock','actor','face','hands','observed','method'}|({'appearance'} if 'appearance' in owed.get(z.get('actor'),{}) else set());need(set(z)==fields and z['image_sha256']==d['image']['sha256'] and z['clock']==d['clock'] and z['method']=='INDEPENDENT_ACTUAL_GROUP_MEASUREMENT_NO_RENDERER_LABELS_OR_PROJECTED_MARKS' and z['actor'] not in rows,'foreign/duplicate source frame group observation')
+        rows[z['actor']]={k:z[k] for k in fields-{'image_sha256','clock','method'}}
     hold(set(rows)==set(owed),'incomplete/foreign actual visible actor face-hand reviewer scope')
     for a,z in rows.items():raw_actor(owed[a],z,mask)
     return sorted(rows)
@@ -368,4 +376,4 @@ def stage(m,root,project,selected,guards,output,declared,*,mode,approved_media=F
     with q.open('xb') as f:f.write(raw)
     MC.assert_only(p,q)
     return dict(format=RULES,mode=KIND,release=False,provider_authorized=False,selected=MC.selected_pins(rec,selected),guards=MC.selected_pins(rec,guards),output=dict(d,sha256=RP.sha(raw),bytes=len(raw)))
-REGISTRY=[dict(id='FACE-HAND-01',family='face-hand',department='visual-qc',purpose='exact current composed-frame visible face, eye, canonical hand digits and joint attachments, known hidden distinct',applies_to=['studio'],checker=WORKER+':gate',inputs=list(BASE)+['asset-pack','skeleton'],unit='item',tolerance='current independently observed joint geometry and actual group source identity; any independently observed two-eye ordering against actual projected anatomical left, not screen x; palm/back ordering must agree with canonical projected wrist/index/little; smallest altitude >=2 px; no inferred hidden count/eye gaze',tolerance_source='approved C2/C3 source, canonical rig, actual rendered independent landmarks/masks and separate independent raw human reviewer',severity='blocking',controls=[],no_control_reason='live independent actual face/whole hand observer not enrolled or acquired',faults=['f_face_hand_proof:test_visible_joint_and_known_occlusion','f_face_hand_proof:test_wrong_count_side_face_and_gaze','f_face_hand_proof:test_source_projected_palm_back_reversal_two_rigs','f_face_hand_proof:test_projected_anatomical_eye_order_two_rolled_rigs'])]
+REGISTRY=[dict(id='FACE-HAND-01',family='face-hand',department='visual-qc',purpose='exact current composed-frame visible face, eye, canonical hand digits and active costume/hair attachment owner evidence, known hidden distinct',applies_to=['studio'],checker=WORKER+':gate',inputs=list(BASE)+['asset-pack','skeleton'],unit='item',tolerance='current independently observed joint geometry and actual group source identity; any independently observed two-eye ordering against actual projected anatomical left, not screen x; palm/back ordering must agree with canonical projected wrist/index/little; smallest altitude >=2 px; no inferred hidden count/eye gaze',tolerance_source='approved C2/C3 source, canonical rig, actual rendered independent landmarks/masks and separate independent raw human reviewer',severity='blocking',controls=[],no_control_reason='live independent actual face/whole hand observer not enrolled or acquired',faults=['f_face_hand_proof:test_visible_joint_and_known_occlusion','f_face_hand_proof:test_wrong_count_side_face_and_gaze','f_face_hand_proof:test_source_projected_palm_back_reversal_two_rigs','f_face_hand_proof:test_projected_anatomical_eye_order_two_rolled_rigs','f_final_attachment_evidence:test_two_independent_rigs_detached_and_unknown'])]
