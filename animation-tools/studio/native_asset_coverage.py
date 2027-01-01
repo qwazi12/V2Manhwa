@@ -54,7 +54,19 @@ def declared(m,project,files,policy,i):
     mode=RUN.coordinator_mode(st);need(mode in modes and st.get('diagnostic') is not True and out.get('kind')==kind,'foreign or open metadata worker declaration')
     need(set(st['inputs'])=={r['id'] for r in a['parents'] if m.d['artifacts'][r['id']]['kind']!='code'},'selected semantic metadata parents differ')
     need(set(st.get('guard_inputs',[]))=={r['id'] for r in a.get('guard_parents',[]) if m.d['artifacts'][r['id']]['kind']!='code'},'metadata guard role differs')
-    p=(m.root/out['path']);need(p.resolve()==m.file(i).resolve() and p.is_file(),'typed metadata not current declared output')
+    p=m.file(i);parts=Path(a['path']).parts
+    if parts and parts[0]=='.store':
+        # The real runner publishes immutable generation directories, not
+        # the convenience view path. Exact receipt and declared output
+        # suffix are independently checked, never basename-only matching.
+        from studio import lineage
+        need(len(parts)>=4 and parts[1]==st['id'] and parts[3:]==Path(out['path']).parts and lineage.proven(m,i,st),'typed metadata immutable current lineage receipt differs')
+    else:
+        # Exact direct registered metadata (e.g. data-only test fixtures).
+        # Never use this path to authorize production; runner independently
+        # requires live provenance for every ordinary stage output.
+        need((m.root/out['path']).resolve()==p.resolve(),'typed metadata not current declared output')
+    need(p.is_file(),'typed metadata missing current output')
     d=W.exact_json(m.file(i).read_bytes(),'exact typed native coverage metadata')
     need(isinstance(d,dict) and d.get('format')==fmt,'wrong canonical metadata format')
     if kind in ('reader-commitment-set','reader-reveal-set'):need(d.get('kind')==kind,'wrong typed reader protocol phase')
