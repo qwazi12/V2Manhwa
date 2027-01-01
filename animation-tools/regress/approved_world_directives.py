@@ -1,6 +1,6 @@
 """Actual registered exact directive copy and mutation; independent signed
 upstream gate standing simulated, no actual source signature or media."""
-import copy,sys,tempfile,unittest
+import copy,os,sys,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
 R=Path(__file__).resolve().parents[1];sys.path[:0]=[str(R),str(R/'studio'),str(R/'regress')]
@@ -26,7 +26,7 @@ class Tests(unittest.TestCase):
     def test_exact_registered_approved_directive_adoption(self):
         with self.scoped():
             raw=A.derive(self.m,R,self.project,self.ids,self.guards);self.assertEqual(raw,self.m.file('raw').read_bytes())
-            p=self.h/'.staging'/'fixture'/'directives-1';p.mkdir(parents=True);r=A.stage_metadata(self.m,R,self.project,self.ids,self.guards,p,A.declaration(A.MODE,'directives'),mode=A.MODE,code_only=False)
+            p=self.h/'.staging'/('fixture-'+str(os.getpid()))/'directives-1';p.mkdir(parents=True);r=A.stage_metadata(self.m,R,self.project,self.ids,self.guards,p,A.declaration(A.MODE,'directives'),mode=A.MODE,code_only=False)
             self.assertEqual((p/A.PATH).read_bytes(),raw);self.assertFalse(r['physical_verified']);self.assertFalse(r['visual_verified']);self.assertFalse(r['production_release'])
     def test_missing_or_foreign_source_and_guard(self):
         with self.scoped():

@@ -50,6 +50,7 @@ SUITES = {
     'approved_world_compile':'regress/approved_world_compile.py',
     'approved_wind':'regress/approved_wind.py',
     'native_world_source_proof':'regress/native_world_source_proof.py',
+    'approved_world_directives':'regress/approved_world_directives.py',
     'adopted_cel_identity':'regress/adopted_cel_identity.py',
     'dag_worker_runtime':'regress/dag_worker_runtime.py',
     'static_route_inventory':'regress/static_route_inventory.py',
