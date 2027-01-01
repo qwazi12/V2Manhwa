@@ -58,7 +58,7 @@ class Tests(unittest.TestCase):
                 trust,people=keys.make(base/'keys',{'owner':'owner'})
                 man=Manifest(root/'manifest.json',project='reaction-fixture',trust=trust);project={'name':man.project,'stages':[]}
                 def put(i,k,d,parents=(),guards=()):
-                    f=root/(i+'.json');f.write_bytes(d if isinstance(d,bytes) else W.canon(d)+b'\n');man.register(i,k,f.name,parents=parents,guard_parents=guards,draft=False)
+                    f=root/(R.declaration(i)['path'] if k==R.KIND else i+'.json');f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(d if isinstance(d,bytes) else W.canon(d)+b'\n');man.register(i,k,str(f.relative_to(root)),parents=parents,guard_parents=guards,draft=False)
                     return Ctx(ROOT,project,f,m=man,id=i)
                 put('source','story-source',src);put('reader','story-reading',reading,['source']);put('intent','audio-intent',intent0)
                 put('plan','plan-2',p,['source','reader'])
@@ -89,6 +89,9 @@ class Tests(unittest.TestCase):
                     rows=R.gate(q);self.assertEqual([x['verdict'] for x in rows],['PASS','PASS' if ix<2 else 'NEEDS REVIEW'],rows)
                     if ix==2:self.assertTrue(rows[-1]['missing_units']);self.assertEqual(rows[-1]['evidence']['kind'],'declared')
                     got=W.exact_json(q.file.read_bytes(),'reaction fixture result');self.assertFalse(got['production_release'])
+                    baddecl=R.declaration('foreign-path');project['stages'].append(dict(id='foreign-path-stage',run=['{py}',R.WORKER,R.MODE],inputs=ids,guard_inputs=[],makes=[baddecl]))
+                    wrong=root/'wrong-reaction.json';wrong.write_bytes(q.file.read_bytes());man.register('foreign-path',R.KIND,wrong.name,parents=ids,guard_parents=['fixture-code'])
+                    self.assertEqual(R.gate(Ctx(ROOT,project,wrong,m=man,id='foreign-path'))[0]['verdict'],'FAIL')
                     # Guard-only world track cannot substitute actual selected.
                     bad=[i for i in ids if i!='tracks']
                     with self.assertRaises(ValueError):stage(R,R.MODE,'guard-only',bad,['tracks'])
@@ -116,6 +119,25 @@ class Tests(unittest.TestCase):
             else:
                 a=z['reactions'][0]['by'];z['timing']['actions'][a]['f']=[0,1]
             with self.subTest(fault=fault),self.assertRaises(ValueError):R.obligations(z,r,req)
+    def test_exact_causal_body_planning_predicate_not_perception(self):
+        # Synthetic exact already-verified source/native row arithmetic
+        # only, NOT actual observed or approved physical source. The real
+        # compiler separately recomputes both source relation and ACT03.
+        row=dict(id='r01',source_action_role='told',source_event_verb='fall',native_body={'status':'NATIVE_REQUEST_AND_ACTUAL_STATE'},actor_response={'status':'ACTUAL_RESPONSE_BEHAVIOR_MEASURED'},source={'quote':'falls'},response=dict(role='told',verb='look',source={'quote':'looks'}),source_cause_relations=[dict(type='cause',cause='source-fall',effect='source-look',quote='because')])
+        g=dict(pre_response={'r01':dict(pre_response_event_i=[0,4],pre_response_runs=[dict(i=[0,4],state=dict(observer_present=True,observer_conscious=True,target_present=True,centre_ray='NO_INTERSECTION_IN_REGISTERED_GEOMETRY_ONLY'))])})
+        self.assertEqual(R.causal_depiction_holds(row,g),[])
+        for fault in ('inferred','no-cause','sensory','source-voice','occluded','origin','missing-pre','native-body','actual-response'):
+            a=copy.deepcopy(row);b=copy.deepcopy(g)
+            if fault=='inferred':a['response']['role']='reaction'
+            elif fault=='no-cause':a['source_cause_relations']=[]
+            elif fault=='sensory':a['source_cause_relations'][0]['quote']='because he heard'
+            elif fault=='source-voice':a['source_event_verb']='shout'
+            elif fault=='occluded':b['pre_response']['r01']['pre_response_runs'][0]['state']['centre_ray']='AMBIGUOUS_PROXY_OBSTRUCTION'
+            elif fault=='origin':b['pre_response']['r01']['pre_response_runs'][0]['state']['target_present']=None
+            elif fault=='missing-pre':b['pre_response']={}
+            elif fault=='native-body':a['native_body']={'status':'HOLD'}
+            else:a['actor_response']=None
+            self.assertTrue(R.causal_depiction_holds(a,b),fault)
     def test_explicit_no_reaction_and_unknown_source_response(self):
         for txt in ('In a room, a clerk waits.','In a garden, a sailor waits. The wind gusts. The sailor looks.'):
             src,r,p=source(txt);req=SP.obligations(p,src,r,intent(None,'wordless'))
