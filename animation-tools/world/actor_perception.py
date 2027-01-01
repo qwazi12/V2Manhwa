@@ -14,7 +14,7 @@ from grey3d.motion3_clock import MotionClock
 from finish import production_cels as PC,production_cel_worker as CP
 from studio import role_output as RO
 WORKER='world/actor_perception.py'
-RULES='actor-perception-envelope-1'
+RULES='actor-perception-envelope-2'
 KIND=MODE='actor-perception-envelope'
 need=SP.need
 EPS=VIS.EPS
@@ -100,6 +100,30 @@ def runs(rows):
                 x=q[k];r[k]=[x,x] if r[k] is None else [min(x,r[k][0]),max(x,r[k][1])]
     return out
 
+def source_roster(plan,req):
+    V=X.View(plan)
+    events=copy.deepcopy(req['events']);known={e['action'] for e in events}
+    # Independent full source reaction roster outside speech/expressions:
+    # a stumble, a handoff, a gust etc. owe the same exact audience state
+    # and timed response even when no source camera points at that actor.
+    # Do not infer a location for a world-origin event.
+    extra={}
+    for a,who,role,verbs,can in SP.PP.owes(V):
+        if a['id'] in known:continue
+        matches=[q for q in plan['reactions'] if q['to']==a['id'] and q['actor']==who and q['role']==role]
+        need(len(matches)==1,'missing or duplicate general source response obligation')
+        q=matches[0];response=V.A.get(q['by'])
+        need(response is None or response['actor']==who and response['verb'] in verbs,'general source response identity mismatch')
+        if response is not None:
+            lo,hi=V.T[a['id']]['f'];r=V.T[response['id']]['f']
+            need(lo+X.REACTION<=r[0]<=hi+X.ANSWER,'generic response outside exact source causal window')
+            if response['role']=='told':need(q['prov']==response['prov'],'generic response source provenance differs')
+        else:need(isinstance(q.get('none_because'),str) and q['none_because'].strip(),'explicit unresolved generic response reason required')
+        r=extra.setdefault(a['id'],dict(event=a.get('event') or 'action/'+a['id'],action=a['id'],actor=a['actor'],verb=a['verb'],actor_role='general_source_event',source_action_authority='EXACT_TOLD' if a['role']=='told' else 'INFERRED_CAUSAL_OBLIGATION_REVIEW_REQUIRED',frame_window=V.T[a['id']]['f'],source_addressees=[],source=a['prov'],reactions=[]))
+        r['reactions'].append(dict(id=q['id'],actor=who,role=role,source_symbolic_eligible=can,response_f=V.T[response['id']]['f'] if response is not None else None))
+    events.extend(extra.values())
+    return events
+
 def derive(plan,req,stage,motion,rig_bytes):
     need(req['format']==SP.RULES and req['plan_semantic_sha256']==plan['plan_sha256'],'source requirement not current exact plan')
     # Requirement bytes rederived from actual selected source in registered
@@ -107,7 +131,8 @@ def derive(plan,req,stage,motion,rig_bytes):
     cl,scale,cast,rigs,O,S=validate_motion(plan,stage,motion,rig_bytes)
     V=X.View(plan);source_actions=V.A;unknown_world=sorted(set(O)-{s['object'] for s in S.values()})
     rows=[];seen=set();frames={};shot_at={}
-    for event in req['events']:
+    events=source_roster(plan,req)
+    for event in events:
         a=source_actions[event['action']];need(a['actor']==event['actor'] and a['verb']==event['verb'] and V.T[a['id']]['f']==event['frame_window'],'foreign source event obligation')
         begin,end=[v*scale for v in event['frame_window']]
         # Listener's source target is actor uttering/performing; all other
@@ -118,9 +143,9 @@ def derive(plan,req,stage,motion,rig_bytes):
             pairs={(x,event['actor']):'SOURCE_ADDRESSEE' for x in event['source_addressees']}
         for r in event['reactions']:pairs.setdefault((r['actor'],event['actor']),r['role'])
         if not pairs:
-            rows.append(dict(event=event['event'],i=[begin,end],observer=None,target=event['actor'],status='UNSPECIFIED_SOURCE_RECIPIENT',perception_approved=False));continue
+            rows.append(dict(event=event['event'],action=event['action'],i=[begin,end],observer=None,target=event['actor'],status='UNSPECIFIED_SOURCE_RECIPIENT',perception_approved=False));continue
         for (observer,target),role in sorted(pairs.items()):
-            need(observer!=target and observer in cast and target in cast and (event['event'],observer,target) not in seen,'invalid source perception pair');seen.add((event['event'],observer,target));ticks=[]
+            need(observer!=target and observer in cast and (target in cast or event['actor_role']=='general_source_event') and (event['action'],observer,target) not in seen,'invalid source perception pair');seen.add((event['action'],observer,target));ticks=[]
             auditory=event['actor_role']=='speaker' or event['verb']=='listen'
             for i in range(begin,end):
                 f=i//scale
@@ -130,8 +155,10 @@ def derive(plan,req,stage,motion,rig_bytes):
                 for who in cast:
                     life=[p for p in motion['presence'][who] if p['i'][0]<=i<=p['i'][1]]
                     need(len(life)==1 and (life[0]['state']=='present')==states[who]['present']==(who in A),'native source perception actor omitted even off-camera')
-                q=dict(i=i,observer_present=states[observer]['present'],target_present=states[target]['present'],observer_conscious=states[observer]['conscious'],target_conscious=states[target]['conscious'],observer_in_shot_intent=observer in shot_at[f],target_in_shot_intent=target in shot_at[f],distance_m=None,forward_dot=None,head_hemisphere='UNMEASURED',centre_ray='UNMEASURED',opaque_crossings=[],possible_obstructions=[],auditory='UNMEASURED_SOURCE_ACOUSTICS' if auditory else 'NO_AUDIO_MODALITY_ESTABLISHED',perception_approved=False)
-                if observer not in A or target not in A:q['centre_ray']='NOT_CO_PRESENT';ticks.append(q);continue
+                q=dict(i=i,observer_present=states[observer]['present'],target_present=states.get(target,{}).get('present'),observer_conscious=states[observer]['conscious'],target_conscious=states.get(target,{}).get('conscious'),observer_in_shot_intent=observer in shot_at[f],target_in_shot_intent=target in shot_at[f],distance_m=None,forward_dot=None,head_hemisphere='UNMEASURED',centre_ray='UNMEASURED',opaque_crossings=[],possible_obstructions=[],auditory='UNMEASURED_SOURCE_ACOUSTICS' if auditory else 'SOURCE_EVENT_MODALITY_UNMEASURED' if event['actor_role']=='general_source_event' else 'NO_AUDIO_MODALITY_ESTABLISHED',perception_approved=False)
+                if observer not in A:q['centre_ray']='OBSERVER_ABSENT';ticks.append(q);continue
+                if target not in cast:q['centre_ray']='NONACTOR_EVENT_NO_INDEPENDENT_EXPOSURE_GEOMETRY';ticks.append(q);continue
+                if target not in A:q['centre_ray']='NOT_CO_PRESENT';ticks.append(q);continue
                 if not q['observer_conscious']:q['centre_ray']='OBSERVER_NOT_SOURCE_CONSCIOUS';ticks.append(q);continue
                 J={who:{j:VIS.finite(x,(3,),'native joint') for j,x in p['joints'].items()} for who,p in A.items()}
                 for who in A:need(set(J[who])==rigs[cast[who]['sha256']][0],'actual actor rig joint roster differs')
@@ -152,13 +179,15 @@ def derive(plan,req,stage,motion,rig_bytes):
                     for l,r,radius,name in rigs[cast[who]['sha256']][1]:
                         if capsule_intersection_possible(h0,h1,joints[l],joints[r],radius):maybe.append(who+'/'+name)
                 q['opaque_crossings']=sorted(blocked);q['possible_obstructions']=sorted(set(maybe));q['centre_ray']='HEAD_CENTRE_RAY_BLOCKED_BY_OPAQUE_REGISTERED_POLYGON' if blocked else 'AMBIGUOUS_PROXY_OBSTRUCTION' if maybe else 'NO_INTERSECTION_IN_REGISTERED_GEOMETRY_ONLY';ticks.append(q)
-            reaction=[r for r in event['reactions'] if r['actor']==observer and r['response_f'] is not None]
+            reaction=[r for r in event['reactions'] if r['actor']==observer]
             before={}
             for r in reaction:
+                if r['response_f'] is None:
+                    before[r['id']]=dict(response_i=None,pre_response_event_i=None,pre_response_runs=[],causality_proved=False,source_response_unresolved=True);continue
                 n=r['response_f'][0]*scale;prior=[q for q in ticks if q['i']<n]
                 before[r['id']]=dict(response_i=[v*scale for v in r['response_f']],pre_response_event_i=[begin,min(end,n)] if prior else None,pre_response_runs=runs(prior),causality_proved=False)
-            rows.append(dict(event=event['event'],action=event['action'],observer=observer,target=target,source_role=role,source=event['source'],i=[begin,end],runs=runs(ticks),pre_response=before,sample_sha256=SP.sha(ticks),status='MEASURED_GEOMETRIC_PREREQUISITES_ONLY',perception_approved=False))
-    return dict(format=RULES,plan_sha256=plan['plan_sha256'],requirements_sha256=SP.sha(req),motion_sha256=SP.sha(motion),stage_sha256=SP.sha(stage),rigs=sorted(rig_bytes),rows=rows,perception_approved=False,physical_response_approved=False,production_release=False,holds=['head centre and forward orientation are not measured eye gaze or field of view','unknown source-world opacity, self-occlusion, hair/cloth/effects and peripheral perception remain unresolved','source speech/listening never establishes audibility or comprehension','camera visibility cannot establish actor-relative perception'])
+            rows.append(dict(event=event['event'],action=event['action'],observer=observer,target=target,source_role=role,source_event_role=event['actor_role'],source_action_authority=event.get('source_action_authority','EXACT_TOLD'),source=event['source'],i=[begin,end],runs=runs(ticks),pre_response=before,sample_sha256=SP.sha(ticks),status='MEASURED_GEOMETRIC_PREREQUISITES_ONLY',perception_approved=False))
+    return dict(format=RULES,plan_sha256=plan['plan_sha256'],requirements_sha256=SP.sha(req),motion_sha256=SP.sha(motion),stage_sha256=SP.sha(stage),rigs=sorted(rig_bytes),rows=rows,perception_approved=False,physical_response_approved=False,production_release=False,holds=['head centre and forward orientation are not measured eye gaze or field of view','unknown source-world opacity, self-occlusion, hair/cloth/effects and peripheral perception remain unresolved','source speech/listening never establishes audibility or comprehension','camera visibility cannot establish actor-relative perception','world-origin source event response does not establish actual environmental exposure or force'])
 
 def selected(m,c,rec,ids,guards):
     roles=SP.roles(rec,[i for i in ids if rec[i][1]['kind']!='skeleton'],SP.BASE|{SP.KIND,'stage','motion'})
@@ -207,15 +236,15 @@ def gate(c):
     from manifest import Manifest
     from gates import rendered as RD
     def row(r,v,why,units,required,kind='measured'):
-        return RD.finding(r,v,why,'exact independent actor-relative source and registered geometry; not eye gaze, hearing, comprehension or actual perception',entity=c.id,unit='item',units=units,required=required,kind=kind,source='actual native head centre, orientation and finite source world geometry',checker=(WORKER,RULES),artifact=RD.on_record(c.m,c.id,c.file))
+        return RD.finding(r,v,why,'exact independent actor-relative source and registered geometry; not eye gaze, hearing, comprehension or actual perception',entity=c.id,unit='item',units=units,required=required,kind=kind,source='actual native head centre, orientation and finite source world geometry; independently sourced nonactor origins unresolved',checker=(WORKER,RULES),artifact=RD.on_record(c.m,c.id,c.file))
     try:
         a=c.m.d['artifacts'][c.id];need(a['kind']==KIND and a['draft'] is True,'actor perception must remain diagnostic')
         m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=PC.exact(m,c,c.id);need(a==rec[c.id][1],'stale perception record')
         d=selected(m,c,{i:v for i,v in rec.items() if i!=c.id},PC.selected(a),PC.guarded(a))
         need(c.file.read_bytes()==W.canon(d)+b'\n','exact actor perception replay differs')
         fm=Manifest(m.path,project=m.project,trust=m.trust);now=PC.exact(fm,c,c.id);need(rec==now and fm.source_ok() and selected(fm,c,{i:v for i,v in now.items() if i!=c.id},PC.selected(a),PC.guarded(a))==d,'actor perception source changed before gate evidence')
-        units=[q['event']+'/'+str(q['observer'])+'/'+q['target'] for q in d['rows']] or [c.id]
+        units=[q['action']+'/'+str(q['observer'])+'/'+q['target'] for q in d['rows']] or [c.id]
         return [row('APE-SRC-01','PASS','exact native geometric prerequisite classification and source recipients independently replayed',units,units),row('APE-SRC-02','NEEDS REVIEW','actual gaze, hearing, subjective perception, physical response and independent visual evidence unproved',[],['perception','response','visual-and-acoustic'],kind='declared')]
     except PC.Hold as exc:return [row('APE-SRC-01','NEEDS REVIEW',str(exc),[],[c.id],kind='declared')]
     except (Exception,SystemExit) as exc:return [row('APE-SRC-01','FAIL',str(exc),[],[c.id])]
-REGISTRY=[dict(id=i,family='actor-perception-envelope',purpose=p,applies_to=['studio'],inputs=['source-performance-requirements','plan-2','story-source','story-reading','audio-intent','stage','motion','skeleton'],unit='item',tolerance='exact native actor head-centre segment and finite strict convex polygon geometry, 1e-7 numerical margin; no subjective inference',tolerance_source='current source and actual native metric geometry',department='world',severity='blocking',checker=WORKER+':gate',controls=['actor_perception:test_two_actual_native_source_relative_geometry','actor_perception:test_finite_obstruction_geometry'],faults=['actor_perception:test_motion_source_and_rig_faults','actor_perception:test_finite_obstruction_geometry']) for i,p in [('APE-SRC-01','independent measured native geometry prerequisite'),('APE-SRC-02','actual sensory and visual evidence remains unwaivable')]]
+REGISTRY=[dict(id=i,family='actor-perception-envelope',purpose=p,applies_to=['studio'],inputs=['source-performance-requirements','plan-2','story-source','story-reading','audio-intent','stage','motion','skeleton'],unit='item',tolerance='exact native actor head-centre segment and finite strict convex polygon geometry, 1e-7 numerical margin; no subjective inference',tolerance_source='current source and actual native metric geometry',department='world',severity='blocking',checker=WORKER+':gate',controls=['actor_perception:test_two_actual_native_source_relative_geometry','actor_perception:test_finite_obstruction_geometry','actor_perception:test_general_world_source_response_roster'],faults=['actor_perception:test_motion_source_and_rig_faults','actor_perception:test_finite_obstruction_geometry']) for i,p in [('APE-SRC-01','independent measured native geometry prerequisite'),('APE-SRC-02','actual sensory and visual evidence remains unwaivable')]]

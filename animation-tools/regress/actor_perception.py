@@ -27,6 +27,21 @@ class Tests(unittest.TestCase):
                 self.assertIn(expected,{v['state']['head_hemisphere'] for v in q['runs']})
                 self.assertIn('NO_INTERSECTION_IN_REGISTERED_GEOMETRY_ONLY',{v['state']['centre_ray'] for v in q['runs']})
                 self.assertFalse(d['production_release']);self.assertFalse(d['physical_response_approved'])
+    def test_general_world_source_response_roster(self):
+        for text,who,verb,origin in [
+            ('In a yard, a clerk waits. A guard stumbles. The clerk looks at the guard.','clerk','stumble','guard'),
+            ('In a garden, a sailor waits. The wind gusts. The sailor looks.','sailor','gust','world')]:
+            src,r,p=source(text);req=SP.obligations(p,src,r,intent(None,'wordless'));events=AP.source_roster(p,req)
+            e=next(x for x in events if x['verb']==verb)
+            self.assertEqual((e['actor'],e['actor_role']),(origin,'general_source_event'))
+            self.assertTrue(any(r['actor']==who and r['response_f'] is not None for r in e['reactions']))
+            rr=next(r for r in e['reactions'] if r['actor']==who)
+            self.assertEqual(len(rr['response_f']),2)
+            # Recorded source event obligation not silently waived by absent
+            # camera or background actor status. Missing exact response row
+            # must fail even when plan is otherwise self-sealed.
+            q=copy.deepcopy(p);q['reactions']=[x for x in q['reactions'] if x['id']!=rr['id']]
+            with self.assertRaises(Exception):AP.source_roster(q,req)
     def test_finite_obstruction_geometry(self):
         a=np.array([-1.,0.,0.]);b=np.array([1.,0.,0.]);wall=np.array([[0,-1,-1],[0,1,-1],[0,1,1],[0,-1,1]],float)
         self.assertEqual(AP.finite_segment_polygon(a,b,wall),'CROSS')
