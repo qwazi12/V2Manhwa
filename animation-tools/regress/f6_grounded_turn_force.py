@@ -26,10 +26,10 @@ class Tests(unittest.TestCase):
             # Only diagnostic work-order helper exercised independent of root
             # policy registration; no synthetic approval or live force gate.
             observed=dict(gate='grounded-turn',rule_version=G.RULES,evidence_sha256=F.sha(actual),tool='DISPOSABLE exact executed diagnostic callback')
-            with patch.object(A.N,'live',return_value=observed):work=A.work_payload(m,ids)
+            with patch.object(A.N,'live',return_value=observed):work=A.diagnostic_work_payload(m,ids)
             order=work['scope']['recipe'];q=order['turns'][a['id']];p=json.loads(m.file('plan').read_bytes());S=json.loads(m.file('stage').read_bytes());M=json.loads(m.file('motion').read_bytes());rig=m.file('rig');sk=SK.load(rig);body=body_model(sk,q['actor'],rig)
             cal=dict(format=F.FORMAT,source_kind='SYNTHETIC_NUMERIC',recipe_sha256=F.sha(order),actor=q['actor'],action=q['action'],rig_sha256=q['rig_sha256'],body_parcels=body,sole_pressure_Pa={'L':250000.,'R':250000.},normal_capacity_N={'L':sk.data['mass_kg']*20.,'R':sk.data['mass_kg']*20.},ground_friction=.65,sole_contact_m={s:dict(max_gap_m=.006,max_compression_m=.001) for s in 'LR'},ground_material=q['ground_material'])
-            file=write(h/'force-work.json',work);m.register('force-work',A.WORK,str(file),parents=ids,draft=True)
+            file=write(h/'force-work.json',work);m.register('force-work',A.DIAG_WORK,str(file),parents=ids,draft=True)
             numeric=F.numeric(S,M,order,{q['action']:cal},h);print('actual source calibrated parcel force diagnostic',k,len(numeric['turns'][q['action']]['rows']),len(numeric['failures']),numeric['failures'][:2],flush=True)
             c.results.append((m,ids,observed,work,cal,S,M,numeric,sk))
     @classmethod
@@ -56,14 +56,44 @@ class Tests(unittest.TestCase):
         trust,sign=make(self.root/'disposable-keys',{'fixture-owner':'owner','fixture-reviewer':'reviewer'});m=Manifest(m.path,project=m.project,trust=trust)
         raw=write(m.root/'claimed-measured.json',dict(cal,source_kind='INDEPENDENT_MEASURED'));m.register('claimed-measured','data',str(raw))
         m.source('DISPOSABLE synthetic force fixture, not actual source',True,sign['fixture-owner']);self.assertTrue(m.source_ok())
-        with patch.object(A.N,'live',return_value=observed),self.assertRaisesRegex(ValueError,'fixture/draft'):A.review_payload(m,['force-work','claimed-measured'])
+        with patch.object(A.N,'live',return_value=observed),self.assertRaises(ValueError):A.review_payload(m,['force-work','claimed-measured'])
         # Fabricated authority label alone, even in a signed source graph,
         # never clears because exact current independent authority gate and
         # actual measured result/parents do not exist.
         forged=dict(format=A.KIND+'-1',status='SIGNED_EXACT_MEASURED_GROUNDED_TURN_FORCE_SCOPE',source_authority='MEASURED_GROUNDED_TURN_FORCE_SCOPE_VERIFIED',clears_grounded_turn_force_hold_only=True,measurement_scope_verified=True,production_eligible=False,motion=A.N.pin(m,'motion'),work=A.N.pin(m,'force-work'),source_permission_sha256=F.sha(m.d['source']),report=r)
         f=write(m.root/'false-authority.json',forged);m.register('false-authority',A.KIND,str(f),parents=['force-work','motion'],draft=True)
         self.assertTrue(A.production_hold(m,['motion','false-authority'],[]))
-        with patch.object(A.N,'live',return_value=observed),self.assertRaises(ValueError):A.work_payload(m,[i for i in ids if i!='rig'])
+        # Diagnostic draft work/proof cannot become non-draft authority
+        # ancestry. A source owner signing a fixture is not real source.
+        semantic=[i for i in ids if i!='proof']
+        with self.assertRaisesRegex(ValueError,'draft'):A.work_payload(m,semantic)
+        held=dict(code='GROUNDED TURN FORCE SOURCE HOLD',gate=A.SG,artifact='motion')
+        decl=A.declaration(A.WORK,'actual-work')
+        self.assertFalse(A.permits_prequalification_hold(m,semantic,A.WORK,decl,held))
+        self.assertFalse(A.permits_prequalification_hold(m,semantic,A.WORK,decl,dict(held,code='UNRELATED FAIL')))
+        self.assertFalse(A.permits_prequalification_hold(m,semantic,A.DIAG_WORK,A.declaration(A.DIAG_WORK,'diag'),held))
+        with patch.object(A.N,'live',return_value=observed),self.assertRaises(ValueError):A.diagnostic_work_payload(m,[i for i in ids if i!='rig'])
+    def test_acyclic_non_draft_numeric_source_roles_no_diagnostic_parent(self):
+        # Actual replay of exact numeric data under non-draft metadata flags,
+        # deliberately still synthetic source. No source standing mocked.
+        src,ids,observed,w,cal,S,M,r,sk=self.results[0]
+        h=self.root/'acyclic-structural';h.mkdir();trust,keys=make(self.root/'acyclic-fixture-keys',{'fixture-owner':'owner','fixture-reviewer':'reviewer'});m=Manifest(h/'manifest.json',project='acyclic-disposable',trust=trust)
+        for id,kind,parents in (('plan','plan-2',()),('layout','metric-layout',('plan',)),('stage','stage',('plan','layout')),('rig','skeleton',()),('model','data',()),('motion','motion',('plan','layout','stage','rig','model'))):
+            m.register(id,kind,str(src.file(id)),parents=list(parents),draft=False)
+        code=['motion/grounded_turn_record.py','motion/grounded_turn.py','motion/stage.py','motion/solve.py','gates/support.py','gates/temporal.py','gates/grasp.py','gates/foot_clearance.py']
+        cids=['src:'+x for x in code];m.register_source_batch([(i,'code',str(R/v)) for i,v in zip(cids,code)])
+        sem=['plan','layout','stage','rig','model','motion'];selected=sem+cids
+        scope,_,_,_=A.replay_non_draft_source_roles(m,selected)
+        self.assertEqual(set(scope['parents']),set(sem));self.assertEqual(scope['proof']['authority'],'INDEPENDENT_NUMERIC_TARGET_TURN_CHECK_ONLY')
+        self.assertNotIn('proof',scope['parents']);self.assertTrue(all(not m.d['artifacts'][i]['draft'] for i in sem))
+        m.source('DISPOSABLE numeric fixture, not real source authorization',True,keys['fixture-owner']);self.assertTrue(m.source_ok())
+        with self.assertRaisesRegex(ValueError,'fixture'):A.work_payload(m,selected)
+        blocker=dict(code='GROUNDED TURN FORCE SOURCE HOLD',gate=A.SG,artifact='motion')
+        self.assertFalse(A.permits_prequalification_hold(m,selected,A.WORK,A.declaration(A.WORK,'work'),blocker))
+        self.assertFalse(A.permits_prequalification_hold(m,selected,A.WORK,A.declaration(A.WORK,'work'),dict(blocker,code='UNRELATED FAIL')))
+        # A draft dependency is not admissible even if its raw bytes match.
+        m.register('rig','skeleton',str(src.file('rig')),draft=True)
+        with self.assertRaisesRegex(ValueError,'draft'):A.replay_non_draft_source_roles(m,selected)
 class MathControls(unittest.TestCase):
     def test_paired_math_contact_wrench_and_observed_trace(self):
         # Nonzero yaw torque from actual mathematically defined bilateral

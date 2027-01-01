@@ -4,10 +4,14 @@ This is a bounded unloaded single-target turn on fixed level finite ground.
 It is **not** general dynamic locomotion, impact, spin, loaded turning,
 material deformation, muscle simulation or release authority.
 
-1. Publish the ordinary exact source stage and native movement, then run
-   the independent `grounded-turn-proof` gate. The work-order coordinator
-   accepts that current positive numeric/heading/support proof and its
-   exact direct plan/layout/stage/motion/rig/model inputs.
+1. Publish the ordinary exact source stage and native movement. The
+   standalone draft `grounded-turn-proof` and draft
+   `grounded-turn-force-diagnostic-work-order` are available for numerical
+   diagnosis only; they **never** become production ancestry. The actual
+   non-draft `grounded-turn-force-work-order` directly selects current
+   non-draft plan/layout/stage/motion/rig/model inputs, re-executes the
+   independent target-turn diagnostic inline, verifies current exact live
+   source plan/rig standing, and rejects any draft semantic ancestor.
 2. The work order records the semantic source clock, native sample window,
    exact rig, finite material/transform and owed calibration fields. Missing
    measurements may not be inferred from animation or from a feasible LP.
@@ -40,11 +44,17 @@ material deformation, muscle simulation or release authority.
    grounded-turn force/source** hold. All existing motion, source, visual,
    independent review, owner approval and release requirements remain.
 
-The review record is non-draft because it contains exact human signed
-measurement-source qualification, not because the motion or output has
-been approved. The work order, native proof and authority successor remain
-diagnostic/draft. A numeric report itself always says it has not verified
-actual measurement source identity.
+The actual work/review/authority metadata are non-draft, but all retain
+`production_eligible:false`: they express an exact owed measurement recipe,
+human signed measurement-source review, and independently verified limited
+physical source qualification, respectively. None is motion/release approval.
+The separate diagnostic work order and native proof remain draft and cannot
+appear as actual qualification ancestors. Only the closed actual work and
+authority coordinators may explicitly bypass the **same selected motion's
+specific grounded-turn force/source hold**, using
+`permits_prequalification_hold`; no unrelated failed/review/draft finding
+or production use of the motion is permitted. A numeric report itself
+always says it has not verified actual measurement source identity.
 
 Known synthetic controls: both actual source-driven target-turn examples
 have full native heading and physical contact witness, but arbitrary
@@ -52,3 +62,17 @@ independent fixture parcel models produce 150/39 infeasible force/torque
 ticks out of 1,201. They remain held; no real body or pressure measurements
 are available. The explicit analytic bilateral nonzero yaw-torque control
 passes the distributed-contact equations only, not source approval.
+
+## Source-bounded numeric trajectory candidate lane
+
+`grounded_turn_trajectory.py` separately supports a bounded two-step turn
+with exact independently authored lift/landing ticks, material foot
+clearance, foot anchors and body yaw keys. The source turn action and final
+heading effect do not move. Candidate swing is C2 at both ends, actual
+articulated COM targets use the independent calibrated material point masses,
+and iterative torque feedback uses actual prior native body moment rates to
+propose compensated CoP constrained by the existing finite support hull.
+Every candidate reruns actual FK, original F3, independently measured
+source target and contact state, and the original unsmoothed per-tick
+pressure/wrench model. No threshold is relaxed. This is not a measured
+source or production adoption route; unsuccessful attempts remain held.
