@@ -53,7 +53,7 @@ class Tests(unittest.TestCase):
         converted=C.document(m,'narration-set',sorted(direct))
         ref=lambda ids:[dict(id=i,fp=m.d['artifacts'][i]['fp'],version=m.d['artifacts'][i]['version'],sha256=m.d['artifacts'][i]['sha256']) for i in ids]
         key=LN.key_of(z,dict(draft=False,parents=ref(direct),guard_parents=ref(guards)));gen=home/'.store'/'narration'/(key+'-fixture01-1');gen.mkdir(parents=True);(gen/'narration-set.json').write_bytes(SR.W.canon(converted)+b'\n')
-        seal=LN.write_receipt(m,z,key,'fixture01',1,direct,gen,['in-process',C.COMMAND,'narration-set'],'fixture-only',guard_ids=guards,execution='in-process-metadata',worker_proof={'fixture':True});RUN.seal(gen)
+        seal=LN.write_receipt(m,z,key,'fixture01',1,direct,gen,['in-process',C.COMMAND,'narration-set'],'fixture-only',guard_ids=guards,execution='in-process-metadata',worker_proof={'mode':'narration-set','sha256':LN.sha(gen/'narration-set.json')});RUN.seal(gen)
         m.register('nset','narration',str((gen/'narration-set.json').relative_to(home)),parents=sorted(direct),guard_parents=sorted(guards),note='stage narration; receipt '+seal+'; key '+key)
         self.addCleanup(lambda:RUN.rm(gen))
         GS.run_gates(m,'nset',PL.POLICY,GS.Ctx(ROOT,P,m.file('nset'),m=m,id='nset'))

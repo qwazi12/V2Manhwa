@@ -20,6 +20,8 @@ def kinds(mode,n):
         'chapter-scene-design-work-orders':['chapter-scene-asset-source-authority'],
         'chapter-scene-design-dispatch-request':['chapter-scene-design-work-orders','provider-executable','provider-config','provider-command','provider-model'],
         'chapter-scene-design-art-jobs':['chapter-scene-design-dispatch-request']+['panel']*n,
+        'chapter-scene-actor-intrinsic-review':['chapter-scene-design-work-orders']+list(R.module(R.CHAPTER_INTRINSIC).ROLES.values())*n,
+        'approved-chapter-scene-actor-intrinsic-binding':['chapter-scene-actor-intrinsic-review'],
         R.REVIEW:[LM.RETURN],R.PLAN:[R.REVIEW],R.STAGE:[R.PLAN,LM.RETURN],
         R.MOTION:[R.PLAN,R.STAGE,'data']+['skeleton','articulation']*n,
         R.CAMERA:[R.PLAN,R.STAGE,R.MOTION]+['skeleton','articulation']*n,
@@ -52,8 +54,9 @@ class Case:
             q.enter_context(patch.object(self.u.TREE,'selected_tree',return_value=(self.m,self.c,self.rec)))
             q.enter_context(patch.object(self.u.CW,'attempt_folder',return_value=self.dir))
             fixture=dict(format='inert-fixture-only',scene=story,count=n,diagnostic=True,release=False)
-            if worker==R.CHAPTER_DESIGN:
-                q.enter_context(patch.object(self.u,'request' if mode==self.u.REQUEST else 'dispatch',return_value=fixture))
+            if worker in (R.CHAPTER_DESIGN,R.CHAPTER_INTRINSIC):
+                method=('request' if mode==self.u.REQUEST else 'dispatch') if worker==R.CHAPTER_DESIGN else ('request' if mode==self.u.REVIEW else 'binding')
+                q.enter_context(patch.object(self.u,method,return_value=fixture))
                 q.enter_context(patch.object(self.u.CW,'snapshot_same'))
                 self.m.path=self.root/'inert-manifest';self.m.trust=None
                 q.enter_context(patch.object(self.u,'Manifest',return_value=self.m))
