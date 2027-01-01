@@ -303,7 +303,7 @@ POLICY=dict(
   'ordinary-prop-playback-review':{'playback-review':'ordinary-prop-playback-1'},
   'ordinary-prop-owner-review-work-order':{'owner-review-preparation':'ordinary-prop-playback-1'},
   'grounded-turn-proof':{'grounded-turn':'grounded-turn-record-1'},
-  'source-reaction-scope':{'reaction-scope':'source-reaction-scope-2'},
+  'source-reaction-scope':{'reaction-scope':'source-reaction-scope-3'},
   'background-layout-seed':{'background-layout-seed':'background-layout-seed-1'},
   'head-action-proof':{'head-action':'source-head-action-record-1'},
   'typed-story-native-candidate':{'typed-story-native-candidate':'typed-story-native-candidate-2'},

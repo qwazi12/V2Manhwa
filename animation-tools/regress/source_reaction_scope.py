@@ -14,17 +14,19 @@ class Tests(unittest.TestCase):
         cases=[('In a station, a courier nods to a guard.',dict(courier=('small',-1,0,90),guard=('tall',1,0,270))),
             ('In a hall, a clerk looks at a customer.',dict(clerk=('small',-1,0,90),customer=('tall',1,0,90))),
             ('In a hall, a visitor waits. A clerk looks at a customer.',dict(visitor=('tall',0,0,0),clerk=('small',-1,0,90),customer=('tall',1,0,270)))]
+        cases += [('In a library, a librarian looks at a shelf.',dict(librarian=('small',0,0,0))),('In a hall, a clerk looks at a clock.',dict(clerk=('tall',0,0,0)))]
+        prop_cases={3:{'shelf':(1,3,[.3,1.6,.3])},4:{'clock':(1,3,[.3,1.4,.3])}}
         from f5_generality import contract
         from f6_motion import S,numeric_skeleton
         from motion import stage as ST,layout as L
         for j,(txt,actors) in enumerate(cases):
             h=root/str(j);h.mkdir();paths={k:numeric_skeleton(h,k) for k in ('small','tall')}
-            src,reading,p=source(txt);raw,ct,ss=contract(p,dict(text=txt,actors=actors,props={}),paths)
+            src,reading,p=source(txt);raw,ct,ss=contract(p,dict(text=txt,actors=actors,props=prop_cases.get(j,{})),paths)
             s=ST.from_plan(p,L.generate(raw,ct,ss)['layout']);assert not ST.problems(s)
             m,c,why=S.solve_bundle(s,paths,width=160,height=120);assert m is not None,why
-            rigs={W.sha(Path(v).read_bytes()):Path(v).read_bytes() for v in paths.values()};req=SP.obligations(p,src,reading,intent(None,'wordless'))
+            rigs={W.sha(Path(v).read_bytes()):Path(v).read_bytes() for k,v in paths.items() if k in {x[0] for x in actors.values()}};req=SP.obligations(p,src,reading,intent(None,'wordless'))
             ledger=CO.derive(p);end=m['samples_n']-1;B=[PW.canon(x) for x in (p,s,m,ledger)]
-            u=dict(format=CD.FORMAT,plan_sha256=CD.digest(B[0]),stage_sha256=CD.digest(B[1]),ledger_sha256=CD.digest(B[3]),actors={},props={},air=None)
+            u=dict(format=CD.FORMAT,plan_sha256=CD.digest(B[0]),stage_sha256=CD.digest(B[1]),ledger_sha256=CD.digest(B[3]),actors={},props={pid:dict(source='synthetic static prop speed scope',max_speed_mps=.1) for pid in prop_cases.get(j,{})},air=None)
             for who,(_,x,z,yaw) in actors.items():
                 u['actors'][who]=[dict(i=[0,end],condition='healthy',breathing=True,source='independent synthetic exact actor state fixture',fallback_attention=dict(kind='point',point_m=[x+5*math.sin(math.radians(yaw)),1.45,z+5*math.cos(math.radians(yaw))]),idle_intent='waits in the current world location',still_reason='fixture quiet stance; measured physiology required')]
             raw=PW.canon(u);pins={k:CD.digest(v) for k,v in zip(('plan','stage','motion','ledger','author'),[*B,raw])};d=CD.compile(*B,raw,pins,diagnostic=True)
@@ -34,7 +36,7 @@ class Tests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):cls.tmp.cleanup()
     def test_two_actual_native_directed_work_rosters(self):
-        for k,args in enumerate(self.controls):
+        for k,args in enumerate(self.controls[:3]):
             d=R.derive_numeric(*args)
             self.assertTrue(d['no_reaction_owed']);self.assertFalse(d['reactions']);self.assertEqual(len(d['directed']),1)
             self.assertFalse(d['actual_perception_approved']);self.assertFalse(d['actual_visual_audio_approved']);self.assertFalse(d['production_release'])
@@ -90,8 +92,8 @@ class Tests(unittest.TestCase):
                     ids=[*base_ids,'requirements','stage','motion','actor-plan','visibility','tracks',*ri]
                     q=stage(R,R.MODE,'reaction',ids,['fixture-code'],declared_guards=[])
                     rows=R.gate(q);self.assertEqual([x['verdict'] for x in rows],['PASS','PASS' if ix<2 else 'NEEDS REVIEW'],rows)
-                    if ix==2:self.assertTrue(rows[-1]['missing_units']);self.assertEqual(rows[-1]['evidence']['kind'],'declared')
-                    if ix in (0,2):
+                    if ix>=2:self.assertTrue(rows[-1]['missing_units']);self.assertEqual(rows[-1]['evidence']['kind'],'declared')
+                    if ix in (0,2,3):
                         from studio import policy as PL
                         self.assertEqual(GS.run_gates(man,'reaction',PL.POLICY,q).get('reaction-scope'),'PASS' if ix==0 else 'NEEDS REVIEW')
                     got=W.exact_json(q.file.read_bytes(),'reaction fixture result');self.assertFalse(got['production_release'])
@@ -106,6 +108,17 @@ class Tests(unittest.TestCase):
                     q=put('reaction','source-reaction-scope',d,ids,['fixture-code'])
                     self.assertEqual(R.gate(q)[0]['verdict'],'FAIL')
                 GS.reset_witness(man)
+    def test_named_nonactor_targets_not_silently_omitted(self):
+        for args,target in zip(self.controls[3:],('shelf','clock')):
+            d=R.derive_numeric(*args);self.assertEqual(len(d['directed']),1);q=d['directed'][0]
+            self.assertEqual(q['geometry']['target'],target);self.assertEqual(q['geometry']['status'],'EXACT_NATIVE_PROP_TRANSFORM_ONLY')
+            self.assertEqual(q['native_body']['status'],'NATIVE_REQUEST_AND_ACTUAL_STATE');self.assertTrue(q['holds']);self.assertFalse(q['perception_approved'])
+            self.assertTrue(q['geometry']['native_object_sha256']);self.assertFalse(d['production_release'])
+        src,reading,p=source('In a station, a courier points at a door.');req=SP.obligations(p,src,reading,intent(None,'wordless'))
+        # Explicit unsupported source point cannot become an inferred gaze
+        # or actor target; no native point engine exists yet.
+        out=R.prop_directed(p,{'things':[],'requests':[]},{'objects':[]},req,10)
+        self.assertEqual(len(out),1);self.assertEqual(out[0]['geometry']['target'],'door');self.assertEqual(out[0]['native_body']['status'],'HOLD');self.assertTrue(out[0]['holds'])
     def test_missing_and_foreign_response_scope(self):
         for args in self.controls:
             for index in (4,6,8,10):
