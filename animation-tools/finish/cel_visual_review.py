@@ -14,7 +14,7 @@ from finish import cel_on_record as CEL,cel_geometry_qc as CQ,cel_join_qc as CJ
 from assets import pack_gate as PG
 from manifest import Manifest
 
-RULES='cel-visual-review-3'
+RULES='cel-visual-review-4'
 PART_CHECKS=('actor-identity','side-orientation','anatomy-shape','joint-seam',
              'design-material-colour','pose-registration','occlusion-silhouette')
 HAND_EXTRA=('finger-count-and-side','thumb-opposition','grip-contact')
@@ -53,7 +53,16 @@ def unit_scope(j,a,measure):
         checks.append('foot-contact-and-attachment')
     if any(w in part for w in ('head','neck','face','eye','jaw')):
         checks.append('face-expression-and-head-neck-attachment')
+    perf=j.get('source_performance')
+    if perf is not None:
+        # The independent reviewer receives actual exact source meanings and
+        # source-art reference pins, not merely an opaque job fingerprint.
+        from finish import cel_performance_binding as CB
+        need(perf['role']==CB.roles(j['part']) and perf['plan_actor']==j['actor'] and perf['body_drawn_i']==j['drawn_i'],'foreign semantic part review scope')
+        if perf['role']=='head':checks.extend(('source-expression-and-eyes','source-look-direction-and-transition','approved-directional-source-view'))
+        else:checks.extend(('source-side-specific-hand-pose','source-hand-target-contact'))
     descriptor={k:j[k] for k in ('id','actor','side','part','shot','i','drawn_i','drawing','state','geometry','camera','expected','design','part_art','material','source_views_sha256','uses')}
+    if perf is not None:descriptor['source_performance']=perf
     descriptor.update(candidate={'id':a['id'],'version':a['version'],'fp':a['fp'],'sha256':a['sha256']},
                       decoded=measure)
     return [dict(unit=f"{j['id']}/{check}",check=check,scope_sha256=CEL.digest(dict(check=check,scope=descriptor)),

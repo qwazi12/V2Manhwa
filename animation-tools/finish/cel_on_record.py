@@ -15,7 +15,7 @@ from manifest import Manifest
 from assets import pack_gate as PG,pack as PK
 import xsheet as XS,layerplan as LP,rendered as RD
 
-RULES='cel-record-3'
+RULES='cel-record-4'
 JOBS='native-cel-jobs-1'
 RETURNS='native-cel-returns-1'
 MODEL='painter-model-1'

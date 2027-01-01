@@ -145,6 +145,8 @@ def source_scopes(m,c,rec,qi,li,ei):
     def lookup(cid,ret):
         if ret not in cache:
             jid=RPV.one(A[ret],m,PC.JOB_KIND);cache[ret]=RPV.jd(rec,jid)
+            from finish.semantic_raster_binding import Exposure
+            Exposure(F['xsheet']).workorder(q,cache[ret])
         return CVR.job_for(A[cid],dict(format=CEL.JOBS,jobs=cache[ret]['jobs']))
     scoped=NL.scopes(q,F['movement'],F['xsheet'],F['layerplan'],L,A,li,qi,lookup)
     by={(x['clock']['rate'],x['clock']['n']):x for x in exe['frames']};need(len(by)==len(exe['frames']) and set(by)==set(scoped),'incomplete optical execution/native source scope')

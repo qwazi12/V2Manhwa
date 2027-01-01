@@ -92,4 +92,4 @@ def attach(grid,plan_pin,job,pack,rig,motion,cam,identity):
         for x in pack['source_views']['hands']:
             key=(x['side'],x['face'],x['pose'])
             if key in owed:refs[':'.join(key)]=x
-    return dict(authority='SOURCE_BOUND_PAINT_REQUIREMENTS_ONLY',source_plan=plan_pin,plan_actor=actor,asset_actor=asset,canonical_entity=identity[actor]['canonical_entity'],actor_binding=identity[actor],role=role,source_grid_i=k,body_drawn_i=drawn,source_state=current,source_refs=refs,directional_view=view,mouth_policy=grid['mouth_policy'],actual_visual_approval=False)
+    return dict(authority='SOURCE_BOUND_PAINT_REQUIREMENTS_ONLY',source_plan=plan_pin,source_plan_seal=grid['source_plan_sha256'],plan_actor=actor,asset_actor=asset,canonical_entity=identity[actor]['canonical_entity'],actor_binding=identity[actor],role=role,source_grid_i=k,body_drawn_i=drawn,source_state=current,source_refs=refs,directional_view=view,mouth_policy=grid['mouth_policy'],actual_visual_approval=False)

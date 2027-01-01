@@ -28,7 +28,7 @@ from manifest import Manifest,dependency_refs
 from finish import cel_on_record as CEL,cel_visual_review as CVR,production_cels as PC
 from world import background_contracts as BGC,background_plan as BP
 
-RULES='raster-provenance-3'
+RULES='raster-provenance-4'
 MAX_USES=150000
 class Hold(ValueError):pass
 def need(ok,msg):P.need(ok,'RPV-01',msg)
@@ -162,6 +162,8 @@ def inspect(c,policy,*,reload=True,decoder=None,return_verifier=None,catalog_ver
     need(qrefs<=ids(A[qid]),'request role not exact selected parent')
     need(not RQ.permitted(m,policy,qid),'source/request approval no longer stands')
     F={k:jd(rec,q['inputs'][k]['id']) for k in RQ.ROLES}
+    from finish.semantic_raster_binding import Exposure
+    semantic=Exposure(F['xsheet'])
     groups=P.native(q,F['movement'],F['xsheet'],F['layerplan'],L)
     parts=F['layerplan']['layers'];need([v['id'] for v in parts]==q['layers'],'foreign layer roster')
     used=set();approved_ids=set();read_ids=set();out=[];holds=[];returned={};cats={};context=Context(c,policy)
@@ -199,10 +201,12 @@ def inspect(c,policy,*,reload=True,decoder=None,return_verifier=None,catalog_ver
                                 rows,miss=return_verifier(rc);need(not miss,'returned job set incomplete')
                             for role,qr in [('motion','movement'),('camera','camera'),('xsheet','xsheet'),('plan','layerplan')]:
                                 need(jobset['inputs'][role]==pin(A[q['inputs'][qr]['id']]),'returned job set from other native request inputs')
+                            semantic.workorder(q,jobset)
                             returned[ret]=(rows,{j['id']:j for j in jobset['jobs']})
                         rows,jobs=returned[ret];matches=[x for x in rows if x['cel']==pin(A[cid])]
                         need(len(matches)==1,'current approved return set does not contain the exact unique raster')
                         j=jobs[matches[0]['job']];need(CVR.job_for(A[cid],dict(format=CEL.JOBS,jobs=list(jobs.values())))==j,'candidate native scope differs')
+                        semantic.bind(j)
                         src=decode(stable(rec,cid,P.MAX_PNG),q['size'],'raster')
                         need(P.sha(src.tobytes())==matches[0]['measurements']['decoded_bgra_sha256'],'actual source differs from independent cel return measurement')
                         h=part_use(layer,e,ref,j,src,actual,q['size'])

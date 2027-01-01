@@ -17,7 +17,7 @@ def fixture(drawn=0,i=0,role='head',changed=False,hand='neutral'):
     neutral=dict(present=True,expression_role='neutral',eyes='open',attention=None,transitions=[],hands={'Lhand':None,'Rhand':None});now=copy.deepcopy(neutral)
     if changed:now['expression_role']='relief'
     if hand=='grip':neutral['hands']['Lhand']='cup';now['hands']['Lhand']='cup'
-    grid=dict(grid=10,frames={(a,'s',0):neutral,(a,'s',10):now},drawings={(a,'draw'):dict(id='draw',shot='s',i=drawn,until=20)},mouth_policy='NO_ACTOR_LIP_SYNC_NARRATOR_OR_WORDLESS')
+    grid=dict(grid=10,source_plan_sha256=H,frames={(a,'s',0):neutral,(a,'s',10):now},drawings={(a,'draw'):dict(id='draw',shot='s',i=drawn,until=20)},mouth_policy='NO_ACTOR_LIP_SYNC_NARRATOR_OR_WORDLESS')
     pose_rows=[{'actors':{a:pose}} for _ in range(21)];motion=dict(skeletons={a:{'sha256':H}},samples=pose_rows)
     def ref(key,kind):return dict(id=kind+':'+key,sha256=W.sha((kind+key).encode()))
     e={k:ref(k,'design') for k in ('neutral','relief','eyes-open','head-turn','head-tilt')};hands=[dict(side=s,face=f,pose='neutral',**ref(s+f,'hand')) for s in 'LR' for f in ('palm','back')]

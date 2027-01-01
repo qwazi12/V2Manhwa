@@ -47,10 +47,13 @@ def compile_recipe(q,M,X,PIC,C,jobset,returned,return_pin,plates,candidates):
     groups=P.native(q,M,X,PIC,shell);layers={l['id']:l for l in PIC['layers']}
     camera={(s,r['i']):r['matrix'] for s,rows in C['samples'].items() for r in rows}
     need(len(camera)==sum(map(len,C['samples'].values())),'duplicate native camera')
+    from finish.semantic_raster_binding import Exposure
+    semantic=Exposure(X);semantic.workorder(q,jobset)
     jobs={j['id']:j for j in jobset['jobs']};uses={}
     need(len(jobs)==len(jobset['jobs']) and jobs,'duplicate or missing production jobs')
     for j in jobs.values():
         need(j['id']==PC.digest({k:v for k,v in j.items() if k not in ('id','uses')}),'job identity edited')
+        semantic.bind(j)
         need(j['uses'] and j['layer'] in layers and layers[j['layer']]['kind']=='part','foreign or unused part job')
         for u in j['uses']:
             fields(u,'rate frame i shot');key=(u['rate'],u['frame'],j['layer'])

@@ -18,7 +18,7 @@ from manifest import Manifest
 from finish import production_cels as PC,production_cel_worker as CW
 from render import native_raster_materialize as M,proof_on_record as P,raster_provenance as RPV,request as RQ,bloodshot_layers as BL,bloodshot_scene as BS
 from motion import worker as MW
-RULES='native-raster-stage-worker-1'
+RULES='native-raster-stage-worker-2'
 LEDGER_FILE='native-layer-ledger.json'
 class Invalid(ValueError):pass
 def need(ok,msg):
@@ -56,8 +56,10 @@ def native(q,F):
                 out[u]=dict(entry=e,layer=L[key],part=parts.get(key))
     return out
 
-def part_uses(q,F,entries,j):
+def part_uses(q,F,entries,j,semantic=None):
     """Exact job use scope, held drawing and camera at each native export."""
+    from finish.semantic_raster_binding import Exposure
+    semantic=semantic if semantic is not None else Exposure(F['xsheet']);semantic.bind(j)
     camera={(k,r['i']):r['matrix'] for k,rr in F['camera']['samples'].items() for r in rr}
     need(len(camera)==sum(map(len,F['camera']['samples'].values())),'duplicate camera samples')
     found=[]
@@ -115,7 +117,10 @@ def derive_recipe(m,c,rec,selected,qid,q,F,_within_stage=None):
         z=[x for x in rows if x['cel']==pin(rec[ci][1])];need(len(z)==1,'selected exact cel absent/repeated in approved return set');z=z[0]
         j=next(x for x in jobset['jobs'] if x['id']==z['job'])
         recipe=dict(operation='COPY_FULL_CANVAS_RGBA',source=dict(kind='part',cel=z['cel'],return_set=pin(rec[ri][1]),job=j['id'],decoded_bgra_sha256=z['measurements']['decoded_bgra_sha256']))
-        uses=part_uses(q,F,entries,j)
+        from finish.semantic_raster_binding import Exposure
+        if 'semantic' not in cache:cache['semantic']=Exposure(F['xsheet'])
+        cache['semantic'].workorder(q,jobset)
+        uses=part_uses(q,F,entries,j,cache['semantic'])
     elif set(by)=={'renderrequest','plate','background-plate-catalog'}:
         pi,ci=by['plate'],by['background-plate-catalog']
         key=('catalog',ci)

@@ -10,7 +10,7 @@ from fractions import Fraction
 from manifest import Manifest
 from render import proof_on_record as P,raster_provenance as RPV,request as RQ,bloodshot_layers as BL
 from finish import production_cels as PC,cel_visual_review as CVR,cel_on_record as CEL
-RULES='native-layer-provenance-4'
+RULES='native-layer-provenance-5'
 
 class Hold(ValueError):pass
 def need(ok,msg):
@@ -27,6 +27,8 @@ def scopes(q,M,X,LP,L,artifacts,ledger_id,request_id,job_lookup=None):
     a=artifacts[ledger_id];need(a['kind']=='bloodshotlayers','wrong ledger artifact kind')
     direct=selected(a);need(request_id in direct and len(direct)==len(set(direct)),'request not unique selected ledger parent')
     need(L.get('format')==BL.FORMAT and L.get('request')==q['id'] and exact(L.get('inputs'),q['inputs']),'stale/foreign native ledger request')
+    from finish.semantic_raster_binding import Exposure
+    semantic=Exposure(X)
     groups=P.native(q,M,X,LP,L);layers=LP['layers'];seen=set();out={}
     for _,entries in sorted(groups.items()):
         for e in entries:
@@ -50,7 +52,9 @@ def scopes(q,M,X,LP,L,artifacts,ledger_id,request_id,job_lookup=None):
                     v=dict(actor=layer['actor'],side=layer['side'],part=layer['part'],layer=lid,shot=e['shot'],i=e['i'],drawn_i=expected['drawn_i'] if expected else None,drawing=e['s']['show'][layer['actor']],state=expected['state'] if expected else 'absent',expected=expected,canvas=q['size'])
                     need(draws.get('item')==j['id'] and all(k in j and exact(j[k],x) for k,x in v.items()) and dict(rate=e['rate'],frame=e['n'],i=e['i'],shot=e['shot']) in j['uses'] and exact(row.get('drawn_i'),v['drawn_i']),'returned cel was not authored for exact native layer/use/held exposure')
                     old=drawn.setdefault(layer['actor'],v['drawn_i']);need(old==v['drawn_i'],'actor layers disagree on exact held drawing')
+                    perf=semantic.bind(j)
                     info.update(source=pin(ca),return_set=pin(artifacts[ret]),job=j['id'],drawn_i=v['drawn_i'],state=v['state'])
+                    if perf is not None:info['source_performance']=perf
                 elif layer['kind']=='background':
                     need(set(roles)=={'renderrequest','plate','background-plate-catalog'},'native background requires exact approved typed plate/catalog')
                     info.update(source=pin(artifacts[roles['plate']]),catalog=pin(artifacts[roles['background-plate-catalog']]))
@@ -100,6 +104,8 @@ def live_scope(c,m,rec,direct,plan_path,motion_path,camera_path):
             jid=RPV.one(A[ret],m,PC.JOB_KIND);D=RPV.jd(rec,jid)
             for role,qr in [('motion','movement'),('camera','camera'),('xsheet','xsheet'),('plan','layerplan')]:
                 need(D['inputs'][role]==RPV.pin(A[q['inputs'][qr]['id']]),'returned job set belongs to another native request')
+            from finish.semantic_raster_binding import Exposure
+            Exposure(F['xsheet']).workorder(q,D)
             cache[ret]=D
         D=cache[ret];return CVR.job_for(A[cid],dict(format=CEL.JOBS,jobs=D['jobs']))
     out=scopes(q,F['movement'],F['xsheet'],F['layerplan'],L,A,lid,qid,lookup)
