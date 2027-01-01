@@ -102,7 +102,7 @@ def release_target(P,release,POL):
         return issue('diagnostic or draft output is not a final film')
     film_gates=POL.get('gates',{}).get('film',{})
     if (POL.get('human',{}).get('playback')!='owner' or film_gates.get('playback')!='owner-playback-2'
-        or any(not film_gates.get(k) or film_gates[k]=='not-built' for k in ('timeline','final-decoded','sequence','shot'))):
+        or any(not film_gates.get(k) or film_gates[k]=='not-built' for k in ('timeline','final-decoded','sequence','shot','continuity','audiovisual-review'))):
         return issue('final film policy is missing mandatory decoded-film, semantic or owner playback gates')
     suffix=Path(o['path']).suffix.lower()
     if suffix not in FINAL_SUFFIXES or Path(dest).suffix.lower()!=suffix:
