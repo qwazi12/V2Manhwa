@@ -1013,7 +1013,7 @@ def coordinator_mode(st):
     if mode==TYPED_STORY_NATIVE_MODE:
         from plan import story_scene_native_candidate as T
         n=st.get('inputs');o=makes[0] if isinstance(makes,list) and len(makes)==1 else None
-        if st.get('diagnostic') is not True or st.get('guard_inputs') or st.get('cwd','.')!='.' or not isinstance(n,list) or len(n)<4 or len(set(n))!=len(n) or not isinstance(o,dict) or o!=T.declaration(o.get('id')):raise ValueError('exact diagnostic scene-local native inputs required')
+        if st.get('diagnostic') is not True or st.get('guard_inputs') or st.get('cwd','.')!='.' or not isinstance(n,list) or len(n)<5 or len(set(n))!=len(n) or not isinstance(o,dict) or o!=T.declaration(o.get('id')):raise ValueError('exact diagnostic scene-local native inputs required')
         return mode
     if mode in (TYPED_STORY_JOBS_MODE,TYPED_STORY_JOIN_MODE,FINITE_FRACTURE_MODE):
         from plan import story_scene_jobs_record as SJ,story_scene_join_record as SC

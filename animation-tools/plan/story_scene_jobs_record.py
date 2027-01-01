@@ -7,7 +7,7 @@ from studio import source_normalization as SN,role_output as RO
 from motion import worker as W
 from finish import production_cels as PC,production_cel_worker as CW
 from world import precipitation_coordinator as TREE
-WORKER='plan/story_scene_jobs_record.py';KIND='typed-story-scene-jobs';MODE=KIND;RULES='typed-story-scene-jobs-record-1'
+WORKER='plan/story_scene_jobs_record.py';KIND='typed-story-scene-jobs';MODE=KIND;RULES='typed-story-scene-jobs-record-2'
 need=PC.need
 def declaration(i):
     need(PC.AD.ident(i),'invalid scene assembly id');return dict(id=i,kind=KIND,path=RO.scoped(i,KIND+'.json'))

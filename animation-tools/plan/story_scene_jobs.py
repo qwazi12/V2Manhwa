@@ -9,7 +9,7 @@ from grey3d.motion3_clock import MotionClock
 from fractions import Fraction
 from motion import worker as W,stage as ST,layout_requirements as Q
 from collections import Counter
-FORMAT='typed-story-scene-jobs-1'
+FORMAT='typed-story-scene-jobs-2'; ASSET_BINDING='typed-story-scene-asset-binding-1'
 need=SA.need
 
 def compile(source,reading,assembly):
@@ -41,8 +41,8 @@ def compile(source,reading,assembly):
         # Data-source prerequisites are explicit rather than a fictional runnable
         # graph with unnamed dependency IDs. Scene-local obligations retain the
         # shared global source roles but never another location's metric inputs.
-        graph=[('source-plan',[],[]),('metric-layout',['source-plan'],['current-designs','current-rigs','metric-constraints','independent-layout-review']),
-               ('native-stage',['source-plan','metric-layout'],['current-rigs']),('motion',['native-stage'],['current-rigs']),
+        graph=[('source-plan',[],[]),('metric-layout',['source-plan'],['current-designs','current-rigs','global-source-asset-binding','metric-constraints','independent-layout-review']),
+               ('native-stage',['source-plan','metric-layout'],['current-rigs','global-source-asset-binding']),('motion',['native-stage'],['current-rigs','global-source-asset-binding']),
                ('camera',['native-stage','motion'],[]),('world',['native-stage','motion','camera'],['world-directives','material-proof'])]
         for kind,deps,inputs in graph:
             jobs.append(dict(id=sid+':'+kind,scene=sid,kind=kind,needs=[sid+':'+x for x in deps],required_input_roles=inputs,
@@ -51,14 +51,48 @@ def compile(source,reading,assembly):
     need(Counter(seen_events)==Counter(x['id'] for x in reading['events']),'missing or duplicated original source action')
     need(cursor==assembly['clock']['plan_frames'] and cursor*10+1==clock.samples_n,'wrong global terminal clock')
     need({x['entity'] for j in roster for x in j['identity']}==set(E),'source identity omitted')
+    # Stable source identity roster is global; geometry/support/position is
+    # not. A repeated actor/prop must use the same one intrinsic asset binding
+    # in every independently staged local scene.
+    assets=[]
+    for i,e in sorted(E.items()):
+        if e['kind'] not in ('character','prop'):continue
+        hits=[dict(scene=j['scene'],identity=x['source']) for j in roster for x in j['identity'] if x['entity']==i]
+        need(hits,'source asset occurrence omitted')
+        assets.append(dict(entity=i,kind=e['kind'],source_identity=e['prov'],occurrences=hits,design=None,source_calibration=None,
+            authority='ONE_GLOBAL_SOURCE_IDENTITY_NOT_METRIC_LOCATION_OR_APPROVED_DESIGN'))
+    source_assets=SA.seal(dict(source_sha256=source['sha256'],reading_sha256=X.sha(reading),assets=assets),'asset_roster_sha256')
     narration=assembly['narration'];need([u for a in narration['coverage'] for u in a['source_units']]==seen_units,'narration omitted source units')
-    return SA.seal(dict(format=FORMAT,assembly_sha256=assembly['assembly_sha256'],source_sha256=source['sha256'],reading_sha256=X.sha(reading),clock=assembly['clock'],scenes=roster,jobs=jobs,
+    return SA.seal(dict(format=FORMAT,assembly_sha256=assembly['assembly_sha256'],source_sha256=source['sha256'],reading_sha256=X.sha(reading),clock=assembly['clock'],scenes=roster,jobs=jobs,source_assets=source_assets,
         cross_scene_source_relations=assembly['cross_scene_source_relations'],transitions=assembly['transitions'],narration=narration,
         status='NEEDS REVIEW',holds=assembly['holds'],production_blocking=True,authority='EXACT_DRAFT_LOCAL_EXECUTION_WORK_ORDERS_NO_METRIC_AUDIO_OR_RELEASE_APPROVAL'),'roster_sha256')
 
 def verify(source,reading,assembly,roster):
     need(compile(source,reading,assembly)==roster,'scene work roster differs from exact source replay')
     return roster
+
+def verify_scene_asset_binding(roster,scene_id,document,binding,props,skeletons):
+    """Data-only current intrinsic asset hash equality, never visual approval.
+
+    One shared source-root packet is required by the registered native worker.
+    Each scene independently compares the actual selected rig bytes and exact
+    intrinsic prop row, without transferring locations/placement/ownership.
+    """
+    need(type(document) is dict and set(document)=={'format','jobs_sha256','asset_roster_sha256','actors','props'} and document['format']==ASSET_BINDING and document['jobs_sha256']==roster['roster_sha256'] and document['asset_roster_sha256']==roster['source_assets']['asset_roster_sha256'],'foreign global source asset binding')
+    need(type(document['actors']) is dict and type(document['props']) is dict,'global asset maps required')
+    assets=roster['source_assets']['assets']
+    expected={k:{x['entity'] for x in assets if x['kind']==v} for k,v in [('actors','character'),('props','prop')]}
+    for key in expected:
+        need(set(document[key])==expected[key] and all(type(h) is str and len(h)==64 and all(z in '0123456789abcdef' for z in h) for h in document[key].values()),'global source asset roster missing/foreign or invalid hash')
+    hits=[j for j in roster['scenes'] if j['scene']==scene_id];need(len(hits)==1,'unknown scene source asset scope');j=hits[0]
+    b=binding.get('bindings',{});p=props.get('props',{})
+    need(set(b)==set(j['actor_ids']) and set(b.values())==set(skeletons) and set(p)==set(j['prop_ids']),'scene local asset roster differs')
+    actor_hashes={i:W.sha(skeletons[k]) for i,k in b.items()}
+    prop_hashes={i:W.sha(W.canon(v)) for i,v in p.items()}
+    need(all(document['actors'][i]==h for i,h in actor_hashes.items()),'local rig bytes differ from global source actor asset binding')
+    need(all(document['props'][i]==h for i,h in prop_hashes.items()),'local intrinsic prop geometry differs from global source prop asset binding')
+    return dict(actor_rig_sha256=actor_hashes,prop_intrinsic_sha256=prop_hashes,asset_roster_sha256=document['asset_roster_sha256'],
+        authority='EXACT_SHARED_INTRINSIC_ASSET_BINDING_ONLY_NO_DESIGN_OR_CALIBRATION_APPROVAL',production_blocking=True)
 
 def stage_candidate(source,reading,assembly,roster,scene_id,kit_raw,binding_raw,prop_raw,skeletons,*,stage=None):
     """Independent numerical input scope: use existing procurement/layout
