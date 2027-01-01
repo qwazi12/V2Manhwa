@@ -426,7 +426,9 @@ def scene_global_visual_admission_inputs(st,stages,chosen):
     # Every local visual role is a distinct current exact production stage.
     # The source-local motion/camera mode and native metric origin cannot
     # be substituted with an old global, generic or diagnostic artifact.
-    allowed={A.M.KIND:A.M.MODE,'plan-2':A.OP.MODE,'motion':SCENE_ORDINARY_MOTION_MODES[0],'camera':SCENE_ORDINARY_MOTION_MODES[1],A.NOI.KIND:A.NOI.KIND,'rendered':'observed-render','video':'visual-video'}
+    from studio import chapter_scene_ordinary as COP
+    chapter=any(o['kind']==A.CG.KIND and o['id'] in chosen for q in stages for o in q.get('makes',[]))
+    allowed={(A.CG.KIND if chapter else A.M.KIND):(A.CG.MODE if chapter else A.M.MODE),'plan-2':COP.PLAN if chapter else A.OP.MODE,'motion':SCENE_ORDINARY_MOTION_MODES[0],'camera':SCENE_ORDINARY_MOTION_MODES[1],A.NOI.KIND:A.NOI.KIND,'rendered':'observed-render','video':'visual-video'}
     for sid in st.get('needs',[]):
         q=by[sid];mk=q.get('makes',[])
         if q.get('diagnostic') or len(mk)!=1 or mk[0]['id'] not in chosen:raise ValueError('whole-source visual admission rejects generic, draft, multi-output or guard-only source')

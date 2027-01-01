@@ -364,7 +364,7 @@ POLICY=dict(
   'scene-global-visual-clip':{'global-visual-clip':'scene-global-visual-clip-1'},
   'approved-scene-global-visual-master':{'global-visual-master':'approved-scene-global-visual-master-1'},
   'approved-scene-global-visual-review':{'global-visual-review':'approved-scene-global-visual-review-1'},
-  'approved-scene-global-visual-admission':{'global-visual-admission':'approved-scene-global-visual-admission-1'},
+  'approved-scene-global-visual-admission':{'global-visual-admission':'approved-scene-global-visual-admission-2'},
   'typed-scene-global-audio-assembly':{'scene-global-audio-assembly':'typed-scene-global-audio-assembly-1','actual-mix':'not-built'},
   'approved-scene-local-effects-master':{'scene-local-effects-master':'approved-scene-local-effects-master-1'},
   'approved-scene-local-audio-intent':{'scene-local-audio-intent':'approved-scene-local-audio-intent-1'},

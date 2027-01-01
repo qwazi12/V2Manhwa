@@ -11,20 +11,22 @@ from manifest import Manifest
 from plan import scene_metric_work as M,story_scene_assembly as SA,story_scene_jobs as J,story_scene_join as JOIN,schema as X
 from studio import media_authority as MA,role_output as RO,native_obligation_intent as NOI,scene_ordinary_plan as OP
 from motion import worker as W,scene_runtime as RT
-from assets import scene_ordinary_actor_binding as AB,design_adoption as DA
+from assets import scene_ordinary_actor_binding as AB,chapter_scene_ordinary_actor_binding as CAB,design_adoption as DA
+from motion import chapter_scene_runtime as CRT
+from studio import chapter_global_source_scope as CG
 from finish import production_cels as PC,production_cel_worker as CW
 from film import visual_video as VV
 from render import proof_on_record as RPO
 from world import precipitation_coordinator as TREE
 from grey3d.motion3_clock import MotionClock
-WORKER='film/scene_global_visual_admission.py';MODE=KIND='approved-scene-global-visual-admission';RULES=MODE+'-1'
+WORKER='film/scene_global_visual_admission.py';MODE=KIND='approved-scene-global-visual-admission';RULES=MODE+'-2'
 RATES=(24,48,60);LOCAL=('plan-2','motion','camera','shot-plan',NOI.KIND,'rendered')
 need=PC.need;hold=PC.wait
 def declaration(i):
     need(PC.AD.ident(i),'invalid whole-source visual output ID');return dict(id=i,kind=KIND,path=RO.scoped(i,KIND+'.json'))
 def roles(kinds):
     q=Counter(kinds);n=q.pop('plan-2',0)
-    return n>=1 and q==Counter({M.KIND:1,**{k:n for k in LOCAL if k!='plan-2'},'video':3*n})
+    return n>=1 and any(q==Counter({origin:1,**{k:n for k in LOCAL if k!='plan-2'},'video':3*n}) for origin in (M.KIND,CG.KIND))
 def fullpin(p,k=None):
     need(type(p) is dict and set(p)=={'id','kind','version','fp','sha256'} and type(p['id']) is str and p['id'] and type(p['version']) is int and p['version']>=1 and W.ishex(p['fp']) and W.ishex(p['sha256']) and (k is None or p['kind']==k),'invalid exact registered visual role pin');return p
 def hashrows(rows):return W.sha(W.canon(rows))
@@ -48,19 +50,77 @@ def scope(source,reading,sourcepin,readingpin,metric,mp,locals):
     need([r['scene'] for r in metric['scenes']]==[s['id'] for s in A['scenes']]==[r['scene'] for r in locals],'missing, reordered, duplicate or foreign local visual scene')
     clock=A['clock'];native_end=clock['native_samples']-1;need(clock['native_hz']==240 and native_end==clock['plan_frames']*10,'unsupported original source global clock')
     need(set(clock['exports'])=={str(r) for r in RATES} and all(type(clock['exports'][str(r)]) is int and 0<clock['exports'][str(r)]<=VV.MAX_FRAMES for r in RATES),'wrong bounded complete global delivery rates')
+    return _assemble(source,reading,sourcepin,readingpin,metric,mp,locals,A,jobs,join,clock,native_end)
+
+def chapter_inputs(scope,sp):
+    """Separate exact chapter editorial source role; no typed-story alias.
+    The CGSS live gate supplies authorization and independently replayed
+    source coverage; this pure helper does not approve any media."""
+    fullpin(sp,CG.KIND)
+    need(scope['format']==CG.RULES and scope['origin']=='canonical-chapter-panels' and scope['authority']=='EXACT_CANONICAL_CHAPTER_EDITORIAL_SOURCE_ONLY_NOT_NARRATOR_OR_AV_APPROVAL' and scope['production_release'] is False and scope['visual_verified'] is False and scope['physical_verified'] is False and scope['narration_timing_verified'] is False and scope['scope_sha256']==X.sha({k:v for k,v in scope.items() if k!='scope_sha256'}) and sp['sha256']==W.sha(W.canon(scope)+b'\n'),'foreign canonical chapter editorial scope identity')
+    fullpin(scope['source'],'data');fullpin(scope['normalized'],'story-source');fullpin(scope['reading'],'story-reading');fullpin(scope['chapter_record'],'chapter-source-record')
+    n=scope['global_frames'][1];clock=dict(plan_fps=24,native_hz=240,plan_frames=n,native_samples=n*10+1,exports=scope['exports'])
+    need(scope['clock']['new_plan_frames']==n and scope['clock']['native_hz']==[240,1] and scope['clock']['exports']==clock['exports'] and scope['global_frames']==[0,n] and scope['global_native_range']==[0,n*10] and scope['global_samples']==[0,n*2000] and all(n*r%24==0 and scope['exports'][str(r)]==n*r//24 for r in RATES),'foreign exact canonical chapter numeric editorial clock')
+    rows=scope['scenes'];ids=[x['scene'] for x in rows];need(ids and len(ids)==len(set(ids)) and all(len(x['source_panels'])>=1 for x in rows),'missing or duplicate canonical chapter panel scenes')
+    for k in ('source_units','source_events'):
+        v=[y for x in rows for y in x[k]];need(v==scope[k] and len(v)==len(set(v)),'missing/duplicate canonical chapter '+k)
+    need([y for x in rows for y in x['source_panels']]==scope['canonical_panels'] and not set(scope['canonical_panels'])&set(scope['credit_only_panels']),'missing / credit-only / reordered canonical chapter panel scope')
+    cuts=[]
+    for i,q in enumerate(scope['cuts']):
+        need(i+1<len(rows) and (q['from_scene'],q['to_scene'])==(ids[i],ids[i+1]) and q['global_native_i']==rows[i]['global_native_range'][1]==rows[i+1]['global_native_range'][0] and q['global_sample']==q['global_native_i']*200 and q['diegetic_elapsed'] is None and q['transport'] is None and q['actual_transition_verified'] is False,'foreign chapter editorial cut; actual physical transfer remains unproved')
+        cuts.append(dict(q,origin=scope['origin'],id='chapter-cut:'+q['from_scene']+':'+q['to_scene'],native_tick=q['global_native_i']))
+    need(len(cuts)==len(rows)-1,'missing chapter source scene cut')
+    # Exact canonical identity occurrences. Each recurring entity may need an
+    # independent identity review even across a nonadjacent chapter cut.
+    recurrences=[];last={}
+    for x in rows:
+        seen=set()
+        for q in x['source_occurrences']:
+            k=q['canonical_id'];need(k not in seen,'ambiguous canonical chapter occurrence within a scene');seen.add(k)
+            if k in last:
+                before,l=last[k]
+                recurrences.append(dict(origin=scope['origin'],entity=k,role='canonical-source-identity',from_scene=before['scene'],to_scene=x['scene'],from_occurrence=l,to_occurrence=q,actual_transition_verified=False,diegetic_elapsed=None,transport=None))
+            last[k]=(x,q)
+    return clock,dict(join_sha256=scope['scope_sha256'],cuts=cuts,recurrences=recurrences)
+
+def chapter_scope(scope,sp,locals):
+    """Chapter-specific source and panel geometry joins; actual local visual
+    observation and clock kernel is shared, never fake original typed source."""
+    clock,join=chapter_inputs(scope,sp);rows=scope['scenes'];need([x['scene'] for x in locals]==[x['scene'] for x in rows],'missing/foreign/reordered canonical chapter local visual scenes')
+    a=[];j=[];global_shots=[]
+    for x,L in zip(rows,locals):
+        p=L['plan'];need(L['pins']['plan']==x['plan'] and L['pins']['runtime']==x['runtime'] and p['plan_sha256']==x['local_plan_sha256'] and p['timing']['frames']==x['local_native_range'][1]//10,'foreign chapter local runtime/plan identity')
+        need([q['local_shot'] for q in x['source_shots']]==[q['id'] for q in p['shots']],'missing canonical source chapter shot')
+        lo,hi=x['global_native_range']
+        a.append(dict(id=x['scene'],global_frames=x['global_frames'],window={'native_range':[lo,hi]},plan=p))
+        j.append(dict(location=x['canonical_location'],source_units=x['source_units'],source_events=x['source_events'],window={'exports':x['exports']}))
+        for q,k in zip(x['source_shots'],p['shots']):
+            need(q['panels'] and set(q['panels'])<=set(x['source_panels']) and q['source_units']==k['units'] and q['local_frames']==k['f'] and q['new_global_frames']==[lo//10+z for z in k['f']],'foreign exact chapter shot panel/source frame scope')
+            global_shots.append(dict(scene=x['scene'],local_shot=q['local_shot'],window={'native_range':[10*z for z in q['new_global_frames']]}))
+    # Explicit private common kernel descriptors, not registered typed source
+    # or original plan identities. Canonical chapter pin and row preserved.
+    A=dict(scenes=a,global_shots=global_shots,assembly_sha256=scope['scope_sha256']);jobs=dict(scenes=j)
+    return _assemble(None,None,scope['source'],scope['reading'],scope,sp,locals,A,jobs,join,clock,scope['global_native_range'][1],chapter=True)
+
+def _assemble(source,reading,sourcepin,readingpin,metric,mp,locals,A,jobs,join,clock,native_end,*,chapter=False):
+    need(set(clock['exports'])=={str(r) for r in RATES} and all(type(clock['exports'][str(r)]) is int and 0<clock['exports'][str(r)]<=VV.MAX_FRAMES for r in RATES),'wrong bounded complete global delivery rates')
     out=[];used=set();end=0;canvas=None;rate_digests={str(r):[] for r in RATES}
     for a,j,ms,L in zip(A['scenes'],jobs['scenes'],metric['scenes'],locals):
-        sid=a['id'];lo,hi=a['window']['native_range'];n=hi-lo;need(lo==end and 0<=lo<hi<=native_end and ms['scene_job_sha256']==j['job_sha256'] and ms['source_location']==j['location'] and ms['global_frames']==a['global_frames'] and ms['native_range']==[lo,hi] and ms['source_units']==j['source_units'] and ms['source_events']==j['source_events'] and ms['source_plan_sha256']==a['plan']['plan_sha256'],'foreign source scene work partition');end=hi
+        sid=a['id'];lo,hi=a['window']['native_range'];n=hi-lo;need(lo==end and 0<=lo<hi<=native_end and (True if chapter else ms['scene_job_sha256']==j['job_sha256'] and ms['source_location']==j['location'] and ms['global_frames']==a['global_frames'] and ms['native_range']==[lo,hi] and ms['source_units']==j['source_units'] and ms['source_events']==j['source_events'] and ms['source_plan_sha256']==a['plan']['plan_sha256']),'foreign source scene work partition');end=hi
         keys={'scene','pins','runtime','plan','motion','camera','shots','intent','rendered','candidate','request','clips','candidate_pin','request_pin','binding'}
         need(set(L)==keys and set(L['pins'])=={'runtime','plan','motion','camera','shots','intent','rendered','binding'},'wrong exact local visual record')
-        p=L['pins'];kinds={'runtime':RT.PLAN,'plan':'plan-2','motion':'motion','camera':'camera','shots':'shot-plan','intent':NOI.KIND,'rendered':'rendered','binding':AB.KIND}
+        p=L['pins'];kinds={'runtime':CRT.PLAN if chapter else RT.PLAN,'plan':'plan-2','motion':'motion','camera':'camera','shots':'shot-plan','intent':NOI.KIND,'rendered':'rendered','binding':CAB.KIND if chapter else AB.KIND}
         for k,v in kinds.items():fullpin(p[k],v)
         fullpin(L['candidate_pin'],'bloodshot-render-candidate');fullpin(L['request_pin'],'renderrequest')
         # Source-local plan scope independently replayed, not a local alias
         # or a different clip that happens to have equal duration/pixels.
-        P=OP.scope(L['runtime'],p['runtime'],source,reading,metric['source_event'])
-        need(P==L['plan']==a['plan'] and p['plan']['sha256']==W.sha(W.canon(P)) and L['runtime']['scope']['work']==mp,'foreign approved runtime plan or metric source')
-        b=L['binding'];need(b['format']==AB.RULES and b['scene']==sid and b['plan']==p['plan'] and b['runtime_plan']==p['runtime'] and b['source_event']==metric['source_event'] and b['work']==mp and b['global_frames']==a['global_frames'] and b['native_range']==[lo,hi] and b['source_units']==j['source_units'] and b['source_events']==j['source_events'] and b['production_release'] is False,'foreign current source actor binding/local scene')
+        P=L['runtime']['scope']['plan'] if chapter else OP.scope(L['runtime'],p['runtime'],source,reading,metric['source_event'])
+        workpin=metric['source_work'] if chapter else mp
+        need(P==L['plan']==a['plan'] and p['plan']['sha256']==W.sha(W.canon(P)) and L['runtime']['scope']['work']==workpin,'foreign approved runtime plan or metric source')
+        if chapter:
+            need(p['runtime']['sha256']==W.sha(W.canon(L['runtime'])+b'\n') and L['runtime']['format']==CRT.rules(CRT.PLAN) and L['runtime']['scope']['origin']=='canonical-chapter-panels' and L['runtime']['scope']['source_panels']==ms['source_panels'],'foreign canonical chapter runtime panel scope')
+        b=L['binding'];need(b['format']==(CAB.RULES if chapter else AB.RULES) and b['scene']==sid and b['plan']==p['plan'] and b['runtime_plan']==p['runtime'] and b['source_event']==metric['source_event'] and b['work']==workpin and b['global_frames']==a['global_frames'] and b['native_range']==([0,n] if chapter else [lo,hi]) and b['source_units']==j['source_units'] and b['source_events']==j['source_events'] and b['production_release'] is False,'foreign current source actor binding/local scene')
+        if chapter:need(b['origin']=='canonical-chapter-panels' and b['series']==metric['series'] and b['chapter']==metric['chapter'] and b['chapter_record']==metric['chapter_record'] and b['source_panels']==ms['source_panels'],'foreign chapter approved local actor identity')
         motion=L['motion'];cam=L['camera'];shots=L['shots'];noi=L['intent'];rend=L['rendered'];candidate=L['candidate'];Q=L['request'];C=MotionClock.from_motion(motion)
         need(motion['format']=='motion-3' and C.hz==240 and C.terminal_i==n and cam['format']=='camera-1' and cam['samples_n']==C.samples_n and cam['hz']==[240,1],'foreign local movement/camera clock')
         expected_shots=[dict(id=x['local_shot'],i=[x['window']['native_range'][0]-lo,x['window']['native_range'][1]-lo]) for x in A['global_shots'] if x['scene']==sid]
@@ -89,7 +149,7 @@ def scope(source,reading,sourcepin,readingpin,metric,mp,locals):
                 if n0 in (0,count-1):first_last.append(dict(local_frame=n0,global_frame=start+n0,global_native_i=lo+i,shot=shot,picture_sha256=z['image_sha256'],pixels_sha256=pix))
             rate_rows[r]=dict(clip=cp,source_frames=[0,count],destination_frames=[start,stop],native_step=st,source_native_range=[0,n],global_native_range=[lo,hi],frame_count=count,ordered_bgr_sha256=hashes,frame_roster_sha256=hashrows(hashes),boundary_frames=first_last)
         need(len(ids)==len(set(ids)) and not used&set(ids),'duplicate or same-byte cross-scene artifact identity substitution');used.update(ids)
-        out.append(dict(scene=sid,location=j['location'],source_units=j['source_units'],source_events=j['source_events'],global_frames=a['global_frames'],global_native_range=[lo,hi],global_samples=[lo*200,hi*200],roles=p,candidate=L['candidate_pin'],request=L['request_pin'],rates=rate_rows))
+        out.append(dict(**({'source_panels':ms['source_panels'],'source_panel_roles':ms['source_panel_roles'],'source_occurrences':ms['source_occurrences']} if chapter else {}),scene=sid,location=j['location'],source_units=j['source_units'],source_events=j['source_events'],global_frames=a['global_frames'],global_native_range=[lo,hi],global_samples=[lo*200,hi*200],roles=p,candidate=L['candidate_pin'],request=L['request_pin'],rates=rate_rows))
     need(end==native_end,'whole-source scene coverage incomplete')
     rates={}
     for r in RATES:
@@ -101,7 +161,7 @@ def scope(source,reading,sourcepin,readingpin,metric,mp,locals):
         reviews.append(dict(id='cut:'+c['id'],kind='source-cut',source=c,per_rate={str(r0):[l['rates'][str(r0)]['boundary_frames'][-1],r['rates'][str(r0)]['boundary_frames'][0]] for r0 in RATES},actual_cross_cut_reviewed=False,required='INDEPENDENT_VISUAL_BOUNDARY_REVIEW_WITH_EXACT_SOURCE_STATE_NO_INFERRED_TRANSIT'))
     for c in join['recurrences']:
         l,r=by[c['from_scene']],by[c['to_scene']];reviews.append(dict(id='return:'+c['entity']+':'+c['from_scene']+':'+c['to_scene'],kind='source-recurrence',source=c,per_rate={str(r0):[l['rates'][str(r0)]['boundary_frames'][-1],r['rates'][str(r0)]['boundary_frames'][0]] for r0 in RATES},actual_cross_cut_reviewed=False,required='INDEPENDENT_RETURN_IDENTITY_COSTUME_PROP_STATE_AND_GAP_REVIEW'))
-    return dict(format=RULES,authority='EXACT_CURRENT_LOCAL_VISUAL_SOURCE_ASSEMBLY_ADMISSION_ONLY',source_work=mp,source=sourcepin,reading=readingpin,source_event=metric['source_event'],join_sha256=join['join_sha256'],assembly_sha256=A['assembly_sha256'],clock=clock,canvas=canvas,global_native_range=[0,native_end],global_samples=[0,native_end*200],scenes=out,rates=rates,cut_review=reviews,assembly_method='EXACT_LOSSLESS_ORDERED_FRAMES_NO_RESIZE_FADE_DROP_DUPLICATE_OR_RETIME',actual_video_written=False,whole_video_decoded=False,whole_visual_reviewed=False,audio_verified=False,production_release=False)
+    return dict(**({'origin':'canonical-chapter-panels','normalized':metric['normalized'],'chapter_record':metric['chapter_record'],'metric_work':metric['source_work'],'chapter_scope_sha256':metric['scope_sha256'],'canonical_panels':metric['canonical_panels'],'credit_only_panels':metric['credit_only_panels']} if chapter else {}),format=RULES,authority='EXACT_CURRENT_LOCAL_VISUAL_SOURCE_ASSEMBLY_ADMISSION_ONLY',source_work=mp,source=sourcepin,reading=readingpin,source_event=metric['source_event'],join_sha256=join['join_sha256'],assembly_sha256=A['assembly_sha256'],clock=clock,canvas=canvas,global_native_range=[0,native_end],global_samples=[0,native_end*200],scenes=out,rates=rates,cut_review=reviews,assembly_method='EXACT_LOSSLESS_ORDERED_FRAMES_NO_RESIZE_FADE_DROP_DUPLICATE_OR_RETIME',actual_video_written=False,whole_video_decoded=False,whole_visual_reviewed=False,audio_verified=False,production_release=False)
 
 def verify_decoded_rows(intent,rate,rows):
     """Future isolated global decoder must supply its actual framehash list.
@@ -121,11 +181,19 @@ def derive(m,c,rec,s,g):
     ids=[i for i in s if rec[i][1]['kind']!='code']
     need(roles(rec[i][1]['kind'] for i in ids) and not any(rec[i][1]['kind']!='code' for i in g) and all(a.get('draft') is False for _,a in rec.values()) and m.source_ok(),'exact current non-draft ordinary whole-source visual role roster required')
     PC.approved(c,m,ids)
-    by={k:[i for i in ids if rec[i][1]['kind']==k] for k in (*LOCAL,M.KIND,'video')}
-    mi=by[M.KIND][0];metric=read(rec,mi);mp=pins(rec,mi);si,ri=(metric[k]['id'] for k in ('source','reading'))
-    need(metric['source_event']==m.d['source']['event'] and metric['source']==pins(rec,si) and metric['reading']==pins(rec,ri),'foreign original source grant/pins')
-    exact_parents(rec,mi,'story-source',[si]);exact_parents(rec,mi,'story-reading',[ri])
-    source,reading=read(rec,si),read(rec,ri);A=SA.compile(source,reading)
+    by={k:[i for i in ids if rec[i][1]['kind']==k] for k in (*LOCAL,M.KIND,CG.KIND,'video')}
+    chapter=bool(by[CG.KIND]);mi=(by[CG.KIND] if chapter else by[M.KIND])[0];metric=read(rec,mi);mp=pins(rec,mi);si,ri=(metric[k]['id'] for k in ('source','reading'))
+    need(metric['source_event']==m.d['source']['event'] and metric['source']==pins(rec,si) and metric['reading']==pins(rec,ri),'foreign current source grant/pins')
+    if chapter:
+        from gateset import Ctx
+        go=CG.declaration(mi);CG.producer(c,mi,CG.WORKER,CG.MODE,go)
+        with MA.stage_scope(m,c.project,CG.MODE,go):hold([x['verdict'] for x in CG.gate(Ctx(c.root,c.project,rec[mi][0],m=m,id=mi))]==['PASS'],'exact current independently replayed canonical chapter source/panels scope missing')
+        MA.active(MODE);hold(metric['current_source_scope_verified'] is metric['source_panel_coverage_verified'] is True,'unverified canonical chapter source coverage')
+        for k in ('source','normalized','reading','chapter_record','source_work'):
+            q=metric[k];need(q==pins(rec,q['id']) and q['id'] in m._upstream(mi),'foreign or guard-only exact canonical chapter source role '+k)
+        chapter_inputs(metric,mp);expected_scenes=[x['scene'] for x in metric['scenes']];source=reading=None
+    else:
+        exact_parents(rec,mi,'story-source',[si]);exact_parents(rec,mi,'story-reading',[ri]);source,reading=read(rec,si),read(rec,ri);A=SA.compile(source,reading);expected_scenes=[x['id'] for x in A['scenes']]
     need(set(c.project.get('fps',[]))==set(RATES),'whole-source visual assembly requires exact 24/48/60 production delivery rates')
     need(c.project.get('render_mode')=='bloodshot','standard ordinary visual admission only; explicit distinct prop/optical profile required')
     docs={};all_used={mi}
@@ -134,11 +202,13 @@ def derive(m,c,rec,s,g):
         need(len(q)==1,'missing/ambiguous exact current local '+k+' for '+owner)
         return q[0]
     for pi in by['plan-2']:
-        rt=only(rec,pi,RT.PLAN);runtime=read(rec,rt);sid=runtime['scope']['scene'];need(sid not in docs and runtime['scope']['work']==mp,'foreign/duplicate local runtime scene')
+        rt=only(rec,pi,CRT.PLAN if chapter else RT.PLAN);runtime=read(rec,rt);sid=runtime['scope']['scene'];need(sid not in docs and runtime['scope']['work']==(metric['source_work'] if chapter else mp),'foreign/duplicate local runtime scene')
+        if chapter:
+            need(pi in m._upstream(mi) and rt in m._upstream(mi) and any(x['scene']==sid and x['plan']==pins(rec,pi) and x['runtime']==pins(rec,rt) for x in metric['scenes']),'foreign exact chapter selected ordinary local plan/runtimes')
         hold(DA.approved_live(m,pi,'plan'),'current independent local plan witness missing')
         p=read(rec,pi);mid=wants('motion',pi,'plan-2');M0=read(rec,mid);ci=wants('camera',mid,'motion');cam=read(rec,ci);sh=wants('shot-plan',mid,'motion');shots=read(rec,sh);oi=wants(NOI.KIND,mid,'motion');noi=read(rec,oi);rei=wants('rendered',mid,'motion');rend=read(rec,rei)
         exact_parents(rec,ci,'plan-2',[pi]);exact_parents(rec,sh,'plan-2',[pi]);exact_parents(rec,oi,'plan-2',[pi]);exact_parents(rec,rei,'camera',[ci])
-        bi=only(rec,mid,AB.KIND);b=read(rec,bi);exact_parents(rec,ci,AB.KIND,[bi]);AB.consumer_scope(c,m,rec,mid,M0)
+        B0=CAB if chapter else AB;bi=only(rec,mid,B0.KIND);b=read(rec,bi);exact_parents(rec,ci,B0.KIND,[bi]);B0.consumer_scope(c,m,rec,mid,M0)
         exact_parents(rec,rei,'picture-plan',[noi['roles']['picture']['id']]);cai=only(rec,rei,'bloodshot-render-candidate');cand=read(rec,cai);qi=only(rec,cai,'renderrequest');Q=read(rec,qi)
         exact_parents(rec,qi,'motion',[mid]);exact_parents(rec,qi,'camera',[ci]);exact_parents(rec,qi,'picture-plan',[noi['roles']['picture']['id']])
         # No digest-only or renderer self-certification: complete current
@@ -154,8 +224,9 @@ def derive(m,c,rec,s,g):
             exact_parents(rec,vi,'motion',[mid]);exact_parents(rec,vi,'shot-plan',[sh]);exact_parents(rec,vi,'bloodshot-render-candidate',[cai]);clips[r]=dict(pin=pins(rec,vi),path=rec[vi][0].relative_to(m.root).as_posix())
         used={pi,mid,ci,sh,oi,rei,*vids};need(len(used)==9 and not used&all_used,'duplicate/foreign same-source local visual role');all_used|=used
         docs[sid]=dict(scene=sid,pins={k:pins(rec,i) for k,i in dict(runtime=rt,plan=pi,motion=mid,camera=ci,shots=sh,intent=oi,rendered=rei,binding=bi).items()},runtime=runtime,plan=p,motion=M0,camera=cam,shots=shots,intent=noi,rendered=rend,candidate=cand,request=Q,clips=clips,candidate_pin=pins(rec,cai),request_pin=pins(rec,qi),binding=b)
-    need(all_used==set(ids) and set(docs)=={x['id'] for x in A['scenes']},'whole-source visual scene coverage incomplete; no singleton or scene mixing fallback')
-    return scope(source,reading,pins(rec,si),pins(rec,ri),metric,mp,[docs[x['id']] for x in A['scenes']])
+    need(all_used==set(ids) and set(docs)==set(expected_scenes),'whole-source visual scene coverage incomplete; no singleton or scene mixing fallback')
+    local=[docs[x] for x in expected_scenes]
+    return chapter_scope(metric,mp,local) if chapter else scope(source,reading,pins(rec,si),pins(rec,ri),metric,mp,local)
 
 def declared_scope(project,o,s,g,rec):
     need(o==declaration(o['id']),'wrong exact whole-source visual admission declaration')
