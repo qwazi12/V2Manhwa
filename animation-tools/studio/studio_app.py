@@ -168,8 +168,9 @@ def prepared(entry_spec_path,entry_spec_sha,report_path,report_sha):
     DO.verify_prepared(spec,r,home,current)
     from studio import typed_audio_intent as TAI
     TAI.verify_prepared(spec,r,home)
-    from studio import typed_layout_inputs as TLI
+    from studio import typed_layout_inputs as TLI, typed_prop_requests as TPR
     TLI.verify_prepared(spec,r,home,current)
+    TPR.verify_prepared(spec,r,home,current)
     if 'character_order_scope' in project:
         from studio import next_metadata as NM
         scope=NM.prepared_scope(praw,r['character_setup']['character_work'],home)

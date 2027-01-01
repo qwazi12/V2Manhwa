@@ -111,6 +111,8 @@ def after_run(m,project,home,project_path,base_sha,stages):
         phase = 'typed source work, owner intent, exact adopted cast, articulation and prop evidence required'
         graph = TM.PC.project_structure(project,RUN.PL.POLICY,SP.ROOT,Path(home).resolve())
         fields,ids,sids,recipes = selection(graph)
+        from studio import typed_prop_requests as TPR
+        TPR.verify_selection(graph,fields['source_work'])
         # The four metadata roles are ordinary, non-media stages. Verify
         # every selected recipe and the full private ancestry against the
         # same live grant. Never claim a future metric stage scope.
