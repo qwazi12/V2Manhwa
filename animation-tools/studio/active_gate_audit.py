@@ -48,6 +48,20 @@ LOCALIZED={
     'native-cel-observer-capability/cel-observer-capability':('finish/cel_independent_observer.py','CCO-03'),
     'native-cel-picture-observation/cel-picture-observation':('finish/cel_independent_observer.py','CCO-04'),
     'native-cel-sequence-observation/cel-sequence-observation':('finish/cel_independent_observer.py','CCO-05'),
+    'chapter-native-schedule/chapter-native-replay':('plan/chapter_native_record.py',('CNS-01','CNS-05')),
+    'chapter-native-local-plan/chapter-native-replay':('plan/chapter_native_record.py',('CNS-02','CNS-05')),
+    'chapter-native-scene-bundle/chapter-native-replay':('plan/chapter_native_record.py',('CNS-03','CNS-05')),
+    'chapter-native-placement/chapter-native-replay':('plan/chapter_native_record.py',('CNS-04','CNS-05')),
+    'environment-prop-rgba/source-art':('world/environment_art_returns.py','EAR-02'),
+    'environment-art-work-orders/environment-art-jobs':('world/environment_art_jobs.py','EAJ-01'),
+    'environment-art-observation/environment-art-observation':('world/environment_art_returns.py','EAR-01'),
+    'background-plate-catalog/visual-art':('world/environment_art_returns.py','EAR-03'),
+    'background-requests/background-plan':('world/native_background_coverage.py','NBC-01'),
+    'background-requests/visual':('world/native_background_coverage.py','NBC-01'),
+    'background-observation/background-observation':('world/native_background_coverage.py','NBC-02'),
+    'background-observation/production-visual':('world/native_background_coverage.py','NBC-02'),
+    'plate/plate':('world/environment_art_returns.py','EAR-02'),
+    'plate/migration':('world/environment_art_returns.py','EAR-02'),
     'provider-terminal-delivery-evidence/live-provider-content':('studio/provider_live_gates.py','PLC-01'),
     'provider-terminal-attestation/live-executor-attestation':('studio/provider_live_gates.py','PLC-02'),
     'provider-charge-attestation/live-provider-charge':('studio/provider_live_gates.py','PLC-03'),
@@ -69,10 +83,23 @@ def verified_delegate(f,checker,rule,pair,files):
             if Path(getattr(mod,'__file__','')).resolve()!=(ROOT/checker).resolve():return False
             return any(isinstance(x,ast.Call) and isinstance(x.func,ast.Attribute) and isinstance(x.func.value,ast.Name) and x.func.value.id=='RD' and x.func.attr=='check' and any(k.arg=='optical' and isinstance(k.value,ast.Constant) and k.value.value is True for k in x.keywords) for x in ast.walk(t))
         fn=str(rule.get('checker','')).partition(':')[2]
-        if fn!='gate':return False
+        if not fn:return False
         module=Path(checker).stem;pkg=Path(checker).parent.as_posix().replace('/','.')
         aliases={a.asname or a.name for n in ast.walk(t) if isinstance(n,ast.ImportFrom) and n.module==pkg for a in n.names if a.name==module}
-        return any(isinstance(x,ast.Return) and isinstance(x.value,ast.Call) and isinstance(x.value.func,ast.Attribute) and isinstance(x.value.func.value,ast.Name) and x.value.func.value.id in aliases and x.value.func.attr==fn for x in ast.walk(t))
+        direct={x.value.func.attr for x in ast.walk(t) if isinstance(x,ast.Return) and isinstance(x.value,ast.Call) and isinstance(x.value.func,ast.Attribute) and isinstance(x.value.func.value,ast.Name) and x.value.func.value.id in aliases}
+        if fn in direct:return True
+        # Current legacy/native split wrappers may dispatch to one local
+        # function in the actual target module, which calls the declared gate.
+        # Verify both links and exact target module file, never infer from name.
+        import importlib
+        target=importlib.import_module(pkg+'.'+module)
+        if Path(target.__file__).resolve()!=(ROOT/checker).resolve():return False
+        for name in direct:
+            delegate=getattr(target,name,None)
+            if not callable(delegate):continue
+            dt=ast.parse(textwrap.dedent(inspect.getsource(delegate)))
+            if any(isinstance(x,ast.Call) and isinstance(x.func,ast.Name) and x.func.id==fn for x in ast.walk(dt)):return True
+        return False
     except (SyntaxError,TypeError,ValueError,OSError):return False
 def sha(x):return hashlib.sha256(json.dumps(x,sort_keys=True,separators=(',',':')).encode()).hexdigest()
 def read_ci():
