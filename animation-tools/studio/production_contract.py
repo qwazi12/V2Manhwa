@@ -120,7 +120,14 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
             packs.append(r('asset-pack@'+a,'character-design','asset-pack',direct=(sh,sk,cat),workers=('assets/pack.py','assets/pack_gate.py')))
     native_rig_roles=(*sheets,*arts) if native else ()
     reuse_anc=tuple('character-reuse-proof@'+a for a in cast) if character_mode=='native-reuse' else ()
-    r('layout','layout','metric-layout',direct=('plan',*rigs),guards=tuple(arts) if native else (),anc=(*arts,*reuse_anc),workers=('motion/layout.py','studio/project_factory.py'))
+    if native:
+        for role in ('adaptive-kit','adaptive-rig-bindings','adaptive-prop-geometry','adaptive-geometry-claims'):
+            r(role,'layout','data',mode='source')
+        r('adaptive-calibration','layout','data',mode='source',many=True)
+        r('adaptive-geometry-review','layout','adaptive-geometry-review',direct=('plan','source-normalized','character-source-context','adaptive-kit','adaptive-rig-bindings','adaptive-prop-geometry','adaptive-geometry-claims','adaptive-calibration',*rigs),guards=tuple(arts),workers=('motion/layout_approved.py',))
+        r('approved-adaptive-constraints','layout','approved-adaptive-constraints',direct=('adaptive-geometry-review','plan',*rigs),guards=tuple(arts),workers=('motion/layout_approved.py',))
+        r('layout','layout','metric-layout',direct=('approved-adaptive-constraints','plan',*rigs),guards=tuple(arts),anc=(*arts,*reuse_anc),workers=('motion/layout_approved.py',))
+    else:r('layout','layout','metric-layout',direct=('plan',*rigs),anc=(*arts,*reuse_anc),workers=('motion/layout.py','studio/project_factory.py'))
     r('stage','layout','stage',direct=('plan','layout'),workers=('motion/worker.py',))
     r('motion','motion','motion',direct=('plan','layout','stage',*rigs,*native_rig_roles),anc=(*arts,*reuse_anc),workers=('motion/worker.py',))
     r('camera','camera','camera',direct=('plan','stage','motion',*(rigs if native else ())),guards=tuple(arts) if native else (),workers=('motion/worker.py',))
@@ -369,7 +376,7 @@ GATE_FLOOR={
  'precipitation-authoring':{'author','source-authority'},'precipitation-spec':{'spec','source-authority'},'precipitation-tracks':{'transport','physical-execution'},'precipitation-exposure':{'exposure','physical-execution'},
  'background-projection-preflight':{'background-projection-preflight','actual-raster'},'native-raster-plan':{'native-raster-plan','materialization'},
  'plan-2':{'plan'},'character-sheet':{'character-sheet'},'skeleton':{'skeleton'},'articulation':{'articulation'},'asset-catalog':{'catalog'},'asset-pack':{'pack','visual-art'},
- 'metric-layout':{'layout','review'},'stage':{'stage'},'motion':{'temporal','support','grasp','export','bound'},'camera':{'camera'},
+ 'adaptive-geometry-review':{'geometry-review','adaptive-metric-owner','adaptive-metric-source-review'},'approved-adaptive-constraints':{'approved-constraints'},'metric-layout':{'layout','review'},'stage':{'stage'},'motion':{'temporal','support','grasp','export','bound'},'camera':{'camera'},
  'world-source-evidence':{'source-evidence'},'world-directives':{'source-proof'},'world-compile':{'compile','source-proof'},'actor-state-plan':{'plan','source-proof'},'actor-visibility':{'visibility'},'actor-state-tracks':{'actors','actor-art'},
  'source-continuity':{'source-continuity','native-proof'},'continuity-authoring':{'continuity-authoring','source-authority'},'continuity-world-compile':{'continuity-compile','native-visual-proof'},'native-continuity-proof':{'native-continuity-proof'},
  'air-roster':{'roster','material-proof'},'air-spec':{'spec','material-proof'},'air-tracks':{'air','physical-air'},'prop-continuity':{'prop-continuity','production'},'source-state-effects':{'source-state-effects','physical-execution'},
@@ -395,8 +402,8 @@ from studio import native_character_contract as NC
 GATE_FLOOR.update(NC.GATES)
 from studio import optical_profile as OPT
 GATE_FLOOR.update({k:set(v) for k,v in OPT.GATES.items()})
-OWNER_FLOOR=NC.OWNERS|OPT.OWNERS|{'environment-art-owner','ordinary-auxiliary-authority','preview-technical-owner','source-rights','playback','render','bloodshot-art','master-mux','preview-render','art-dispatch','bloodshot-execute'}
-REVIEWER_FLOOR=NC.REVIEWERS|OPT.REVIEWERS|{'semantic-review-queue-ack','ordinary-auxiliary-design-review','ordinary-auxiliary-art-review','native-render-capability-review','native-amodal-packet-review','preview-observer-capability-review','preview-backend-isolation','preview-scene-review','narration-witness','source-listening',*(k + '-review' for k in ('provider-auth-attestation', 'provider-billing-attestation', 'provider-quota-attestation', 'studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation','cel-sequence-review','cel-observer-capability-review'}
+OWNER_FLOOR=NC.OWNERS|OPT.OWNERS|{'adaptive-metric-owner','environment-art-owner','ordinary-auxiliary-authority','preview-technical-owner','source-rights','playback','render','bloodshot-art','master-mux','preview-render','art-dispatch','bloodshot-execute'}
+REVIEWER_FLOOR=NC.REVIEWERS|OPT.REVIEWERS|{'adaptive-metric-source-review','semantic-review-queue-ack','ordinary-auxiliary-design-review','ordinary-auxiliary-art-review','native-render-capability-review','native-amodal-packet-review','preview-observer-capability-review','preview-backend-isolation','preview-scene-review','narration-witness','source-listening',*(k + '-review' for k in ('provider-auth-attestation', 'provider-billing-attestation', 'provider-quota-attestation', 'studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation','cel-sequence-review','cel-observer-capability-review'}
 def finishing_gate_versions():
     """Use actual shipped implementations, not old hardcoded rule strings.
     Static scope still cannot confer machine/reviewer/owner approval."""
@@ -481,6 +488,7 @@ def project_structure(p,policy,root,home):
     return by,out,edges,closure(by,edges),selected,guards
 
 def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',character_mode='supplied',source_mode='typed-text',render_mode='bloodshot'):
+    if character_mode!='supplied' and role in ('adaptive-geometry-review','approved-adaptive-constraints','layout'):return 'approved-adaptive-layout' if role=='layout' else role
     if role in ('source-continuity','continuity-authoring','continuity-compile','native-continuity-proof'):return role
     if role in ('precipitation-authoring','precipitation-spec','precipitation-tracks','precipitation-exposure'):return role
     if (render_mode=='optical' or role in OPT.SHARED_METRIC_ROLES) and OPT.coordinator(role,native=character_mode!='supplied'):return OPT.coordinator(role,native=character_mode!='supplied')
@@ -794,7 +802,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                 issue('NATIVE_CHARACTER_ACTUAL_PROOF_REQUIRED',role,detail,hold=True)
         # Closed runtime downstream guard verification exists; it cannot make
         # the two actual diagnostic-only worker modes production-ready.
-        issue('LAYOUT_PRODUCTION_WORKER_HELD','layout','The current metric layout CLI emits diagnostic-only geometry. A source-authorized production successor must independently verify exact metric geometry; rig articulation guards now work but do not grant that authority.',hold=True)
+        issue('LAYOUT_SOURCE_CALIBRATION_REQUIRED','layout','Closed adaptive geometry, reviewed constraints and metric-layout workers exist. Actual independently calibrated documentary source geometry, current owner/reviewer and independently approved current articulation remain required; diagnostic CLI cannot substitute.',hold=True)
         issue('ACTUAL_PREVIEW_RENDERER_PROOF_HELD','guides','Distinct numerical guide successor is source-approved metadata only. Native production drawing requires every rate and both physical/held-drawing independently approved preview acceptance. Actual isolated Blender worker and readback proof code is built, but independent real backend isolation enrollment, actual owner MA execution and current observed readback are not yet evidenced; full-length segment-union remains unresolved.',hold=True)
         issue('NATIVE_CHARACTER_TRANSPORT_UNPROVEN','design-work-orders','Actual isolated provider authorization, candidate return bytes, independent observations, signed view/component/pose reviews and current source scope all remain mandatory; static inventory cannot grant them.',hold=True)
     if character_mode=='native-reuse':
@@ -812,7 +820,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
             issue('CROSS_CHAPTER_CHARACTER_IMPORT_UNPROVEN','historical-character-archive@'+a,'Exact old source/owner/catalog and current historical candidate transfer must be live witnessed; no old signature or current pack hash substitution. No actual historical archive transfer proven.',hold=True)
             for role,detail in ((f'design-observation@{a}','Current independent observations and exact current C2 owner approval must be supplied for historical transferred candidate roles.'),(f'pose-calibration@{a}','Historical directional components require actual current calibration and independent C3 measurement.'),(f'articulation@{a}','Current re-adopted geometry needs all 45 exact independently verified pose assemblies and visible/amodal evidence; old approval cannot transfer.')):
                 issue('NATIVE_CHARACTER_ACTUAL_PROOF_REQUIRED',role,detail,hold=True)
-        issue('LAYOUT_PRODUCTION_WORKER_HELD','layout','Current metric layout requires independently verified exact source geometry, not historical geometry or cached approvals.',hold=True)
+        issue('LAYOUT_SOURCE_CALIBRATION_REQUIRED','layout','Closed adaptive geometry source-review/constraint/layout workers require current independently verified source calibration; historical geometry and cached approvals cannot substitute.',hold=True)
         issue('ACTUAL_PREVIEW_RENDERER_PROOF_HELD','guides','Re-adopted current assets must pass exact current native preview rendering/readback and independent acceptance at every selected rate.',hold=True)
     if ids('cel-transparent') and not ids('transparent-raster'):issue('MISSING_TRANSPARENT_RASTER','transparent-raster','declared transparent native cel requires actual raster provenance')
     if ids('transparent-raster') and not ids('cel-transparent'):issue('MISSING_TRANSPARENT_CEL','cel-transparent','transparent raster lacks exact transparent cel role')

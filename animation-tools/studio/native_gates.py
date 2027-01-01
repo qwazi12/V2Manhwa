@@ -13,7 +13,7 @@ from motion import stage as ST, layout as ML
 import schema as PLAN, story
 import wind_adapter as WIND
 from world import plan_world as PW
-RULES='native-parents-3'; LAYOUT='metric-layout-1';
+RULES='native-parents-4'; LAYOUT='metric-layout-1';
 class Refused(ValueError): pass
 class Missing(Refused): pass
 
@@ -91,6 +91,13 @@ def narrator_input(c,P,p,L):
 def layout(c):
     def go():
         _,p,P=one(c,'plan-2');d=json.loads(c.file.read_text());L=layout_data(c,d,P,p);speech=narrator_input(c,P,p,L)
+        from motion import layout_approved as AAG
+        parents=[c.m.d['artifacts'][q['id']] for q in c.m.d['artifacts'][c.id]['parents']]
+        if any(a['kind']==AAG.CONSTRAINT for a in parents):
+            AAG.layout_context(c)
+            return [row(c,'NAT-LAYOUT','PASS','exact current approved adaptive source/metric constraints and independently regenerated layout')]
+        if not c.m.d['artifacts'][c.id]['draft'] and 'adaptive-layout-author-1' in d['source']:
+            raise Refused('non-draft adaptive layout requires exact approved adaptive constraints, not diagnostic or generic source')
         contract=one(c,ML.CONTRACT,True)
         if contract:
             _,_,C=contract; by={}; A=c.m.d['artifacts']

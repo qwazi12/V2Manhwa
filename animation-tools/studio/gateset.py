@@ -101,6 +101,7 @@ def g_rig(c):
     return [rec('RIG-01','FAIL',q[:240],W) for q in P] or [rec('RIG-01','PASS','; '.join(ok)[:400],W)]
 import xsheet as XS, layerplan as LP, soundplan as SP, request as RQ, backends as RB, bloodshot_layers as BS, native_gates as NG
 from assets import pack_gate as PG, pack_visual_review as PAV
+from motion import layout_approved as AAG
 from world import native_continuity_proof as NCP
 from world import precipitation_coordinator as PPA, precipitation_exposure as PPE, precipitation_record as PREC, state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH, wind_worker as WW, source_proof as WSP, air_invariants as AINV, visibility_worker as VIS, actor_performance as APERF, prop_continuity as PCW, source_state_effects as SSE, continuity_record as CR
 from finish import sound_worker as SW, sound_master as SM, sound_editorial as SED, sound_assets as SAS, local_sfx_mix as LSM, local_sfx_package as LSP, reviewed_sound as RSB
@@ -343,6 +344,8 @@ ROUTES={
  **{k:{g:(CSR.historical_character_archive_gate,['assets/historical_character_archive.py','assets/native_character_reuse.py','assets/articulation_pipeline.py','assets/design_jobs.py','studio/media_authority.py','series/source_text.py','studio/source_routes.py']+ARTPOSE+PACK+CSRCODE)} for k,g in (('historical-character-archive','historical-archive'),('historical-character-asset-candidate','historical-candidate'))},
  'native-character-reuse-proof':{'current-reuse':(CSR.native_character_reuse_gate,['assets/native_character_reuse.py','assets/historical_character_roles.py','assets/historical_character_observation.py','assets/historical_character_readoption.py','assets/historical_character_archive.py','assets/design_jobs.py','assets/design_adoption.py','assets/articulation_pipeline.py','studio/native_character_contract.py','series/chapter_source_record.py','studio/source_routes.py']+PACK+CSRCODE)},
  'navigation-proposal':{'proposal':(CSR.navigation_proposal_gate,['motion/navigation_record.py','motion/navigation_worker.py','motion/route_layout.py','motion/loaded_navigation.py','motion/solve.py','motion/stage.py','motion/actions.py','world/prop_transport.py','motion/worker.py','plan/approach.py','gates/support.py','gates/grasp.py','gates/temporal.py','studio/source_routes.py','world/state_gate.py'])},
+ AAG.REVIEW:{'geometry-review':(AAG.gate,['motion/layout_approved.py','motion/layout_author.py','motion/layout_author_record.py','motion/layout.py','motion/worker.py','world/source_proof.py','studio/art_terminal_verifier.py','finish/production_cels.py','gates/bodies.py'])},
+ AAG.CONSTRAINT:{'approved-constraints':(AAG.gate,['motion/layout_approved.py','motion/layout_author.py','motion/layout_author_record.py','motion/layout.py','motion/worker.py','world/source_proof.py','studio/art_terminal_verifier.py','finish/production_cels.py','gates/bodies.py'])},
  'adaptive-constraints':{'author':(LAR.gate,['motion/layout_author_record.py','motion/layout_author.py','motion/layout.py','motion/worker.py','world/state_gate.py','world/record_worker.py','studio/manifest.py'])},
  'native-raster-plan':{'native-raster-plan':(NRP.gate,['render/native_raster_plan.py','render/raster_provenance.py','render/proof_on_record.py','finish/production_cels.py','finish/background_projection_preflight.py','render/request.py','gates/rendered.py']),'materialization':(NRP.materialization_gate,['render/native_raster_plan.py','render/raster_provenance.py','render/proof_on_record.py','render/native_raster_worker.py','render/native_layer_provenance.py','render/ordinary_auxiliary.py','studio/manifest.py','studio/signer.py','gates/rendered.py'])},
  **{k:{'source-record':(PDR.source,PDRCODE)} for k in PDR.TOOL+PDR.EVIDENCE},
@@ -362,7 +365,7 @@ ROUTES={
  'environment-prop-rgba':{'source-art':(environment_return_gate,ENVART+PRODUCTIONCEL)},
  'sound':{'sound':(LEG.artifact,LEGCODE)},
  'plan-2':{'plan':(CSR.plan_gate,NATIVE+['plan/schema.py','plan/story.py','plan/continuity_obligations.py','narration/timing_record.py','narration/align.py','narration/plan_timing.py','narration/source_review.py','finish/speech_performance.py','world/source_state_effects.py','finish/sound_master.py']+CSRCODE+SNCODE)},
- 'metric-layout':{'layout':(NG.layout,NATIVE+['motion/stage.py','motion/layout.py','motion/worker.py','character/skeleton.py'])},
+ 'metric-layout':{'layout':(NG.layout,NATIVE+['motion/stage.py','motion/layout.py','motion/worker.py','character/skeleton.py','motion/layout_approved.py','motion/layout_author.py','motion/layout_author_record.py','world/source_proof.py','studio/art_terminal_verifier.py','finish/production_cels.py','gates/bodies.py'])},
  'stage':{'stage':(NG.stage,NATIVE+['motion/stage.py','motion/actions.py','motion/living_continuity.py','plan/continuity_obligations.py','grey3d/motion3_clock.py'])},
  'camera':{'camera':(MCAM.gate,['gates/motion_camera.py','gates/rendered.py','grey3d/motion3_clock.py','studio/manifest.py','motion/camera.py','motion/stage.py','grey3d/motion3_coordinates.py','motion/actions.py','plan/continuity_obligations.py'])},
  'wind-source':{'wind-source':(WW.gate,WINDCODE)},
