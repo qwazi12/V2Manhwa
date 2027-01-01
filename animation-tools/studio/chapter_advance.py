@@ -44,6 +44,40 @@ def store_next(path,project,base_sha):
     if path.read_bytes()!=original:raise ValueError('current project changed during continuation')
     return dict(path=str(target),sha256=sha,requires_fresh_exact_scope=True)
 
+def setup_status(continuation):
+    """Report only per-scene progress. Signed records stay in the private scope."""
+    names=('lighting','prop_render_setup','prop_frame_setup')
+    scenes=[z['scene'] for z in continuation.get('scenes',[])]
+    if len(scenes)!=len(set(scenes)):
+        raise ValueError('duplicate chapter scene in setup')
+    result={}
+    for name in names:
+        if name not in continuation:continue
+        reports=continuation[name]
+        expected=set(continuation.get('department_orders',{})) if name=='prop_frame_setup' else set(scenes)
+        if type(reports) is not dict or set(reports)!=expected or not expected<=set(scenes):
+            raise ValueError('wrong scene roster for '+name)
+        rows=result[name]={}
+        for scene,r in reports.items():
+            ready='CURRENT_REGISTERED_LIGHT' if name=='lighting' else 'DECLARED_NOT_APPROVED'
+            if type(r) is not dict or r.get('status') not in ('HELD',ready) or r.get('production_release') is not False:
+                raise ValueError('invalid chapter setup status for '+name)
+            row=rows[scene]=dict(status=r['status'],production_release=False)
+            if r['status']=='HELD':
+                row['reason']=str(r['reason'])[:200]
+            elif name!='lighting':
+                for k in ('declaration_count','reused'):
+                    if type(r[k]) is not int or r[k]<0:raise ValueError('invalid declaration count')
+                    row[k]=r[k]
+                if name=='prop_render_setup':
+                    if type(r['roles']) is not dict:raise ValueError('invalid prop role map')
+                    ids=list(r['roles'].values())
+                else:ids=r['acquisitions']
+                if type(ids) is not list or not ids or len(ids)!=len(set(ids)) or len(ids)!=row['declaration_count']+row['reused']:
+                    raise ValueError('inconsistent chapter setup declarations')
+    return result
+
+
 def after_run(m,P,home,project_path,base_sha,stages):
     """Called only inside RUN's current signed MA scope and live witnesses."""
     from series import chapter_scene_asset_source as C
@@ -69,6 +103,7 @@ def after_run(m,P,home,project_path,base_sha,stages):
         from studio import character_orders as CO
         result['department_orders']=out.get('department_orders',{})
         result['preview_stage_setup']=out.get('preview_stage_setup',{})
+        result.update(setup_status(out))
         if result['department_orders']:
             from studio import department_stage_requests as DS
             result['department_stage_setup']=DS.registered(P,home,out)
