@@ -38,6 +38,10 @@ class Tests(unittest.TestCase):
                 f=str(self.base/(i+suffix));st.update(files=[f],kind=k,assets={f:{'sha256':source if role=='source' else 'a'*64,'is':'fixture metadata'}})
             else:
                 deps=list(dict.fromkeys([ids[x] for x in v.direct+v.ancestors+v.any_direct+v.any_ancestors+v.guard_direct+extra.get(role,()) if x not in skip]))
+                if source_mode=='chapter-package' and role in ('source-normalized','series-research'):
+                    # Canonical chapter panels are ancestors through the exact
+                    # selected chapter-source-record, not extra direct inputs.
+                    deps.remove(ids['chapter-panels'])
                 if role=='art-authorization':deps.remove(ids['art-executor-attestation']) # independent attestation is readiness ancestor, not selected seventh role
                 cmd=v.workers[0] if v.workers else 'studio/run.py'
                 out=[]
@@ -69,6 +73,9 @@ class Tests(unittest.TestCase):
                     elif mode in ('precipitation-authoring','precipitation-spec','precipitation-tracks','precipitation-exposure'):
                         from world import precipitation_coordinator as PP
                         st['makes']=[PP.declaration(mode,o['id'])]
+                    elif mode=='series-research':
+                        from series import research_record as SR
+                        o['path']=SR.PATH
                     elif mode in ('normalize-source','normalize-reading'):
                         from studio import source_normalization as SN
                         o['path']=SN.MODES[mode][1]
