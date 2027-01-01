@@ -131,7 +131,7 @@ def solve(spec,rig):
 ROLL_FIELDS={'actor','side','surface','request','start_i','lift_i','pitch_deg','toe_contact'}
 def measured_roll_scope(M,K,r):
     """Independent numerical scope for an exact toe pivot, not source approval."""
-    need(type(r) is dict and set(r)==ROLL_FIELDS,'malformed heel-roll lifecycle')
+    need(type(r) is dict and set(r) in (ROLL_FIELDS,ROLL_FIELDS|{'previous_request','raise_end_i'},ROLL_FIELDS|{'previous_request','raise_end_i','terminal_hold'}),'malformed heel-roll lifecycle')
     who,side,sid=r['actor'],r['side'],r['surface'];a,b=r['start_i'],r['lift_i'];need(side in ('L','R') and who in M.skeleton and type(a) is type(b) is int and 0<=a<b<M.n and (b-a)/M.hz>=.12 and finite(r['pitch_deg']) and 3<=r['pitch_deg']<=35,'invalid bounded heel-roll lifecycle')
     parent=next((x for x in M.contacts if x['id']==r['toe_contact']),None)
     need(parent is not None and parent.get('mode')=='plant' and parent['a'].get('actor')==who and parent['a'].get('patch')==side+'toe' and parent['b'].get('surface')==sid and parent['i']['hold']==[a+1,b],'exact parent native toe plant absent')
@@ -152,7 +152,12 @@ def measured_roll_scope(M,K,r):
     # Source-supported step action identity is separately bound by exact
     # current stage proof. Here prove native request state and clock exist.
     states=M.data.get('state',{}).get(who,[])
-    need(any(x.get('request')==r['request'] and x.get('action')=='elevated_step' and x['i'][0]<=a<b<=x['i'][1] for x in states),'native heel-off not tied to an actual step request')
+    terminal=r.get('terminal_hold') is True;own=[x for x in states if x.get('request')==r['request'] and x.get('action')=='elevated_step' and (r.get('raise_end_i',b) if terminal else b)<=x['i'][1]];need(len(own)==1 and (not terminal or a>=own[0]['i'][0] and b==M.n-1),'native heel-off not tied to an actual step request/terminal support')
+    if 'previous_request' in r:
+        end=r['raise_end_i'];need(type(end) is int and a<end<=b and (end-a)/M.hz>=.12 and np.max(np.abs(theta[end-a:]-r['pitch_deg']))<.02,'actual heel rise/hold endpoint differs')
+        if a<own[0]['i'][0]:
+            previous=[x for x in states if x.get('request')==r['previous_request'] and x.get('action')=='elevated_step' and x['i'][0]<=a<=x['i'][1] and x['i'][1]==own[0]['i'][0]];need(len(previous)==1,'cross-step toe roll not bound to immediately prior native support state')
+    else:need(own[0]['i'][0]<=a,'native heel-off starts before actual step request')
     return surface,a,b,parent
 def validate_transition(M,K,contact):
     rs=M.data.get('heel_roll_transitions') or []
@@ -173,11 +178,15 @@ def attach_transitions(m,stage,base):
     rr=[]
     for rq in stage['requests']:
         r=(rq.get('params') or {}).get('elevated_step')
-        if not r or r['format']!=E.FORMAT3:continue
-        h=r['heel_roll'];a=h['start_i'];b=rq['phases']['swing'][0];who=r['actor'];side=r['foot'];sid=r['source_surface']
-        parent=[c for c in m['contacts'] if c['mode']=='plant' and c['a'].get('actor')==who and c['a']['patch']==side+'toe' and c['b'].get('surface')==sid and c['i']['hold']==[a+1,b]]
-        need(len(parent)==1,'exact native toe plant needed before auxiliary contact measurement')
-        rr.append(dict(actor=who,side=side,surface=sid,request=rq['id'],start_i=a,lift_i=b,pitch_deg=h['pitch_deg'],toe_contact=parent[0]['id']))
+        if not r or r['format'] not in E.ROLLED:continue
+        for side,sid,h,b,terminal in E.roll_profiles(stage,rq):
+            a=h['start_i'];who=r['actor']
+            parent=[c for c in m['contacts'] if c['mode']=='plant' and c['a'].get('actor')==who and c['a']['patch']==side+'toe' and c['b'].get('surface')==sid and c['i']['hold']==[a+1,b]]
+            need(len(parent)==1,'exact native toe plant needed before auxiliary contact measurement')
+            row=dict(actor=who,side=side,surface=sid,request=rq['id'],start_i=a,lift_i=b,pitch_deg=h['pitch_deg'],toe_contact=parent[0]['id'])
+            if r['format']==E.FORMAT4:row.update(previous_request=r['previous_action'],raise_end_i=h['raise_end_i'])
+            if terminal:row['terminal_hold']=True
+            rr.append(row)
     if not rr:return
     m['heel_roll_transitions']=rr
     M=SP.T.Motion(m,base);K=SP.S.Contacts(M)

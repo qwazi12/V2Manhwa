@@ -250,9 +250,11 @@ def elevated_step(B,W,rq):
     try:r,p,yaw,delta=ES.native(B,W,rq)
     except (ValueError,TypeError,KeyError,ArithmeticError) as e:raise Refused(rq['id'],str(e),actor=B.id)
     lift,land=rq['phases']['swing'];old=B.last(r['foot']);
-    if r['format']==ES.FORMAT3:old['heel_roll']=dict(r['heel_roll'],end_i=lift)
-    st=B.step(rq,r['foot'],lift,land,p,yaw,surface=r['destination_surface']);st['elevated_swing']=True;B.elevated_steps.append(dict(a=rq['i'][0],b=rq['i'][1],old_y=W.surfaces[r['source_surface']]['y'],new_y=W.surfaces[r['destination_surface']]['y'],other_y=W.surfaces[r.get('other_surface',r['source_surface'])]['y'],sequence=r['format'] in (ES.FORMAT2,ES.FORMAT3),lift=lift,land=land))
-    B.state(rq,'steps onto elevated support',dict(surface=r['destination_surface'],foot=r['foot']))
+    if r['format'] in ES.ROLLED:old['heel_roll']=dict(r['heel_roll'],end_i=lift,**({'bearing_exact':True} if r['format']==ES.FORMAT4 else {}))
+    if r['format']==ES.FORMAT4 and r['terminal_roll'] is not None:
+        other=B.last('L' if r['foot']=='R' else 'R');other['heel_roll']=dict(r['terminal_roll'],end_i=B.n-1,bearing_exact=True)
+    st=B.step(rq,r['foot'],lift,land,p,yaw,surface=r['destination_surface']);st['elevated_swing']=True;B.elevated_steps.append(dict(a=rq['i'][0],b=rq['i'][1],old_y=W.surfaces[r['source_surface']]['y'],new_y=W.surfaces[r['destination_surface']]['y'],other_y=W.surfaces[r.get('other_surface',r['source_surface'])]['y'],sequence=r['format'] in ES.SEQUENCED,**({'descent':True} if r['format']==ES.FORMAT4 else {}),lift=lift,land=land))
+    B.state(rq,'steps onto lower support' if r['format']==ES.FORMAT4 else 'steps onto elevated support',dict(surface=r['destination_surface'],foot=r['foot']))
     W.declare(f"requests.{rq['id']}.elevated_step",dict(foot=r['foot'],upper_height_m=delta,surface=r['destination_surface']),'exact one-foot metric transfer and finite solid; no second step or approved source skill')
 
 def brace(B, W, rq):

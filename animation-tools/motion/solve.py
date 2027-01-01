@@ -430,12 +430,13 @@ class Solver:
                         toe_pts=np.zeros((n,4,3));roll_weight=np.zeros(n)
                     h=st['heel_roll'];a0,b0=h['start_i'],h['end_i']
                     if not(st['a']<=a0<b0==st['b'] and P.sk.patches[s+'ball'].get('bearing_calibration_evidence') and all(P.sk.parts[s+v].get('material_envelope_evidence') for v in ('foot','toes'))):raise Refused(None,'heel-off requires exact posterior ball and rolling material calibration',actor=B.id)
-                    rr=np.arange(a0,b0+1);u=ease((rr-a0)/(b0-a0));flat=st['p']+UP*M['ankle_h'];R0=SK.root_matrix(st['yaw'])
+                    rr=np.arange(a0,b0+1);u=ease((rr-a0)/(h.get('raise_end_i',b0)-a0));flat=st['p']+UP*M['ankle_h'];R0=SK.root_matrix(st['yaw'])
                     toe=np.asarray(P.sk.patches[s+'toe']['points'])
                     for z,t in zip(rr,u):
                         theta=float(h['pitch_deg']*t);q,R,ball=pivot_transform(P.sk,s,st['yaw'],flat,theta)
                         pos[z]=q-UP*M['ankle_h'];pitch[z]=theta;toe_pts[z]=ball+toe@R0.T
                     rolling[rr[1:]]=True;roll_exact[rr]=True;roll_weight[rr]=u
+                    if h.get('bearing_exact'):roll_weight[rr[1:]]=1.
                 if i + 1 < len(S) and S[i + 1]['a'] > st['b'] + 1:
                     nx = S[i + 1]; k = np.arange(st['b'] + 1, nx['a']); q = (k - st['b']) / (nx['a'] - st['b']); p0 = pos[st['b']]; p1 = nx['p'] if nx.get('path') is None else nx['path'][0]; e = ease(q)[:, None]
                     lift = (.12 if nx.get('run_swing') else .07) * M['leg'] + .5 * abs(p1[1] - p0[1])
@@ -484,6 +485,10 @@ class Solver:
         B = P.B; n, hz = self.n, self.hz; M = P.M; base_y=P.cop[:,1].copy()
         for tr in B.elevated_steps:
             a,b=tr['a'],tr['b'];k=np.arange(a,b+1);lo,hi=(tr['lift'],tr['land']) if tr.get('sequence') else (a,b)
+            # Descent stays high through clearance, then transfers its height
+            # into the lower stance during verified landing and load transfer.
+            # Never reuse an ascending rise backwards before lower contact.
+            if tr.get('descent'):lo=tr['lift']+(tr['land']-tr['lift'])//2;hi=b
             base_y[k]=(tr['old_y']+tr.get('other_y',tr['old_y']))*.5+(tr['new_y']-tr['old_y'])*.5*ease((k-lo)/(hi-lo))
         Y = base_y + M['com_h'] - B.crouch; S = round(.67 * math.sqrt(M['leg'] / G) * hz); dt = 1 / hz; F = sorted(B.flights); ends = []; baseline=Y.copy()
         for i, (a, b) in enumerate(F):
@@ -1491,7 +1496,7 @@ def solve(stage, skeletons):
                     # The auxiliary contact pass has no output without an
                     # actual typed raised-heel request. Do not traverse all
                     # request/contact geometry for unrelated hard actions.
-                    if any(r.get("verb")=="elevated_step" and ((r.get("params") or {}).get("elevated_step") or {}).get("format")=="elevated-step-3" for r in stage["requests"]):
+                    if any(r.get("verb")=="elevated_step" and ((r.get("params") or {}).get("elevated_step") or {}).get("format") in ("elevated-step-3","elevated-step-4") for r in stage["requests"]):
                         from motion import foot_roll as FR
                         FR.attach_transitions(M,stage,root)
                     findings=[]

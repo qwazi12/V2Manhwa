@@ -464,7 +464,7 @@ def from_plan(plan, layout=None, *, narrator_disposition=None):
             continue
         prop=a.get('target') in {q['id'] for q in plan['props']}
         engine=VERB.get(a['verb'])
-        if a['verb']=='step' and 'up' in a['manner'] and a.get('target') is not None and 'onto '+a['target'] in a['manner']:
+        if a['verb']=='step' and ('up' in a['manner'] or 'down' in a['manner']) and a.get('target') is not None and 'onto '+a['target'] in a['manner']:
             engine='elevated_step'
 
         if a['id'] in transport_actions and transport_actions[a['id']][0]=='prop_route_leg':engine='prop_route_leg'
