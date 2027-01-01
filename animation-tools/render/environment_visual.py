@@ -14,7 +14,7 @@ import observer as OB
 from finish import background_observation as V,production_cels as PC
 from world import background_plan as B,background_gate as G
 from render import environment_recipe as R,raster_provenance as RPV,proof_on_record as P
-RULES='environment-visual-observation-1'
+RULES='environment-visual-observation-2'
 KIND='environment-layer-observation'
 RAW_KIND='environment-layer-rgba'
 OBS_KIND='environment-layer-measurement'
@@ -152,7 +152,18 @@ def inspect(c):
         ra,ma=rec[ri][1],rec[mi][1]
         for b in (ra,ma):need(b.get('shot')==d['shot'] and b.get('frames')==a.get('frames'),'layer evidence wrong native scope')
         mp=set(PC.noncode(ma,rec));mi_intent={j for j in mp if rec[j][1]['kind']=='optical-metric-observation-intent'}
-        need(set(PC.noncode(ra,rec))=={pkg,req} and mp-mi_intent=={pkg,req,ri} and len(mi_intent)<=1,'measurement lacks exact raw layer and authorized source ancestry')
+        raw_roles=set(PC.noncode(ra,rec));pr={j for j in raw_roles if rec[j][1]['kind']=='prop-raster-request-set'}
+        need(raw_roles-pr=={pkg,req} and mp-mi_intent-pr=={pkg,req,ri} and pr<=mp and len(mi_intent)<=1 and len(pr)<=1,'measurement lacks exact raw layer and authorized source ancestry')
+        from render import native_environment_package as NEP,prop_raster_requests as PR,optical_metric_worker as OMW
+        if NEP.source_scope(m,c,pkg) and sid!=BACKGROUND:
+            PC.wait(len(pr)==1,'native prop face missing exact current raster request evidence')
+            j=next(iter(pr));PC.approved(c,m,[j]);document=RPV.jd(rec,j)
+            for outid,mode in ((ri,RAW_KIND),(mi,OBS_KIND)):
+                decl=[o for stage in c.project['stages'] if stage.get('run')==['{py}',OMW.WORKER,mode] for o in stage.get('makes',[]) if o.get('id')==outid]
+                need(len(decl)==1,'missing exact current prop raster/measurement producer declaration')
+                bound=PR.match_optical(document,decl[0],pin(rec[req][1]))
+                need(bound['scope']['prop']==g['geometry'][sid]['object'] and bound['scope']['source']==projected['prop_source_lineage'].get(sid),'actual approved native prop source differs from declared request')
+        else:need(not pr,'foreign prop raster request on background/legacy observation')
         v=RPV.jd(rec,mi);keys(v,'format raster package request surface rate shot i expected_scope geometry observer depth_observation','observed layer')
         need(v['format']==MEAS and v['raster']==r['raster'] and v['package']==d['package'] and v['request']==d['request'] and (v['surface'],v['rate'],v['shot'],v['i'])==(sid,d['rate'],d['shot'],d['i']) and v['expected_scope']==B.digest(receipt),'measurement changed exact expected source scope')
         b=RPV.stable(rec,ri,P.MAX_PNG);rgba=RPV.decode_image(b,[L.w,L.h],'raster')[:,:,[2,1,0,3]].copy()

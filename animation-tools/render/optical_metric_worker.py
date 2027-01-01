@@ -33,8 +33,8 @@ def roles(mode,kinds):
     c=Counter(kinds)
     if mode==ER.KIND:
         need(kinds[:3]==['renderrequest','background-layout','background-plate-catalog'] and kinds[-1:]==[INTENT] and set(kinds[3:-1])<={'panel','data',ER.PROP_KIND} and c['panel']+c['data']>0,'exact selected environment package source and independent intent')
-    elif mode==EV.RAW_KIND:need(kinds==['renderrequest',ER.KIND],'exact finite environment projection inputs')
-    elif mode==EV.OBS_KIND:need(kinds==['renderrequest',ER.KIND,EV.RAW_KIND,INTENT],'exact environment observation inputs')
+    elif mode==EV.RAW_KIND:need(kinds in (['renderrequest',ER.KIND],['renderrequest',ER.KIND,'prop-raster-request-set']),'exact finite environment projection inputs')
+    elif mode==EV.OBS_KIND:need(kinds in (['renderrequest',ER.KIND,EV.RAW_KIND,INTENT],['renderrequest',ER.KIND,EV.RAW_KIND,'prop-raster-request-set',INTENT]),'exact environment observation inputs')
     elif mode==N.COVER:need(kinds in (['renderrequest','bloodshot-raster','picture-plan',ER.KIND,INTENT],['renderrequest','bloodshot-raster','picture-plan',ER.KIND,'optical-actor-metric-surface-reference',INTENT]),'exact independent actor support inputs')
     elif mode==N.DEPTH:need(kinds in (['renderrequest','bloodshot-raster',N.COVER,ER.KIND,INTENT],['renderrequest','bloodshot-raster',N.COVER,ER.KIND,'optical-actor-metric-surface-reference',INTENT]),'exact independent actor metric inputs')
     elif mode==EV.KIND:need(c['renderrequest']==c[ER.KIND]==1 and c[EV.RAW_KIND]==c[EV.OBS_KIND]>0 and set(c)=={'renderrequest',ER.KIND,EV.RAW_KIND,EV.OBS_KIND},'exact environment layer/measurement pairs')
@@ -109,7 +109,7 @@ def expected_environment(m,c,rec,qi,pi,o):
     from gateset import Ctx
     ctx=Ctx(c.root,c.project,rec[pi][0],m=m,id=pi);loaded=ER.load(ctx);q=loaded[3];need(q==json(rec,qi),'foreign source package request')
     r,shot,i=clock(o);projected,receipt=ER.expected_memory(ctx,loaded,r,shot,i);L=loaded[4](r)
-    g,layers=EV.expected(L,shot,i,projected)
+    g,layers=EV.expected(L,shot,i,projected);g['prop_source_lineage']=projected.get('prop_source_lineage',{})
     return g,layers,receipt,projected['target']
 
 def require_complete_surface(layer,g):
@@ -156,7 +156,20 @@ def derive(m,c,rec,ids,guards,o):
             ER.typed_rows(doc,ri,rec,cat,allowed)
             return MW.canon(doc)+b'\n'
         if mode in (N.COVER,N.DEPTH):return MW.canon(actor_import(m,c,rec,ids,q,F,o,doc))+b'\n'
-    pi=one(rec,ids,ER.KIND);pref=pin(rec,pi);g,layers,receipt,target=expected_environment(m,c,rec,qi,pi,o)
+    pi=one(rec,ids,ER.KIND);pref=pin(rec,pi)
+    prop=None
+    if mode in (EV.RAW_KIND,EV.OBS_KIND):
+        from render import native_environment_package as NEP,prop_raster_requests as PR
+        rr=refs(rec,ids,PR.KIND)
+        native=NEP.source_scope(m,c,pi)
+        if native and o['logical']!=EV.BACKGROUND:
+            PC.wait(len(rr)==1,'exact current approved prop raster request declaration required before native face source read')
+            prop=PR.match_optical(json(rec,rr[0]),o,qref)
+        else:need(not rr,'foreign prop raster request on background/legacy scope')
+    g,layers,receipt,target=expected_environment(m,c,rec,qi,pi,o)
+    if prop is not None:
+        need(o['logical'] in g['geometry'] and g['geometry'][o['logical']]['role']=='prop' and g['geometry'][o['logical']]['object']==prop['scope']['prop'] and g['prop_source_lineage'].get(o['logical'])==prop['scope']['source'],'current independently approved optical source face differs from exact prop raster request')
+
     if mode==EV.RAW_KIND:
         name=o['logical'];need(name in layers,'foreign/no native owed environment layer')
         # Exact source-derived finite projection only. Unknown underpaint,
