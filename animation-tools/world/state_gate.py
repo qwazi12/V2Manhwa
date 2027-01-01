@@ -10,7 +10,7 @@ ROOT=Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 from world import actor_state as ACT, motion3_air as AIR
 from grey3d.motion3_clock import MotionClock, exact_index, rational
-VERSION=RULES='world-record-8'
+VERSION=RULES='world-record-9'
 ACT_KIND='actor-state-tracks'; AIR_KIND='air-tracks'
 ACT_RULE_IDS=frozenset(('ACT-00','ACT-02','ACT-03','ACT-04','ACT-05','ACT-06','ACT-PROP','ACT-VIS'))
 AIR_RULE_IDS=frozenset(('AIR3-00','AIR3-01','AIR3-03','AIR3-04','AIR3-05','AIR3-06'))
@@ -126,6 +126,9 @@ def source_actor_presence(m,S,artifact,story_id,story,stage,M,P,clock):
         actual=ACT.partition(clock,M['presence'][who],who+' source-bound motion presence')
         for k,want in enumerate(expected):
             need(type(authored[k]['present']) is bool and authored[k]['present']==want and actual[k]['state']==('present' if want else 'absent') and (who in M['samples'][k]['actors'])==want,'source actor presence contradiction '+who+' native tick '+str(k))
+    from world import source_actor_state_scope as SA
+    semantic=SA.verify(story,L,stage,M,P,clock)
+    need(semantic or S[artifact][0]['draft'],'current production actor-state lacks exact source/stage/native semantic scope')
     return True
 
 def actors(c):
@@ -160,7 +163,7 @@ def actors(c):
                 if e in source_people and not bound:
                     F.append(record(c,'WREC-ACT','NEEDS REVIEW',e,'legacy roster-only diagnostic lacks exact source presence clock',[[0,n]],kind='proxy',native_range_encoding='half-open'))
                 else:
-                    why='independent source presence every native tick including terminal; exact state track bound' if e in source_people else 'independent story/stage roster and complete native state track bound'
+                    why=('independent source presence and known actor action/consciousness/actor-target state every native tick including terminal; exact state track bound' if 'requests' in stage and 'state' in M else 'legacy diagnostic independent source presence every native tick including terminal; state semantics not asserted') if e in source_people else 'independent story/stage roster and complete native state track bound'
                     F.append(record(c,'WREC-ACT','PASS',e,why,[[0,n]],native_range_encoding='half-open'))
             F.append(record(c,'WREC-ACTV','NEEDS REVIEW',c.id,'current bound actor state and geometry require independent story/performance review; approving this stage does not approve finished image pixels',[[0,n]],kind='proxy',native_range_encoding='half-open'))
         # Duplicate pre-art judgment can move to the exact mandatory
@@ -242,6 +245,9 @@ REGISTRY=[
 ]
 
 for _row in REGISTRY:
+    if _row['id']=='WREC-ACT':
+        _row['controls'].append('source_actor_state_scope:test_actual_two_offcamera_source_actor_state_gate')
+        _row['faults'].append('source_actor_state_scope:test_actual_two_offcamera_source_actor_state_gate')
     if _row['id']=='ACT-02':
         _row['controls'].append('f6_living_freeze:test_source_actor_nod_then_off_camera_has_distinct_native_living_idle')
         _row['faults']+=['f6_living_freeze:test_omitted_source_living_scope_actual_551_tick_freeze_blocks','f6_living_freeze:test_near_static_jitter_and_intentional_claim_do_not_bypass_native_freeze','f6_living_freeze:test_foreign_or_stale_physiology_binding_refused']

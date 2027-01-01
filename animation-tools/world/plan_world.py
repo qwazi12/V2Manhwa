@@ -301,7 +301,7 @@ def compile_world(plan_bytes,stage_bytes,directives_bytes,pins,*,motion_bytes=No
             if not lo<=start<=hi:
                 un('actor',w,'response outside allowed causal window',event['i']);continue
             event['responses'].append(dict(actor=w,window=[f(lo),f(hi)],action=VERB[b['verb']],behavior=BEHAVIOR.get(b['verb'],'unmeasured')))
-            links[w].setdefault(f(start),[]).append(event['id'])
+            links[w].setdefault(b['id'],[]).append(event['id'])
         events.append(event)
     for key in set(declared)-used:un('actor',key[1],'reaction is not independently owed: '+key[0])
     prop_points={}
@@ -376,14 +376,13 @@ def compile_world(plan_bytes,stage_bytes,directives_bytes,pins,*,motion_bytes=No
                 att=prop_attention(att,authored,prop_points[authored])
                 if att is None:
                     un('actor',w,'authored prop attention has no exact static metric target');states.append(None);continue
-            related=[eid for start,eids in links[w].items() if start==k for eid in eids]
+            related=list(links[w].get(a['id'],[])) if a is not None else []
             sr=dict(state='plan '+(a['id']+' '+a['verb'] if a else 'explicit idle state'),condition=d['condition'],conscious=row['conscious'],intent=d['intent'],attention=att,posture=posture,action=verb,source=d['source']+'; plan '+(a['id'] if a else 'state replay'),breathing=d['breathing'],responds_to=related)
             if d.get('still_reason'):
                 need(text(d['still_reason']),'invalid still reason');sr['still_reason']=d['still_reason']
             elif verb=='idle':un('actor',w,'idle actor lacks authored reason')
-            # Keep the response linked through its own authored action. This
-            # preserves independent temporal obligation rather than one tick.
-            if k and states[-1] is not None and states[-1]['action']==verb and not related:sr['responds_to']=states[-1]['responds_to']
+            # Exact source action identity, not merely the same state verb:
+            # a second look/watch after the response cannot inherit its event.
             states.append(sr)
         st=piecewise(states)
         for n,r in enumerate(st):r['id']=w+'-state-'+str(n)
@@ -499,7 +498,7 @@ def compile_world(plan_bytes,stage_bytes,directives_bytes,pins,*,motion_bytes=No
             if finding.get('verdict')=='FAIL':un(lane,finding['entity'],finding['rule']+': '+finding['observed'],finding.get('i'))
     return dict(format='world-plan-compile-1',production_blocking=True,status='BLOCKED' if any(r['lane'] in ('all','actor','air') for r in unresolved) else 'NEEDS REVIEW',
                 inputs=pins,diagnostic=diagnostic,actor_state_plan=actor_plan,air_roster=air_roster,air_spec=air_spec,tracks=tracks,
-                reaction_obligations=obligations,transitions=transitions,fixed_source_supports=support_roles['fixed'],native_prop_owner_conflicts=owner_conflicts,unresolved=unresolved)
+                reaction_obligations=obligations,reaction_link_scope={w:{i:sorted(eids) for i,eids in sorted(r.items())} for w,r in sorted(links.items())},transitions=transitions,fixed_source_supports=support_roles['fixed'],native_prop_owner_conflicts=owner_conflicts,unresolved=unresolved)
 
 def compile_snapshot(snapshot,plan_id,stage_id,directives_id,motion_id=None,diagnostic=True,*,roster_id=None):
     """Registered snapshot replay of exact parent bytes. Caller must still run
