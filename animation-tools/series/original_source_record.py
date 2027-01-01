@@ -8,7 +8,7 @@ from world import state_gate as WG
 from motion import worker as W
 from plan import schema as X,readings as RD
 from assets import design_jobs as DJ
-RULES='original-story-source-record-1'
+RULES='original-story-source-record-2';FORMAT='original-story-source-record-1'
 KIND='original-story-source-record'
 ORIGIN='original-typed-story'
 def need(ok,msg):
@@ -61,10 +61,13 @@ def derive(m,selected,root,project):
     # pinned service trust; isolated test manifests have throwaway test keys.
     rr=R.get('review');stamp=rr.get('signed') if isinstance(rr,dict) else None
     need(isinstance(stamp,dict) and rr.get('decision')=='accept' and len(str(rr.get('reason') or ''))>=8,'signed independent reading review required')
-    need(X.name_of(stamp.get('by')) not in {X.name_of(q['name']) for q in R['readers']},'reader cannot sign own review')
-    SG.verify(X.review_facts(X.review_subject(P),rr,stamp,SG.NS),stamp.get('sig'),live.trust,'reviewer')
+    names={X.name_of(q['name']) for q in R['readers']}
+    need(X.name_of(z.get('by')) not in names,'source owner cannot substitute an independent reader')
+    need(X.name_of(stamp.get('by')) not in names,'reader cannot sign own review')
+    need(X.name_of(stamp.get('by'))!=X.name_of(z.get('by')),'source owner cannot substitute independent reviewer')
+    need(SG.verify(X.review_facts(X.review_subject(P),rr,stamp,SG.NS),stamp.get('sig'),live.trust,'reviewer')=='reviewer','independently enrolled reviewer role required, not owner')
     need(Manifest(m.path,project=m.project,trust=m.trust).d==m.d,'manifest changed during original source replay')
-    return dict(format=RULES,authority='ORIGINAL_TYPED_TEXT_SOURCE_ONLY',source=pin(live,raw),normalized=pin(live,source),reading=pin(live,reading),plan=pin(live,plan),reader_pair=[pin(live,i) for i in readers+reg+review],permission_sha256=hashlib.sha256(W.canon(z)).hexdigest(),art_approved=False,provider_authorized=False,production_release=False,source_artwork=False)
+    return dict(format=FORMAT,authority='ORIGINAL_TYPED_TEXT_SOURCE_ONLY',source=pin(live,raw),normalized=pin(live,source),reading=pin(live,reading),plan=pin(live,plan),reader_pair=[pin(live,i) for i in readers+reg+review],permission_sha256=hashlib.sha256(W.canon(z)).hexdigest(),art_approved=False,provider_authorized=False,production_release=False,source_artwork=False)
 def stage_metadata(m,root,project,selected,guards,output,declared,*,mode='original-source',code_only=True):
     """Trusted coordinator only: current source/reader proof, atomic metadata."""
     from finish import production_cel_worker as CW
@@ -95,4 +98,4 @@ def gate(c):
         need(WG.snapshot(c)[1]==S,'original source changed during replay')
         return [row('PASS','current signed original source and independent reading/plan exact; no art or release approval')]
     except (Exception,SystemExit) as e:return [row('FAIL',e)]
-REGISTRY=[dict(id='OSR-01',family='original-story-source',purpose='exact current signed original story and independent reading review',applies_to=['studio'],inputs=['story-source-1','reading-1','plan-2'],unit='item',tolerance='exact raw bytes, source grant scope and independent reviewed reading',tolerance_source='actual owner and reviewer signed decisions',department='intake',severity='blocking',checker='series/original_source_record.py:gate',controls=[],faults=['original_source_record:test_source_without_current_original_rights','original_source_record:test_fixture_reader_rejected'],note='production positive remains deferred until independent enrolled live reading/owner source permission; no fixture equivalence')]
+REGISTRY=[dict(id='OSR-01',family='original-story-source',purpose='exact current signed original story and independent reading review',applies_to=['studio'],inputs=['story-source-1','reading-1','plan-2'],unit='item',tolerance='exact raw bytes, source grant scope and independent reviewed reading',tolerance_source='actual owner and reviewer signed decisions',department='intake',severity='blocking',checker='series/original_source_record.py:gate',controls=['original_source_record:test_disposable_signed_contract'],faults=['original_source_record:test_source_without_current_original_rights','original_source_record:test_fixture_reader_rejected','original_source_record:test_foreign_or_changed_signed_source','original_source_record:test_owner_or_reader_cannot_review','original_source_record:test_owner_as_reviewer_refused','original_source_record:test_reader_as_reviewer_refused'],note='positive is disposable synthetic crypto contract only; actual enrolled independent readers and production owner permission remain deferred')]
