@@ -48,7 +48,11 @@ def normalize_plan(p):
     need(isinstance(p['jobs'],list) and p['jobs'],'queue needs jobs')
     jobs={};stages=[]
     for row in p['jobs']:
-        exact_fields(row,'stage department inputs output_kinds capabilities quote_micro','job')
+        fields='stage department inputs output_kinds capabilities quote_micro'+(' selected_inputs' if 'selected_inputs' in row else '')
+        exact_fields(row,fields,'job')
+        if 'selected_inputs' in row:
+            need(list(row.get('output_kinds',{}).values()) in (['reviewed-sfx-binding'],['local-sfx-mix-plan'],['sound-procurement-draft']),'selected role extension is reserved for exact sound decision jobs')
+            need(isinstance(row['selected_inputs'],list) and row['selected_inputs'] and all(valid_id(v) for v in row['selected_inputs']) and len(set(row['selected_inputs']))==len(row['selected_inputs']),'invalid exact selected input scope')
         s=stage_from(row['stage']);need(row['department'] in dep and s.id not in jobs,'foreign department or duplicate job')
         for key in ('inputs','capabilities'):
             need(isinstance(row[key],list) and all(valid_id(v) for v in row[key]) and len(set(row[key]))==len(row[key]),'invalid job '+key)
@@ -81,7 +85,9 @@ def plan_from_validated_project(project,policy,*,source_ids,code_ids,requirement
         deps=z.get('needs',[]);need(all(i in src|run for i in deps),'unknown declared runner dependency')
         inputs=list(dict.fromkeys([i for j in deps if j in src for i in source_ids[j]]+code_ids[sid]))
         spec=D.Stage(sid,tuple(i for i in deps if i in run),tuple(D.Output(x['id'],x['path']) for x in z['makes']),tuple(q['resources'].items()),digest(dict(project=project['name'],stage=z,requirements=q)),1+z.get('retries',1),z.get('timeout',3600),bool(z.get('diagnostic')))
-        jobs.append(dict(stage=spec.record(),department=q['department'],inputs=inputs,output_kinds={x['id']:x['kind'] for x in z['makes']},capabilities=q['capabilities'],quote_micro=q['quote_micro']))
+        row=dict(stage=spec.record(),department=q['department'],inputs=inputs,output_kinds={x['id']:x['kind'] for x in z['makes']},capabilities=q['capabilities'],quote_micro=q['quote_micro'])
+        if list(row['output_kinds'].values()) in (['reviewed-sfx-binding'],['local-sfx-mix-plan'],['sound-procurement-draft']) and 'inputs' in z:row['selected_inputs']=list(z['inputs'])
+        jobs.append(row)
     # A required given/source stage is represented by its already registered
     # ids rather than an invented command/witness.
     p=dict(format=PLAN,project=project['name'],policy_sha256=digest(policy),budget=budget,quotas=quotas,departments=departments,workers=workers,required_stages=[i for i in required_stages if i not in src],release_requested=release_requested,jobs=jobs)
@@ -237,17 +243,36 @@ class Manager:
         if p is None:return True
         from studio import review_rewitness as RW
         return RW.live(m,q,sid,p,self.policy)
-    def stage_snapshot(self,m,q,sid,*,extra_refs=()):
+    def sound_state(self,m,q,sid,cache=None):
+        if cache is not None and sid in cache:return cache[sid]
+        _,row=q['jobs'][sid]
+        if list(row['output_kinds'].values()) not in (['reviewed-sfx-binding'],['local-sfx-mix-plan']):return None
+        from studio import sound_review_queue as S
+        if digest(self.policy)!=q['plan']['policy_sha256']:
+            return dict(format=S.RULES,stage=sid,kind=S.kind(row),ready=False,tasks=[],holds=['stale queue policy; immutable current replan required'],decision_sha256=None,authority='REVIEW_REQUEST_ONLY_NO_SIGNATURE_OR_EXECUTION')
+        result=S.inspect(m,row,sid,[r for _,r in q['jobs'].values() if list(r['output_kinds'].values())==['sound-procurement-draft']]) if S.kind(row) else None
+        if cache is not None:cache[sid]=result
+        return result
+    def policy_key(self,m,q,sid,late=None):
+        s,_=q['jobs'][sid];z={'policy':q['plan']['policy_sha256'],'definition':s.definition_sha256}
+        late=self.sound_state(m,q,sid) if late is None else late
+        if late is not None:z['late_sound_decision_scope']=digest(late)
+        return digest(z)
+    def stage_snapshot(self,m,q,sid,*,extra_refs=(),sound_cache=None):
         s,row=q['jobs'][sid];refs=set(row['inputs'])
         deps={}
         for dep in q['closure'][sid]:
             r=q['receipts'].get(dep);last=q['claims'].get(q['latest'].get(dep));need(last and last['status']=='COMPLETE' and r is not None and self.current_receipt(m,q['jobs'][dep][0],r),'dependency has no current scheduler receipt '+dep)
             if not self.rewitness_current(m,q,dep):raise ManagerError('dependency requires current independent re-witness '+dep)
+            late=self.sound_state(m,q,dep,sound_cache)
+            if late is not None:need(late['ready'] and self.policy_key(m,q,dep,late)==r.snapshot.policy_key,'dependency late signed sound decision/receipt changed '+dep)
             if r.blocked and not s.diagnostic:raise ManagerError('dependency is gate-blocked/draft '+dep)
             deps[dep]=r;refs.update(x.id for x in (*r.outputs,*r.snapshot.refs))
         refs.update(extra_refs)
         actual=read_tree(m,refs)
-        policy_key=digest({'policy':q['plan']['policy_sha256'],'definition':s.definition_sha256})
+        late=self.sound_state(m,q,sid,sound_cache)
+        if late is not None and row.get('selected_inputs'):need(set(row['selected_inputs'])<=set(actual),'exact selected sound role absent from current dependency tree')
+        policy_key=self.policy_key(m,q,sid,late)
         return D.check_snapshot(s,D.Snapshot(tuple(actual.values()),policy_key),deps)
     def totals(self,q,m=None):
         active=[c for c in q['claims'].values() if c['status']=='CLAIMED']
@@ -271,19 +296,20 @@ class Manager:
             if worker is not None and i!=worker:continue
             if row['department'] in x['departments'] and set(row['capabilities'])<=set(x['capabilities']) and x['no_paid']:w.append(i)
         return w
-    def readiness(self,m,q,sid):
+    def readiness(self,m,q,sid,*,sound_cache=None):
+        if sound_cache is None:sound_cache={} # per invocation; never persistent approval cache
         s,row=q['jobs'][sid];now=self.clock();j=q['latest'].get(sid);c=q['claims'].get(j);r=q['receipts'].get(sid)
         if c and c['status']=='CLAIMED':
             if digest(self.policy)!=q['plan']['policy_sha256']:return 'RECOVERY_REQUIRED',['policy changed while claimed; stop/reconcile before new work']
             if now>=c['expires_ns']:return 'RECOVERY_REQUIRED',['lease expired; actual worker must be stopped/reconciled, budget reservation retained']
             try:
-                if self.stage_snapshot(m,q,sid,extra_refs=[x['id'] for x in c['snapshot']['refs']])!=D.Snapshot(tuple(D.Ref.from_dict(x) for x in c['snapshot']['refs']),c['snapshot']['policy_key']):return 'RECOVERY_REQUIRED',['claimed snapshot changed; stop/reconcile worker before reassignment']
+                if self.stage_snapshot(m,q,sid,extra_refs=[x['id'] for x in c['snapshot']['refs']],sound_cache=sound_cache)!=D.Snapshot(tuple(D.Ref.from_dict(x) for x in c['snapshot']['refs']),c['snapshot']['policy_key']):return 'RECOVERY_REQUIRED',['claimed snapshot changed; stop/reconcile worker before reassignment']
             except Exception as e:return 'RECOVERY_REQUIRED',[str(e)]
             return 'CLAIMED',[c['worker']]
         if digest(self.policy)!=q['plan']['policy_sha256']:return 'STALE',['policy revision changed; queue must be revised explicitly']
         if r and c and c['status']=='COMPLETE':
             if not self.current_receipt(m,s,r):return 'STALE',['receipt or exact registered input/output is stale']
-            try:need(self.stage_snapshot(m,q,sid,extra_refs=[x.id for x in r.snapshot.refs])==r.snapshot,'current dependency snapshot differs')
+            try:need(self.stage_snapshot(m,q,sid,extra_refs=[x.id for x in r.snapshot.refs],sound_cache=sound_cache)==r.snapshot,'current dependency snapshot differs')
             except Exception as e:return 'STALE',[str(e)]
             p=self.issues(m,[x.id for x in r.outputs])
             if not p and not self.rewitness_current(m,q,sid):return 'REVIEWED_PENDING_REWITNESS',['independent review must be re-witnessed against current source, gate rows and immutable receipt']
@@ -294,8 +320,12 @@ class Manager:
         if now>=q['created']+q['plan']['budget']['wall_ns']:return 'BLOCKED',['project wall-time budget exhausted']
         if row['quote_micro']>0:return 'BLOCKED',['paid quote requires separate owner authorization; manager does not authorize spend']
         if not self.capability(q,sid):return 'BLOCKED',['no declared authorized no-paid worker capability: '+', '.join(row['capabilities'])]
-        try:snap=self.stage_snapshot(m,q,sid)
+        try:snap=self.stage_snapshot(m,q,sid,sound_cache=sound_cache)
         except Exception as e:return 'BLOCKED',[str(e)]
+        late=self.sound_state(m,q,sid,sound_cache)
+        if late is not None and not late['ready']:
+            why=late['holds']+[t['role']+' '+t['artifact']['id']+' '+t['gate']+': '+t['reason'] for t in late['tasks']]
+            return ('REVIEW' if any(t['actionable'] for t in late['tasks']) else 'BLOCKED'),why or ['exact current late sound review unavailable']
         issues=self.issues(m,[r.id for r in snap.refs])
         if issues and not s.diagnostic:
             return 'REVIEW' if all(x['code'] in ('NEEDS REVIEW','NO VERDICT','UNSIGNED','BAD SIGNATURE','STALE VERDICT') for x in issues) else 'BLOCKED',[f"{x['code']} {x['artifact']} {x.get('gate') or ''}" for x in issues]
@@ -303,12 +333,15 @@ class Manager:
     def status(self,*,routes=None):
         with self.lock():
             _,q=self.load();m=self.manifest(q['plan']['project']);now=self.clock();need(now>=q['last'],'clock moved backward; reconcile manager')
-            rows={};allids=set()
+            rows={};allids=set();sound_cache={}
             for sid,(s,row) in q['jobs'].items():
-                state,reasons=self.readiness(m,q,sid);latest=q['claims'].get(q['latest'].get(sid))
+                state,reasons=self.readiness(m,q,sid,sound_cache=sound_cache);latest=q['claims'].get(q['latest'].get(sid))
                 rows[sid]=dict(state=state,department=row['department'],needs=list(s.needs),outputs=[o.id for o in s.outputs],reasons=reasons,attempts=q['ordinals'].get(sid,0),max_attempts=s.max_attempts,worker=latest['worker'] if latest else None,last_outcome=latest['status'] if latest else None)
                 allids.update(row['inputs']);allids.update(o.id for o in s.outputs if o.id in m.d['artifacts'])
-            P=self.issues(m,sorted(allids));owner=[];reviewer=[]
+            P=self.issues(m,sorted(allids));owner=[];reviewer=[];sound=[]
+            for sid in q['jobs']:
+                z=self.sound_state(m,q,sid,sound_cache)
+                if z is not None:sound.append(z)
             H=self.policy.get('human',{})
             for x in P:
                 if H.get(x.get('gate'))=='owner' and x['code'] in ('NO VERDICT','UNSIGNED','BAD SIGNATURE','STALE VERDICT','NEEDS REVIEW'):
@@ -352,9 +385,17 @@ class Manager:
                             else:other.append(dict(code='EXACT SOURCE REVIEW SCOPE MISSING',artifact=r.id))
                         reviewer.append(dict(problem=x,scope=scope,actionable=not other and not a.get('draft') and m.source_ok(),remaining=other,authority='INDEPENDENT REVIEW REQUEST ONLY; no approval or signature'))
                     except (ManagerError,OSError,KeyError,ValueError,TypeError):continue
+            # Exact late sound tasks supersede the generic source-gate row
+            # of the same artifact/gate; keep distinct target stage scopes.
+            for z in sound:
+                for t in z['tasks']:
+                    target=owner if t['role']=='owner' else reviewer;aid=t['artifact']['id'];g=t['gate']
+                    target[:]=[x for x in target if not(x.get('problem',{}).get('artifact')==aid and x.get('problem',{}).get('gate')==g and x.get('sound_task') is not True)]
+                    target.append(dict(problem=dict(code='LATE SOUND DECISION',artifact=aid,gate=g,detail=t['reason']),artifact=t['artifact'],scope=t,actionable=t['actionable'],remaining=z['holds'],sound_task=True,authority='EXACT SOUND REVIEW REQUEST ONLY; no approval or signature'))
             if q['plan']['release_requested'] and not m.source_ok():owner.append(dict(problem={'code':'SOURCE PERMISSION','artifact':'source'},artifact=None,actionable=all(r['state']=='COMPLETE' for r in rows.values())))
             doctor=self.doctor_plan(q,routes)
-            return dict(project=q['plan']['project'],head=q['head'],jobs=rows,counts={v:sum(r['state']==v for r in rows.values()) for v in sorted({r['state'] for r in rows.values()})},budget=self.totals(q,m),owner_decisions=owner,reviewer_decisions=reviewer,doctor=doctor,authority='COORDINATION ONLY; runner witnesses and owner release unchanged')
+            need(self.manifest(q['plan']['project']).d==m.d,'manifest changed during status; refresh')
+            return dict(project=q['plan']['project'],head=q['head'],jobs=rows,counts={v:sum(r['state']==v for r in rows.values()) for v in sorted({r['state'] for r in rows.values()})},budget=self.totals(q,m),owner_decisions=owner,reviewer_decisions=reviewer,sound_decisions=sound,doctor=doctor,authority='COORDINATION ONLY; runner witnesses and owner release unchanged')
     def doctor_plan(self,q,routes):
         p=q['plan'];missing=sorted(set(p['required_stages'])-set(q['jobs']));caps=[];gaps=[]
         for sid,(s,row) in q['jobs'].items():
@@ -475,7 +516,15 @@ class Manager:
         still verify live bytes/lineage/gates before a cache hit."""
         with self.lock():
             _,q=self.load();m=self.manifest(q['plan']['project'])
-            return [r for sid,r in q['receipts'].items() if q['claims'][q['latest'][sid]]['status']=='COMPLETE' and self.current_receipt(m,q['jobs'][sid][0],r) and self.rewitness_current(m,q,sid)]
+            result=[]
+            for sid,r in q['receipts'].items():
+                if q['claims'][q['latest'][sid]]['status']!='COMPLETE' or not self.current_receipt(m,q['jobs'][sid][0],r) or not self.rewitness_current(m,q,sid):continue
+                if any(list(q['jobs'][j][1]['output_kinds'].values()) in (['reviewed-sfx-binding'],['local-sfx-mix-plan']) for j in {sid}|set(q['closure'][sid])):
+                    try:
+                        if self.stage_snapshot(m,q,sid,extra_refs=[x.id for x in r.snapshot.refs])!=r.snapshot:continue
+                    except (ValueError,TypeError,OSError,KeyError):continue
+                result.append(r)
+            return result
 
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--manifest',required=True);p.add_argument('--journal',required=True)

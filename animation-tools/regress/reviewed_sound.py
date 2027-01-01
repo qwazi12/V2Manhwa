@@ -13,8 +13,8 @@ class Tests(unittest.TestCase):
         cls.control=runpy.run_path(str(R/'regress'/'sound_editorial.py'))['Tests'];cls.control.setUpClass()
     @classmethod
     def tearDownClass(cls):cls.control.tearDownClass()
-    def project(self,h,k,with_request=True):
-        F=self.control.fixtures[k];o=h/'out';o.mkdir();trust,people=keys.make(h/'keys',{'owner':'owner','reviewer':'reviewer'});m=Manifest(o/'manifest.json','original source successor',trust=trust);ids=[]
+    def project(self,h,k,with_request=True,project_name='original source successor'):
+        F=self.control.fixtures[k];o=h/'out';o.mkdir();trust,people=keys.make(h/'keys',{'owner':'owner','reviewer':'reviewer'});m=Manifest(o/'manifest.json',project_name,trust=trust);ids=[]
         def put(i,kind,d=None,parents=(),raw=None,draft=False):
             p=o/(i+('.bin' if i=='blob' else '.txt' if i=='proof' else '.json'));p.write_bytes(E.W.canon(d) if raw is None else raw);m.register(i,kind,p.name,parents=parents,draft=draft);ids.append(i)
         put('source','data',F['source']);put('plan','plan-2',F['plan'],['source'])

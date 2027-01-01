@@ -123,7 +123,9 @@ class Desk:
                 w=self.witness_problems(m,ids)
                 if w:state='AWAITING_REWITNESS';reasons.extend(x['code']+' '+x['artifact']+'/'+str(x['gate']) for x in w)
                 else:state='CURRENT_RECEIPT_ONLY'
-            elif state=='REVIEW':state='AWAITING_INDEPENDENT_REVIEW'
+            elif state=='REVIEW':
+                late=next((z for z in st.get('sound_decisions',[]) if z['stage']==sid and not z['ready']),None)
+                state='AWAITING_OWNER_DECISION' if late and any(t['role']=='owner' and t['actionable'] for t in late['tasks']) else 'AWAITING_INDEPENDENT_REVIEW'
             elif state in ('READY','STALE'):
                 if state=='STALE' or row['attempts']>0:state='REPAIR_REQUIRED';repair=True
                 if row['attempts']>=row['max_attempts']:state='FAILED';reasons.append('bounded attempts exhausted')
@@ -158,7 +160,7 @@ class Desk:
         q,m=self._record();st=self.manager.status(routes=GS.ROUTES);need(q['head']==st['head'],'manager changed during desk status; refresh')
         rows=self._jobs(q,m,st)
         q2,m2=self._record();need(q2['head']==q['head'] and m2.d==m.d,'current manager/manifest changed during desk planning')
-        return dict(format=REPORT,project=self.P['name'],project_sha256=sha(self.project_raw),scope_sha256=self.scope_sha,config_sha256=self.config_sha,head=q['head'],head_independently_pinned=self.manager.trusted_head is not None,queue=rows,budget=st['budget'],owner_decisions=st['owner_decisions'],reviewer_decisions=st['reviewer_decisions'],canonical_inventory=dict(status=self.contract['status'],faults=self.contract['structural_faults'],holds=self.contract['holds']),doctor=st['doctor'],release_ready=False,authority='COORDINATION_ONLY_NO_MEDIA_PROVIDER_OR_WORKER_EXECUTION')
+        return dict(format=REPORT,project=self.P['name'],project_sha256=sha(self.project_raw),scope_sha256=self.scope_sha,config_sha256=self.config_sha,head=q['head'],head_independently_pinned=self.manager.trusted_head is not None,queue=rows,budget=st['budget'],owner_decisions=st['owner_decisions'],reviewer_decisions=st['reviewer_decisions'],sound_decisions=st.get('sound_decisions',[]),canonical_inventory=dict(status=self.contract['status'],faults=self.contract['structural_faults'],holds=self.contract['holds']),doctor=st['doctor'],release_ready=False,authority='COORDINATION_ONLY_NO_MEDIA_PROVIDER_OR_WORKER_EXECUTION')
     def claim(self,worker,lease_ns,*,stage=None,head,retry_claim=None,repair_reason=None):
         st=self.status();need(st['head']==head,'stale desk journal head; refresh')
         rows=[r for r in st['queue'] if (stage is None or r['stage']==stage) and worker in r['eligible_workers'] and (r['state']=='READY_CODE_ONLY' or r['state']=='REPAIR_REQUIRED' and retry_claim==r['last_claim'] and isinstance(repair_reason,str) and repair_reason.strip())]
