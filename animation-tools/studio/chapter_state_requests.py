@@ -13,8 +13,11 @@ PROP_PROOF='prop-continuity-production'
 STATE_JOIN='approved-native-state-join'
 
 SINGLE={'continuity_author_source','continuity_author_review','world_directive_source','world_directive_review','wind_authoring_source','wind_review','air_review_packet','air_field_reference','prop_review_packet'}
-LISTS={'world_directive_support','wind_support','air_material_references','prop_measurements','prop_art'}
-FIELDS=SINGLE|LISTS|{'grounded_turn_authority'}
+SUPPORT_KINDS={'data','character-sheet','asset-catalog'}
+LISTS={'world_directive_support':SUPPORT_KINDS,'wind_support':SUPPORT_KINDS,
+       'air_material_references':{'data'},'prop_measurements':{'data'},
+       'prop_art':{'asset-pack','environment-prop-rgba'}}
+FIELDS=SINGLE|set(LISTS)|{'grounded_turn_authority'}
 
 def need(ok,msg):
     if not ok:raise ValueError(msg)
@@ -44,8 +47,11 @@ def continue_state(add,z,scene,source_id,reading_id,rigs,arts,evidence,terminal_
         refs=evidence.get(k,[]);ids=[]
         for p in refs:
             kind=p.get('kind') if type(p) is dict else None
-            need(kind in ({'asset-pack','environment-prop-rgba'} if k=='prop_art' else {'data'}),'foreign local evidence source role '+k)
-            i=role(p,kind,source=k!='prop_art')
+            # World source proofs can cite exact approved design facts.
+            # The registered adapter checks their current witnesses, and
+            # source_proof checks each claim against its selected parent.
+            need(kind in LISTS[k],'foreign local evidence source role '+k)
+            i=role(p,kind,source=kind=='data')
             need(i not in ids,'duplicate local evidence role '+k);ids.append(i)
         return ids
     # Validate every supplied pin, even for a later held stage. An unrelated
