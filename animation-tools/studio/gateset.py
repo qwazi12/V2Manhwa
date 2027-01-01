@@ -163,6 +163,7 @@ PREVIEWTECH=['motion/preview_visual.py','motion/preview_execution.py','motion/pr
 from motion import preview_visual as PVO
 from film import visual_video as VV
 from render import observed_render as OBR
+from render import native_render_acquisition as NRA
 PREVIEWVISUAL=['motion/preview_visual.py','motion/preview_alignment.py','observer/preview_regions.py','studio/observer.py','studio/media_authority.py','studio/signer.py','studio/manifest.py','motion/preview_technical.py','finish/production_cels.py','finish/production_cel_worker.py','finish/native_guides.py']
 ROUTES={
  SERSEARCH.KIND:{'series-research':(SERSEARCH.gate,['series/research_record.py','series/chapter_source_record.py','series/source_text.py','plan/chapter_intent.py','world/state_gate.py']+CSRCODE)},
@@ -373,6 +374,9 @@ ROUTES={
            'bound':(bodies.bound,['gates/bodies.py'])},
  'drawings':{'assembly':(bodies.drawings,['character/assembly.py']+CHAR)},
  'art-records':{'actors':(art_on_record.gate,['finish/art_on_record.py','finish/art_actors.py','finish/guides.py','finish/fixture_art.py','grey3d/cam.py'])},
+ NRA.CAP:{'native-render-capability':(NRA.capability_gate,['render/native_render_acquisition.py','motion/preview_visual.py','studio/observer.py','studio/signer.py','studio/manifest.py'])},
+ NRA.ACQ:{'native-visible-acquisition':(NRA.gate,['render/native_render_acquisition.py','render/native_layer_provenance.py','render/native_render_assets.py','motion/preview_visual.py','finish/cel_independent_observer.py','studio/observer.py','studio/semantic_witness.py','studio/media_authority.py','render/raster_provenance.py','render/proof_on_record.py'])},
+ NRA.FRAME:{'independent-observation':(NRA.gate,['render/native_render_acquisition.py','render/native_layer_provenance.py','render/native_render_assets.py','motion/preview_visual.py','finish/cel_independent_observer.py','studio/observer.py','studio/semantic_witness.py','studio/media_authority.py','render/raster_provenance.py','render/proof_on_record.py'])},
  'video':{'delivered':(VV.delivered,['film/visual_video.py','film/mux_coordinator.py','film/final_on_record.py','studio/media_authority.py','render/proof_on_record.py','gates/timeline.py','gates/bodies.py'])},
  'film':{'timeline':(bodies.delivered,['gates/timeline.py','gates/bodies.py']), 'final-decoded':(FIN.gate,['film/final_on_record.py','film/optical_master.py','render/optical_review.py','render/optical_production.py','render/optical_qualification.py','film/mux_worker.py','film/local_sound_mux.py','finish/local_sfx_package.py','finish/local_sfx_mix.py','finish/sound_review_handoff.py','finish/reviewed_sound.py','finish/sound_assets.py','finish/sound_editorial.py','finish/sound_world_events.py','finish/narrator_inputs.py','finish/sound_master.py','gates/rendered.py','gates/timeline.py','grey3d/motion3_clock.py','studio/manifest.py','studio/policy.py']), 'sequence':(SEM.sequence,['film/semantic_on_record.py','film/semantic_frame_scope.py','studio/semantic_witness.py','film/final_on_record.py','world/state_gate.py','plan/schema.py','grey3d/motion3_clock.py']), 'shot':(SEM.shot,['film/semantic_on_record.py','film/semantic_frame_scope.py','studio/semantic_witness.py','film/final_on_record.py','world/state_gate.py','plan/schema.py','grey3d/motion3_clock.py'])},
  'coverage':{'coverage-file':(g_coverage,['studio/obligations.py'])},

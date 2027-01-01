@@ -337,7 +337,9 @@ def visual_finish_matches(st,w,files):
         o=st['makes'][0];mode=st['run'][2]
         from film import visual_video as VV
         from render import observed_render as OR
-        (VV if mode=='visual-video' else OR).declaration(o)
+        from render import native_render_acquisition as NRA
+        if mode in NRA.MODES:NRA.declaration(mode,o)
+        else:(VV if mode=='visual-video' else OR).declaration(o)
         return w['mode']==mode and w['release'] is False and w['provider_authorized'] is False and w['output']['id']==o['id'] and w['output']['kind']==o['kind'] and w['output']['path']==o['path'] and w['output']['sha256']==files[o['path']]['sha256'] and set(files)=={o['path']}
     except (KeyError,TypeError,ValueError):return False
 

@@ -263,7 +263,9 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     videos=[]
     for f in rates:
         videos.append(r(f'visual-video@{f}','render','video',direct=('render-candidate','motion','shots'),rate=f,workers=('film/visual_video.py',)))
-    r('native-frame-observation','visual-qc','native-render-frame-observation',direct=('render-candidate','motion','camera','picture','layer-ledger'),many=True,workers=())
+    r('native-observer-capability','visual-qc','native-render-observer-capability',mode='supplied')
+    r('native-visible-acquisition','visual-qc','native-render-visible-acquisition',direct=('render-candidate','motion','camera','picture','layer-ledger','native-observer-capability'),many=True,workers=('render/native_render_acquisition.py',))
+    r('native-frame-observation','visual-qc','native-render-frame-observation',direct=('render-candidate','motion','camera','picture','layer-ledger'),any_=('native-visible-acquisition','native-observed-mask','native-amodal-mask','native-observed-empty-plate'),many=True,workers=('render/native_render_acquisition.py',))
     r('native-observed-mask','visual-qc','native-render-visible-mask',direct=('render-candidate',),many=True,optional=True,workers=())
     r('native-amodal-mask','visual-qc','native-render-amodal-mask',direct=('render-candidate',),many=True,optional=True,workers=())
     r('native-observed-empty-plate','visual-qc','native-render-empty-plate',direct=('render-candidate','layer-ledger'),many=True,optional=True,workers=())
@@ -319,13 +321,13 @@ GATE_FLOOR={
  'sound-procurement-draft':{'procurement','source-asset-clearance'},'reviewed-sfx-binding':{'reviewed-binding'},'local-sfx-mix-plan':{'mix-intent'},'local-sfx-source':{'source','source-rights','source-listening','rights-listening'},'local-sfx-stem-pcm':{'pcm'},'local-sfx-stem-report':{'package','listening'},'local-sfx-master':{'master'},
  'sound-plan':{'soundplan'},'sound-worker-pcm':{'sound-worker-pcm'},'sound-worker-report':{'sound-worker-report','listening'},'sound-master':{'sound-master'},'soundtrack':{'soundtrack'},
  'renderrequest':{'request','render'},'bloodshot-executable':{'source-record'},'bloodshot-backend':{'backend','bloodshot-isolation','bloodshot-execute'},'bloodshot-raster':{'bloodshot-raster'},'bloodshotlayers':{'bloodshot-pixels','bloodshot-art','raster-provenance'},'bloodshot-render-candidate':{'bloodshot-render-worker','render-proof','render-raster-provenance','isolated-execution'},
- 'video':{'delivered'},'rendered':{'rendered'},'native-render-frame-observation':{'independent-observation'},'native-render-visible-mask':{'observer-delivery'},'native-render-amodal-mask':{'independent-amodal'},'native-render-empty-plate':{'plate-replay'},'final-mux-intent':{'master-intent','master-mux'},'film':{'timeline','final-decoded','sequence','shot','playback'},
+ 'video':{'delivered'},'rendered':{'rendered'},'native-render-observer-capability':{'native-render-capability','native-render-capability-review'},'native-render-visible-acquisition':{'native-visible-acquisition'},'native-render-frame-observation':{'independent-observation'},'native-render-visible-mask':{'observer-delivery'},'native-render-amodal-mask':{'independent-amodal'},'native-render-empty-plate':{'plate-replay'},'final-mux-intent':{'master-intent','master-mux'},'film':{'timeline','final-decoded','sequence','shot','playback'},
  'coverage':{'coverage-file'},
 }
 from studio import native_character_contract as NC
 GATE_FLOOR.update(NC.GATES)
 OWNER_FLOOR=NC.OWNERS|{'preview-technical-owner','source-rights','playback','render','bloodshot-art','master-mux','preview-render','art-dispatch','bloodshot-execute'}
-REVIEWER_FLOOR=NC.REVIEWERS|{'preview-observer-capability-review','preview-backend-isolation','preview-scene-review','narration-witness','source-listening',*(k + '-review' for k in ('provider-auth-attestation', 'provider-billing-attestation', 'provider-quota-attestation', 'studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation','cel-sequence-review','cel-observer-capability-review'}
+REVIEWER_FLOOR=NC.REVIEWERS|{'native-render-capability-review','preview-observer-capability-review','preview-backend-isolation','preview-scene-review','narration-witness','source-listening',*(k + '-review' for k in ('provider-auth-attestation', 'provider-billing-attestation', 'provider-quota-attestation', 'studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation','cel-sequence-review','cel-observer-capability-review'}
 def finishing_gate_versions():
     """Use actual shipped implementations, not old hardcoded rule strings.
     Static scope still cannot confer machine/reviewer/owner approval."""
@@ -422,6 +424,8 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
         name=role.split('@',1)[0]
         if name=='character-source-context' and source_mode=='chapter-package':return None
         if name in NC.MODES:return NC.MODES[name]
+    if role=='native-visible-acquisition':return 'native-render-visible-acquisition'
+    if role=='native-frame-observation':return 'native-render-frame-observation'
     if role.startswith('visual-video@'):return 'visual-video'
     if role=='observed-render':return 'observed-render'
     if role=='narration':return 'narration-set'
@@ -505,6 +509,16 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
             if v.rate is not None:
                 for x in o:
                     if x['kind'] in expected and x['kind'] not in RAW and x['fps']!=v.rate:issue('RATE_SCOPE_MISMATCH',role,f'exact declared output fps {v.rate} required',i)
+            elif role in ('native-visible-acquisition','native-frame-observation','native-observed-mask','native-amodal-job','native-amodal-mask','native-observed-empty-plate') and any(x.get('fps') is not None for x in st.get('makes',[])):
+                for x in st.get('makes',[]):
+                    if x.get('fps') not in s['rates'] or not isinstance(x.get('frames'),list) or len(x['frames'])!=2 or type(x['frames'][0]) is not int or x['frames'][1]!=x['frames'][0]+1 or not x.get('shot'):
+                        issue('NATIVE_OBSERVATION_SCOPE',role,'exact per-native-tick shot and delivery rate required',i)
+                if role=='native-frame-observation':
+                    acqs=[v for dep,v in selected[i].values() if dep in ids('native-visible-acquisition')]
+                    own=st['makes'][0]
+                    selected_decl=[x for v in acqs for dep in by.values() for x in dep.get('makes',[]) if x['id']==v['id']]
+                    if len(selected_decl)!=1 or any(selected_decl[0].get(k)!=own.get(k) for k in ('fps','shot','frames')):
+                        issue('NATIVE_OBSERVATION_SCOPE',role,'exact one current matching rate/shot/tick acquisition required',i)
             elif any(x['fps'] is not None and x['kind'] in expected and x['kind'] not in RAW for x in o):
                 issue('GLOBAL_ROLE_RATE_NARROWED',role,'shared all-rate artifact must not be declared one rate only; actual gates verify entire rate set',i)
             # Exact predecessor requirements and anti-cycle/dependency ancestry.

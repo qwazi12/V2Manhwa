@@ -95,6 +95,11 @@ def declaration(mode,sid,params):
         from render import optical_candidate as OC
         need(set(params)=={'output_id'},'exact optical candidate output ID');o=dict(id=params['output_id'],kind=OC.KIND,path=OC.PATH);OC.declaration(o)
         return RUN.OPTICAL_CANDIDATE_WORKER,'render',[o]
+    if mode in RUN.NATIVE_OBS_MODES:
+        from render import native_render_acquisition as NRA
+        from studio import role_output as RO
+        need(set(params)=={'output_id','fps','shot','i'},'exact native rendered observation rate and tick')
+        o=dict(id=params['output_id'],kind=mode,path=RO.scoped(params['output_id'],mode+'.json'),fps=params['fps'],shot=params['shot'],frames=[params['i'],params['i']+1]);NRA.declaration(mode,o);return RUN.NATIVE_OBS_WORKER,'visual-qc',[o]
     if mode=='visual-video':
         from film import visual_video as VV
         need(set(params)=={'output_id','fps'},'exact visual clip rate')

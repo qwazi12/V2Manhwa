@@ -67,12 +67,21 @@ def scopes(q,M,X,LP,L,artifacts,ledger_id,request_id,job_lookup=None):
     return out
 
 def live(c,plan_path,motion_path,camera_path):
-    """Current actual registered source proof, no renderer or observation self-label."""
+    """Exact registered output scope, independently rederived from selected inputs."""
+    m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust)
+    rec=RPV.closure(m,c.id,c.project,c.root)
+    ans=live_scope(c,m,rec,selected(rec[c.id][1]),plan_path,motion_path,camera_path)
+    fresh=Manifest(m.path,project=m.project,trust=m.trust)
+    need(RPV.closure(fresh,c.id,c.project,c.root)==rec,'native layer source closure changed')
+    return ans
+
+def live_scope(c,m,rec,direct,plan_path,motion_path,camera_path):
+    """Same exact source-only replay before output registration. Caller must
+    supply independently freshly resolved registered selected/guard closure
+    (never arbitrary paths), and recheck closure after production."""
     from policy import POLICY
     from gateset import witness,witness_rows
-    m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust)
-    rec=RPV.closure(m,c.id,c.project,c.root);A=m.d['artifacts'];output=rec[c.id][1]
-    direct=selected(output)
+    A=m.d['artifacts'];need(all(i in rec and rec[i][1]==A[i] for i in direct),'unregistered or changed selected scope')
     ledgers=[i for i in direct if A[i]['kind']=='bloodshotlayers']
     if len(ledgers)!=1:raise Hold('native LP rendered evidence requires one exact selected approved raster ledger')
     lid=ledgers[0];la=A[lid]
@@ -116,7 +125,7 @@ def live(c,plan_path,motion_path,camera_path):
             seen.add(key);readback[f]=x['image_sha256'];e['candidate_image']=dict(path=f.relative_to(m.root).as_posix(),sha256=x['image_sha256'],width=x['width'],height=x['height']);e['candidate']=pin(ca);e['ledger_id']=lid
     need(seen==set(out),'candidate image identity coverage incomplete')
     if any(x.get('unproven_role') for e in out.values() for x in e['logical'].values()):raise Hold('native shadow/set/effects typed source provenance not built; no complete observed frame mapping')
-    fresh=Manifest(m.path,project=m.project,trust=m.trust);need(RPV.closure(fresh,c.id,c.project,c.root)==rec and all(P.sha(P.safe_bytes(f,P.MAX_PNG))==h for f,h in readback.items()),'native layer source/candidate bytes changed while scoping')
+    need(all(P.sha(P.safe_bytes(f,P.MAX_PNG))==h for f,h in readback.items()),'native candidate bytes changed while scoping')
     return out
 
 def binding(scope,frame):
