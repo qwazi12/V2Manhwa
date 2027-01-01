@@ -35,7 +35,7 @@ import grasp, temporal as T
 from convex_solid import Solid
 from temporal import finding, judge, norm, dot, unit, steps, runs, number
 
-RULES = VERSION = 'sup-8'; T.VERSIONS['SUP'] = VERSION
+RULES = VERSION = 'sup-9'; T.VERSIONS['SUP'] = VERSION
 G = 9.81
 TOUCH = .006                     # m: a sole this near counts as down (the 6 mm of the audited sample)                  [engineering choice]
 RESTS = .002                     # m: nearer than this without a claim is an undeclared contact                         [engineering choice]
@@ -408,8 +408,9 @@ def supported_material_lifecycle(M,K):
             f=next(x for x in K.solids[obj].faces if x.id==b['surface'])
             if len(surf.p)!=1 or np.linalg.norm(surf.up(M)[0]-[0.,1.,0.])>1e-6 or f.id!=f"{obj}_side{support['face']}":raise ValueError('supported prop surface/face differs')
             relation=support.get('source_relation')
-            if relation is not None and (not isinstance(relation,dict) or relation.get('format') not in ('supported-reach-source-1','supported-lift-source-1') or relation.get('actor')!=who or relation.get('target')!=obj or relation.get('support',relation.get('source_support'))!=surf.object or relation.get('hand')!=side+'hand' or relation.get('grip')!=c['id'].removeprefix('grip_')):
+            if relation is not None and (not isinstance(relation,dict) or relation.get('format') not in ('supported-reach-source-1','supported-lift-source-1','supported-loaded-turn-source-1') or relation.get('actor')!=who or relation.get('target')!=obj or relation.get('support',relation.get('source_support'))!=surf.object or relation.get('hand')!=side+'hand' or relation.get('grip')!=c['id'].removeprefix('grip_')):
                 raise ValueError('native material identity differs from exact source relation')
+            if relation is not None and relation.get('format')=='supported-loaded-turn-source-1' and (not transport or 'angular' not in transport):raise ValueError('source loaded turn requires actual angular native proof')
             if relation is not None:
                 authored=(M.data.get('state') or {}).get(who) or []
                 for key,verb,interval in (('reach','reach',[c['i']['approach'],c['i']['approach']]),('grip','grab',close),('release','release',open_)):

@@ -283,9 +283,14 @@ def from_plan(plan, layout=None, *, narrator_disposition=None):
         for a in plan['actions']:
             if a.get('verb')!='reach':continue
             witness,why=supported_lift(plan,a['id'])
+            angular=False;turn_contract=L.get('native_loaded_turn')
+            if witness is None and turn_contract is not None:
+                from motion import native_loaded_turn as NLT
+                witness=NLT.stage_witness(plan,L,a['id'])
+                angular=witness is not None
             if witness is None:witness,why=supported_reach(plan,a['id'])
             if witness is None:continue
-            lifting=witness['format']=='supported-lift-source-1'
+            lifting=witness['format']=='supported-lift-source-1' or angular
             support=witness.get('source_support',witness.get('support'));obj=witness['target'];metric=supplied.get(support)
             try:
                 if not isinstance(metric,dict) or set(metric)!={'id','object','local','friction','source'} or metric['object']!=support or support not in by or by[support].get('static') is not True or not isinstance(metric['source'],str) or not metric['source'].strip():
@@ -296,6 +301,8 @@ def from_plan(plan, layout=None, *, narrator_disposition=None):
                     raise ValueError('grip/prop layout is not bound to exact named support face')
                 if support in fixed or any(q['id']==metric['id'] for q in surface_records):raise ValueError('ambiguous repeated supported material acquisition or support polygon')
                 if lifting:
+                    if angular:
+                        for leg in witness['sublegs']:transport_actions[leg['action']]=('prop_route_leg',witness)
                     if witness.get('carry') is not None:
                         cp=((L.get('requests') or {}).get(witness['carry']) or {}).get('params') or {}
                         if set(cp)!={'carry_route'} or not isinstance(cp['carry_route'],dict):raise ValueError('source carry needs exact independently authored metric route')
@@ -303,7 +310,7 @@ def from_plan(plan, layout=None, *, narrator_disposition=None):
                     lp=((L.get('requests') or {}).get(witness['lift']) or {}).get('params') or {}
                     pp=((L.get('requests') or {}).get(witness['put_down']) or {}).get('params') or {}
                     target_support=witness['destination_support'];dm=supplied.get(target_support)
-                    if set(lp)!={'lift_height_m','load_calibration'} or not isinstance(lp['load_calibration'],dict) or set(pp)!={'destination_surface','destination_xz'} or not isinstance(dm,dict) or set(dm)!={'id','object','local','friction','source'} or dm['object']!=target_support or target_support not in by or by[target_support].get('static') is not True or pp['destination_surface']!=dm['id']:
+                    if set(lp)!=({'lift_height_m','load_calibration','angular_calibration_sha256'} if angular else {'lift_height_m','load_calibration'}) or not isinstance(lp['load_calibration'],dict) or set(pp)!={'destination_surface','destination_xz'} or not isinstance(dm,dict) or set(dm)!={'id','object','local','friction','source'} or dm['object']!=target_support or target_support not in by or by[target_support].get('static') is not True or pp['destination_surface']!=dm['id']:
                         raise ValueError('pickup/place needs exact calibrated lift and named finite destination geometry')
                     if target_support!=support:
                         if target_support in fixed or any(q['id']==dm['id'] for q in surface_records):raise ValueError('duplicate destination support')
@@ -351,7 +358,8 @@ def from_plan(plan, layout=None, *, narrator_disposition=None):
             continue
         prop=a.get('target') in {q['id'] for q in plan['props']}
         engine=VERB.get(a['verb'])
-        if a['verb'] in ('lift','put_down','carry') and prop:
+        if a['id'] in transport_actions and transport_actions[a['id']][0]=='prop_route_leg':engine='prop_route_leg'
+        elif a['verb'] in ('lift','put_down','carry') and prop:
             tr=transport_actions.get(a['id'])
             if tr is None:un.append(dict(field=f"requests.{a['id']}.verb",why='source pickup/place lacks exact stationary material/load transfer binding'));continue
             engine=tr[0]
@@ -381,6 +389,7 @@ def from_plan(plan, layout=None, *, narrator_disposition=None):
         if a['verb'] not in VERB and a['id'] not in transport_actions: un.append(dict(field=f"requests.{a['id']}.verb", why=f"no movement is built for the plan verb {a['verb']!r}")); continue
         if a['actor'] not in {c['id'] for c in plan['characters']}: continue          # weather and the like: not a body
         target = extra.get('target')
+        if engine=='prop_route_leg':target=dict(thing=transport_actions[a['id']][1]['target'])
         if target is None and a.get('target'):
             kind = 'person' if a['target'] in {c['id'] for c in plan['characters']} else 'thing' if a['target'] in {p['id'] for p in plan['props']} else None
             if kind == 'person': target = dict(person=a['target'], part=extra.get('part'), patch=extra.get('patch'))
@@ -407,6 +416,10 @@ def from_plan(plan, layout=None, *, narrator_disposition=None):
         engine_phases=extra.get('motion_phases') or {}
         if authored and not engine_phases:dec.append(dict(field=f"requests.{a['id']}.phases",value=authored,reason='generic plan phases are retained; solver chooses its own action phases within the exact authored action window; requires phase review'))
         params=dict(extra.get('params') or {})
+        if engine=='prop_route_leg':
+            from motion import native_loaded_turn as NLT
+            params=NLT.leg_params(L['native_loaded_turn'],a['id'])
+        elif engine=='prop_lift' and 'angular_calibration_sha256' in params and L.get('native_loaded_turn') is not None:params.pop('angular_calibration_sha256')
         if a['id'] in supported:params['supported_contact']=supported[a['id']]
         elif 'supported_contact' in params:un.append(dict(field=f"requests.{a['id']}.supported_contact",why='supported prop contact lacks exact source placement/hand witness and fixed metric support'))
         recipient=a.get('recipient')
@@ -425,6 +438,8 @@ def from_plan(plan, layout=None, *, narrator_disposition=None):
     if wind is None and any(a['verb'] == 'gust' for a in plan['actions']): un.append(dict(field='wind', why='the plan has wind but no speed or direction'))
     result=dict(format=FORMAT, hz=HZ, samples_n=n, people=people, things=things, objects=list((L.get('objects') or {}).values()) if isinstance(L.get('objects'), dict) else L.get('objects') or [], surfaces=surfaces, wind=wind, requests=requests, shots=shots,
                 declared=dec + list(L.get('declared') or []), unresolved=un, source=dict(format=plan.get('format'), plan_sha256=plan.get('plan_sha256')))
+    if L.get('native_loaded_turn') is not None:
+        result['native_loaded_turn']=dict(plan=plan,layout={k:v for k,v in L.items() if k!='native_loaded_turn'},contract=L['native_loaded_turn'])
     if speech:
         result['source']['narrator_disposition_sha256']=ND.sha(narrator_disposition)
         result['source_performance']=[dict(**speech[a['id']],native_i=[at(f) for f in plan['timing']['actions'][a['id']]['f']]) for a in plan['actions'] if a['id'] in speech]

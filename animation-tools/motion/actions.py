@@ -18,7 +18,7 @@ TURN_RATE = 720.              # degrees/s: gates/temporal.py TURN plain, review 
 REACTION = .2                 # s before anyone answers something seen: plan/actions.json limits.reaction_s (a rounded textbook value)
 BREATH = 4.                   # s for one breath at rest                                                         [engineering choice]
 STEP_MAX, STANCE_RUN = .4, .4 # share of the leg a flat-footed step, and the hip's travel over a planted running foot, may cover: more needs the heel to lift, which is not built
-PHASES = dict(prop_carry=('start','cycle','settle'), prop_lift=('take_load','raise'), prop_place=('lower','unload'), nod=('down','up'), idle=('breathe',), look=('turn_to', 'hold'), turn=('pivot',), walk=('start', 'cycle', 'settle'), run=('start', 'cycle', 'settle'), stop=('brake', 'settle'),
+PHASES = dict(prop_route_leg=('action',), prop_carry=('start','cycle','settle'), prop_lift=('take_load','raise'), prop_place=('lower','unload'), nod=('down','up'), idle=('breathe',), look=('turn_to', 'hold'), turn=('pivot',), walk=('start', 'cycle', 'settle'), run=('start', 'cycle', 'settle'), stop=('brake', 'settle'),
               plant=('lift', 'swing', 'set'), brace=('set', 'lower', 'hold'), slip=('unweight', 'slide', 'lost'), fall=('lean', 'tip', 'flight'), stand_up=('rise', 'settle'),
               reach=('extend', 'hover'), grab=('approach', 'close', 'hold'), carry=('lift', 'hold'), give=('offer', 'hold'), support=('take_load', 'hold'), pull=('load', 'draw', 'settle'),
               release=('open', 'withdraw'), hold_prop=('hold',), recover=('step', 'settle'))
@@ -420,6 +420,32 @@ def prop_carry(B,W,rq):
     B.states[-1]=dict(i=list(rq['i']),action='prop_carry',request=rq['id'],purpose='carries along authored route',attention=dict(thing=g['thing']))
     g['transport'].update(carry=list(rq['i']),route=dict(route,request=rq['id']),carry_request=rq['id'])
 
+def prop_route_leg(B,W,rq):
+    """Actual gait/pivot using existing articulated steps; exact angular
+    material trace and force are coupled after all sublegs are built."""
+    g=_held_thing(B,W,rq['i'][0],rq);p=rq.get('params') or {}
+    if g is None or not g.get('transport') or 'place' in g['transport'] or rq.get('part') not in ('L','R'):
+        raise Refused(rq['id'],'loaded route leg requires exact active lifted material grip',actor=B.id)
+    if set(p)!={'leg','ground_surface','first_foot'}:raise Refused(rq['id'],'loaded route leg lacks exact geometry')
+    leg=p['leg'];a,b=rq['i'];S=p['ground_surface'];foot=p['first_foot']
+    if set(leg)!={'id','kind','source_action','i','from_m','to_m','yaw_from_rad','yaw_to_rad'} or leg['source_action']!=rq['id'] or S not in W.surfaces or any(B.last(s)['surface']!=S for s in 'LR'):
+        raise Refused(rq['id'],'foreign exact loaded route subleg/support')
+    origin=np.asarray(leg['from_m'])[[0,2]];goal=np.asarray(leg['to_m'])[[0,2]];y0=math.degrees(leg['yaw_from_rad']);y1=math.degrees(leg['yaw_to_rad'])
+    if np.linalg.norm(B.centre()[[0,2]]-origin)>1e-6 or abs(wrap(B.facing(a)-y0))>1e-6:raise Refused(rq['id'],'actual planted holder origin/facing differs from authored loaded route',actor=B.id)
+    if leg['kind']=='translate':
+        if foot not in ('L','R'):raise Refused(rq['id'],'exact metric walking first foot required')
+        walk(B,W,dict(rq,verb='walk',part=foot,target=dict(place=goal.tolist())))
+        kind='prop_carry'
+    elif leg['kind']=='turn':
+        if foot is not None:raise Refused(rq['id'],'pivot step order derives from authored direction, not arbitrary foot')
+        turn(B,W,dict(rq,verb='turn',target=dict(facing=y1)))
+        kind='prop_turn'
+    else:raise Refused(rq['id'],'unsupported loaded route leg')
+    if any(st['surface']!=S or st['mode']!='plant' for s in 'LR' for st in B.stances[s] if st['a']<=b and st['b']>=a) or B.flights:
+        raise Refused(rq['id'],'loaded turn/travel requires finite planted support',actor=B.id)
+    B.states[-1]=dict(i=list(rq['i']),action=kind,request=rq['id'],purpose='turns' if kind=='prop_turn' else 'carries along authored route',attention=dict(thing=g['thing']))
+    g['transport'].setdefault('angular_legs',[]).append(dict(leg,absolute_i=list(rq['i']),ground_surface=S))
+
 def prop_place(B,W,rq):
     ph=phases(rq);g=_held_thing(B,W,rq['i'][0],rq);p=rq.get('params') or {}
     if g is None or not g.get('transport') or 'place' in g['transport'] or rq.get('part') not in ('L','R'):
@@ -501,5 +527,5 @@ def pull(B, W, rq):
     ramp(B.lean, *ph['load'], -4.); ramp(B.lean, *ph['settle'], 4.); B.state(rq, 'pulls', dict(person=who)); O.states.append(dict(i=list(rq['i']), action='pulled', request=rq['id'], purpose='is pulled back', attention=dict(person=B.id)))
 
 
-VERBS = dict(narrator_recount=narrator_recount, prop_carry=prop_carry,prop_lift=prop_lift,prop_place=prop_place,idle=idle, look=look, nod=nod, turn=turn, walk=walk, run=run, stop=stop, plant=plant, brace=brace, slip=slip, fall=fall, stand_up=stand_up, reach=reach, grab=grab, carry=carry, give=give,
+VERBS = dict(prop_route_leg=prop_route_leg,narrator_recount=narrator_recount, prop_carry=prop_carry,prop_lift=prop_lift,prop_place=prop_place,idle=idle, look=look, nod=nod, turn=turn, walk=walk, run=run, stop=stop, plant=plant, brace=brace, slip=slip, fall=fall, stand_up=stand_up, reach=reach, grab=grab, carry=carry, give=give,
              support=support, pull=pull, release=release, recover=recover, hold_prop=hold_prop)

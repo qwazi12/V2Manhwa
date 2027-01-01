@@ -35,7 +35,7 @@ import prop_acquisition as PA
 import prop_transport as PT          # noqa: E402
 from actions import G, Refused, bump, ease, heading, left_of          # noqa: E402
 
-VERSION = 'mot-1.9'
+VERSION = 'mot-1.10'
 EXTEND = .985                 # share of a limb's length a target may lie from its root: past it the middle joint has no side      [engineering choice]
 BALANCE = .03                 # m the push of the ground may be asked outside the soles with nobody holding: gates/support.py STATIC
 RAMP = .12                    # s for weight to come onto a foot or leave it                                                     [engineering choice, as the checkers' controls]
@@ -263,6 +263,11 @@ class Solver:
     def __init__(self, stage, skeletons):
         bad = ST.problems(stage, A.VERBS)
         if bad: raise Refused(None, 'the stage cannot be solved: ' + '; '.join(bad[:6]) + (f' and {len(bad) - 6} more' if len(bad) > 6 else ''), problems=bad)
+        self.angular_contract=None
+        if 'native_loaded_turn' in stage:
+            from motion import native_loaded_turn as NLT
+            try:self.angular_contract=NLT.rederive(stage['native_loaded_turn'],skeletons,stage=stage)
+            except (ValueError,TypeError,KeyError,ArithmeticError) as e:raise Refused(None,'exact source loaded turn author refused: '+str(e))
         self.stage = stage; self.clock = ST.clock(stage); self.n = n = self.clock.samples_n; self.hz = hz = float(self.clock.hz); self.W = W = World(stage); self.refused = []; self.people = {}
         for p in stage['people']:
             if p['skeleton'] not in skeletons: raise Refused(None, f"{p['id']}: skeleton {p['skeleton']!r} was not given to the solver", actor=p['id'])
@@ -636,9 +641,10 @@ class Solver:
             grip=g['grip'];T=W.things[grip['thing']];Rf,d=grip['fix']
             # The source-bound prop stays on the support. The wrist follows
             # the exact fitted transform, not a palm-center proxy.
-            Mh=np.eye(3)@Rf.T;alpha=float(P.B.close[s][k]);off=PA.distance(grip['clearance'],alpha)
-            location=grip['transport_trace']['pos'][k] if 'transport_trace' in grip else T.start
-            return location-Mh@d+T.normal(grip['supported_contact']['face'])*off,Mh
+            tr=grip.get('transport_trace') or {};objR=tr['R'][k] if 'R' in tr else np.eye(3)
+            Mh=objR@Rf.T;alpha=float(P.B.close[s][k]);off=PA.distance(grip['clearance'],alpha)
+            location=tr['pos'][k] if 'pos' in tr else T.start
+            return location-Mh@d+objR@T.normal(grip['supported_contact']['face'])*off,Mh
         if g.get('rel'):
             Ry = SK.root_matrix(pose['root']['yaw']); sh = Pj[s + 'shoulder']; M = P.M
             def place(mv):
@@ -722,7 +728,7 @@ class Solver:
             sol,err=self.arm_ik(P,s,pose,target,orient)
             weight=float(ease(u/.15))
             return sol,err,weight
-        outward=self.W.things[grip['thing']].normal(grip['supported_contact']['face'])
+        outward=self.W.things[grip['thing']].normal(grip['supported_contact']['face']);outward=grip['transport_trace']['R'][k]@outward if 'R' in grip.get('transport_trace',{}) else outward
         def waypoint(h,d):
             return self.arm_ik(P,s,pose,wrist+UP*h+outward*d,Mh)
         def joint_path(u,mid):
@@ -833,7 +839,7 @@ class Solver:
                     sol,why=self.arm_ik(P,s,pose,wrist,wanted,transient=True)
 
                     path_weight=float(ease(w/.15))
-                elif grip and grip.get('transport',{}).get('route') and w<1.-1e-8:
+                elif grip and (grip.get('transport',{}).get('route') or grip.get('transport',{}).get('angular_legs')) and w<1.-1e-8:
                     sol,why,path_weight=self.supported_approach(P,g,k,pose,w,wrist,Mh)
                 else:sol,why=self.arm_ik(P,s,pose,wrist,Mh)
                 if 'point' in g['target'] and sol is not None and not g.get('rel'):          # the middle of the palm, not the wrist, goes to a point
@@ -882,7 +888,7 @@ class Solver:
         # motion to the wrist or drops it after release.
         if any(g['thing']==T.id and g.get('supported_contact') for g in W.grips):
             g=next(g for g in W.grips if g['thing']==T.id and g.get('supported_contact'))
-            T.p=g['transport_trace']['pos'][k].copy() if 'transport_trace' in g else T.start.copy();T.R=np.eye(3);T.fall=None;T.owner=owner['actor'] if owner else None
+            T.p=g['transport_trace']['pos'][k].copy() if 'transport_trace' in g else T.start.copy();T.R=g['transport_trace']['R'][k].copy() if 'R' in g.get('transport_trace',{}) else np.eye(3);T.fall=None;T.owner=owner['actor'] if owner else None
             T.path[k]=T.p;T.rots[k]=T.R;return
         if owner is not None:
             P = self.people[owner['actor']]; s = owner['side']; fix = owner.get('fix')
@@ -1013,14 +1019,26 @@ class Solver:
                     cal=PT.calibration(spec['calibration'],T.mass,P.mass,P.sha,PT.geom_sha(T.surfaces()))
                     ph={**spec['lift'],**spec['place']}
                     if 'carry' in spec:ph['carry']=spec['carry']
-                    trace=PT.trajectory(self.clock,T.start.tolist(),end,spec['height_m'],ph,T.mass,route=spec.get('route'))
+                    angular=spec.get('angular_legs')
+                    if angular:
+                        from world import loaded_turn_transport as LT,rigid_angular as RA,body_parcels as BP
+                        c=self.angular_contract
+                        if c is None or c['author']['source_witness']['actor']!=P.id or c['author']['source_witness']['target']!=T.id:raise ValueError('angular source/prop contract missing')
+                        path=c['author']['path'];legs=path['sublegs'];origin=path['source_binding']['native_origin_i']
+                        if len(angular)!=len(legs) or any({k:v for k,v in x.items() if k not in ('absolute_i','ground_surface')}!=y or x['absolute_i']!=[origin+j for j in y['i']] for x,y in zip(angular,legs)):raise ValueError('actual ordered gait sublegs differ from source author')
+                        if np.max(np.abs(np.asarray(cal['object_com_m'])-c['calibration']['com_local_m']))>1e-9:raise ValueError('linear/angular COM calibration differs')
+                        BP.validate(c['body_calibration'],P.sk,P.sha,P.id)
+                        ph['carry']=[origin,origin+path['samples_n']-1]
+                        trace=LT.trajectory(self.clock,T.start.tolist(),end,spec['height_m'],ph,T.mass,path,c['calibration'],c['geometry'])
+                    else:trace=PT.trajectory(self.clock,T.start.tolist(),end,spec['height_m'],ph,T.mass,route=spec.get('route'))
                     if ph['take_load'][0]<g['hold'][0] or ph['unload'][1]>g['hold'][1]:raise ValueError('load transfer extends outside actual grip')
-                    base=np.asarray(next(q for f,q in T.surfaces() if f.endswith('_base')))[:,[0,2]]+np.asarray(end)[[0,2]]
+                    base=np.asarray(next(q for f,q in T.surfaces() if f.endswith('_base')));base=(base@trace['R'][-1].T if 'R' in trace else base)[:,[0,2]]+np.asarray(end)[[0,2]]
                     if area(clip_convex(base,dst['poly']))<.5*area(base):raise ValueError('destination lacks finite half-base support')
-                    g['transport_trace']=trace;g['transport_record']=dict(format=PT.FORMAT,phases=ph,source_surface=T.raw['at']['surface'],destination_surface=spec['destination_surface'],source_m=T.start.tolist(),destination_m=end,lift_height_m=spec['height_m'],calibration=cal,lift_request=spec['lift_request'],place_request=spec['place_request'],**({'route':spec['route'],'carry_request':spec['carry_request']} if 'route' in spec else {}))
+                    g['transport_trace']=trace;g['transport_record']=dict(format=LT.FORMAT if angular else PT.FORMAT,phases=ph,source_surface=T.raw['at']['surface'],destination_surface=spec['destination_surface'],source_m=T.start.tolist(),destination_m=end,lift_height_m=spec['height_m'],calibration=cal,lift_request=spec['lift_request'],place_request=spec['place_request'],**({'route':spec['route'],'carry_request':spec['carry_request']} if 'route' in spec else {}))
+                    if angular:g['transport_record']['angular']=dict(path=path,calibration=c['calibration'],geometry=c['geometry'],body_calibration=c['body_calibration'],sublegs=angular,author_sha256=RA.digest(c['author']))
                     # Quasi-static weight countershift and actual horizontal
                     # acceleration reaction, preserving actual planted soles.
-                    C=P.C.copy();object_com=trace['pos']+np.asarray(cal['object_com_m']);F=trace['hand']
+                    C=P.C.copy();object_com=trace['com'] if 'com' in trace else trace['pos']+np.asarray(cal['object_com_m']);F=trace['hand']
                     P.C[:,[0,2]]=C[:,[0,2]]-F[:,1,None]/(P.mass*G)*(object_com[:,[0,2]]-C[:,[0,2]])+F[:,[0,2]]*(object_com[:,1,None]-P.cop[:,1,None])/(P.mass*G)
                     W.unknown(f"contacts.{g['id']}.load_calibration",'numeric calibrated force capacity witness only; independent real calibration/whole-body angular model still required')
                 except (ValueError,KeyError,TypeError) as exc:raise Refused(g['request'],f'prop transport refused: {exc}',actor=P.id)
@@ -1232,10 +1250,10 @@ class Solver:
                     dict(kind='prop_lifted',i=ph['raise'][0]+1,actor=g['actor'],hand=g['side'],support=None),
                     dict(kind='prop_placed',i=ph['lower'][1],actor=g['actor'],hand=g['side'],support=rec['destination_surface']),
                     dict(kind='prop_load_released',i=ph['unload'][1],actor=g['actor'],hand=g['side'],support=rec['destination_surface'])]
-                if 'route' in rec:
+                if 'route' in rec or 'angular' in rec:
                     M['things'][g['thing']]['events'] += [dict(kind='prop_carry_started',i=ph['carry'][0],actor=g['actor'],hand=g['side'],support=None),dict(kind='prop_carry_ended',i=ph['carry'][1],actor=g['actor'],hand=g['side'],support=None)]
                 M['things'][g['thing']]['transport_load_track']=[
-                    dict(i=i,hand_on_prop_N=tr['hand'][i].tolist(),prop_on_hand_N=(-tr['hand'][i]).tolist(),support_normal_N=float(tr['base'][i]),prop_accel_mps2=tr['acc'][i].tolist())
+                    dict(i=i,hand_on_prop_N=tr['hand'][i].tolist(),prop_on_hand_N=(-tr['hand'][i]).tolist(),support_normal_N=float(tr['base'][i]),prop_accel_mps2=tr['acc'][i].tolist(),**(dict(hand_torque_Nm=tr['torque'][i].tolist(),reaction_torque_Nm=(-tr['torque'][i]).tolist()) if 'torque' in tr else {}))
                     for i in range(n)]
             # Physical contact ownership only, not a source change in legal
             # ownership or a claimed load transfer.
