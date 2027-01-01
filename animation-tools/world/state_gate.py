@@ -235,3 +235,7 @@ for _row in REGISTRY:
 
 # Source-clock absence is not permission to reset medical state.
 next(r for r in REGISTRY if r['id']=='ACT-05')['faults'] += ['actor_condition_continuity:test_condition_persists_or_explicit_hold','actor_condition_continuity:test_dead_cannot_reset_at_reentry']
+
+# Exact independent source clock replays (legacy roster-only remains held).
+next(r for r in REGISTRY if r['id']=='WREC-ACT')['controls'].append('actor_source_presence:test_source_presence_actual_gate')
+next(r for r in REGISTRY if r['id']=='WREC-ACT')['faults'].append('actor_source_presence:test_source_presence_mutual_forgery')
