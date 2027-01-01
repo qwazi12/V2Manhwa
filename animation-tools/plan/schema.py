@@ -20,8 +20,8 @@ Who a shot is about and who it leaves out are framing wishes. Whether a body is 
 Frames exist only in timing, shots, contacts, holds and sounds. The solver writes them and they are checked here against the relations."""
 import copy, hashlib, json, math, re, sys
 from pathlib import Path
-try:from . import passive_placement as PS
-except ImportError:import passive_placement as PS
+try:from . import passive_placement as PS, reaction_source as RS
+except ImportError:import passive_placement as PS, reaction_source as RS
 
 HERE = Path(__file__).resolve().parent
 FORMAT = 'plan-2'; RULES = VERSION = 'pln-3'; FPS = 24
@@ -745,6 +745,8 @@ def durations(V, J):
 @rule('PLN-11', 'everyone an action reaches answers it in time, or is shown to be unable to', 'answers owed', 'actions with reactions in plan/actions.json', '0.2 s to start, 1.2 s after the end', 'plan/actions.json reaction_s; gates/world_actors.py REACT', ['F5-F21', 'F5-F22'])
 def reactions(V, J):
     R = {(r['to'], r['actor']): r for r in V.P['reactions']}; J.none('none-owed', 'no action in the plan reaches another person')
+    try:causes=RS.cause_rows(V.P['source'],V.P['reader'].get('relations',[]),list(V.A.values()))
+    except RS.Refused as e:J.one(False,'plan','exact source cause roster',str(e));return
     for i, a in V.known():
         sim = Sim(V.before[i]); f = V.T[i]['f']; sh = V.shot_at(f[0])
         for who, role, verbs in owed(a, sim):
@@ -752,7 +754,7 @@ def reactions(V, J):
             if r is None: J.one(False, pair, e, f'no answer to {i} in the plan', sh, f); continue
             if r['by'] is None: can = able(sim.people[who]); J.one(not can, pair, e, f"no answer to {i}, though they are able to: {r['none_because']}", sh, f, review=True); continue
             b = V.A.get(r['by']); s = V.T[r['by']]['f'][0] if b else -1
-            J.one(b is not None and b['actor'] == who and b['verb'] in verbs and f[0] + REACTION <= s <= f[1] + ANSWER, pair, e + f', by one of {verbs}, from {f[0] + REACTION} to {f[1] + ANSWER}', f"{r['by']}: {b and b['verb']} by {b and b['actor']} at frame {s}", sh, f)
+            J.one(b is not None and b['actor'] == who and b['verb'] in verbs and RS.disposition(a,b,causes)!='UNRELATED' and f[0] + REACTION <= s <= f[1] + ANSWER, pair, e + f', by one of {verbs}, from {f[0] + REACTION} to {f[1] + ANSWER}', f"{r['by']}: {b and b['verb']} by {b and b['actor']} at frame {s}", sh, f)
 
 
 @rule('PLN-12', 'every contact an action needs is claimed for as long as it lasts, and whoever is off their feet has a named load path to the ground', 'contacts', 'actions, grips', 0, 'exact', ['F5-F23', 'F5-F24'])

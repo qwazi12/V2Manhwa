@@ -26,8 +26,8 @@ Everything here is rules and whole-number arithmetic; the same input gives the s
 import copy, json, math, re, sys
 from fractions import Fraction
 from pathlib import Path
-try: from . import schema as X, story, readings, approach, prop_semantics, passive_placement as PS
-except ImportError: import schema as X, story, readings, approach, prop_semantics, passive_placement as PS
+try: from . import schema as X, story, readings, approach, prop_semantics, passive_placement as PS, reaction_source as RS
+except ImportError: import schema as X, story, readings, approach, prop_semantics, passive_placement as PS, reaction_source as RS
 ACTIONS, LIB, LEX, CAM, FPS = X.ACTIONS, X.LIB, X.LEX, X.CAM, X.FPS
 KEEP = ('target', 'recipient', 'target_part', 'arrives', 'mutual', 'manner', 'words', 'expression', 'affects')
 CLOSE = ('close-up', 'extreme close-up', 'insert')
@@ -433,9 +433,10 @@ def owes(V):
         sim = X.Sim(V.before[i])
         for who, role, verbs in X.owed(a, sim): yield a, who, role, verbs, X.able(sim.people[who])
 def answer(V, a, who, verbs):
-    """the action in the plan that answers a: a told one before one of ours"""
-    s, e = V.T[a['id']]['f']; hit = [b for b in V.A.values() if b['actor'] == who and b['verb'] in verbs and s + X.REACTION <= V.T[b['id']]['f'][0] <= e + X.ANSWER]
-    return min(hit, key=lambda b: (b['role'] != 'told', V.T[b['id']]['f'][0], b['id'])) if hit else None
+    """A possible timed answer. Source causality is only an explicit source link."""
+    s, e = V.T[a['id']]['f']; causes=RS.cause_rows(V.P['source'],V.P['reader'].get('relations',[]),list(V.A.values()))
+    hit = [b for b in V.A.values() if b['actor'] == who and b['verb'] in verbs and s + X.REACTION <= V.T[b['id']]['f'][0] <= e + X.ANSWER and RS.disposition(a,b,causes)!='UNRELATED']
+    return min(hit, key=lambda b: (RS.disposition(a,b,causes)!='SOURCE_EXPLICIT_CAUSE',b['role'] != 'told', V.T[b['id']]['f'][0], b['id'])) if hit else None
 def react(base, A, seconds, grid=1, exact_length=False):
     """put in the answers the source leaves out, one at a time, solving again after each"""
     tried = set(); ids = len(A)
@@ -446,7 +447,7 @@ def react(base, A, seconds, grid=1, exact_length=False):
         if gap is None: return A, T, N
         a, who, verbs = gap; tried.add((a['id'], who)); at = A.index(a) + 1; kind = V.kinds.get(a['actor'])
         for verb in [v for v in verbs if v in REFLEX]:
-            ids += 1; prov = designed(f"{a['actor']}'s {a['verb']} reaches {who}, and the source does not say how they answer")
+            ids += 1; prov = designed(f"candidate response to {a['actor']}'s {a['verb']} by {who}; actual reach/perception and response are unproved; independent review required")
             b = action(f'a{ids:02d}', a['unit'], who, verb, 'reaction', prov, [dict(type='answers', to=a['id'])], target=a['actor'] if kind in ACTIONS[verb]['target'] and kind != 'world' else None, because_of=a['id'])
             try: B = A[:at] + [b] + A[at:]; T2, N2 = fit(B, seconds, grid, exact_length)
             except PlanError: continue

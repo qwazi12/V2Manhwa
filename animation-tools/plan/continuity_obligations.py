@@ -3,8 +3,8 @@ No motion is invented or assumed from a held shot. Native world compiler,
 actor states and physical/visual witnesses must resolve these obligations.
 """
 import copy,hashlib,json
-try:from . import schema as X,planner as PP,passive_placement as PS
-except ImportError:import schema as X,planner as PP,passive_placement as PS
+try:from . import schema as X,planner as PP,passive_placement as PS, reaction_source as RS
+except ImportError:import schema as X,planner as PP,passive_placement as PS, reaction_source as RS
 FORMAT='source-continuity-1'
 class Refused(ValueError):pass
 def need(ok,msg):
@@ -82,16 +82,25 @@ def derive(plan):
                 obligations=['persistent exact registered prop identity and finite world transform through all cuts','verify actual support/attachment/contact, symbolic location is not metric evidence']))
     # Independent source rules identify candidate reaction needs; do not
     # invent a response for unknown exposure/witness, or call proximity proven.
+    causes=RS.cause_rows(plan['source'],plan['reader'].get('relations',[]),A)
+    explicit=[]
+    for c in causes:
+        if c['origin'] not in C or c['actor'] not in C or c['origin']==c['actor']:continue
+        a,b=V.A[c['cause_action']],V.A[c['effect_action']]
+        cf=V.T[a['id']]['f'];ef=V.T[b['id']]['f'];origin=c['origin'];who=c['actor']
+        def coverage(w,f):
+            return [dict(f=[max(f[0],r['f'][0]),min(f[1],r['f'][1])],shot=r['shot'],present=r['present'],in_shot_intent=r['in_shot_intent']) for r in actors[w] if r['f'][0]<f[1] and f[0]<r['f'][1]]
+        explicit.append(dict(**c,cause_f=cf,effect_f=ef,cause_shots=[s['id'] for s in shots if s['f'][0]<cf[1] and cf[0]<s['f'][1]],effect_shots=[s['id'] for s in shots if s['f'][0]<ef[1] and ef[0]<s['f'][1]],origin_cue_coverage=coverage(origin,cf),recipient_cue_coverage=coverage(who,cf),recipient_response_coverage=coverage(who,ef),response_timing=dict(start_after_cue_start=ef[0]>=cf[0],start_after_cue_effect=ef[0]>=V.T[a['id']]['effect'],cause_effect=V.T[a['id']]['effect'],authority='TIMING_CANDIDATE_ONLY'),native_response_hold='source causal assertion does not establish perception, compatible source action schedule, or physical/visual response'))
     for a,who,role,verbs,can in PP.owes(V):
         existing=[r for r in plan['reactions'] if r['to']==a['id'] and r['actor']==who and r['role']==role]
         need(len(existing)==1,'missing/duplicated source reaction obligation')
         r=existing[0];response=V.A.get(r.get('by'))
         if response:need(response['actor']==who and response['verb'] in verbs,'wrong reaction identity')
         owed.append(dict(action=a['id'],entity=who,role=role,source=copy.deepcopy(a['prov']),eligible_by_symbolic_state=can,
-              allowed=verbs,response=r['by'],response_authority='SOURCE' if response and response['role']=='told' else 'INFERRED_REVIEW' if response else 'UNRESOLVED',
+              allowed=verbs,response=r['by'],response_authority=RS.disposition(a,response,causes),
               obligation='actual perception/radius/time/condition and distinct native response must be independently established'))
     return dict(format=FORMAT,authority='SOURCE_WORLD_OBLIGATIONS_ONLY',plan_sha256=plan['plan_sha256'],source_sha256=plan['source']['sha256'],fps=plan['fps'],frames=V.N,
-                actors={k:merged(v) for k,v in actors.items()},props={k:merged(v) for k,v in props.items()},reactions=owed,source_holds=copy.deepcopy(plan['unresolved']),
+                actors={k:merged(v) for k,v in actors.items()},props={k:merged(v) for k,v in props.items()},reactions=owed,explicit_causal_reactions=explicit,source_holds=copy.deepcopy(plan['unresolved']),
                 production_eligible=False,world_verified=False,requires_native_review=True)
 def verify(plan,raw):
     need(type(raw) is bytes and canon(derive(plan))==raw,'source continuity differs from independent replay')

@@ -9,7 +9,7 @@ No audio decoding, generated voice, renderer or provider calls.
 """
 import copy
 from fractions import Fraction
-from plan import schema as X,planner as PP,story
+from plan import schema as X,planner as PP,story,reaction_source as RS
 from motion import narrator_disposition as ND,worker as W,stage as ST
 from finish import production_cels as PC,production_cel_worker as CW
 from studio import role_output as RO,source_normalization as SN
@@ -69,6 +69,7 @@ def obligations(P,source,reading,intent):
         a=found[0];need(all(a[k]==e[k] for k in SOURCE_FIELDS) and a['prov']==e['prov'],'source speaker/recipient/words/expression/part changed')
         z=a['prov'];l,h=z['span'];need(z['kind']=='source' and z['unit']==e['unit'] in units and type(l)==type(h)==int and 0<=l<h<=len(units[z['unit']]['text']) and units[z['unit']]['text'][l:h]==z['quote'],'exact source event quote/span changed')
         told[e['id']]=a
+    causes=RS.cause_rows(P['source'],P['reader'].get('relations',[]),P['actions'])
     rows=[];covered=set();holds=[]
     for e in reading['events']:
         a=told[e['id']];spoken=e['verb'] in SPEECH
@@ -92,7 +93,7 @@ def obligations(P,source,reading,intent):
                 if response['role']=='told':need(response['event'] in told and told[response['event']]==response and q['prov']==response['prov'],'source response provenance changed')
                 else:need(response.get('because_of')==a['id'] or a['id'] in response['prov'].get('from',[]) or any(r.get('type')=='answers' and r.get('to')==a['id'] for r in response['relations']),'inferred source response lost exact causal linkage')
             else:need(isinstance(q.get('none_because'),str) and q['none_because'].strip(),'unresolved response needs explicit source hold, not silence')
-            expected.append(dict(id=q['id'],actor=who,role=role,source_event=e['id'],allowed_verbs=list(verbs),symbolic_eligible=can,response=response['id'] if response else None,response_f=rf,response_verb=response['verb'] if response else None,response_source=copy.deepcopy(response['prov']) if response else None,response_authority=('EXACT_SOURCE' if response['role']=='told' else 'INFERRED_REVIEW_REQUIRED') if response else 'UNRESOLVED',none_because=q.get('none_because'),physical_perception='UNMEASURED'))
+            expected.append(dict(id=q['id'],actor=who,role=role,source_event=e['id'],allowed_verbs=list(verbs),symbolic_eligible=can,response=response['id'] if response else None,response_f=rf,response_verb=response['verb'] if response else None,response_source=copy.deepcopy(response['prov']) if response else None,response_authority=('EXACT_SOURCE' if response['role']=='told' else 'INFERRED_REVIEW_REQUIRED') if response else 'UNRESOLVED',none_because=q.get('none_because'),causal_authority=RS.disposition(a,response,causes),physical_perception='UNMEASURED'))
         if spoken:
             if mode=='narrator_only':speech_policy='NARRATOR_RECOUNT_PENDING_INDEPENDENT_WORD_AND_BODY_OR_CUTAWAY_REVIEW'
             elif mode=='diegetic_dialogue':speech_policy='DIEGETIC_SOURCE_ACTOR_VOICE_BODY_AND_VISIBLE_MOUTH_REQUIRED'
@@ -103,14 +104,14 @@ def obligations(P,source,reading,intent):
             body.append('preserve exact source speaker/recipient and independent response; shot framing is not physical perception')
         elif e['verb']=='listen':speech_policy='NONVERBAL_LISTENING_REQUIRES_ACTUAL_TIMED_PERCEPTION_AND_BODY_NO_FAKE_GAZE'
         else:speech_policy='NONVERBAL_SOURCE_BODY_EXPRESSION_REQUIRED_NO_DIEGETIC_LIP_INFERRED'
-        if any(r['response_authority']!='EXACT_SOURCE' for r in expected):body.append('unresolved or inferred reaction needs independent review and native perception/response')
+        if any(r['causal_authority']!='SOURCE_EXPLICIT_CAUSE' for r in expected):body.append('source causal attachment unresolved or inferred; a told action in a response window is not a told reaction; independent causal treatment and native perception/response required')
         rows.append(dict(event=e['id'],action=a['id'],unit=e['unit'],actor=e['actor'],verb=e['verb'],actor_role='speaker' if spoken else 'listener' if e['verb']=='listen' else 'nonverbal_performer',target=e['target'],recipient=e['recipient'],source_addressees=addressees,words=e.get('words'),expression=e.get('expression'),manner=copy.deepcopy(e['manner']),source=copy.deepcopy(e['prov']),frame_window=f,effect=V.T[a['id']]['effect'],states=states,reactions=expected,source_treatment=speech_policy,body_requirements=sorted(set(body)),no_diegetic_lip_authorized=False,actual_motion_approved=False,actual_perception_approved=False))
     relevant={r['action'] for r in rows};need({r['id'] for r in P['reactions'] if r['to'] in relevant}==covered,'foreign extra performance response row')
     need({e['id'] for e in speech}=={r['event'] for r in rows if r['actor_role']=='speaker'},'speech source event omitted from exact requirements')
     if mode=='UNSPECIFIED_SPEECH_TREATMENT':holds.append('source contains speech but explicit narrator/diegetic/visual-carry choice absent')
     if speech and mode=='silent_source':holds.append('wordless intent does not remove original source spoken meaning')
     if speech and mode=='diegetic_dialogue' and intent['narration']=='wordless':holds.append('current wordless/narration scope cannot independently establish actual separate diegetic actor voice; separate approved role required')
-    return dict(format=RULES,source_sha256=sha(source),reading_sha256=sha(reading),plan_semantic_sha256=P['plan_sha256'],intent_sha256=sha(intent),frame_clock=P['fps'],frames=V.N,mode=mode,events=rows,source_holds=copy.deepcopy(P['unresolved']),treatment_holds=holds,source_obligations_only=True,physical_motion_approved=False,art_approved=False,audio_approved=False,production_release=False)
+    return dict(format=RULES,source_sha256=sha(source),reading_sha256=sha(reading),plan_semantic_sha256=P['plan_sha256'],intent_sha256=sha(intent),frame_clock=P['fps'],frames=V.N,mode=mode,events=rows,explicit_causal_reactions=[q for q in causes if q['origin'] in actors and q['actor'] in actors and q['origin']!=q['actor']],source_holds=copy.deepcopy(P['unresolved']),treatment_holds=holds,source_obligations_only=True,physical_motion_approved=False,art_approved=False,audio_approved=False,production_release=False)
 
 def apply_treatment(req,P,nd=None):
     """Pure source treatment compiler. Candidate metadata alone cannot clear
