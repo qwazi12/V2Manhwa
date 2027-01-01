@@ -57,10 +57,55 @@ class Tests(unittest.TestCase):
         measure={p['id']:dict(state='visible',visible={k:coords[k] for k in p['bone']},hidden={}) for p in body}
         pack={'source_views':{'hands':[dict(side='L',face=f,sha256=H,landmarks={k:[1,1] for k in F.SH.HAND_MARKS}) for f in ('palm','back')]}}
         pm=np.ones((40,40),bool)
-        h=F.hand_scope(actor,'L',parts,measure,pack,[40,40],lambda *_:pm)
+        h=F.hand_scope(actor,'L',parts,measure,pack,[40,40],lambda *_:pm,projected=coords)
         self.assertEqual(h['count_required'],5);self.assertTrue(all('L'+d+'1->Lhand' in h['joints']['visible_joins'] for d in SK.FINGERS))
         pm[:]=False
-        with self.assertRaises(ValueError):F.hand_scope(actor,'L',parts,measure,pack,[40,40],lambda *_:pm)
+        with self.assertRaises(ValueError):F.hand_scope(actor,'L',parts,measure,pack,[40,40],lambda *_:pm,projected=coords)
+    def test_source_projected_palm_back_reversal_two_rigs(self):
+        from f_rendered_visible_ownership import rig as actual_rig,camera
+        for shape,actor,side in [('tall','station-clerk','L'),('small','harbor-sailor','R')]:
+            with self.subTest(actor=actor):
+                P,i,J=actual_rig(shape,actor,side+'hand');keys=[side+x for x in ('wrist','index1','little1')]
+                # Independent canonical skeleton geometry, a real camera
+                # projection, and arbitrary synthetic observed coordinates.
+                # Front/side direction can be edge-on, so choose the actual
+                # plane of this hand, not arbitrary screen coordinates.
+                a,b,c=(np.array(J[k]) for k in keys);x=b-a;normal=np.cross(x,c-a);normal/=np.linalg.norm(normal);x/=np.linalg.norm(x);y=np.cross(normal,x)
+                mid=np.mean([a,b,c],axis=0);focal=1500.;d=2.;M=np.stack([focal*x+40*normal,focal*y+40*normal,normal]);M=np.column_stack((M,-M@mid+np.array([40*d,40*d,d])))
+                expected={k:F.px(M,J[k],80,80) for k in keys};self.assertTrue(all(v is not None for v in expected.values()))
+                observed={k:v.tolist() for k,v in expected.items()};face=F.hand_direction(side,observed,expected);self.assertIn(face,('palm','back'))
+                # Old route picked the opposite approved view from this
+                # swapped actual landmark ordering, rather than checking
+                # against source pose. Either side had valid source art.
+                swapped=copy.deepcopy(observed);swapped[keys[1]],swapped[keys[2]]=swapped[keys[2]],swapped[keys[1]]
+                self.assertNotEqual(F.SH.hand_turn(side,*[swapped[k] for k in keys]),face)
+                with self.assertRaises(ValueError):F.hand_direction(side,swapped,expected)
+                # Reproduce a reverse winding that was individually within
+                # the old 1080p hand landmark tolerance: shrink real source
+                # projection to a small but measurable hand, then reflect its
+                # three marks across the midpoint of the longest-side span.
+                from gates.rendered import landmark_limit
+                points=np.array([expected[k] for k in keys]);ia,ib=max(((i,j) for i in range(3) for j in range(i+1,3)),key=lambda z:np.linalg.norm(points[z[0]]-points[z[1]]))
+                axis=points[ib]-points[ia];axis/=np.linalg.norm(axis);nrm=np.array([-axis[1],axis[0]]);span=np.ptp(points@nrm)
+                points=(points-points.mean(0))*3./span+540.;signed=points@nrm;midline=(signed.min()+signed.max())/2
+                mirror=points-2*(signed-midline)[:,None]*nrm
+                E={k:v.tolist() for k,v in zip(keys,points)};O={k:v.tolist() for k,v in zip(keys,mirror)}
+                self.assertTrue(all(np.linalg.norm(x-y)<=landmark_limit(k,1080) for k,x,y in zip(keys,points,mirror)))
+                self.assertNotEqual(F.SH.hand_turn(side,*points),F.SH.hand_turn(side,*mirror))
+                with self.assertRaisesRegex(ValueError,'reverses'):F.hand_direction(side,O,E)
+                # Exercise the same actual hand-scope route used by native,
+                # optical and ordinary-prop final frame proofs. Both source
+                # view assets are available; the wrong approved one is not
+                # enough to pass an incorrect resulting hand direction.
+                parts=list(P.parts.values());body=[p for p in parts if p['name'] in (side+'forearm',side+'hand') or any(p['name'].startswith(side+d) for d in SK.FINGERS)]
+                pack={'source_views':{'hands':[dict(side=side,face=f,sha256=f'{n+1:064x}',landmarks={k:[1,1] for k in F.SH.HAND_MARKS}) for n,f in enumerate(('palm','back'))]}}
+                def measures(m):
+                    return {p['id']:dict(state='visible',visible={k:m.get(k,[540.,540.]) for k in p['bone']},hidden={}) for p in body}
+                good=F.hand_scope(actor,side,parts,measures(E),pack,[1080,1080],projected=E);self.assertEqual(good['source_face'],face)
+                with self.assertRaisesRegex(ValueError,'reverses'):F.hand_scope(actor,side,parts,measures(O),pack,[1080,1080],projected=E)
+                collinear=copy.deepcopy(observed);collinear[keys[2]]=((expected[keys[0]]+expected[keys[1]])/2).tolist()
+                with self.assertRaises(PC.Hold):F.hand_direction(side,observed,collinear)
+                with self.assertRaises(PC.Hold):F.hand_direction(side,observed,{keys[0]:expected[keys[0]]})
     def test_eye_actual_visible_support_and_known_hidden(self):
         s=self.scope();z=self.raw(s);mask=np.ones((10,10),bool)
         self.assertTrue(F.raw_actor(s,z,lambda *_:mask))

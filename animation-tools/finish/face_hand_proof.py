@@ -14,7 +14,7 @@ from character import skeleton as SK,sheet as SH
 from grey3d.motion3_clock import MotionClock
 from motion import worker as W
 from narration import source_review as SR
-KIND='face-hand-frame-proof';RULES=KIND+'-2';WORKER='finish/face_hand_proof.py'
+KIND='face-hand-frame-proof';RULES=KIND+'-3';WORKER='finish/face_hand_proof.py'
 REVIEW='face-hand-raw-observation';REVIEW_RULE=REVIEW+'-1'
 BASE={'plan-2':'plan','stage':'stage','motion':'motion','camera':'camera','picture-plan':'picture','native-render-frame-observation':'frame'}
 need=MF.need;hold=MF.hold
@@ -77,7 +77,26 @@ def group_joints(parts,measure,canvas):
             joins.append(j)
     return dict(visible={j:v[0] for j,v in visible.items()},hidden={j:v for j,v in hidden.items() if j not in visible},visible_joins=sorted(joins))
 
-def hand_scope(actor,side,parts,measure,pack,canvas,mask=None):
+def hand_direction(side,observed,expected):
+    """Compare independent measured side ordering with actual canonical pose
+    projection. Merely finding an approved reference for the observed palm
+    or back does not establish that this is the side the source pose shows.
+    Near-edge views are not strong enough to authorize either direction.
+    """
+    keys=[side+x for x in ('wrist','index1','little1')]
+    def face(m,what):
+        hold(all(k in m and m[k] is not None for k in keys),what+' hand orientation lacks three in-frame canonical points')
+        a,b,c=(np.asarray(m[k],float) for k in keys);need(all(q.shape==(2,) and np.isfinite(q).all() for q in (a,b,c)),what+' invalid hand direction coordinates')
+        u,v=b-a,c-a;area=abs(float(u[0]*v[1]-u[1]*v[0]));long=max(np.linalg.norm(u),np.linalg.norm(v),np.linalg.norm(c-b))
+        # Twice the area divided by the longest side is the smallest
+        # triangle altitude, a scale-independent edge-on ambiguity check.
+        hold(long>0 and area/long>=2.,what+' palm/back orientation is edge-on or too small to distinguish')
+        return SH.hand_turn(side,a,b,c)
+    want=face(expected,'canonical projected');have=face(observed,'independent actual')
+    need(have==want,'independently observed palm/back direction reverses the current canonical source hand projection')
+    return have
+
+def hand_scope(actor,side,parts,measure,pack,canvas,mask=None,*,projected):
     body=[p for p in parts if p['name'] in (side+'forearm',side+'hand') or any(p['name'].startswith(side+d) for d in SK.FINGERS)]
     H=[p for p in body if p['name']!=side+'forearm'];need(len(H)==16 and {p['name'] for p in H}=={side+'hand'}|{side+d+str(k) for d in SK.FINGERS for k in (1,2,3)},'incomplete canonical hand segment roster')
     group=group_joints(body,measure,canvas);states={p['name']:measure[p['id']]['state'] for p in H}
@@ -107,9 +126,7 @@ def hand_scope(actor,side,parts,measure,pack,canvas,mask=None):
             hold(all(k in marks or k in group['hidden'] for k in j),'hand orientation visibility unresolved')
             face='not-measurable-known-occlusion';ref=None
             return dict(side=side,visible=shown,fully_visible=full,visible_digits=known,hidden_digits=[d for d in SK.FINGERS if d not in known],count_required=5 if full else None,source_face=face,source_ref=ref,joints=group)
-        a,b,c=map(lambda k:np.array(marks[k]),j);u,v=b-a,c-a
-        hold(abs(u[0]*v[1]-u[1]*v[0])>=2,'hand palm/back view is too small or edge-on to distinguish')
-        face=SH.hand_turn(side,a,b,c)
+        face=hand_direction(side,marks,projected)
         refs=[x for x in pack['source_views']['hands'] if x['side']==side and x['face']==face]
         hold(len(refs)==1,'exact independent source hand direction ambiguous/missing')
         ref=refs[0];need(set(SH.HAND_MARKS)<=set(ref['landmarks']),'source hand calibration missing all five bases/tips')
@@ -147,7 +164,8 @@ def actor_scope(actor,sk,pack,pose,cam,state,frame,mask,*,identity=None):
     canvas=[frame['image']['width'],frame['image']['height']]
     measure={p['id']:part_joints(p,expected[p['id']],obs.get(p['id']),M,J,canvas,mask) for p in parts}
     f=face_scope(actor,parts,measure,pack,canvas,dict(origin=J['head'],axes=axes['head']),cam,state)
-    return dict(actor=actor,face=f,hands=[hand_scope(actor,s,parts,measure,pack,canvas,mask) for s in 'LR'],pose_sha256=W.sha(W.canon(pose)),**({'asset_actor':identity[actor]['asset_actor'],'actor_binding':identity[actor]} if identity else {}))
+    projected={k:px(M,J[k],*canvas) for s in 'LR' for k in (s+'wrist',s+'index1',s+'little1')}
+    return dict(actor=actor,face=f,hands=[hand_scope(actor,s,parts,measure,pack,canvas,mask,projected=projected) for s in 'LR'],pose_sha256=W.sha(W.canon(pose)),**({'asset_actor':identity[actor]['asset_actor'],'actor_binding':identity[actor]} if identity else {}))
 
 def raw_actor(scope,o,mask=None):
     """Independent actual group identification, count and seam observations.
@@ -320,4 +338,4 @@ def stage(m,root,project,selected,guards,output,declared,*,mode,approved_media=F
     with q.open('xb') as f:f.write(raw)
     MC.assert_only(p,q)
     return dict(format=RULES,mode=KIND,release=False,provider_authorized=False,selected=MC.selected_pins(rec,selected),guards=MC.selected_pins(rec,guards),output=dict(d,sha256=RP.sha(raw),bytes=len(raw)))
-REGISTRY=[dict(id='FACE-HAND-01',family='face-hand',department='visual-qc',purpose='exact current composed-frame visible face, eye, canonical hand digits and joint attachments, known hidden distinct',applies_to=['studio'],checker=WORKER+':gate',inputs=list(BASE)+['asset-pack','skeleton'],unit='item',tolerance='current independently observed joint geometry and actual group source identity; no inferred hidden count/eye gaze',tolerance_source='approved C2/C3 source, canonical rig, actual rendered independent landmarks/masks and separate independent raw human reviewer',severity='blocking',controls=[],no_control_reason='live independent actual face/whole hand observer not enrolled or acquired',faults=['f_face_hand_proof:test_visible_joint_and_known_occlusion','f_face_hand_proof:test_wrong_count_side_face_and_gaze'])]
+REGISTRY=[dict(id='FACE-HAND-01',family='face-hand',department='visual-qc',purpose='exact current composed-frame visible face, eye, canonical hand digits and joint attachments, known hidden distinct',applies_to=['studio'],checker=WORKER+':gate',inputs=list(BASE)+['asset-pack','skeleton'],unit='item',tolerance='current independently observed joint geometry and actual group source identity; palm/back ordering must agree with canonical projected wrist/index/little; smallest altitude >=2 px; no inferred hidden count/eye gaze',tolerance_source='approved C2/C3 source, canonical rig, actual rendered independent landmarks/masks and separate independent raw human reviewer',severity='blocking',controls=[],no_control_reason='live independent actual face/whole hand observer not enrolled or acquired',faults=['f_face_hand_proof:test_visible_joint_and_known_occlusion','f_face_hand_proof:test_wrong_count_side_face_and_gaze','f_face_hand_proof:test_source_projected_palm_back_reversal_two_rigs'])]
