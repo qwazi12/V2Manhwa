@@ -1057,9 +1057,10 @@ def not_current(f, o, rule, files):
     return ''
 
 
-def reconcile(plan, findings, registry=None, trust=None, ledger=None):
+def reconcile(plan, findings, registry=None, trust=None, ledger=None, *, native_sound=None):
     """OBL-02: hold findings to the obligations of generate(). Every obligation comes back with a state, its units and the reasons"""
     registry = registry or REG.Registry()
+    answers,consumed,cue_ids=native_sound or ({},{},set());used_consumed=set()
     excused, accepted, refused = apply_waivers(plan, trust, ledger)
     problems = [problem('REGISTRY FAULT', f['entity'], f"{f['code']}: {f['observed']}") for f in registry.faults] + list(plan['problems']) + refused
     ids = {e['id'] for e in plan['entities']}
@@ -1083,6 +1084,9 @@ def reconcile(plan, findings, registry=None, trust=None, ledger=None):
         if not isinstance(f, dict) or str(f.get('verdict')) not in (*VERDICTS, 'NOT APPLICABLE') or not isinstance(f.get('rule'), str) or not isinstance(f.get('entity') or '', str):
             problems.append(problem('UNREADABLE FINDING', str(f)[:60], 'it is not a record with one rule, one entity, and a verdict of PASS, FAIL or NEEDS REVIEW'))
             continue
+        original=consumed.get(f.get('key')) if isinstance(consumed,dict) else None
+        if original is not None and f.get('gate')==('listening' if f['rule'].startswith('SML-') else 'soundtrack') and not f.get('not_run') and f['verdict']!='FAIL' and {k:v for k,v in f.items() if k not in ('gate','not_run')}==original and f['key'] not in used_consumed:
+            used_consumed.add(f['key']);continue
         said, who, label = f['verdict'], f.get('entity'), f"{f.get('rule')} on {f.get('entity')}"
         rule = registry.qualify(f.get('rule'), f.get('gate'))
         if rule is None:
@@ -1118,7 +1122,19 @@ def reconcile(plan, findings, registry=None, trust=None, ledger=None):
         problems.append(problem('FAULT WITH NO OBLIGATION', faults[0], f'{len(faults)} failing finding(s) that name no obligation of this project; they still fail it'))
     if waiting:
         problems.append(problem('OPEN FINDING', 'findings', f'{waiting} finding(s) are waiting for a person and name no obligation'))
-    rows = [settle(o, given.get((o['rule'], o['entity']), []), excused.get(o['id'], set()), registry.by_id.get(o['rule']), plan['files'], plan['seen']) for o in plan['obligations']]
+    rows=[]
+    for o in plan['obligations']:
+        key=(o['rule'],o['entity']);ordinary=given.get(key,[])
+        if o['kind']=='sound-cue' and o['entity'] in cue_ids and o['rule'] in _NATIVE_CUE_RULES:
+            # Native scope is one independently judged cue, preserving its
+            # original expected movement timing separately. A generic waiver
+            # cannot stand in for the actual native sound evidence.
+            o=dict(o,native_source_samples=packed(o['units'],o['unit']),unit='item',units={o['entity']},required=1)
+            a=answers.get(key)
+            if a and not ordinary and not o['gaps'] and set(a['original_keys'])<=used_consumed:
+                measured=a['state']==MET;rows.append(dict(o,state=a['state'],judged=int(measured),reviewed=int(measured and o['rule']=='SND-10'),excused=0,missing=[] if measured else [o['entity']],extra=[],duplicate=[],why=[a['why']],original_keys=a['original_keys']));continue
+            rows.append(settle(o,ordinary,set(),registry.by_id.get(o['rule']),plan['files'],plan['seen']));continue
+        rows.append(settle(o,ordinary,excused.get(o['id'],set()),registry.by_id.get(o['rule']),plan['files'],plan['seen']))
     counts = {s: sum(1 for r in rows if r['state'] == s) for s in (MET, FAILED, REVIEW, MISSING, EXCUSED)}
     if rows and not counts[MET]:
         problems.append(problem('NOTHING MEASURED', plan['name'] or 'project', 'not one obligation was met by a measurement'))
@@ -1421,6 +1437,108 @@ def optical_coverage_findings(pack,findings):
         rows.append(g)
     return rows
 
+# Each native cue is one exact causal/timing/PCM/listening judgment, not
+# a claim that a waveform was independently measured at movement ticks.
+_NATIVE_CUE_RULES={'SND-03','SND-04','SND-05','SND-06','SND-10'}
+_LISTEN_PINS=('sample_scope','sample_rate','channels','pcm_sha256','cue_scope_sha256','voice_slots_sha256','source_roles_sha256')
+
+def native_sound_answers(sound,motion,cues,rows,listen_rows,report_pin,listen_version,resolved):
+    """Pure projection of *already independently witnessed* raw rows, with
+    their original keys. Do not rewrite evidence or reviewer signatures.
+    Group-level PCM readings are only projected if their complete exact
+    native source/all-rate scope is measured. A delegated hearing row is
+    never a waiver; the independent SML02 successor must actually resolve.
+    """
+    from gates import soundtrack as ST
+    out={};consumed={};ids={q['id'] for q in cues}
+    if not ids or len(ids)!=len(cues):return out,consumed
+    keys=[f.get('key') for f in rows+listen_rows];
+    if None in keys or len(set(keys))!=len(keys):return out,consumed
+    by_kind={k:{q['id'] for q in cues if q['kind']==k} for k in {q['kind'] for q in cues}}
+    rates={str(rate_of(x)) for x in sound['rates']};N=Fraction(*sound['seconds_exact'])*48000
+    if not rates or N.denominator!=1 or N<=0:return out,consumed
+    N=int(N);readings=N//240
+    def valid(f,v,unit):return f['verdict']==v and f.get('unit')==unit and not f.get('missing_units') and not f.get('missing') and f.get('key') and f.get('evidence',{}).get('kind')=='measured'
+    def exact_units(f,expected):
+        got,twice,bad=read_units(f['units'],f['unit']);return not twice and not bad and got==expected
+    def measured(rule,unit,expected,per_rate=True):
+        here=[f for f in rows if f['rule']==rule];want=rates if per_rate else {'plan'}
+        if len(here)!=len(want) or {f.get('rate') for f in here}!=want:return None
+        return here if all(valid(f,'PASS',unit) and exact_units(f,expected) for f in here) else None
+    def record(rule,who,fs,state=MET,why='exact measured native source/audio scope'):
+        out[rule,who]=dict(state=state,why=why,original_keys=[f['key'] for f in fs]);consumed.update({f['key']:f for f in fs})
+    groups={
+        'SND-03':measured('SND-03','events and the plan',{'plan',*(str(e['id']) for e in motion.get('events',[]) if e.get('kind') in ST.LOUD)},False),
+        'SND-04':measured('SND-04','cues',ids),
+        'SND-05':measured('SND-05','5 ms readings',set(range(readings))),
+        'SND-06':measured('SND-06','5 ms readings',set(range(readings)))}
+    for rule,fs in groups.items():
+        if fs:
+            for who in ids:record(rule,who,fs)
+    # The handoff gate independently rederived the exact registered sibling
+    # source, PCM and cue/voice scope before emitting these current raw rows.
+    # This projection checks that exact scope again against fresh SML01/02
+    # witness and actual signature resolution; no additional decode here.
+    hand=[f for f in rows if f['rule']=='SND-10'];ls=[f for f in listen_rows if f['rule'] in ('SML-01','SML-02')]
+    if len(hand)!=len(by_kind) or {(f['entity']) for f in hand}!=set(by_kind) or len(ls)!=2 or {f['rule'] for f in ls}!={'SML-01','SML-02'}:return out,consumed
+    l1,l2=sorted(ls,key=lambda f:f['rule']);scope={k:l2.get(k) for k in _LISTEN_PINS}
+    unit='stereo samples per channel (inclusive range)'
+    if not valid(l1,'PASS',unit) or l2['verdict']!='NEEDS REVIEW' or l2.get('evidence',{}).get('kind')!='proxy' or l2.get('unit')!=unit or l2.get('missing_units') or not l2.get('key') or l2.get('missing'):return out,consumed
+    if any(f.get('units')!=[[0,N-1]] or any(f.get(k)!=v for k,v in scope.items()) for f in ls):return out,consumed
+    if scope['sample_scope']!=[0,N] or scope['sample_rate']!=48000 or scope['channels']!=2 or not isinstance(scope['pcm_sha256'],dict) or set(scope['pcm_sha256'])!={'effects','voice','mix'} or any(not isinstance(x,str) or not re.fullmatch('[0-9a-f]{64}',x) for x in [*scope['pcm_sha256'].values(),*(scope[k] for k in ('cue_scope_sha256','voice_slots_sha256','source_roles_sha256'))]):return out,consumed
+    want=dict(report=report_pin,gate='listening',rule='SML-02',rule_version=listen_version,**scope)
+    if any(f['verdict']!='NOT APPLICABLE' or (f.get('reason') or {}).get('type')!='exact-independent-listening-successor' or f.get('listening_successor')!=want or f.get('unit')!='cue IDs delegated, not heard' or not exact_units(f,by_kind[f['entity']]) or f.get('missing_units') for f in hand):return out,consumed
+    ready=all(groups.values()) and resolved and not any(f['verdict']=='FAIL' for f in rows+listen_rows)
+    for f in hand:
+        for who in by_kind[f['entity']]:record('SND-10',who,[f,*ls],MET if ready else REVIEW,'independent signed exact SML-02 full PCM/cue scope' if ready else 'delegated hearing still owed: exact timing/PCM checks and independent signed SML-02 required')
+    return out,consumed
+
+
+def native_sound_projection(m,pack,policy):
+    """Only the real runner invokes this adapter, from freshly witnessed
+    non-draft native obligation intent and exact selected sound source. A
+    manually supplied coverage file never enables it. Current GS evidence
+    is read, not audio decoded, and the review is verified by Manifest.
+    """
+    import gateset as GS
+    from manifest import gates_for,Manifest
+    from finish import sound_master as SM
+    from studio import native_obligation_intent as NOI
+    from gates import soundtrack as ST
+    A=m.d['artifacts'];F=pack['files'];held=pack['artifacts'];typed=[i for i,a in A.items() if a['kind']==NOI.KIND]
+    def current(i,k):return i in A and A[i]['kind']==k and not A[i].get('draft') and i in F and not F[i]['stale']
+    def witness(i,gate,rv):
+        a=A[i];return GS.witness_rows(m,i,a['version'],a['fp'],gate,rv)
+    try:
+        if len(typed)!=1 or not m.source_ok() or not current(typed[0],NOI.KIND):return {},set(),set()
+        i=typed[0];q=witness(i,'native-obligations',NOI.RULES)
+        if gates_for(policy,NOI.KIND)[0].get('native-obligations')!=NOI.RULES or not q or any(f['verdict']!='PASS' for f in q) or not any(f.get('rule')=='NOI-01' for f in q):return {},set(),set()
+        d=json.loads(m.file(i).read_text());scope=d['coverage']['sound'];s=d['roles']['sound'];sid=s['id'];mid=d['roles']['motion']['id']
+        if d.get('authority')!='NATIVE_EXPECTED_OBLIGATIONS_ONLY_NOT_MEASURED_OUTPUT' or pack.get('sound')!=scope or not current(sid,'sound-plan') or not current(mid,'motion') or mid!=held.get('movement') or sid not in {p['id'] for p in A[i]['parents']} or mid not in {p['id'] for p in A[i]['parents']}:return {},set(),set()
+        if any(pin!={k:A[j][k] for k in ('id','kind','version','fp','sha256')} for j,pin in ((sid,s),(mid,d['roles']['motion']))):return {},set(),set()
+        sound=json.loads(m.file(sid).read_text());cues=sound['cues'];ids={x['id'] for x in cues};all_ids={x['id'] for x in scope}
+        if {str(rate_of(x)) for x in sound['rates']}!=set(d['rates']):return {},set(),set()
+        if sound.get('format')!='sound-plan-2' or not ids<=all_ids or len(all_ids)!=len(scope) or len(ids)!=len(cues):return {},set(),set()
+        # Keep exact source cue inventory even if measurement has not been
+        # produced yet; no silent generic/legacy obligation deletion.
+        tid=held.get('soundtrack');fallback=({},set(),ids)
+        if not current(tid,'soundtrack') or not {sid,mid}<={p['id'] for p in A[tid]['parents']} or gates_for(policy,'soundtrack')[0].get('soundtrack')!=ST.RULES:return fallback
+        rows=witness(tid,'soundtrack',ST.RULES)
+        if not rows:return fallback
+        hand=[f.get('listening_successor') for f in rows if f['rule']=='SND-10' and f['verdict']=='NOT APPLICABLE'];ls=[];pin=None;resolved=False
+        if hand and all(isinstance(h,dict) and h==hand[0] for h in hand):
+            pin=hand[0]['report'];rid=pin['id']
+            if current(rid,'sound-worker-report') and pin==SM.pin(rid,A[rid]) and A[rid]['parents']==A[tid]['parents'] and A[rid].get('guard_parents',[])==A[tid].get('guard_parents',[]) and Path(m.file(rid)).resolve()==Path(m.file(tid)).resolve().parent/'sound-worker-report.json' and gates_for(policy,'sound-worker-report')[0].get('listening')==SM.LISTEN_RULES:
+                ls=witness(rid,'listening',SM.LISTEN_RULES) or [];v=m.verdict(rid,'listening',SM.LISTEN_RULES)
+                relevant=[f for f in ls if f['rule']=='SML-02']
+                resolved=bool(len(relevant)==1 and v and m._resolved(rid,v,relevant[0]))
+        out,used=native_sound_answers(sound,pack['movement'],cues,rows,ls,pin,SM.LISTEN_RULES,resolved)
+        fresh=Manifest(m.path,project=m.project,trust=m.trust)
+        if fresh.d!=m.d or not fresh.source_ok():return fallback
+        return out,used,ids
+    except (Exception,SystemExit):return {},set(),set()
+
+
 def findings_from_run(m, policy, witness=None):
     """every line of evidence of the verdicts that stand now, with the gate that said it. A pass counts only if that gate ran in this very process on this
     very version and found the same (gateset.witness), or, for a gate a person answers, if the signature holds. A fault counts whoever wrote it down"""
@@ -1483,7 +1601,7 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
         pack = pack_from_run(m, project, root)
         plan = generate({k: v for k, v in pack.items() if k != 'found'}, registry)
         plan['problems'] += pack['found']
-        result = reconcile(plan, optical_coverage_findings(pack, findings_from_run(m, policy, witness)), registry, m.trust, m.ledger())
+        result = reconcile(plan, optical_coverage_findings(pack, findings_from_run(m, policy, witness)), registry, m.trust, m.ledger(), native_sound=native_sound_projection(m,pack,policy))
         far = set(inputs or ()).union(*[m._all_upstream(i) for i in inputs or ()])
         reached = {one_role(m, i) for i in far if i in m.d['artifacts']} - {None}
     except (Exception, SystemExit) as x:
