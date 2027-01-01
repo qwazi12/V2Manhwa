@@ -14,8 +14,8 @@ from motion import worker as W
 from studio import role_output as RO
 from finish import production_cels as PC
 from manifest import Manifest
-OBS='character-design-observation-1';OBS_KIND='character-design-observation';OBS_RULES='character-design-observation-4'
-RECIPE='character-sheet-recipe-1';RECIPE_KIND='character-sheet-recipe';RECIPE_RULES='character-sheet-recipe-4'
+OBS='character-design-observation-1';OBS_KIND='character-design-observation';OBS_RULES='character-design-observation-5'
+RECIPE='character-sheet-recipe-1';RECIPE_KIND='character-sheet-recipe';RECIPE_RULES='character-sheet-recipe-5'
 ADOPT='candidate-design-adoption-1';ADOPT_KIND='candidate-design-adoption';ADOPT_RULES='candidate-design-adoption-4'
 class Invalid(ValueError):pass
 def need(ok,msg):
@@ -192,12 +192,12 @@ def actual_candidate(m,rec,obs,pack,jobs,*,palette=True,supplemental=None):
 
 def derive_observation(m,c,rec,selected,obs,*,review_required=False,supplemental=None):
     original=None
-    if any(rec[i][1]['kind']=='original-story-source-record' for i in selected):
-        ci=_role(rec,selected,DR.PACK_KIND);ji=_role(rec,selected,DD.JOB_KIND);si=_role(rec,selected,'original-story-source-record');ai=_role(rec,selected,OA.KIND)
-        source=_read(rec,si);intent=_read(rec,ai);pi=source['source']['id'];need(pi in selected and source['source_artwork'] is False and intent['source']==source['source'] and intent['source_record']==DJ.pin(m,si)[0] and OA.authorized(m,ai) and approved_live(m,si,'source-context') and approved_live(m,ci,'design-candidate-pack'),'current original source/owner intent/candidate witnesses missing')
+    if any(rec[i][1]['kind'] in OA.ORIGINAL_KINDS for i in selected):
+        ci=_role(rec,selected,DR.PACK_KIND);ji=_role(rec,selected,DD.JOB_KIND);si=next(i for i in selected if rec[i][1]['kind'] in OA.ORIGINAL_KINDS);ai=_role(rec,selected,OA.KIND)
+        pi,original=OA.original_context(m,c,rec,si,ai);need(pi in selected and approved_live(m,ci,'design-candidate-pack'),'current original source/owner intent/candidate witnesses missing')
         need(obs['pack']==PC.pin(rec[ci][1]) and obs['job_set']==PC.pin(rec[ji][1]),'wrong observed original pack/job scope')
-        pack=_read(rec,ci);jobs=_read(rec,ji);need(pack['job_set']==PC.pin(rec[ji][1]) and {DJ.pin(m,pi)[0]['sha256'],DJ.pin(m,ai)[0]['sha256']}<={x['sha256'] for x in jobs['references']},'original source/intent absent from exact candidate dispatch')
-        original=dict(source_record=DJ.pin(m,si)[0],source=source['source'],intent=DJ.pin(m,ai)[0],subjects=intent['subjects']);needed={ci,ji,si,pi,ai};asof={}
+        pack=_read(rec,ci);jobs=_read(rec,ji);need(pack['job_set']==PC.pin(rec[ji][1]) and all(PC.pin(rec[x][1]) in jobs['references'] for x in (pi,ai)),'original source/intent absent from exact candidate dispatch')
+        needed={ci,ji,si,pi,ai};asof={}
     else:
         ci,ji,si,pi,pack,jobs,asof=_source_context(m,rec,selected,obs)
         needed={ci,ji,si,pi}

@@ -141,11 +141,10 @@ def derive_selected(m,c,rec,selected,guards,intent_id,I,*,historical=False):
     mids=[i for i in ids if rec[i][1]['kind']==MS.KIND];need(len(mids)<=1,'ambiguous source mouth requirements')
     need(not any(rec[i][1]['kind']==MS.KIND for i in guards),'source mouth requirement must be exact selected, never guard-only')
     if any(m.d['artifacts'][i]['kind']=='narration' for i in m._upstream(ri)):need(len(mids)==1,'reviewed spoken C2 source requires exact selected source mouth requirements')
-    if any(rec[i][1]['kind']=='original-story-source-record' for i in ids):
-        from assets import original_authoring as OA,original_provenance as OP
-        ci=one('original-story-source-record');ai=one(OA.KIND);q=W.exact_json(rec[ci][0].read_bytes(),'current original typed source');owner=W.exact_json(rec[ai][0].read_bytes(),'current owner design intent');pi=q['source']['id'];extra.add(ai)
-        need(q['source_artwork'] is False and owner['source']==q['source'] and owner['source_record']==DJ.pin(m,ci)[0] and OA.authorized(m,ai),'current signed original creative intent missing')
-        original=dict(source_record=DJ.pin(m,ci)[0],source=q['source'],intent=DJ.pin(m,ai)[0],subjects=owner['subjects'])
+    from assets import original_authoring as OA
+    if any(rec[i][1]['kind'] in OA.ORIGINAL_KINDS for i in ids):
+        from assets import original_provenance as OP
+        ci=next(i for i in ids if rec[i][1]['kind'] in OA.ORIGINAL_KINDS);ai=one(OA.KIND);q=W.exact_json(rec[ci][0].read_bytes(),'current original typed source');pi,original=OA.original_context(m,c,rec,ci,ai);extra.add(ai)
     else:
         ci=one('chapter-source-record');q=W.exact_json(rec[ci][0].read_bytes(),'current original chapter source');pi=q['package']['id']
     need(pi in ids,'exact authorized source direct parent required')
@@ -165,7 +164,7 @@ def derive_selected(m,c,rec,selected,guards,intent_id,I,*,historical=False):
     if mids:
         mi=mids[0];extra.add(mi);need(DA.approved_live(m,mi,'mouth-source-requirements'),'current independently replayed exact source mouth roster required')
         mouth=W.exact_json(rec[mi][0].read_bytes(),'source mouth requirements');pl=mouth['inputs']['plan']['id']
-        need(pl in rec and pi in m._upstream(pl) and (original is None or q['plan']['id']==pl or q['plan']['id'] in m._upstream(pl)),'mouth source from a foreign source or retimed plan')
+        need(pl in rec and pi in m._upstream(pl) and (original is None or ('plan' in q and (q['plan']['id']==pl or q['plan']['id'] in m._upstream(pl))) or (rec[ci][1]['kind']==OA.SCENE_SOURCE and ci in m._upstream(pl))),'mouth source from a foreign source or retimed plan')
     refs=set(ids)-{si,ki,ri,ci,pi,intent_id}-extra
     need(refs and refs<=(m._all_upstream(si)|m._all_upstream(ri)),'reference image not independently approved C2/observed candidate ancestry')
     pins={k:PC.pin(rec[i][1]) for k,i in dict(sheet=si,skeleton=ki,recipe=ri,source_record=ci,intent=intent_id).items()}

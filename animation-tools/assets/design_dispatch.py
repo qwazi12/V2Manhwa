@@ -11,7 +11,7 @@ from assets import design_jobs as DJ
 from finish import production_cels as PC,art_dispatch as AD
 from motion import worker as W
 from manifest import Manifest
-JOB_KIND='design-art-job-set';FORMAT='design-art-job-set-1';RULES='design-art-jobs-2';INTENT='design-dispatch-intent-1'
+JOB_KIND='design-art-job-set';FORMAT='design-art-job-set-1';RULES='design-art-jobs-3';INTENT='design-dispatch-intent-1'
 GATE='design-art-jobs';ROLE='design-painter';STAGE='design-art-dispatch'
 RAW_KIND='design-art-raw';RETURN_KIND='design-art-candidate-set'
 class Invalid(ValueError):pass
@@ -21,7 +21,7 @@ def validate_intent(d):
     need(type(d) is dict and set(d)=={'format','model','canvas','work_jobs'} and d['format']==INTENT,'wrong design dispatch intent')
     m=d['model'];need(type(m) is dict and set(m)=={'provider','model','version','adapter','tool','executable_sha256'} and all(AD.ident(m[k]) for k in ('provider','model','version','adapter','tool')) and W.ishex(m['executable_sha256']) and m['adapter'] not in ('dry_run','not_enrolled'),'exact future live design model/tool required')
     need(type(d['canvas']) is list and len(d['canvas'])==2 and all(type(x) is int and 64<=x<=4096 for x in d['canvas']),'explicit bounded design candidate canvas')
-    need(type(d['work_jobs']) is list and d['work_jobs'] and d['work_jobs']==sorted(set(d['work_jobs'])) and all(type(x) is str and x.startswith('design:') and W.ishex(x[7:]) for x in d['work_jobs']),'exact selected design subject work IDs required')
+    need(type(d['work_jobs']) is list and d['work_jobs'] and d['work_jobs']==sorted(set(d['work_jobs'])) and all(type(x) is str and any(x.startswith(k) and W.ishex(x[len(k):]) for k in ('design:','scene-design:')) for x in d['work_jobs']),'exact selected design subject work IDs required')
     return d
 
 def recipe(d,workpin,intent,intentpin,references):
@@ -65,6 +65,36 @@ def recipe(d,workpin,intent,intentpin,references):
     out=dict(format=FORMAT,version=RULES,authority='DESIGN_CANDIDATE_WORK_ORDER_ONLY',work_order=workpin,intent=intentpin,model=intent['model'],references=sorted(references,key=lambda x:x['id']),jobs=sorted(jobs,key=lambda x:x['id']),provider_authorized=False,art_approved=False,production_release=False)
     out['jobs_sha256']=AD.digest(out);return out
 
+def scene_recipe(work,workpin,author,authorpin,sourcepin,intent,intentpin):
+    """Original source-first design work; same candidate transport, no fake
+    global physical plan or source artwork. Owner intent only authors the
+    explicit visual/style/metric choices; independent C2/C3 still owed.
+    """
+    from assets import original_authoring as OA
+    validate_intent(intent)
+    def rewrap(p):return dict(id=p['id'],kind=p['kind'],version=p['version'],fingerprint=p['fp'],sha256=p['sha256'])
+    source=rewrap(sourcepin);need(authorpin['kind']==OA.KIND and workpin['kind']==OA.SCENE_WORK and work['source']==sourcepin,'foreign exact source-first job authority')
+    OA.scene_validate(author,work,source,rewrap(work['source_authority']),rewrap(workpin))
+    by={j['job_id']:j for j in work['jobs']};need(len(by)==len(work['jobs']),'duplicate current source work IDs')
+    subjects={x['plan_subject']:x for x in author['subjects']};jobs=[]
+    for i in intent['work_jobs']:
+        j=by.get(i);need(j is not None and i=='scene-design:'+W.sha(W.canon({k:v for k,v in j.items() if k!='job_id'})) and not j['design_approved'] and not j['provider_authorized'] and not j['production_ready'],'foreign current source-only design job')
+        need(set(j['holds'])<={'EXPLICIT_OWNER_ORIGINAL_STYLE_SCALE_PALETTE_REQUIRED','INDEPENDENT_SOURCE_DESIGN_AND_METRIC_CALIBRATION_REQUIRED'},'unresolved exact source design obligation')
+        who=j['subject']['source_entity'];a=subjects[who];need(a['canonical_entity']==j['subject']['canonical_entity'] and a['kind']==j['subject']['kind'] and j['source_mentions'],'foreign exact owner design subject')
+        req=j['requirements'];state=a['state'];kind=a['kind']
+        if kind=='character':
+            roles=[f'turnaround:{v}' for v in req['views']]+[f'expression:{v}' for v in req['expressions']]+[f"hand:{x['side']}:{x['face']}" for x in req['hand_views']]+[f"foot:{x['side']}:{x['view']}" for x in req['foot_views']]
+        else:roles=['view:'+v for v in req['views']]
+        need(roles and len(roles)==len(set(roles)),'duplicate exact source candidate role')
+        import re
+        for role in roles:
+            need(re.fullmatch(r'[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)*',role) is not None,'unmapped source role')
+            item=dict(work_job=i,subject=dict(plan_subject=who,canonical_entity=a['canonical_entity'],kind=kind),source_spans=j['source_mentions'],requirements_sha256=W.sha(W.canon(dict(requirements=req,owner=authorpin,subject=a))),role=role,state=state,canvas=intent['canvas'],disposition='PAINT_CANDIDATE')
+            jobs.append(dict(item,id=AD.digest(item)))
+    need(jobs and len(jobs)==len({j['id'] for j in jobs}),'empty or duplicate scene design roles')
+    out=dict(format=FORMAT,version=RULES,authority='DESIGN_CANDIDATE_WORK_ORDER_ONLY',work_order=workpin,intent=intentpin,model=intent['model'],references=sorted([sourcepin,authorpin],key=lambda p:p['id']),jobs=sorted(jobs,key=lambda j:j['id']),provider_authorized=False,art_approved=False,production_release=False)
+    out['jobs_sha256']=AD.digest(out);return out
+
 def derive_selected(m,c,rec,selected,guards):
     parents=[i for i in selected if rec[i][1]['kind']!='code']
     # Distinct component intent uses the same shared authorization, job IDs,
@@ -90,9 +120,10 @@ def derive_selected(m,c,rec,selected,guards):
         except ValueError:continue
         if type(z) is dict and z.get('format')==CJ.INTENT:component.append((p,z))
     if component:
-        need(len(component)==1 and not any(rec[i][1]['kind']==DJ.KIND for i in parents),'cannot mix component and turnaround work orders')
+        need(len(component)==1 and not any(rec[i][1]['kind'] in (DJ.KIND,'typed-scene-design-work-orders') for i in parents),'cannot mix component and turnaround work orders')
         return CJ.derive_selected(m,c,rec,selected,guards,*component[0])
-    work=[i for i in parents if rec[i][1]['kind']==DJ.KIND];need(len(work)==1,'exact selected design work order required');w=work[0]
+    from assets import original_authoring as OA
+    work=[i for i in parents if rec[i][1]['kind'] in (DJ.KIND,OA.SCENE_WORK)];need(len(work)==1,'exact selected design work order required');w=work[0]
     # Intent is the only selected JSON role carrying this exact format.
     intents=[]
     for i in parents:
@@ -103,6 +134,10 @@ def derive_selected(m,c,rec,selected,guards):
     need(len(intents)==1,'exact selected design dispatch intent required');i,intent=intents[0]
     need(all(not z['draft'] for _,z in rec.values()),'draft ancestry cannot dispatch')
     PC.approved(c,m,[*selected,*guards])
+    if rec[w][1]['kind']==OA.SCENE_WORK:
+        doc=W.exact_json(rec[w][0].read_bytes(),'current source-first design work');source=doc['source']['id'];owners=[j for j in parents if rec[j][1]['kind']==OA.KIND];need(len(owners)==1 and set(parents)=={w,i,source,owners[0]} and doc['source']==PC.pin(rec[source][1]) and DJ.live(m,w,'source-design-work'),'exact current source-first design work/source/owner intent required')
+        ai=owners[0];author=W.exact_json(rec[ai][0].read_bytes(),'current source-first owner design intent');si=doc['source_authority']['id'];p0,context=OA.original_context(m,c,rec,si,ai);need(p0==source and doc['source_event']==m.d['source']['event'] and doc['source_authority']==PC.pin(rec[si][1]),'foreign current source-first authority')
+        return scene_recipe(doc,PC.pin(rec[w][1]),author,PC.pin(rec[ai][1]),PC.pin(rec[source][1]),intent,PC.pin(rec[i][1]))
     need(DJ.live(m,w,'design-jobs'),'current independent design work-order gate required')
     ancestor=m._all_upstream(w);rids=set(parents)-{w,i};need(rids and rids<=ancestor,'design reference not in exact authorized original work-order ancestry')
     return recipe(W.exact_json(rec[w][0].read_bytes(),'design work set'),PC.pin(rec[w][1]),intent,PC.pin(rec[i][1]),[PC.pin(rec[j][1]) for j in sorted(rids)])
