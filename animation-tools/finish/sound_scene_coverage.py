@@ -6,7 +6,7 @@ from fractions import Fraction
 import math
 from grey3d.motion3_clock import MotionClock,exact_index,rational
 from motion import worker as W
-RULES='sound-scene-coverage-work-3'
+RULES='sound-scene-coverage-work-4'
 RATE=48000
 
 def need(ok,msg):
@@ -83,6 +83,27 @@ def derive(ed,docs,task_rows,context_rows,word_rows,gap_rows,silence_source_rows
         ids=[c['id'] for c in cues.values() if c.get('grounded_landing')==x['id']]
         need(ids and all(cues[i]['status']=='HOLD' and cues[i]['native_i']==x['landing_i'] and cues[i]['cause']['id'] in x['related_contact_ids'] for i in ids),'landing component cues not held on exact onset')
         landing_groups.append(dict(source_task='source:'+source,cue_tasks=['cue:'+i for i in ids],native_landing=x,no_new_cue_scheduled=True))
+    # Physical occurrence groups carry exact measured timing into every
+    # intersecting cut; never turn those fragments into independent cues.
+    physical=[]
+    for e in ed['environment']:
+        field=e.get('field');g=e.get('native_group')
+        if field not in ('grounded_landing_group','relative_slide_group','loose_material_group','loose_material_unattributed'):continue
+        tid='environment:'+e['id'];need(tid in task and e['status']=='HOLD' and e['cues']==[],'missing held physical group task')
+        windows=[]
+        if field=='grounded_landing_group':
+            need(g['landing_sample']==sample(g['landing_i']),'wrong group landing clock')
+            windows=[g['absorb_samples']]
+        elif field=='relative_slide_group' and g['native_geometry']:
+            windows=[g['native_geometry']['sample_scope']]
+        elif field=='loose_material_group' and g['model_response']:
+            windows=[b['samples'] for p in g['model_response']['parcels'] for b in p['arrival_brackets']]
+        elif field=='loose_material_unattributed':
+            windows=[list(map(sample,x['native_ticks'])) for x in g['arrivals']]
+        windows=sorted({tuple(x) for x in windows})
+        for a,b in windows:need(0<=a<b<=N,'invalid physical group sample bracket')
+        fragments=[dict(shot=s['id'],samples=f) for w in windows for s in sh if (f:=intersect(w,s['samples']))]
+        physical.append(dict(task=tid,field=field,samples=[list(w) for w in windows],fragments=fragments,no_new_cue_scheduled=True))
     # Exact source speech treatment from canonical intent; no supplied
     # dialogue is authorized by this narrator-only route.
     from finish import speech_performance as Speech
@@ -114,6 +135,6 @@ def derive(ed,docs,task_rows,context_rows,word_rows,gap_rows,silence_source_rows
                 if sign<0:need(i in active[kind],'unbalanced sound scope');active[kind].remove(i)
                 else:need(i not in active[kind],'duplicate active sound fragment');active[kind].add(i)
             intervals.append(dict(samples=[a,b],cue_tasks=sorted(active['cue']),protected_voice_tasks=sorted(active['voice']),declared_visual_gap_ids=sorted(active['gap']),status='PROTECTED_VOICE_AND_EFFECT_CONFLICT' if active['cue'] and active['voice'] else 'PROTECTED_VOICE' if active['voice'] else 'EFFECT_REQUEST_NOT_ACOUSTIC_PROOF' if active['cue'] else 'UNASSIGNED_NO_INFERRED_SILENCE',quiet_verified=False))
-        rows.append(dict(**s,cue_fragments=F,voice_fragments=voice,source_action_fragments=source,source_context_tasks=context_tasks,world_context_tasks=relation_tasks,declared_words=word,declared_visual_gaps=gap,source_silence_language=[r for r in silence_source_rows if r['unit'] in s['source_units']],intervals=intervals))
+        rows.append(dict(**s,cue_fragments=F,voice_fragments=voice,source_action_fragments=source,source_context_tasks=context_tasks,world_context_tasks=relation_tasks,physical_cause_fragments=[dict(task=x['task'],**f) for x in physical for f in x['fragments'] if f['shot']==s['id']],declared_words=word,declared_visual_gaps=gap,source_silence_language=[r for r in silence_source_rows if r['unit'] in s['source_units']],intervals=intervals))
     need(sum(x['samples'][1]-x['samples'][0] for s in rows for x in s['intervals'])==N,'missing exact film sound interval')
-    return dict(format=RULES,scope=[0,N],sample_rate=RATE,shots=rows,cue_context=all_cues,grounded_landing_groups=landing_groups,relative_slide_groups=slide_groups,source_speech=speech_rows,source_silence_language=silence_source_rows,unscheduled_source_events=[e['id'] for e in src.values() if not e['candidate_cues']],unlocalized_existing_tasks=[x['id'] for x in task.values() if not x['source_units']],actual_audio_verified=False,actual_quiet_verified=False,automatic_mix=False,production_eligible=False)
+    return dict(format=RULES,scope=[0,N],sample_rate=RATE,shots=rows,cue_context=all_cues,grounded_landing_groups=landing_groups,relative_slide_groups=slide_groups,physical_cause_groups=physical,source_speech=speech_rows,source_silence_language=silence_source_rows,unscheduled_source_events=[e['id'] for e in src.values() if not e['candidate_cues']],unlocalized_existing_tasks=[x['id'] for x in task.values() if not x['source_units']],actual_audio_verified=False,actual_quiet_verified=False,automatic_mix=False,production_eligible=False)

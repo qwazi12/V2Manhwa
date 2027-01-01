@@ -13,7 +13,7 @@ from motion import worker as W
 from world import record_worker as REC,source_state_effects as SSE,state_gate as WG
 from finish import sound_world_events as SWORLD,sound_spatial_context as SSC
 import soundplan as SP,sound_worker as SW,shot_plan as SH
-RULES='sound-editorial-11';KIND='sound-editorial';FORMAT=KIND+'-1'
+RULES='sound-editorial-12';KIND='sound-editorial';FORMAT=KIND+'-1'
 FILENAME='sound-editorial.json'
 # Conservative semantic questions only, not sound profile assignment.
 FAMILIES={
@@ -57,7 +57,7 @@ def acoustic_source_obligations(units,source_rows,shots=()):
             scheduled_cues=[],acoustic_onset_sample=None,acoustic_end_sample=None,audible_source=None,quiet_verified=False,status='HOLD',reason='Exact acoustic-language evidence requires independent meaning/emitter/timing review; an action verb, same-unit cue or quiet expression does not resolve this source claim. No sound or cancellation scheduled.'))
     return result
 
-def build_ledger(source,plan,reading,stage,motion,shots,intent,sound,motion_sha,wind,skeletons,weather=None):
+def build_ledger(source,plan,reading,stage,motion,shots,intent,sound,motion_sha,wind,skeletons,weather=None,ambient=None):
     bound,source_binding=equivalent_source(source,plan)
     units,events,actions,independent=SSE.event_map(bound,plan,reading)
     obligations=SSE.compile_obligations(bound,plan,reading)
@@ -199,6 +199,10 @@ def build_ledger(source,plan,reading,stage,motion,shots,intent,sound,motion_sha,
         for e in SWORLD.weather_candidate(raw,pins,tracks):
             timing=SWORLD.protect_candidate_window(e.get('possible_receiver_activity'),slots,N)
             env.append(dict(id='weather-candidate:'+e['event'],field='weather_acoustic_candidate',receiver_activity_is_envelope_only=True,voice_protection=timing,**e))
+    # Group-level holds survive even when the native sound plan emitted no
+    # component cues. They reuse ordinary environment semantic work orders.
+    from finish import sound_cause_completeness as CC
+    env.extend(CC.holds(bound,plan,reading,motion,wind,slides,landings,slots,ambient))
     return dict(format=FORMAT,version=RULES,source_binding=source_binding,authority='SOURCE_AND_NATIVE_EDITORIAL_WORK_ORDERS_ONLY',scope=[0,end],samples_per_channel=N,sample_rate=48000,rates=[24,48,60],source_events=srcrows,cues=cue_rows,unlinked_native_cues=[q['id'] for q in cue_rows if q['id'] not in linked],unheard=sound['unheard'],object_events=props,controlled_placements=controlled,grounded_landings=landings,relative_slides=slides,wind_timing=wind_timing,environment=env,voice_slots=slots,voice_status='HOLD_EXACT_SOURCE_VOICE_REQUIRED' if intent['narration']=='spoken' else 'DECLARED_WORDLESS_NO_VOICE',holds=holds,production_eligible=False,status='NEEDS REVIEW')
 
 ROLES={'source':(('data','story-source'),('story-source-1',)),'reading':(('data','reading','story-reading'),('reading-1','readings-compared-1')),'plan':(('plan-2',),('plan-2',)),'stage':(('stage',),('stage-1',)),'motion':(('motion',),('motion-3',)),'shots':(('shot-plan',),('shots-1',)),'intent':(('audio-intent',),('audio-intent-1',)),'sound':(('sound-plan',),('sound-plan-2',)),'wind_source':(('wind-source',),('wind-1',)),'wind_contract':(('wind-contract',),(SP.WA.CONTRACT,)),'wind_pin':(('wind-pin',),('wind-adapter-pin-1',)),'wind_field':(('wind-field',),(None,))}
@@ -222,13 +226,16 @@ def selected(entries):
         Wids=[ids[k] for k in ('source','reading','plan','motion','wind_source','wind_contract','wind_pin','wind_field')]+spec
         raw0,pins0,_=PRR.selected({i:entries[i] for i in Wids});REC.require_ancestors(entries,tracks[0],Wids)
         track,_raw=W.read_json(entries,tracks[0],{PRR.TRACK});weather=(raw0,pins0,track);used.update(spec+tracks)
+    from finish import sound_cause_completeness as CC
+    ambient,ambient_used=CC.selected_ambient(entries,ids)
+    used.update(ambient_used)
     need(all(i in used or q['kind'] in ('code','report') for i,q in entries.items()),'unexpected selected data role')
     _,raw=W.read_json(entries,ids['wind_source'],{'wind-source'})
     p=docs['wind_pin']['pin'];s=entries[ids['wind_source']]
     need(p['source']['id']==ids['wind_source'] and p['source']['version']==str(s['version']) and p['source']['sha256']==s['sha256'],'stale exact wind identity')
     wind=dict(raw=raw,pin=p,contract=docs['wind_contract'])
     need(same(SP.wind_field(docs['motion'],wind),docs['wind_field']),'registered wind field differs from replay')
-    data=build_ledger(**{k:docs.get(k) for k in ('source','plan','reading','stage','motion','shots','intent','sound')},motion_sha=entries[ids['motion']]['sha256'],wind=wind,skeletons=sk,weather=weather)
+    data=build_ledger(**{k:docs.get(k) for k in ('source','plan','reading','stage','motion','shots','intent','sound')},motion_sha=entries[ids['motion']]['sha256'],wind=wind,skeletons=sk,weather=weather,ambient=ambient)
     data['parents']={i:REC.pin(i,entries) for i in sorted(used)}
     return data
 

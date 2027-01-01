@@ -15,7 +15,7 @@ from finish import sound_assets as A,sound_editorial as E,sound_master as SM
 from world import state_gate as WG,record_worker as REC
 from manifest import Manifest
 import signer as SG
-RULES='reviewed-local-sfx-binding-11';FORMAT='reviewed-local-sfx-binding-1';KIND='reviewed-sfx-binding';REQUEST='reviewed-sfx-request-1';REVIEW='reviewed-sfx-semantic-review-1'
+RULES='reviewed-local-sfx-binding-12';FORMAT='reviewed-local-sfx-binding-1';KIND='reviewed-sfx-binding';REQUEST='reviewed-sfx-request-1';REVIEW='reviewed-sfx-semantic-review-1'
 COMMAND='finish/reviewed_sound.py';OUTPUT='sound/reviewed-bindings/reviewed-sfx-binding.json'
 ASSET_FIELDS='id blob rights class material supplied_by original_locator acquired_on duration_samples onset_sample'.split()
 def need(ok,why):
@@ -62,6 +62,7 @@ def obligations(ed,assets,rows):
         elif c.get('possible_duplicate_contacts') and not r['asset']:
             hits=[j for j,x in cs.items() if x['cause']['type']=='contact' and x['cause']['id'] in c['possible_duplicate_contacts'] and x['kind']=='footstep' and by[j]['status']=='CANDIDATE_LOCAL_BINDING' and x['status']=='CANDIDATE_EXACT_CAUSE']
             allowed=['OMIT_REDUNDANT_AUXILIARY_CONTACT'] if len(hits)==1 else []
+        if c.get('grounded_landing') or c.get('relative_slide'):allowed=[]
         add('cue',k,dict(cue=c,binding=r),allowed,'native causal timing and local source asset must be reviewed; no unsupported cue substitution')
     for x in ed['source_events']:
         c=x['candidate_cues'];allowed=[]
@@ -85,6 +86,10 @@ def obligations(ed,assets,rows):
         add('attribution',x['asset'],x,[],'exact required delivery attribution has no independently verified actual fulfillment; source license or listener signature is not publication credit')
     for u in ed['unheard']:
         add('unheard',u['event'],u,['RETAIN_EXACT_NATIVE_UNHEARD_REASON'] if isinstance(u.get('reason'),str) and u['reason'].strip() else [],'current independently rebuilt sound plan explicitly has no onset')
+    # A group remains an exact mandatory disposition even if no cue exists.
+    group_records={x['id']:x for x in ed['environment'] if x.get('field') in ('grounded_landing_group','relative_slide_group')}
+    expected={'cause:'+x['id']:x for x in [*ed.get('grounded_landings',[]),*ed.get('relative_slides',[])]}
+    need(set(group_records)==set(expected) and all(group_records[i]['native_group']==x and group_records[i]['status']=='HOLD' and group_records[i]['cues']==[] for i,x in expected.items()),'missing, foreign or changed held native occurrence')
     for x in ed['environment']:
         allowed=[]
         if x.get('field')=='place_acoustics':allowed=['NO_ADDED_NON_DIEGETIC_OR_UNSPECIFIED_AMBIENCE']

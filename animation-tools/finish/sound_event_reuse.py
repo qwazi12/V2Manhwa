@@ -37,7 +37,7 @@ def native_snapshot(m,refs):
     """Explicit exact native JSON parents only. No local audio or voice archive
     sources are selected/read by this code-only index."""
     out={}
-    allowed={k for ks,_ in E.ROLES.values() for k in ks}|{'skeleton'}
+    allowed={k for ks,_ in E.ROLES.values() for k in ks}|{'skeleton','air-spec','air-tracks'}
     for i,p in refs.items():
         a=m.d['artifacts'][i];need(a['kind'] in allowed and not a.get('draft') and a['kind']==p['kind'] and all(a[k]==p[k] for k in ('version','fp','sha256')),'foreign/stale selected native metadata')
         path=m.file(i).resolve();need(path.suffix=='.json','native source roles must be actual metadata JSON')
@@ -47,7 +47,7 @@ def native_snapshot(m,refs):
 def index(snapshot):
     # Reject audio-bearing inputs rather than silently ignoring a selected
     # source, and do not accept prior cue IDs as stable causal identities.
-    allowed={k for ks,_ in E.ROLES.values() for k in ks}|{'skeleton'}
+    allowed={k for ks,_ in E.ROLES.values() for k in ks}|{'skeleton','air-spec','air-tracks'}
     need(all(a['kind'] in allowed and Path(a['path']).suffix=='.json' for a in snapshot.values()),'only explicit native metadata; audio reads prohibited')
     ed=E.selected(snapshot);need(set(ed['parents'])==set(snapshot),'unexpected exact native metadata parent')
     motion=REC.pick(snapshot,('motion',),('motion-3',))[1];shots=REC.pick(snapshot,('shot-plan',),('shots-1',))[1]
