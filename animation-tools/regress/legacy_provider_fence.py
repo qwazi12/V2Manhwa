@@ -24,7 +24,7 @@ class Boundary(unittest.TestCase):
                 art_worker.run([],p/'new')
             self.assertFalse((p/'new').exists())
     def test_direct_scripts_stop_before_parsing(self):
-        for file in ('draw.py','image_gate.py'):
-            p=subprocess.run([sys.executable,str(ROOT/'gate'/file)],capture_output=True,text=True)
+        for file in ('gate/draw.py','gate/image_gate.py','analyse_chapter.py','research_series.py'):
+            p=subprocess.run([sys.executable,str(ROOT/file)],capture_output=True,text=True)
             self.assertNotEqual(p.returncode,0);self.assertIn('legacy provider route disabled',p.stderr)
 if __name__=='__main__':unittest.main()

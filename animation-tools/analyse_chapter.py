@@ -1,4 +1,5 @@
 """Usage: analyse_chapter.py CROPS_DIR CAST.md OUT_DIR [panel ids...]   One record per panel; finished panels are skipped, so it can be re-run."""
+raise SystemExit('legacy provider route disabled; use registered studio source and reader authority')
 import sys,json,subprocess,cv2,re,shutil
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor

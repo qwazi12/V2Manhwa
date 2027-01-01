@@ -1,5 +1,6 @@
 """Usage: research_series.py "SERIES TITLE" CHAPTER "short scene description" OUT_DIR
 Looks up who is who on the public web and writes research.json. Facts only, own words, a source link for every fact, later-story facts marked."""
+raise SystemExit('legacy provider route disabled; use registered studio source and reader authority')
 import sys,json,subprocess,shutil
 from pathlib import Path
 from SCHEMA import o,a,s,e
