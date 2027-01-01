@@ -87,6 +87,16 @@ class Tests(unittest.TestCase):
             with self.assertRaises(ValueError):MW.stage_data(q,'accepted-plan','layout',mutate!='not-diagnostic')
         self.assertEqual(NG.narrator_input(Ctx(ROOT,{},f,m=self.m,id='layout'),self.p,self.m.file('accepted-plan'),layout_full['layout']),raw)
         dec=dict(id='result',kind=ND.KIND,path='narrator-disposition.json')
+        # Candidate proposes only existing exact source body or cutaway.
+        # No added raw source root and no reviewer approval can be inferred.
+        candidate=ND.body_candidate(self.m,self.body_parents)
+        self.reg('candidate-body',ND.BODY,candidate,self.body_parents)
+        cand_args=dict(self.args,body_id='candidate-body')
+        with self.assertRaises(ValueError):ND.prepare_registered(self.m,**cand_args)
+        self.assertEqual(ND.body_review_row(self.m,**cand_args)['rule'],'NBD-01')
+        c_cfg=dict(run=['{py}','motion/narrator_disposition.py','candidate'],inputs=self.body_parents,makes=[dict(id='candidate',kind=ND.BODY,path='narrator-body-review.json')])
+        self.assertEqual(RUN.coordinator_mode(c_cfg),ND.BODY)
+        with self.assertRaises(ValueError):RUN.coordinator_mode(dict(c_cfg,diagnostic=True))
         cfg=dict(run=['{py}','motion/narrator_disposition.py','build'],diagnostic=True,inputs=[*self.body_parents,'body'],makes=[dec])
         self.assertEqual(RUN.coordinator_mode(cfg),ND.KIND)
         for badcfg in (dict(cfg,diagnostic=False),dict(cfg,inputs=cfg['inputs'][:-1])):

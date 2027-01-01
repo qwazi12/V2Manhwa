@@ -192,6 +192,7 @@ LOCAL_SFX_WORKER='finish/local_sfx_mix.py'
 REVIEWED_SOUND_WORKER='finish/reviewed_sound.py'
 NARRATOR_BODY_WORKER='motion/narrator_disposition.py'
 NARRATOR_BODY_MODE='narrator-disposition'
+NARRATOR_BODY_CANDIDATE='narrator-body-review'
 NARRATION_WORKER='narration/reviewed_coordinator.py'
 NARRATION_MODES=('narration-set','reviewed-narration-timing','reviewed-narration-plan')
 DEPTH_RANK_WORKER='render/depth_rank_worker.py'
@@ -246,7 +247,7 @@ PERFORMANCE_MODES=('performance-exposure','performance-work-orders','speech-perf
 DESIGN_MEDIA=('design-art-return-bytes','design-art-raw')
 DESIGN_METADATA=('design-candidate-batch','design-candidate-pack')
 DESIGN_ADOPTION=('character-sheet-recipe','candidate-design-adoption')
-CODE_GUARD_MODES=(HISTORICAL_READOPT_MODE,)+HISTORICAL_CHAR_MODES+(NATIVE_GUIDE_MODE,NARRATOR_BODY_MODE)+AMODAL_INTAKE_MODES+POSE_ACQUISITION_MODES+(CHAR_REUSE_MODE,)+NARRATION_MODES+POSE_OBSERVER_MODES+POSE_RASTER_MODES+ARTICULATION_MODES+RIG_SUCCESSOR_MODES+C2_METADATA_MODES+DESIGN_MEDIA+DESIGN_METADATA+DESIGN_ADOPTION+PERFORMANCE_MODES+CONTINUITY_MODES+COMPONENT_META+RANK_MODES+(RANK_PROVIDER_MODE,)+ENVIRONMENT_MODES+(ENV_RANK_MODE,ACTOR_SHADOW_MODE,EFFECT_WORK_MODE)+EFFECT_GEOMETRY_MODES+PRIVATE_SOURCE_READ_MODES+('c2-unsigned-package',)+('component-materialized','design-view-materialized')+('local-stems','local-master')+('original-source','local-sfx-plan','reviewed-sfx-binding','sound-stems','sound-master','design-jobs','design-art-jobs','raster','ledger','candidate','intent','master')
+CODE_GUARD_MODES=(HISTORICAL_READOPT_MODE,)+HISTORICAL_CHAR_MODES+(NATIVE_GUIDE_MODE,NARRATOR_BODY_MODE,NARRATOR_BODY_CANDIDATE)+AMODAL_INTAKE_MODES+POSE_ACQUISITION_MODES+(CHAR_REUSE_MODE,)+NARRATION_MODES+POSE_OBSERVER_MODES+POSE_RASTER_MODES+ARTICULATION_MODES+RIG_SUCCESSOR_MODES+C2_METADATA_MODES+DESIGN_MEDIA+DESIGN_METADATA+DESIGN_ADOPTION+PERFORMANCE_MODES+CONTINUITY_MODES+COMPONENT_META+RANK_MODES+(RANK_PROVIDER_MODE,)+ENVIRONMENT_MODES+(ENV_RANK_MODE,ACTOR_SHADOW_MODE,EFFECT_WORK_MODE)+EFFECT_GEOMETRY_MODES+PRIVATE_SOURCE_READ_MODES+('c2-unsigned-package',)+('component-materialized','design-view-materialized')+('local-stems','local-master')+('original-source','local-sfx-plan','reviewed-sfx-binding','sound-stems','sound-master','design-jobs','design-art-jobs','raster','ledger','candidate','intent','master')
 MEDIA_MODES=(HISTORICAL_READOPT_MODE,)+HISTORICAL_CHAR_MODES+AMODAL_INTAKE_MODES+POSE_ACQUISITION_MODES+PRIVATE_SOURCE_READ_MODES+POSE_RASTER_MEDIA+DESIGN_MEDIA+('depth-rank-raster',)+('design-view-materialized','component-materialized','local-stems','sound-stems','raster','ledger','candidate','master')
 def design_draws(d):
     role=lambda x:isinstance(x,str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}',x) is not None
@@ -254,11 +255,11 @@ def design_draws(d):
 
 def coordinator_mode(st):
     """Closed in-process workers; no arbitrary Python callback."""
-    cmd=st.get('run');workers={HISTORICAL_READOPT_WORKER:(HISTORICAL_READOPT_MODE,),HISTORICAL_CHAR_WORKER:HISTORICAL_CHAR_MODES,OPTICAL_RECIPE_WORKER:(OPTICAL_RECIPE_MODE,),NARRATOR_BODY_WORKER:('build',),NATIVE_GUIDE_WORKER:(NATIVE_GUIDE_MODE,),AMODAL_INTAKE_WORKER:AMODAL_INTAKE_MODES,EFFECT_GEOMETRY_WORKER:EFFECT_GEOMETRY_MODES,POSE_ACQUISITION_WORKER:POSE_ACQUISITION_MODES,CHAR_REUSE_WORKER:(CHAR_REUSE_MODE,),EFFECT_WORKER:(EFFECT_WORK_MODE,),POSE_OBSERVER_WORKER:POSE_OBSERVER_MODES,ACTOR_SHADOW_WORKER:(ACTOR_SHADOW_MODE,),ENV_RANK_CONSUMER:ENV_RANK_MEDIA,POSE_RASTER_WORKER:POSE_RASTER_MODES,ENV_RANK_WORKER:(ENV_RANK_MODE,),ENVIRONMENT_WORKER:ENVIRONMENT_MODES,ARTICULATION_WORKER:ARTICULATION_MODES,NARRATION_WORKER:NARRATION_MODES,RIG_SUCCESSOR_WORKER:RIG_SUCCESSOR_MODES,C2_METADATA_WORKER:C2_METADATA_MODES,DEPTH_RANK_WORKER:RANK_MODES,C2_PACKAGE_WORKER:('c2-unsigned-package',),DESIGN_VIEW_WORKER:('design-view-materialized',),CONTINUITY_WORKER:CONTINUITY_MODES,REVIEWED_SOUND_WORKER:('build',),COMPONENT_WORKER:COMPONENT_META+('component-materialized',),PERFORMANCE_WORKER:PERFORMANCE_MODES,LOCAL_PACKAGE_WORKER:('local-stems','local-master'),LOCAL_SFX_WORKER:('plan',),ORIGINAL_SOURCE_WORKER:('original-source',),DESIGN_ADOPTION_WORKER:DESIGN_ADOPTION,DESIGN_RETURN_WORKER:DESIGN_MEDIA+DESIGN_METADATA,SOUND_WORKER:('sound-stems','sound-master'),DESIGN_ART_WORKER:('design-art-jobs',),DESIGN_JOB_WORKER:('design-jobs',),CEL_WORKER:('jobs','returns'),RASTER_WORKER:('raster','ledger'),CANDIDATE_WORKER:('candidate',RANK_PROVIDER_MODE),MUX_WORKER:('intent','master')}
+    cmd=st.get('run');workers={HISTORICAL_READOPT_WORKER:(HISTORICAL_READOPT_MODE,),HISTORICAL_CHAR_WORKER:HISTORICAL_CHAR_MODES,OPTICAL_RECIPE_WORKER:(OPTICAL_RECIPE_MODE,),NARRATOR_BODY_WORKER:('build','candidate'),NATIVE_GUIDE_WORKER:(NATIVE_GUIDE_MODE,),AMODAL_INTAKE_WORKER:AMODAL_INTAKE_MODES,EFFECT_GEOMETRY_WORKER:EFFECT_GEOMETRY_MODES,POSE_ACQUISITION_WORKER:POSE_ACQUISITION_MODES,CHAR_REUSE_WORKER:(CHAR_REUSE_MODE,),EFFECT_WORKER:(EFFECT_WORK_MODE,),POSE_OBSERVER_WORKER:POSE_OBSERVER_MODES,ACTOR_SHADOW_WORKER:(ACTOR_SHADOW_MODE,),ENV_RANK_CONSUMER:ENV_RANK_MEDIA,POSE_RASTER_WORKER:POSE_RASTER_MODES,ENV_RANK_WORKER:(ENV_RANK_MODE,),ENVIRONMENT_WORKER:ENVIRONMENT_MODES,ARTICULATION_WORKER:ARTICULATION_MODES,NARRATION_WORKER:NARRATION_MODES,RIG_SUCCESSOR_WORKER:RIG_SUCCESSOR_MODES,C2_METADATA_WORKER:C2_METADATA_MODES,DEPTH_RANK_WORKER:RANK_MODES,C2_PACKAGE_WORKER:('c2-unsigned-package',),DESIGN_VIEW_WORKER:('design-view-materialized',),CONTINUITY_WORKER:CONTINUITY_MODES,REVIEWED_SOUND_WORKER:('build',),COMPONENT_WORKER:COMPONENT_META+('component-materialized',),PERFORMANCE_WORKER:PERFORMANCE_MODES,LOCAL_PACKAGE_WORKER:('local-stems','local-master'),LOCAL_SFX_WORKER:('plan',),ORIGINAL_SOURCE_WORKER:('original-source',),DESIGN_ADOPTION_WORKER:DESIGN_ADOPTION,DESIGN_RETURN_WORKER:DESIGN_MEDIA+DESIGN_METADATA,SOUND_WORKER:('sound-stems','sound-master'),DESIGN_ART_WORKER:('design-art-jobs',),DESIGN_JOB_WORKER:('design-jobs',),CEL_WORKER:('jobs','returns'),RASTER_WORKER:('raster','ledger'),CANDIDATE_WORKER:('candidate',RANK_PROVIDER_MODE),MUX_WORKER:('intent','master')}
     if not isinstance(cmd,list) or len(cmd)<2 or not isinstance(cmd[1],str) or cmd[1] not in workers:return None
     path=cmd[1];modes=workers[path]
     if len(cmd)!=3 or cmd[0]!='{py}' or cmd[2] not in modes:raise ValueError('invalid trusted coordinator mode')
-    mode='local-sfx-plan' if path==LOCAL_SFX_WORKER else 'reviewed-sfx-binding' if path==REVIEWED_SOUND_WORKER else NARRATOR_BODY_MODE if path==NARRATOR_BODY_WORKER else cmd[2];makes=st.get('makes')
+    mode='local-sfx-plan' if path==LOCAL_SFX_WORKER else 'reviewed-sfx-binding' if path==REVIEWED_SOUND_WORKER else (NARRATOR_BODY_MODE if cmd[2]=='build' else NARRATOR_BODY_CANDIDATE) if path==NARRATOR_BODY_WORKER else cmd[2];makes=st.get('makes')
     if mode==HISTORICAL_READOPT_MODE:
         from assets import historical_character_readoption as HCR
         from studio import role_output as RO
@@ -334,6 +335,10 @@ def coordinator_mode(st):
         from render import depth_rank_worker as DR
         if st.get('diagnostic') is not True or st.get('cwd','.')!='.' or not isinstance(st.get('inputs'),list) or not st['inputs'] or not isinstance(makes,list) or len(makes)!=1:raise ValueError('rank worker requires exact diagnostic stage')
         DR.declaration(mode,makes[0])
+        return mode
+    if mode==NARRATOR_BODY_CANDIDATE:
+        ins=st.get('inputs')
+        if st.get('diagnostic') or st.get('cwd','.')!='.' or not isinstance(ins,list) or len(ins)!=4 or len(set(ins))!=4 or not all(type(i) is str and i for i in ins) or not isinstance(makes,list) or len(makes)!=1 or set(makes[0])!={'id','kind','path'} or (makes[0]['kind'],makes[0]['path'])!=(NARRATOR_BODY_CANDIDATE,'narrator-body-review.json'):raise ValueError('exact independently authored narrator body review candidate requires four selected roles')
         return mode
     if mode==NARRATOR_BODY_MODE:
         ins=st.get('inputs')
@@ -538,6 +543,9 @@ def _coordinator_call(mode,m,project,selected,guards,output,*,declared=None,appr
     if mode=='c2-unsigned-package':
         from assets import c2_package as worker
         return worker.stage(m,R,project,selected,guards,output,declared,code_only=False)
+    if mode==NARRATOR_BODY_CANDIDATE:
+        from motion import narrator_disposition as worker
+        return worker.stage_body_candidate(m,R,project,selected,guards,output,declared,code_only=False)
     if mode==NARRATOR_BODY_MODE:
         from motion import narrator_disposition as worker
         return worker.stage_metadata(m,R,project,selected,guards,output,declared,code_only=False)

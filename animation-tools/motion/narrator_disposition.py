@@ -150,6 +150,63 @@ def selected(m,ids):
     need(expected['inputs']['reviewed_timing']['id']==refs['timing'],'foreign/guard-only reviewed timing successor')
     return expected
 
+def body_candidate(m,ids):
+    """Propose only already source-owned body windows or exact excluded-speaker cutaways.
+    No new source root can invalidate upstream signed narration. No reviewer
+    decision is synthesized; the candidate has a separate blocking signature.
+    """
+    from finish.speech_performance import reviewed_narrator
+    need(m.source_ok(),'authorized current source required for narrator body review candidate')
+    roles=('plan-2','audio-intent','narration','reviewed-narration-timing');A=m.d['artifacts']
+    need(len(ids)==len(set(ids))==len(roles),'exact four registered source roles')
+    R={}
+    for k in roles:
+        hits=[i for i in ids if A[i]['kind']==k];need(len(hits)==1 and not A[hits[0]]['draft'],'missing, ambiguous or draft body candidate '+k);R[k]=hits[0]
+    payload=reviewed_narrator(m,R['plan-2'],R['audio-intent'],R['narration'])
+    need(payload['inputs']['reviewed_timing']['id']==R['reviewed-narration-timing'],'foreign reviewed narration timing candidate')
+    _,raw=pin(m,R['plan-2'],'plan-2');P=decode(raw);events=reviewed_scope(P,payload,plan_raw=raw)
+    result=[]
+    for e in events:
+        lo,hi=e['frame_window'];shots=[s for s in P['shots'] if max(lo,s['f'][0])<min(hi,s['f'][1])]
+        if all(e['actor'] not in {s['focus'],*s['extra']} for s in shots):
+            mode='CUTAWAY';ids=[];reason='Proposed source cutaway excludes the speaker throughout; independent reviewer must confirm the choice.'
+        else:
+            sa=next(a for a in P['actions'] if a['id']==e['action']);recipient=sa.get('recipient') or sa.get('target');ids=[]
+            for a in P['actions']:
+                if a['id']==e['action'] or a['actor'] not in (e['actor'],recipient) or a['verb'] not in BODY_VERBS:continue
+                if not (a['role']=='told' and a['prov']['kind']=='source' or a['role'] in ('reaction','consequence') and a['prov']['kind']!='source' and e['action'] in a['prov'].get('from',[])):continue
+                if a['verb'] in ('wait','breathe') and a['role']!='told':continue
+                f=P['timing']['actions'][a['id']]['f']
+                if max(lo,f[0])<min(hi,f[1]):ids.append(a['id'])
+            mode='BODY';reason='Proposed existing source-owned body performance only; independent reviewer must confirm coverage and visual intent.'
+        result.append(dict(event=e['event'],action=e['action'],actor=e['actor'],frame_window=e['frame_window'],mode=mode,body_actions=ids,shots=[q['id'] for q in shots],reason=reason,mouth_policy=MOUTH,audio_policy=AUDIO))
+    d=dict(format=BODY_FORMAT,plan_sha256=P['plan_sha256'],source_speech_sha256=sha(canon(payload)),events=result)
+    # Missing/ambiguous body coverage holds rather than inventing actions.
+    body_rows(P,payload,d,plan_raw=raw)
+    return canon(d)
+
+def stage_body_candidate(m,root,project,selected_ids,guards,output,declared,*,code_only=True):
+    from finish import production_cel_worker as CW,production_cels as PC,art_dispatch as AD
+    from motion import worker as W
+    need(type(code_only) is bool,'invalid exact candidate code-only boolean')
+    if code_only:
+        need(output is None,'code-only candidate preview cannot target output')
+        return dict(authority='CODE_ONLY_NO_OUTPUT',production_eligible=False)
+    need(type(declared) is dict and set(declared)=={'id','kind','path'} and declared['kind']==BODY and declared['path']=='narrator-body-review.json' and AD.ident(declared['id']),'wrong exact authored body review candidate output')
+    hits=[s for s in project['stages'] if declared['id'] in [o['id'] for o in s.get('makes',[])]]
+    need(len(hits)==1 and not hits[0].get('diagnostic') and hits[0].get('run')==['{py}','motion/narrator_disposition.py','candidate'] and hits[0].get('makes')==[declared],'candidate needs exact non-diagnostic authoring stage')
+    p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected_ids,guards)
+    ids=[i for i in selected_ids if rec[i][1]['kind']!='code'];need(set(ids)==set(hits[0]['inputs']),'candidate exact selected roles differ')
+    raw=body_candidate(live,ids)
+    CW.snapshot_same(live,c,rec,selected_ids,guards)
+    W.atomic_output(p,{declared['path']:raw})
+    f=p/declared['path']
+    try:CW.snapshot_same(live,c,rec,selected_ids,guards);need(f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==sha(raw),'candidate publication changed')
+    except Exception:
+        if f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==sha(raw):f.unlink()
+        raise
+    return dict(output=dict(declared,sha256=sha(raw)),selected=[PC.pin(rec[i][1]) for i in selected_ids],guards=[PC.pin(rec[i][1]) for i in guards],production_eligible=False)
+
 def stage_metadata(m,root,project,selected_ids,guards,output,declared,*,code_only=True):
     """In-process metadata coordinator: exact independent body proof only."""
     from finish import production_cel_worker as CW,production_cels as PC,art_dispatch as AD

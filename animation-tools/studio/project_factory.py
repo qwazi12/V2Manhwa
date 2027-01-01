@@ -236,7 +236,10 @@ def create(spec_bytes,spec_sha256,home):
             ar=source_stage('articulation-'+key,v['articulation']);typed('articulation-'+key,'character-design','articulation',ar,extra=[rid,*extra]);rig_stages.append('articulation-'+key)
     metric=None;layout_doc=None;layout_path=None
     need(sum(s.get(k) is not None for k in ('metric_constraints','metric_layout','adaptive_layout'))<=1,'choose one metric authoring mode, never multiple')
-    if common_plan and skels:
+    speech_pending=bool(plan and any(a.get('verb') in ('speak','shout') for a in plan.get('actions',[])))
+    if speech_pending:
+        hold('source-speech-body','source speech needs exact independently reviewed body/visual treatment or a supported diegetic plan; diagnostic factory cannot accept raw disposition or erase dialogue. Continue on the registered narrator-body-review and narrator-disposition roles after current reviewed narration timing.')
+    if common_plan and skels and not speech_pending:
         if s.get('adaptive_layout') is not None:
             from motion import layout_author as LA,layout_author_record as LAR
             spec=s['adaptive_layout'];need(type(spec) is dict and set(spec)=={'kit','props','rig_bindings'},'exact adaptive kit/prop/role roster refs required')

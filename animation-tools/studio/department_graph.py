@@ -35,6 +35,7 @@ SINGLE={
  'c2-sheet-signature':(RUN.C2_METADATA_WORKER,'character-design','c2-sheet-signature','character-sheet-signature.json'),
  'c2-sheet-approved':(RUN.C2_METADATA_WORKER,'character-design','character-sheet','character-sheet.json'),
  'rank-provider':(RUN.CANDIDATE_WORKER,'render','depth-ranked-candidate-provider','ranked-provider.json'),
+ RUN.NARRATOR_BODY_CANDIDATE:(RUN.NARRATOR_BODY_WORKER,'planning','narrator-body-review','narrator-body-review.json'),
  RUN.NARRATOR_BODY_MODE:(RUN.NARRATOR_BODY_WORKER,'planning','narrator-disposition','narrator-disposition.json'),
  'narration-set':(RUN.NARRATION_WORKER,'sound','narration','narration-set.json'),
  'reviewed-narration-timing':(RUN.NARRATION_WORKER,'planning','reviewed-narration-timing','reviewed-narration-timing.json'),
@@ -216,6 +217,8 @@ def extend(project,requests,home,*,root=ROOT,policy=None):
         worker,dept,makes=declaration(mode,sid,q['params'])
         need(all(identifier(o['id']) or (mode=='raster' and re.fullmatch('native-raster-[a-f0-9]{64}',o['id'])) or (mode=='depth-rank-raster' and re.fullmatch('depth-rank-[a-f0-9]{64}',o['id'])) or (mode=='environment-rank-raster' and re.fullmatch('environment-rank-[a-f0-9]{64}',o['id'])) for o in makes),'invalid output identity')
         need(all(o['kind'] in policy['gates'] for o in makes),'typed actual gate not registered yet')
+        if mode==RUN.NARRATOR_BODY_CANDIDATE:
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need(sorted(kinds[i] for i in selected)==sorted(['plan-2','audio-intent','narration','reviewed-narration-timing']),'exact narrator body candidate source roles required')
         if mode==RUN.NARRATOR_BODY_MODE:
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need(sorted(kinds[i] for i in selected)==sorted(['plan-2','audio-intent','narration','reviewed-narration-timing','narrator-body-review']),'exact narrator source and independent body selected roles required')
         if mode==RUN.OPTICAL_RECIPE_MODE:
@@ -256,7 +259,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None):
         if mode in ('intent','master'):
             rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates]
             need(makes[0]['fps'] in rates,'requested output rate outside project scope')
-        st=dict(id=sid,department=dept,needs=list(q['needs']),inputs=list(selected),guard_inputs=sorted(available-set(selected)),run=['{py}',worker,'plan' if mode=='local-sfx-plan' else 'build' if mode in ('reviewed-sfx-binding',RUN.NARRATOR_BODY_MODE) else mode],makes=makes,retries=0)
+        st=dict(id=sid,department=dept,needs=list(q['needs']),inputs=list(selected),guard_inputs=sorted(available-set(selected)),run=['{py}',worker,'plan' if mode=='local-sfx-plan' else 'build' if mode in ('reviewed-sfx-binding',RUN.NARRATOR_BODY_MODE) else 'candidate' if mode==RUN.NARRATOR_BODY_CANDIDATE else mode],makes=makes,retries=0)
         if mode in RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
         need(RUN.coordinator_mode(st)==mode,'declaration does not match actual trusted runner')
         doc['stages'].append(st)
