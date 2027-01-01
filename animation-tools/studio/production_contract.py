@@ -396,8 +396,10 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if character_mode!='supplied':
         for mode in ('preview-technical-plan','preview-alignment','preview-acceptance','preview-render-execution','preview-rgba','preview-labels','preview-depth','preview-joints'):
             if role.startswith(mode+'@'):return {'preview-labels':'native-preview-label-map','preview-depth':'native-preview-depth-map','preview-joints':'native-preview-joint-readback'}.get(mode,'native-'+mode)
-    if character_mode=='native-reuse' and role=='design-work-orders':return 'design-jobs'
-    if character_mode=='native-reuse' and role.startswith('character-reuse-proof@'):return 'native-character-reuse-proof'
+    if character_mode=='native-reuse':
+        name=role.split('@',1)[0]
+        if name=='character-source-context' and source_mode=='chapter-package':return None
+        if name in NC.REUSE_MODES:return NC.REUSE_MODES[name]
     if character_mode=='native-generated':
         name=role.split('@',1)[0]
         if name=='character-source-context' and source_mode=='chapter-package':return None
@@ -467,7 +469,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                 if ks[k]<n:issue('WRONG_OUTPUT_KIND',role,f'needs at least {n} {k}, found {ks[k]}',i)
                 elif not v.many and ks[k]>n:issue('EXCESS_TYPED_OUTPUT',role,f'expected exactly {n} {k}, found {ks[k]}',i)
             for k in set(ks)-set(expected)-RAW:issue('FOREIGN_TYPED_OUTPUT',role,'undeclared typed output '+k,i)
-            if character_mode=='native-generated' and '@' in role:
+            if character_mode in ('native-generated','native-reuse') and '@' in role:
                 actor=NC.actor_of(role)
                 for x in o:
                     if x['kind'] in NC.ART_DRAW_KINDS and (x.get('draws') or {}).get('actor')!=actor:
@@ -600,7 +602,21 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
         issue('NATIVE_CHARACTER_TRANSPORT_UNPROVEN','design-work-orders','Actual isolated provider authorization, candidate return bytes, independent observations, signed view/component/pose reviews and current source scope all remain mandatory; static inventory cannot grant them.',hold=True)
     if character_mode=='native-reuse':
         for a in s['cast']:
-            issue('CROSS_CHAPTER_CHARACTER_IMPORT_UNPROVEN','historical-character-archive@'+a,'Current source-authorized catalog/state and exact previously approved C2/C3/45-pose lineage must be imported and independently re-witnessed; a legacy given sheet or geometry cache cannot substitute. No new pose render is required when exact evidence stands.',hold=True)
+            # Every exact candidate/observation artifact must be selected,
+            # not merely a guard ancestor. No duplicate or abandoned role.
+            pairs=(('historical-design-candidate','historical-readoption-jobs'),('historical-component-candidate','historical-readoption-jobs'),('historical-design-candidate','historical-view-observation'),('historical-component-candidate','historical-component-observation'),('historical-view-submission','historical-view-observation'),('historical-component-submission','historical-component-observation'),('historical-view-observation','design-observation'),('historical-component-observation','component-observation'),('historical-design-candidate','design-view'),('historical-component-candidate','component-materialized'),('design-view','c2-package'),('component-materialized','multiview'))
+            for x,y in pairs:
+                u=f'{x}@{a}';v=f'{y}@{a}'
+                for j in ids(u):
+                    for artifact in outs[j]:
+                        if artifact['kind'] not in dict(req[u].kinds):continue
+                        count=sum(artifact['id'] in selected[i] for i in ids(v))
+                        if count!=1:issue('HISTORICAL_ROLE_CONSUMPTION',u,'exact historical role '+artifact['id']+' must be selected once by '+v+f'; found {count}',j)
+            issue('CROSS_CHAPTER_CHARACTER_IMPORT_UNPROVEN','historical-character-archive@'+a,'Exact old source/owner/catalog and current historical candidate transfer must be live witnessed; no old signature or current pack hash substitution. No actual historical archive transfer proven.',hold=True)
+            for role,detail in ((f'design-observation@{a}','Current independent observations and exact current C2 owner approval must be supplied for historical transferred candidate roles.'),(f'pose-calibration@{a}','Historical directional components require actual current calibration and independent C3 measurement.'),(f'articulation@{a}','Current re-adopted geometry needs all 45 exact independently verified pose assemblies and visible/amodal evidence; old approval cannot transfer.')):
+                issue('NATIVE_CHARACTER_ACTUAL_PROOF_REQUIRED',role,detail,hold=True)
+        issue('LAYOUT_PRODUCTION_WORKER_HELD','layout','Current metric layout requires independently verified exact source geometry, not historical geometry or cached approvals.',hold=True)
+        issue('ACTUAL_PREVIEW_RENDERER_PROOF_HELD','guides','Re-adopted current assets must pass exact current native preview rendering/readback and independent acceptance at every selected rate.',hold=True)
     if ids('cel-transparent') and not ids('transparent-raster'):issue('MISSING_TRANSPARENT_RASTER','transparent-raster','declared transparent native cel requires actual raster provenance')
     if ids('transparent-raster') and not ids('cel-transparent'):issue('MISSING_TRANSPARENT_CEL','cel-transparent','transparent raster lacks exact transparent cel role')
     # Known architectural seams must not vanish when someone wires only a
@@ -630,7 +646,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
         contract=dict(format=CONTRACT,project=p['name'],project_sha256=sha(project_raw),
                       required_stages=[dict(id=i,department=by[i]['department'],outputs={o['id']:o['kind'] for o in outs[i]},needs=by[i].get('needs',[])) for i in by])
     return dict(format=REPORT,version=RULES,authority='STRUCTURAL_REQUIRED_INVENTORY_ONLY_NOT_GATE_PASS_OR_RELEASE',scope_sha256=scope_sha,project_sha256=sha(project_raw),
-                character_mode=character_mode,canonical_pose_slots=list(NC.pose_slots()) if character_mode=='native-generated' else [],canonical_roles=[dict(id=v.id,department=v.department,kinds=dict(v.kinds),direct=list(v.direct),ancestors=list(v.ancestors),any_direct=list(v.any_direct),mode=v.mode,rate=v.rate,many=v.many,optional=v.optional,any_ancestors=list(v.any_ancestors),guard_direct=list(v.guard_direct),known_worker_entries=list(v.workers)) for v in req.values()],
+                character_mode=character_mode,canonical_pose_slots=list(NC.pose_slots()) if character_mode in ('native-generated','native-reuse') else [],canonical_roles=[dict(id=v.id,department=v.department,kinds=dict(v.kinds),direct=list(v.direct),ancestors=list(v.ancestors),any_direct=list(v.any_direct),mode=v.mode,rate=v.rate,many=v.many,optional=v.optional,any_ancestors=list(v.any_ancestors),guard_direct=list(v.guard_direct),known_worker_entries=list(v.workers)) for v in req.values()],
                 bound_rows=rows,structural_faults=faults,holds=holds,shape_complete=not faults,executable_scope_complete=not(faults or holds),production_ready=False,status='HELD_COMPLETE_INVENTORY' if contract else 'INCOMPLETE_REQUIRED_SCOPE',contract=contract,contract_sha256=digest(contract) if contract else None,
                 static_limitations=['Private preview diagnostic is side branch; never use it as released artwork.','Actor/source role scope is independently pinned; actual source/panel/character/job/audio coverage still checked by registered gates.','No live stage, renderer, observer, keeper, cost or owner approval tested by this structural contract.'],release_requirements=['current signed source permission','all exact current runner machine gate witnesses','independent actual semantic/visual/audio review','owner playback for exact film version','existing studio/run.py release only'])
 

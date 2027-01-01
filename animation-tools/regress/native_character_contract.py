@@ -47,11 +47,13 @@ class Controls(unittest.TestCase):
             self.assertEqual(dict(q['pose-amodal-mask'+suf].exact_parent_kinds)['articulation-pose-layer'],1)
         old=P.requirements('typed-text','wordless',['hero','friend'],[24])
         self.assertEqual(old['character-sheet@hero'].mode,'supplied');self.assertNotIn('pose-evidence@hero:00',old)
-    def test_native_reuse_has_no_new_pose_or_legacy_sheet_and_current_proof(self):
+    def test_native_reuse_current_pose_no_provider_or_legacy_sheet(self):
         q=P.requirements('chapter-package','wordless',['hero','friend'],[24],character_mode='native-reuse')
-        self.assertFalse(any(x.startswith('pose-evidence@') for x in q))
+        self.assertEqual(sum(x.startswith('pose-evidence@') for x in q),2*NC.POSES)
+        self.assertFalse(any(x.startswith('design-provider-') or x.startswith('component-provider-') for x in q))
         self.assertEqual(q['character-sheet@hero'].mode,'production')
-        self.assertIn('asset-pack@hero',q['design-work-orders'].direct)
+        self.assertNotIn('asset-pack@hero',q['design-work-orders'].direct)
+        self.assertIn('historical-character-archive@hero',q['historical-readoption-jobs@hero'].direct)
         for a in ('hero','friend'):
             p=q['character-reuse-proof@'+a]
             self.assertIn('character-source-context',p.direct);self.assertIn('articulation@'+a,p.direct);self.assertIn('character-reuse-proof@'+a,q['motion'].ancestors)

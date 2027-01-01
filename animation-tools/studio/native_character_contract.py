@@ -144,55 +144,93 @@ def build(r,source_mode,cast):
         pack=v('asset-pack','asset-pack',direct=(sh,sk,cat),workers=('assets/rig_successors.py',),exact_parents=kind_counts('character-sheet','skeleton','asset-catalog'));packs.append(pack)
         link=v('multiview-link','approved-multiview-asset-pack',direct=(cre,multi,cat,pack),workers=('assets/component_catalog.py',),exact_parents=kind_counts('component-catalog-recipe','multiview-component-catalog','asset-catalog','asset-pack'))
         adopt=v('design-adoption','candidate-design-adoption',direct=(recipe,sh,sk,pack,link),workers=('assets/design_adoption.py',),exact_parents=kind_counts('character-sheet-recipe','character-sheet','skeleton','asset-pack','approved-multiview-asset-pack'))
-        orders=v('articulation-orders','articulation-work-orders',direct=(sh,sk),workers=('assets/rig_successors.py',),exact_parents=kind_counts('character-sheet','skeleton'))
-        jobs=v('assembly-jobs','articulation-assembly-jobs',direct=(sh,sk,orders,pack,multi,link),guards=(adopt,),workers=('assets/articulation_pipeline.py',),exact_parents=kind_counts('character-sheet','skeleton','articulation-work-orders','asset-pack','multiview-component-catalog','approved-multiview-asset-pack'))
-        cal=v('pose-calibration','articulation-component-calibration',direct=(jobs,co),any_=(cm,),many=True,workers=('assets/articulation_raster.py',),exact_parents=kind_counts('articulation-assembly-jobs','component-art-observation','component-materialized'))
-        evs=[]
-        for slot,key in enumerate(pose_slots()):
-            def p(name,kind,**kw):return r(f'{name}@{a}:{slot:02d}','character-design',kind,**kw)
-            plan=p('pose-plan','articulation-pose-raster-plan',direct=(jobs,sk),any_=(cal,),workers=('assets/articulation_raster.py',))
-            layers=p('pose-layer','articulation-pose-layer',direct=(jobs,plan),any_=(cm,),many=True,workers=('assets/articulation_raster.py',))
-            picture=p('pose-picture','articulation-pose-picture',direct=(jobs,plan,layers),workers=('assets/articulation_raster.py',))
-            renderer=p('pose-renderer-mask','articulation-renderer-mask',direct=(jobs,plan,picture),any_=(layers,),many=True,workers=('assets/articulation_raster.py',),exact_parents=kind_counts('articulation-assembly-jobs','articulation-pose-raster-plan','articulation-pose-picture','articulation-pose-layer'))
-            oj=p('pose-observer-job','articulation-observer-job',direct=(jobs,picture,layers),workers=('assets/articulation_observer.py',))
-            acq=p('pose-observer-acquisition','articulation-observer-acquisition',direct=(oj,picture),workers=('assets/articulation_acquisition.py',))
-            visible=p('pose-visible-mask','articulation-pose-visible-mask',direct=(oj,acq),many=True,workers=('assets/articulation_acquisition.py',))
-            response=p('pose-observer-response','articulation-observer-response-source',direct=(oj,acq,visible),workers=('assets/articulation_acquisition.py',))
-            ore=p('pose-observer-return','articulation-observer-return',direct=(oj,response,visible),workers=('assets/articulation_observer.py',))
-            # Amodal coverage is separately independently sourced/reviewed;
-            # no renderer mask enters a selected observation source role.
-            packet=p('pose-amodal-packet','articulation-amodal-review-packet',mode='source',many=True)
-            amsource=p('pose-amodal-source','articulation-independent-amodal-source',direct=(oj,),any_=(layers,packet),many=True,workers=('assets/articulation_amodal_intake.py',),exact_parents=kind_counts('articulation-observer-job','articulation-pose-layer','articulation-amodal-review-packet'))
-            amask=p('pose-amodal-mask','articulation-pose-amodal-mask',direct=(oj,),any_=(layers,packet,amsource),many=True,workers=('assets/articulation_amodal_intake.py',),exact_parents=kind_counts('articulation-observer-job','articulation-pose-layer','articulation-amodal-review-packet','articulation-independent-amodal-source'))
-            aproof=p('pose-amodal-proof','articulation-amodal-proof',direct=(oj,),any_=(layers,amsource,amask),many=True,workers=('assets/articulation_observer.py',),exact_parents=kind_counts('articulation-observer-job','articulation-pose-layer','articulation-independent-amodal-source','articulation-pose-amodal-mask'))
-            ob=p('pose-observation','articulation-pose-observation',direct=(oj,ore,aproof),workers=('assets/articulation_observer.py',))
-            evs.append(p('pose-evidence','articulation-pose-evidence',direct=(jobs,picture,ob,layers,visible,amask),guards=(renderer,),workers=('assets/articulation_pipeline.py',)))
-        ar=v('articulation','articulation',direct=(sh,sk,jobs,*evs),workers=('assets/articulation_pipeline.py',),exact_parents={'character-sheet':1,'skeleton':1,'articulation-assembly-jobs':1,'articulation-pose-evidence':len(evs)});arts.append(ar)
+        arts.append(_pose_chain(r,a,sh,sk,pack,multi,link,adopt,co,cm))
     return sheets,rigs,arts,packs
 
+def _pose_chain(r,a,sh,sk,pack,multi,link,adopt,co,cm):
+    """Exact same current articulation suite for generated or re-adopted art."""
+    def v(name,kind,**kw):return r(name+'@'+a,'character-design',kind,**kw)
+    orders=v('articulation-orders','articulation-work-orders',direct=(sh,sk),workers=('assets/rig_successors.py',),exact_parents=kind_counts('character-sheet','skeleton'))
+    jobs=v('assembly-jobs','articulation-assembly-jobs',direct=(sh,sk,orders,pack,multi,link),guards=(adopt,),workers=('assets/articulation_pipeline.py',),exact_parents=kind_counts('character-sheet','skeleton','articulation-work-orders','asset-pack','multiview-component-catalog','approved-multiview-asset-pack'))
+    cal=v('pose-calibration','articulation-component-calibration',direct=(jobs,co),any_=(cm,),many=True,workers=('assets/articulation_raster.py',),exact_parents=kind_counts('articulation-assembly-jobs','component-art-observation','component-materialized'))
+    evs=[]
+    for slot,key in enumerate(pose_slots()):
+        def p(name,kind,**kw):return r(f'{name}@{a}:{slot:02d}','character-design',kind,**kw)
+        plan=p('pose-plan','articulation-pose-raster-plan',direct=(jobs,sk),any_=(cal,),workers=('assets/articulation_raster.py',))
+        layers=p('pose-layer','articulation-pose-layer',direct=(jobs,plan),any_=(cm,),many=True,workers=('assets/articulation_raster.py',))
+        picture=p('pose-picture','articulation-pose-picture',direct=(jobs,plan,layers),workers=('assets/articulation_raster.py',))
+        renderer=p('pose-renderer-mask','articulation-renderer-mask',direct=(jobs,plan,picture),any_=(layers,),many=True,workers=('assets/articulation_raster.py',),exact_parents=kind_counts('articulation-assembly-jobs','articulation-pose-raster-plan','articulation-pose-picture','articulation-pose-layer'))
+        oj=p('pose-observer-job','articulation-observer-job',direct=(jobs,picture,layers),workers=('assets/articulation_observer.py',))
+        acq=p('pose-observer-acquisition','articulation-observer-acquisition',direct=(oj,picture),workers=('assets/articulation_acquisition.py',))
+        visible=p('pose-visible-mask','articulation-pose-visible-mask',direct=(oj,acq),many=True,workers=('assets/articulation_acquisition.py',))
+        response=p('pose-observer-response','articulation-observer-response-source',direct=(oj,acq,visible),workers=('assets/articulation_acquisition.py',))
+        ore=p('pose-observer-return','articulation-observer-return',direct=(oj,response,visible),workers=('assets/articulation_observer.py',))
+        # Amodal coverage is separately independently sourced/reviewed;
+        # no renderer mask enters a selected observation source role.
+        packet=p('pose-amodal-packet','articulation-amodal-review-packet',mode='source',many=True)
+        amsource=p('pose-amodal-source','articulation-independent-amodal-source',direct=(oj,),any_=(layers,packet),many=True,workers=('assets/articulation_amodal_intake.py',),exact_parents=kind_counts('articulation-observer-job','articulation-pose-layer','articulation-amodal-review-packet'))
+        amask=p('pose-amodal-mask','articulation-pose-amodal-mask',direct=(oj,),any_=(layers,packet,amsource),many=True,workers=('assets/articulation_amodal_intake.py',),exact_parents=kind_counts('articulation-observer-job','articulation-pose-layer','articulation-amodal-review-packet','articulation-independent-amodal-source'))
+        aproof=p('pose-amodal-proof','articulation-amodal-proof',direct=(oj,),any_=(layers,amsource,amask),many=True,workers=('assets/articulation_observer.py',),exact_parents=kind_counts('articulation-observer-job','articulation-pose-layer','articulation-independent-amodal-source','articulation-pose-amodal-mask'))
+        ob=p('pose-observation','articulation-pose-observation',direct=(oj,ore,aproof),workers=('assets/articulation_observer.py',))
+        evs.append(p('pose-evidence','articulation-pose-evidence',direct=(jobs,picture,ob,layers,visible,amask),guards=(renderer,),workers=('assets/articulation_pipeline.py',)))
+    ar=v('articulation','articulation',direct=(sh,sk,jobs,*evs),workers=('assets/articulation_pipeline.py',),exact_parents={'character-sheet':1,'skeleton':1,'articulation-assembly-jobs':1,'articulation-pose-evidence':len(evs)})
+    return ar
+
 def build_reuse(r,source_mode,cast):
-    """Later-chapter inventory: exact current approved imported historical
-    C2/C3/pose lineage. Cross-manifest import worker does not exist today;
-    none of these typed roles can be satisfied by a generic supplied file.
-    Current design planning must verify true as-of reuse, not similar art.
+    """Actual historical archive transfer -> current independent re-observation.
+    Initial design work orders depend ONLY on current source/plan; they cannot
+    depend on the future re-adopted pack. No provider artwork stages or old
+    C2/C3 approval import substitute for exact current signed artifacts.
     """
     if source_mode!='chapter-package':raise ValueError('native-reuse requires current authorized chapter package/catalog as-of scope')
-    sheets=[];rigs=[];arts=[];packs=[];precursors={}
+    r('design-selection','character-design','data',mode='source');r('design-work-intent','character-design','data',mode='source')
+    r('design-work-orders','character-design','design-job-set',direct=('plan','character-source-context','source','reader-first','reader-second','reader-register','reader-review','design-selection','design-work-intent'),workers=('assets/design_job_worker.py',),exact_parents=kind_counts('plan-2','chapter-source-record',*(['data']*7)))
+    # One shared source root registration per prior manifest/project, even
+    # when several actors use it; each archive selects exact one of each.
+    hm=r('historical-prior-manifests','character-design','data',mode='source',many=True)
+    hp=r('historical-prior-projects','character-design','data',mode='source',many=True)
+    sheets=[];rigs=[];arts=[];packs=[]
     for a in cast:
         def v(name,kind,**kw):return r(name+'@'+a,'character-design',kind,**kw)
-        archive=v('historical-character-archive','data',mode='source')
-        sh=v('character-sheet','character-sheet',guards=(archive,),workers=());sheets.append(sh)
-        sk=v('skeleton','skeleton',direct=(sh,),guards=(archive,),workers=());rigs.append(sk)
-        cat=v('asset-catalog','asset-catalog',direct=(sh,sk),guards=(archive,),workers=())
-        pack=v('asset-pack','asset-pack',direct=(sh,sk,cat),guards=(archive,),workers=());packs.append(pack)
-        link=v('multiview-link','approved-multiview-asset-pack',direct=(cat,pack),guards=(archive,),workers=())
-        adopt=v('design-adoption','candidate-design-adoption',direct=(sh,sk,pack,link),guards=(archive,),workers=())
-        ar=v('articulation','articulation',direct=(sh,sk),anc=(adopt,),guards=(archive,),workers=());arts.append(ar)
-        precursors[a]=(archive,sh,sk,pack,adopt,ar)
-    r('design-selection','character-design','data',mode='source');r('design-work-intent','character-design','data',mode='source')
-    r('design-work-orders','character-design','design-job-set',direct=('plan','character-source-context','source','reader-first','reader-second','reader-register','reader-review','design-selection','design-work-intent',*packs),workers=('assets/design_job_worker.py',),exact_parents={**kind_counts('plan-2','chapter-source-record',*(['data']*7)),'asset-pack':len(packs)})
-    for a,(archive,sh,sk,pack,adopt,ar) in precursors.items():
-        r('character-reuse-proof@'+a,'character-design','native-character-reuse-proof',direct=('plan','character-source-context','design-work-orders',sh,sk,pack,adopt,ar),guards=(archive,),workers=('assets/native_character_reuse.py',),exact_parents=kind_counts('plan-2','chapter-source-record','design-job-set','character-sheet','skeleton','asset-pack','candidate-design-adoption','articulation'))
+        intent=v('historical-transfer-intent','data',mode='source')
+        archive=v('historical-character-archive','historical-character-archive',direct=('character-source-context',intent),any_=(hm,hp),workers=('assets/historical_character_archive.py',),exact_parents=kind_counts('chapter-source-record','data','data','data'))
+        raw=v('historical-design-candidate','historical-character-asset-candidate',direct=(archive,),many=True,workers=('assets/historical_character_archive.py',),exact_parents={'historical-character-archive':1})
+        cr=v('historical-component-candidate','historical-character-asset-candidate',direct=(archive,),many=True,workers=('assets/historical_character_archive.py',),exact_parents={'historical-character-archive':1})
+        work=v('historical-readoption-jobs','historical-character-readoption-jobs',direct=(archive,'character-source-context','design-work-orders',raw,cr),workers=('assets/historical_character_readoption.py',))
+        input2=v('historical-view-submission','data',mode='source',many=True)
+        glob=v('historical-C2-global-measurements','data',mode='source')
+        individual=v('historical-view-observation','historical-character-asset-observation',direct=(work,'character-source-context'),any_=(raw,input2),many=True,workers=('assets/historical_character_observation.py',),exact_parents=kind_counts('historical-character-readoption-jobs','chapter-source-record','historical-character-asset-candidate','data'))
+        obs=v('design-observation','character-design-observation',direct=(work,'character-source-context',glob,individual),workers=('assets/historical_character_observation.py',))
+        recipe=v('design-recipe','character-sheet-recipe',direct=(obs,),workers=('assets/historical_character_observation.py',),exact_parents={'character-design-observation':1})
+        view=v('design-view','design-view-materialized',direct=(recipe,),any_=(raw,),many=True,workers=('assets/design_view_materialization.py',),exact_parents=kind_counts('character-sheet-recipe','historical-character-asset-candidate'))
+        pkg=v('c2-package','c2-unsigned-package',direct=(recipe,view),workers=('assets/c2_package.py',))
+        draft=v('c2-design-draft','c2-design-draft',direct=(pkg,),workers=('assets/c2_metadata.py',),exact_parents={'c2-unsigned-package':1})
+        des=v('c2-design-set','c2-design-set',direct=(pkg,draft),workers=('assets/c2_metadata.py',),exact_parents=kind_counts('c2-unsigned-package','c2-design-draft'))
+        model=v('c2-model-sheet','c2-model-sheet',direct=(pkg,),workers=('assets/c2_metadata.py',),exact_parents={'c2-unsigned-package':1})
+        uns=v('c2-sheet-unsigned','c2-sheet-unsigned',direct=(pkg,des,model),workers=('assets/c2_metadata.py',),exact_parents=kind_counts('c2-unsigned-package','c2-design-set','c2-model-sheet'))
+        sig=v('c2-sheet-signature','c2-sheet-signature',direct=(pkg,des,model,uns),workers=('assets/c2_metadata.py',),exact_parents=kind_counts('c2-unsigned-package','c2-design-set','c2-model-sheet','c2-sheet-unsigned'))
+        sh=v('character-sheet','character-sheet',direct=(pkg,recipe,des,model,uns,sig),workers=('assets/c2_metadata.py',),exact_parents=kind_counts('c2-unsigned-package','character-sheet-recipe','c2-design-set','c2-model-sheet','c2-sheet-unsigned','c2-sheet-signature'));sheets.append(sh)
+        sk=v('skeleton','skeleton',direct=(sh,),workers=('assets/rig_successors.py',),exact_parents={'character-sheet':1});rigs.append(sk)
+        ci=v('historical-component-geometry-intent','data',mode='source')
+        geom=v('historical-component-geometry','historical-current-component-geometry',direct=(work,sh,sk,recipe,ci,'character-source-context','source'),any_=(view,),workers=('assets/historical_character_observation.py',))
+        input3=v('historical-component-submission','data',mode='source',many=True)
+        ind3=v('historical-component-observation','historical-character-asset-observation',direct=(work,'character-source-context',geom,sh,sk),any_=(cr,input3),many=True,workers=('assets/historical_character_observation.py',),exact_parents=kind_counts('historical-character-readoption-jobs','chapter-source-record','historical-current-component-geometry','character-sheet','skeleton','historical-character-asset-candidate','data'))
+        co=v('component-observation','component-art-observation',direct=(work,geom,sh,sk,ind3),workers=('assets/historical_character_observation.py',))
+        cre=v('component-recipe','component-catalog-recipe',direct=(co,),workers=('assets/historical_character_observation.py',),exact_parents={'component-art-observation':1})
+        cm=v('component-materialized','component-materialized',direct=(cre,),any_=(cr,),many=True,workers=('assets/component_catalog.py',),exact_parents=kind_counts('component-catalog-recipe','historical-character-asset-candidate'))
+        multi=v('multiview','multiview-component-catalog',direct=(cre,cm),workers=('assets/component_catalog.py',))
+        cat=v('asset-catalog','asset-catalog',direct=(sh,sk,multi),workers=('assets/rig_successors.py',),exact_parents=kind_counts('character-sheet','skeleton','multiview-component-catalog'))
+        pack=v('asset-pack','asset-pack',direct=(sh,sk,cat),workers=('assets/rig_successors.py',),exact_parents=kind_counts('character-sheet','skeleton','asset-catalog'));packs.append(pack)
+        link=v('multiview-link','approved-multiview-asset-pack',direct=(cre,multi,cat,pack),workers=('assets/component_catalog.py',),exact_parents=kind_counts('component-catalog-recipe','multiview-component-catalog','asset-catalog','asset-pack'))
+        adopt=v('design-adoption','candidate-design-adoption',direct=(recipe,sh,sk,pack,link),workers=('assets/design_adoption.py',),exact_parents=kind_counts('character-sheet-recipe','character-sheet','skeleton','asset-pack','approved-multiview-asset-pack'))
+        ar=_pose_chain(r,a,sh,sk,pack,multi,link,adopt,co,cm);arts.append(ar)
+        v('character-reuse-proof','native-character-reuse-proof',direct=('plan','character-source-context','design-work-orders',archive,work,sh,sk,pack,adopt,ar),workers=('assets/native_character_reuse.py',),exact_parents=kind_counts('plan-2','chapter-source-record','design-job-set','historical-character-archive','historical-character-readoption-jobs','character-sheet','skeleton','asset-pack','candidate-design-adoption','articulation'))
     return sheets,rigs,arts,packs
+
+REUSE_MODES=dict(MODES,**{
+ 'historical-character-archive':'historical-character-archive','historical-design-candidate':'historical-character-asset-candidate','historical-component-candidate':'historical-character-asset-candidate',
+ 'historical-readoption-jobs':'historical-character-readoption-jobs','historical-view-observation':'historical-character-asset-observation','historical-component-observation':'historical-character-asset-observation',
+ 'historical-component-geometry':'historical-current-component-geometry','design-observation':'historical-character-c2-observation','design-recipe':'historical-character-c2-recipe','component-observation':'historical-character-c3-observation','component-recipe':'historical-character-c3-recipe','character-reuse-proof':'native-character-reuse-proof'})
+GATES.update({'historical-character-archive':{'historical-archive'},'historical-character-asset-candidate':{'historical-candidate'},'historical-character-readoption-jobs':{'historical-readoption-jobs'},'historical-character-asset-observation':{'historical-observation-data'},'historical-current-component-geometry':{'historical-component-geometry'}})
 
 GATES['native-character-reuse-proof']={'current-reuse'}
