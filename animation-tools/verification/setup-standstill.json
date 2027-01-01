@@ -2448,10 +2448,6 @@
      "role": "component-settlement@aactor1"
     },
     {
-     "downstream": 205,
-     "role": "metric-source-work-order"
-    },
-    {
      "downstream": 178,
      "role": "audio-intent"
     },
@@ -2598,7 +2594,7 @@
    ],
    "counts": {
     "held_by_policy": 70,
-    "no_planner": 70,
+    "no_planner": 69,
     "not_reached": 848,
     "outside_stage_1": 2,
     "planner_refused": 0
@@ -2701,8 +2697,7 @@
     {
      "reason": "EXACT_WORK_ORDER_OR_MANUAL_SCOPE_REQUIRED",
      "roles": [
-      "audio-intent",
-      "metric-source-work-order"
+      "audio-intent"
      ],
      "state": "no_planner"
     },
@@ -3735,6 +3730,7 @@
     "design-selection",
     "design-work-intent",
     "design-work-orders",
+    "metric-source-work-order",
     "original-design-choices",
     "original-design-intent",
     "plan",
@@ -3778,6 +3774,9 @@
     ],
     [
      "design-work-orders"
+    ],
+    [
+     "metric-source-work-order"
     ],
     [
      "source-continuity-requirements"
