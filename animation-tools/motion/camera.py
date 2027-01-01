@@ -16,7 +16,7 @@ from actions import Refused,ease,heading
 from motion3_clock import MotionClock,ClockError
 from motion3_coordinates import _projection_from_rh
 
-VERSION='camera-motion-2'
+VERSION='camera-motion-3'
 # Requested size interpreted as engineering target fraction of the frame height.
 SIZE=dict(**{'extreme close-up':.80,'close-up':.78,'medium':.78,'over-shoulder':.78,'full':.76,'wide':.5,'extreme wide':.3,'insert':.75})
 ROI={'extreme close-up':('head','head_top'),'close-up':('neck','head','head_top','Lshoulder','Rshoulder'),'medium':('pelvis','spine1','spine2','chest','neck','head','head_top','Lshoulder','Rshoulder','Lelbow','Relbow','Lwrist','Rwrist'),'over-shoulder':('pelvis','chest','neck','head','head_top','Lshoulder','Rshoulder')}
@@ -33,11 +33,13 @@ def quat(q):
     if abs(sum(t*t for t in q)-1)>1e-6:raise ValueError('camera subject object has nonunit rotation')
     return np.array([[1-2*(y*y+z*z),2*(x*y-w*z),2*(x*z+w*y)],[2*(x*y+w*z),1-2*(x*x+z*z),2*(y*z-w*x)],[2*(x*z-w*y),2*(y*z+w*x),1-2*(x*x+y*y)]])
 
-def geometry(motion,subject,k,size):
+def geometry(motion,subject,k,size,insert=None):
     row=motion['samples'][k]['actors'].get(subject)
     if row:
         J=row['joints'];names=ROI.get(size,tuple(J))
-        if size=='insert':raise Refused(None,'an actor insert requires an explicit part camera contract (not built)',actor=subject,sample=k)
+        if size=='insert':
+            if not isinstance(insert,dict) or insert.get('format')!='hand-insert-1' or insert.get('actor')!=subject or not insert.get('sides') or any(v not in ('L','R') for v in insert['sides']):raise Refused(None,'actor insert lacks exact source hand part contract',actor=subject,sample=k)
+            names=tuple(x for side in insert['sides'] for x in (side+'wrist',side+'hand',*(side+f+str(n) for f in ('thumb','index','middle','ring','little') for n in (1,2,3,4))))
         if any(j not in J for j in names):raise Refused(None,'camera subject lacks required native joint positions',actor=subject,sample=k)
         return np.array([J[j] for j in names],float)
     obj=next((o for o in motion['objects'] if o['id']==subject),None)
@@ -52,7 +54,7 @@ def axis_center(stage,motion,w,k,size):
     life=[r for r in motion.get('presence',{}).get(w,[]) if r['i'][0]<=k<=r['i'][1]]
     if w not in roster or w not in motion['skeletons'] or len(life)!=1 or life[0]['state']!='present' or w not in motion['samples'][k]['actors']:
         raise Refused(None,'axis actor identity/presence missing at native sample',actor=w,sample=k)
-    p=geometry(motion,w,k,size).mean(0)
+    p=geometry(motion,w,k,'full' if size=='insert' else size).mean(0)
     if not np.isfinite(p).all():raise Refused(None,'axis actor geometry nonfinite',actor=w,sample=k)
     return p
 
@@ -92,7 +94,7 @@ def solve_camera(stage,motion,*,width=1280,height=720,sensor_width_mm=36.):
         sid=shot['id'];a,b=shot['i'];size=shot['size'];move=shot['move'];lens=float(shot['lens'])
         if not 1<=lens<=300:raise Refused(sid,'lens must be finite positive mm in supported 1..300 range')
         if size=='over-shoulder':raise Refused(sid,'over-shoulder camera needs explicit occluder/subject depth staging (not built)')
-        pts=[np.concatenate([geometry(motion,w,k,size) for w in shot['subject']]) for k in range(a,b)]
+        pts=[np.concatenate([geometry(motion,w,k,size,shot.get('insert')) for w in shot['subject']]) for k in range(a,b)]
         if not all(np.isfinite(P).all() for P in pts):raise Refused(sid,'camera subject geometry has nonfinite values')
         whole=np.concatenate(pts);lo,hi=whole.min(0),whole.max(0);mid=(lo+hi)/2;extent=max(.05,float(np.linalg.norm(hi-lo)))
         first=shot['subject'][0];row=motion['samples'][a]['actors'].get(first)
@@ -132,7 +134,7 @@ def solve_camera(stage,motion,*,width=1280,height=720,sensor_width_mm=36.):
             records=[];maximum=0.;axis_bad=False;ok=True
             for j,P in enumerate(pts):
                 M,eye,target,fv=camera_at(j,distance);px=pixels(M,P)
-                if px is None or np.max(np.abs((px-[width/2,height/2])/[width/2,height/2]))>.94:ok=False;break
+                if px is None or np.max(np.abs((px-[width/2,height/2])/[width/2,height/2]))>(.80 if size=='insert' and shot.get('insert') else .94):ok=False;break
                 maximum=max(maximum,float(np.ptp(px[:,1])/height))
                 if axis:
                     aa=axis_center(stage,motion,axis['left'],a+j,size);bb=axis_center(stage,motion,axis['right'],a+j,size)

@@ -132,6 +132,23 @@ def event_side(plan,a):
         return hand_evidence(plan['source'],dict(events=records,account=plan['reader']['account']),evt)
     except (KeyError,StopIteration,TypeError):return None
 
+def hand_insert_contract(plan,shot):
+    """Explicit source hands for a planned actor detail insert; never whole body."""
+    if shot.get('size')!='insert' or shot.get('part')!='hands':return None
+    who=shot.get('focus')
+    if who not in {x['id'] for x in plan['characters']}:return None
+    if any(x!=who and x in {y['id'] for y in plan['characters']} for x in shot.get('extra',[])):return None
+    a,b=shot['f'];T=plan['timing']['actions'];rows=[]
+    for x in plan['actions']:
+        if x['actor']!=who or x['role']!='told':continue
+        l,r=T[x['id']]['f']
+        if l>=b or r<=a:continue
+        h=event_side(plan,x)
+        if h and h.get('hand') in ('left','right'):
+            rows.append(dict(action=x['id'],side='L' if h['hand']=='left' else 'R'))
+    if not rows:return None
+    return dict(format='hand-insert-1',actor=who,sides=sorted({x['side'] for x in rows}),actions=rows)
+
 def initial_source_side(plan,prop,who,hand):
     """Single exact source side, not independent grip approval."""
     rows=[r for r in plan.get('reader',{}).get('initial_ownership',[]) if r.get('target')==prop]
@@ -282,6 +299,10 @@ def from_plan(plan, layout=None):
                              target=target, recipient=a.get('recipient'), part=part, params=extra.get('params') or {}))
     shots = [dict(id=s['id'], i=[at(s['f'][0]), at(s['f'][1])], size=s['size'], angle=s['angle'], move=s['move'], lens=s['lens'], subject=[s['focus']] + [x for x in s.get('extra') or [] if x != s['focus']],
                   axis=dict(left=s['axis'].get('left'), right=s['axis'].get('right')) if isinstance(s.get('axis'), dict) and s['axis'].get('left') and s['axis'].get('left')!=s['axis'].get('right') else None) for s in plan['shots']]
+    for native,authored in zip(shots,plan['shots']):
+        if native['size']=='insert' and authored['focus'] in {x['id'] for x in plan['characters']}:
+            scope=hand_insert_contract(plan,authored)
+            if scope is not None:native['insert']=scope
     wind = L.get('wind')
     if wind is None and any(a['verb'] == 'gust' for a in plan['actions']): un.append(dict(field='wind', why='the plan has wind but no speed or direction'))
     result=dict(format=FORMAT, hz=HZ, samples_n=n, people=people, things=things, objects=list((L.get('objects') or {}).values()) if isinstance(L.get('objects'), dict) else L.get('objects') or [], surfaces=surfaces, wind=wind, requests=requests, shots=shots,

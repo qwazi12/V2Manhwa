@@ -17,7 +17,7 @@ for d in (ROOT/'gates',ROOT):
 from grey3d.motion3_clock import MotionClock, ClockError, integer, rational, exact_index
 import rendered as R
 
-RULES=VERSION='mcam-2'
+RULES=VERSION='mcam-3'
 CHECKER=('gates/motion_camera.py',RULES)
 RATES=(24,48,60)
 NEAR=.05                     # m engineering clipping policy, independent of solver
@@ -153,8 +153,8 @@ class Geometry:
                 need({n:j.get('parent') for n,j in joints.items()}==HUMAN_PARENT and s.get('topology')=='human-1','wrong/incomplete canonical skeleton topology')
         if s is None:self.reviews.setdefault(w,'no actual hash-bound skeleton file to measure silhouette clearance')
         self.skeletons[w]=s;return s
-    def get(self,w,i,size_name):
-        key=(w,i,size_name)
+    def get(self,w,i,size_name,insert=None):
+        key=(w,i,size_name,tuple(insert.get('sides',[])) if insert else ())
         if key in self.cache:return self.cache[key]
         actor=self.m['samples'][i]['actors'].get(w)
         if actor is None:
@@ -171,11 +171,15 @@ class Geometry:
         else:
             need(isinstance(actor.get('joints'),dict) and actor['joints'],'subject joint observations missing')
             J=actor['joints'];sk=self.sk(w)
-            if size_name=='insert':self.reviews[w]='actor insert part contract not supported'
             names=ROI.get(size_name,tuple(j['name'] for j in sk['joints']) if sk else tuple(J))
+            hand_parts=None
+            if size_name=='insert':
+                need(isinstance(insert,dict) and insert.get('format')=='hand-insert-1' and insert.get('actor')==w and insert.get('sides') and set(insert['sides'])<={'L','R'},'actor insert exact part roster missing')
+                names=tuple(x for side in insert['sides'] for x in (side+'wrist',side+'hand',*(side+f+str(n) for f in ('thumb','index','middle','ring','little') for n in (1,2,3,4))))
+                hand_parts={x for side in insert['sides'] for x in (side+'hand',*(side+f+str(n) for f in ('thumb','index','middle','ring','little') for n in (1,2,3)))}
             need(bool(names),'empty required subject joints')
             pts=np.array([arr(J.get(j),(3,),f'{w} {j}') for j in names])
-            p=list(pts);r=[0.]*len(pts);known=sk is not None and size_name!='insert'
+            p=list(pts);r=[0.]*len(pts);known=sk is not None
             if known:
                 W={'pelvis':rot(actor.get('root',{}).get('q'))}
                 for j in sk['joints'][1:]:
@@ -186,7 +190,7 @@ class Geometry:
                     if q is not None:W[name]=W[parent]@rot(q)
                     else:W[name]=W[parent] if not any(x['parent']==name for x in sk['joints']) else None
                     if W[name] is None:known=False;break
-                parts=sk.get('parts') or {};allowed=PARTS.get(size_name,HUMAN_PARTS)
+                parts=sk.get('parts') or {};allowed=hand_parts if hand_parts is not None else PARTS.get(size_name,HUMAN_PARTS)
                 if not allowed or not allowed<=set(parts):known=False
                 if known:
                     for part in sorted(allowed):
@@ -224,6 +228,9 @@ def initial_parents(camera,stage,motion,plan):
         need(all(s.get(k)==q.get(k) for k in ('size','angle','move','lens')),'camera stage request differs from plan')
         ax=q.get('axis');expected={'left':ax.get('left'),'right':ax.get('right')} if isinstance(ax,dict) and ax.get('left') and ax.get('left')!=ax.get('right') else None
         need(s.get('axis')==expected,'stage axis differs from plan')
+        from motion import stage as ST
+        expected_insert=ST.hand_insert_contract(plan,q) if s.get('size')=='insert' and q.get('focus') in motion.get('skeletons',{}) else None
+        need(s.get('insert')==expected_insert,'stage hand insert part differs from source plan')
         need(s.get('size') in SIZE and s.get('angle') in ANGLE and s.get('move') in MOVES and num(s.get('lens')) and 1<=s['lens']<=300,'unsupported camera composition request')
     need(next_==clock.terminal_i,'shot partition does not cover whole native clock')
     w=integer(camera.get('width'),'width',1);h=integer(camera.get('height'),'height',1)
@@ -352,7 +359,7 @@ def check(camera,stage,motion,plan=None,*,base=None,artifact=None,registered=Non
             continue
         emit('MCAM-03','PASS','every matrix independently decomposes to metric RH camera and agrees with reported eye/optical axis/FOV')
         actor_insert=s['size']=='insert' and any(sub in (M.get('skeletons') or {}) for sub in s['subject'])
-        if actor_insert:
+        if actor_insert and not s.get('insert'):
             emit('MCAM-04','NEEDS REVIEW','actor insert lacks explicit approved part-framing contract',[])
             emit('MCAM-05','NEEDS REVIEW','actor insert lens/size composition unsupported',[])
             emit('MCAM-06','NEEDS REVIEW','actor insert subject tracking geometry unsupported',[])
@@ -369,7 +376,7 @@ def check(camera,stage,motion,plan=None,*,base=None,artifact=None,registered=Non
             try:
                 points=[];bounds=[];radii=[];known=True;subject_centres={}
                 for sub in s['subject']:
-                    pts,pfull,rs,k=G.get(sub,i,s['size']);points.append(pts);bounds.append(pfull);radii.append(rs);known &= k
+                    pts,pfull,rs,k=G.get(sub,i,s['size'],s.get('insert'));points.append(pts);bounds.append(pfull);radii.append(rs);known &= k
                     subject_centres[sub]=pts.mean(axis=0)
                 P=np.concatenate(points);Q=np.concatenate(bounds);rad=np.concatenate(radii)
                 centres.append((P.min(0)+P.max(0))/2)
