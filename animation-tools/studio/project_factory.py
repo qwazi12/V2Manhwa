@@ -29,7 +29,7 @@ ROOT=Path(__file__).resolve().parents[1]
 for d in (ROOT,ROOT/'studio',ROOT/'motion'):
     if str(d) not in sys.path:sys.path.insert(0,str(d))
 from motion import worker as W,layout as ML,stage as ST
-from plan import schema as X,story as STORY,readings as RD
+from plan import schema as X,story as STORY,readings as RD,planner as PP
 from character import skeleton as SK
 from studio import run as RUN
 from world import plan_world as PW
@@ -123,7 +123,7 @@ def adopt(inputs,source_id,sha256,kind,output,*,bound=(),source_mode=None,story_
 
 def create(spec_bytes,spec_sha256,home):
     s=pin(spec_bytes,spec_sha256);home=Path(home).resolve();need(home.is_dir(),'explicit project directory required')
-    fields={'format','name','source','plan','scene_plan','chapter_coverage','reader_pair','reading_review','chapter_source','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
+    fields={'format','name','source','plan','scene_plan','scene_native_plan','scene_native_metrics','chapter_coverage','reader_pair','reading_review','chapter_source','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
     need(type(s) is dict and set(s)<=fields and s.get('format')==FORMAT and isinstance(s.get('name'),str) and ID.fullmatch(s['name']),'invalid factory spec/name')
     fps=s.get('fps');need(type(fps) is list and bool(fps) and len(set(fps))==len(fps) and all(type(x) is int and x in (24,48,60) for x in fps),'explicit export rates required')
     holds=[];stages=[];inputs={};raws={};ids={};st_ids=set()
@@ -151,7 +151,9 @@ def create(spec_bytes,spec_sha256,home):
     if type(src) is not dict or set(src)!={'format','ref'}:raise FactoryError('exact source mode and supplied source file required')
     sr=source_stage('story',src['ref']);text,q=source_text(raws[sr['id']],src['format'])
     if q and (q.get('chapter_context') or {}).get('unresolved'):hold('source','chapter context contains unresolved source evidence')
-    source_replay=None;chapter_cov=s.get('chapter_coverage',False)
+    source_replay=None;chapter_cov=s.get('chapter_coverage',False);scene_native=s.get('scene_native_plan') is not None
+    need(not scene_native or (q is not None and s.get('chapter_source') is not None and s.get('reader_pair') is not None and s.get('plan') is None and not s.get('retime_narration')),'native scene natural source requires canonical multi-location chapter with independent reading and no fixed retime')
+    need(s.get('scene_native_metrics') is None or scene_native,'scene metrics need exact native scene source schedule')
     need(type(chapter_cov) is bool,'chapter coverage flag must be explicit boolean')
     if chapter_cov:need(q is not None and s.get('chapter_source') is not None and s.get('reader_pair') is not None and (s.get('plan') is not None or s.get('scene_plan') is not None) and not (s.get('scene_plan') is not None and s.get('retime_narration') is True),'chapter coverage requires exact current chapter, independent reading, and original source plan; multi-scene retime remains held')
     need(not (s.get('scene_plan') is not None and s.get('plan') is not None),'scene-only candidate cannot also be ordinary plan-2')
@@ -163,11 +165,11 @@ def create(spec_bytes,spec_sha256,home):
         for i,r in enumerate(cs['original_refs']):
             kind='panel' if Path(r['path']).suffix.lower() in ('.png','.jpg','.jpeg','.webp') else 'data'
             raws_refs.append(source_stage('chapter-original-'+str(i),r,kind))
-        if s.get('scene_plan') is not None or chapter_cov:
+        if s.get('scene_plan') is not None or chapter_cov or scene_native:
             stage('chapter-source','intake',[sr['stage'],csref['stage'],*[r['stage'] for r in raws_refs]],['plan/chapter_scene_record.py','chapter-current-source-replay'],[output('chapter-source-record','chapter-source-record','chapter-source-record.json')]);stages[-1]['inputs']=[sr['id'],csref['id'],*[r['id'] for r in raws_refs]]
         else:stage('chapter-source','intake',[sr['stage'],csref['stage'],*[r['stage'] for r in raws_refs]],['series/chapter_source_record.py','--inputs','{inputs}','--spec',csref['id'],'--package',sr['id'],'--output','{stage}/chapter-source'],[output('chapter-source-record','chapter-source-record','chapter-source/chapter-source-record.json')])
         source_replay='chapter-source'
-        if chapter_cov:
+        if chapter_cov or scene_native:
             stage('series-research','intake',[sr['stage'],source_replay],['series/research_record.py','series-research'],[output('series-research','series-research','series-research.json')]);stages[-1]['inputs']=[sr['id'],'chapter-source-record']
     elif src['format']=='chapter-package':hold('chapter-source','no independently registered current source replay spec and original bytes')
     sdeps=[sr['stage']]+([source_replay] if source_replay else [])
@@ -209,6 +211,16 @@ def create(spec_bytes,spec_sha256,home):
         multi=s.get('scene_plan') is not None;original='original-plan' if s.get('retime_narration') is True else 'plan';deps=[sr['stage'],source_replay,'series-research']+(['chapter-scene-source-plan','chapter-scene-assembly'] if multi else [original])
         stage(COV.KIND,'planning',deps,['series/chapter_coverage_record.py',COV.KIND],[output(COV.KIND,COV.KIND,COV.PATH)]);stages[-1]['inputs']=[sr['id'],'chapter-source-record','series-research']+(['chapter-scene-source-plan','chapter-scene-assembly'] if multi else [original])
         hold('chapter-coverage','exact catalog coverage is diagnostic; source visual and narration checks still required')
+    schedule=None
+    if scene_native:
+        from plan import chapter_scene_native as CN,chapter_native_record as CNR
+        need(pair is not None and not comparison['disagreements'] and not comparison['ungrounded'] and not comparison['reading']['unresolved'],'native separately timed scene source requires exact independent reader agreement')
+        candidate=source_stage('native-scene-source',s['scene_native_plan']);Pv=W.exact_json(raws[candidate['id']],'native scene source plan candidate');Rv=comparison['reading'];need(PP.make(STORY.text_source(text,'typed story'),reading=Rv,delivery_rates=(24,48,60))==Pv,'native scene candidate is not original independent natural plan')
+        schedule=CN.propose_schedule(Pv,Rv,q);need(schedule['status']=='NEEDS REVIEW','native scene schedule has unresolved semantics')
+        k=CNR.SCHEDULE;scene_selected=[sr['id'],candidate['id'],'chapter-source-record','story-source','story-reading','series-research'];stage(k,'planning',[sr['stage'],candidate['stage'],source_replay,'source-normalization','reading-normalization','series-research'],['plan/chapter_native_record.py',k],[output(k,k,k+'.json')]);stages[-1]['inputs']=scene_selected
+        for local in schedule['scenes']:
+            i=CNR.out_id(CNR.LOCAL,local['scene']);stage(i,'planning',[k],['plan/chapter_native_record.py',CNR.LOCAL],[output(i,CNR.LOCAL,i+'.json')]);stages[-1]['inputs']=[k]
+        hold('scene-native-schedule','native scene plans use a new natural duration proposal, not measured narration or approved chapter timeline')
     # Existing narration bytes are staged before motion only when explicitly
     # requested. No synthesis, alignment inference or stale metric rebinding.
     intent=None; narration_ready=False; rr=[];nr=None
@@ -262,6 +274,18 @@ def create(spec_bytes,spec_sha256,home):
         skels[key]=rid;skbytes[key]=b;rig_stages.append(rid);rig_paths.append(rp)
         if not d['fixture']:
             ar=source_stage('articulation-'+key,v['articulation']);typed('articulation-'+key,'character-design','articulation',ar,extra=[rid,*extra]);rig_stages.append('articulation-'+key)
+    if schedule:
+        from plan import chapter_native_record as CNR
+        mm=s.get('scene_native_metrics') or {};need(type(mm) is dict and set(mm)<={v['scene'] for v in schedule['scenes']},'unknown or malformed native scene metric roster');bundles=[]
+        for local in schedule['scenes']:
+            sid=local['scene'];v=mm.get(sid)
+            if v is None:hold(sid+'-native','independent exact scene metric constraints and rig references are missing');continue
+            mr=source_stage('metric-'+sid,v);d=W.exact_json(raws[mr['id']],'native scene metric input');need(d.get('format')==ML.CONTRACT,'wrong native scene metric constraint format')
+            keys=sorted({a['skeleton'] for a in d['actors'].values()});need(keys and set(keys)<=set(skels),'native scene metric references missing independently registered rigs')
+            l=CNR.out_id(CNR.LOCAL,sid);b=CNR.out_id(CNR.BUNDLE,sid);stage(b,'animation',[l,mr['stage'],*[skels[k] for k in keys]],['plan/chapter_native_record.py',CNR.BUNDLE],[output(b,CNR.BUNDLE,b+'.json')]);stages[-1]['inputs']=[l,mr['id'],*[skels[k] for k in keys]];bundles.append(b)
+        if len(bundles)==len(schedule['scenes']):
+            k=CNR.PLACEMENT;stage(k,'planning',[CNR.SCHEDULE,*bundles],['plan/chapter_native_record.py',k],[output(k,k,k+'.json')]);stages[-1]['inputs']=[CNR.SCHEDULE,*bundles]
+        else:hold('native-scene-placement','all independent scene metric inputs and native bundles required')
     metric=None;layout_doc=None;layout_path=None
     need(sum(s.get(k) is not None for k in ('metric_constraints','metric_layout','adaptive_layout'))<=1,'choose one metric authoring mode, never multiple')
     speech_pending=bool(plan and any(a.get('verb') in ('speak','shout') for a in plan.get('actions',[])))

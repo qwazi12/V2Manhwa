@@ -139,7 +139,7 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
     fields={'format','name','mode','source','reader_pair','reading_review','seconds','factory'}
     need(type(spec) is dict and set(spec)<=fields and spec.get('format')==FORMAT and isinstance(spec.get('name'),str) and ID.fullmatch(spec['name']) and home.is_dir(),'invalid entry spec')
     need(spec.get('mode') in ('typed-text','chapter'),'mode must be typed-text or chapter')
-    f=spec.get('factory');allowed={'fps','width','height','sensor_width_mm','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','audio_intent','narration','retime_narration'}
+    f=spec.get('factory');allowed={'fps','width','height','sensor_width_mm','metric_constraints','metric_layout','adaptive_layout','scene_native_metrics','skeletons','world_directives','wind_authoring','audio_intent','narration','retime_narration'}
     need(type(f) is dict and set(f)<=allowed and 'fps' in f,'explicit factory options required; source/plan/reader overrides refused')
     seconds=spec.get('seconds');need(seconds=='natural' or type(seconds) in (int,float) and math.isfinite(seconds) and 0<seconds<36000,'explicit positive seconds or natural required')
     # Real CLI time is observed locally, never supplied by the project file.
@@ -155,7 +155,7 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
         with p.open('xb') as w:w.write(b)
         created.append(p);out[label]=stable_ref(p,b);return out[label]
     def write(label,obj):return publish(label,PF.canon(obj))
-    source_status={};context=None;q=None;package=None;plan=None;plan_ref=None;scene_plan_ref=None;comparison=None;chapter_replay=None
+    source_status={};context=None;q=None;package=None;plan=None;plan_ref=None;scene_plan_ref=None;scene_native_ref=None;comparison=None;chapter_replay=None
     try:
         if spec['mode']=='chapter':
             package,source_status,context=chapter(spec['source'],F,Path(trust or SG.PINNED),checked_at)
@@ -217,6 +217,14 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
                                     scene_plan_ref=write('chapter-scene-source-candidate.json',plan)
                                     hold('scene-assembly','exact source scene/edit plan available; independent metric scene layouts, measured narration and physical continuity still required')
                                 except (CSA.Refused,CI.Refused,planner.PlanError) as e:hold('scene-assembly',str(e))
+                                if seconds=='natural' and not f.get('retime_narration'):
+                                    from plan import chapter_scene_native as CN
+                                    try:
+                                        schedule=CN.propose_schedule(plan,read,q);write('chapter-native-schedule-proposal.json',schedule)
+                                        if schedule['status']=='NEEDS REVIEW':
+                                            scene_native_ref=write('chapter-native-source-candidate.json',plan)
+                                            hold('native-scene-schedule','new separate-scene natural duration proposal; exact authored scene metrics, opening-state and measured narration still required')
+                                    except (CN.Refused,CSA.Refused,CI.Refused,planner.PlanError) as e:hold('native-scene-schedule',str(e))
                             hold('plan','canonical source panel/scene or camera intent requires independent resolution; no single metric scene invented');plan=None
                         else:plan=adapted;findings=X.check(plan)
                     if plan and package:
@@ -236,6 +244,7 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
         if chapter_replay is not None:fs['chapter_source']=chapter_replay
         if plan_ref is not None:fs['plan']=plan_ref
         if scene_plan_ref is not None:fs['scene_plan']=scene_plan_ref
+        if scene_native_ref is not None:fs['scene_native_plan']=scene_native_ref
         if package is not None and (scene_plan_ref is not None or plan_ref is not None) and not (scene_plan_ref is not None and f.get('retime_narration')):fs['chapter_coverage']=True
         fs_raw=PF.canon(fs);fs_ref=publish('factory-spec.json',fs_raw)
         freport=PF.create(fs_raw,fs_ref['sha256'],home);P=freport['project']
