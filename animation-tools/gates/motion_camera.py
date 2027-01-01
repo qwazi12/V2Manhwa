@@ -17,7 +17,7 @@ for d in (ROOT/'gates',ROOT):
 from grey3d.motion3_clock import MotionClock, ClockError, integer, rational, exact_index
 import rendered as R
 
-RULES=VERSION='mcam-3'
+RULES=VERSION='mcam-4'
 CHECKER=('gates/motion_camera.py',RULES)
 RATES=(24,48,60)
 NEAR=.05                     # m engineering clipping policy, independent of solver
@@ -131,26 +131,30 @@ def capsule_clearance(cam,points,radii,w,h):
     return min(float(clear.min()),float(z.min()))
 
 class Geometry:
-    def __init__(self,m,base):
-        self.m=m;self.base=Path(base).resolve() if base else None;self.cache={};self.skeletons={};self.reviews={}
+    def __init__(self,m,base,rig_bytes=None):
+        self.m=m;self.base=Path(base).resolve() if base else None;self.rig_bytes=rig_bytes;self.cache={};self.skeletons={};self.reviews={}
         self.obj=index(m.get('objects',[]),'world objects');self.surfaces=index(m.get('surfaces',[]),'world surfaces')
         for sid,s in self.surfaces.items():need(s.get('object') in self.obj,'surface references unknown object')
     def sk(self,w):
         if w in self.skeletons:return self.skeletons[w]
         ref=(self.m.get('skeletons') or {}).get(w);s=None
-        if self.base is not None and isinstance(ref,dict) and isinstance(ref.get('path'),str) and exactsha(ref.get('sha256')):
+        raw=None
+        if self.rig_bytes is not None:
+            raw=self.rig_bytes.get(w)
+            if raw is None:self.reviews[w]='no exact selected registered skeleton for actual camera actor'
+        elif self.base is not None and isinstance(ref,dict) and isinstance(ref.get('path'),str) and exactsha(ref.get('sha256')):
             rel=Path(ref['path']);need(not rel.is_absolute() and '..' not in rel.parts,'unsafe skeleton source path')
             p=self.base
             for n in rel.parts:p=p/n;need(not p.is_symlink(),'symlink skeleton source path')
             try:raw=R.steady(p)
             except (OSError,R.Bad):self.reviews[w]='actual skeleton file missing';raw=None
-            if raw is not None:
-                need(sha(raw)==ref['sha256'],'actual skeleton source hash changed')
-                s=parse(raw)
-                need(isinstance(s,dict) and s.get('format')=='skeleton-1' and s.get('basis')=='rh-yup-m' and s.get('quaternion')=='wxyz' and s.get('species')=='human','unsupported skeleton geometry')
-                if s.get('fixture') is not True:need(s.get('character')==ref.get('character',w),'real skeleton belongs to wrong actor')
-                joints=index([dict(j,id=j['name']) for j in s['joints']],'skeleton joints')
-                need({n:j.get('parent') for n,j in joints.items()}==HUMAN_PARENT and s.get('topology')=='human-1','wrong/incomplete canonical skeleton topology')
+        if raw is not None:
+            need(isinstance(ref,dict) and exactsha(ref.get('sha256')) and sha(raw)==ref['sha256'],'actual skeleton source hash changed')
+            s=parse(raw)
+            need(isinstance(s,dict) and s.get('format')=='skeleton-1' and s.get('basis')=='rh-yup-m' and s.get('quaternion')=='wxyz' and s.get('species')=='human','unsupported skeleton geometry')
+            if s.get('fixture') is not True:need(s.get('character')==ref.get('character',w),'real skeleton belongs to wrong actor')
+            joints=index([dict(j,id=j['name']) for j in s['joints']],'skeleton joints')
+            need({n:j.get('parent') for n,j in joints.items()}==HUMAN_PARENT and s.get('topology')=='human-1','wrong/incomplete canonical skeleton topology')
         if s is None:self.reviews.setdefault(w,'no actual hash-bound skeleton file to measure silhouette clearance')
         self.skeletons[w]=s;return s
     def get(self,w,i,size_name,insert=None):
@@ -320,7 +324,7 @@ def result(rule,verdict,text,artifact,*,shot='all',entity='camera',units=(),requ
 def blocked(text,artifact,rule='MCAM-01'):
     return R.stamp_all([result(k,'FAIL' if k==rule else 'NEEDS REVIEW',text if k==rule else 'not judged: '+text,artifact) for k in RULES_INFO],artifact)
 
-def check(camera,stage,motion,plan=None,*,base=None,artifact=None,registered=None):
+def check(camera,stage,motion,plan=None,*,base=None,artifact=None,registered=None,rig_bytes=None):
     """Files or in-memory synthetic fixtures. Real runner supplies exact registered
     camera and direct plan/stage/motion artifact tuples. No raw standalone check
     grants production lineage; MCAM-09 always REVIEW."""
@@ -336,7 +340,7 @@ def check(camera,stage,motion,plan=None,*,base=None,artifact=None,registered=Non
             for k,(got,path) in direct.items():
                 ref=registered[k];need(isinstance(ref,(tuple,list)) and len(ref)==4 and path is not None and exactsha(ref[1]) and ref[1]==got and type(ref[2]) is int and ref[2]>=1 and exactsha(ref[3]),f'{k} actual file differs from registered id/version/fingerprint/hash')
             need(tuple(registered['camera'])==tuple(me),'camera evidence tuple differs from registered camera')
-        G=Geometry(M,base or (mp.parent if mp else None))
+        G=Geometry(M,base or (mp.parent if mp else None),rig_bytes if registered is None or rig_bytes is not None else {})
     except Exception as ex:return blocked(str(ex),me)
     F=[result('MCAM-01','PASS' if trusted else 'NEEDS REVIEW','canonical plan seal, native stage/motion parents and shot identity verified'+(' against registered direct file bytes' if trusted else '; independent manifest registration not supplied'),me,
               units=['lineage'] if trusted else [],required=['lineage'],kind='measured' if trusted else 'declared')]
@@ -472,7 +476,25 @@ def gate(c):
             need(p['version']==a['version'] and p['fp']==a['fp'] and p['sha256']==a['sha256'],f'{fmt} registered parent version/fingerprint stale')
             ref=R.on_record(c.m,p['id'],f);need(ref[1]==a['sha256'],f'{fmt} actual bytes stale')
             bindings[name]=ref;paths[name]=f
-        result=check(c.file,paths['stage'],paths['motion'],paths['plan'],artifact=me,registered=bindings)
+        # Native rig files must be the actual selected camera AND motion
+        # ancestry. Never let a producer-provided colocated skeleton path or
+        # a guard-only alias establish measured capsule clearance.
+        M=parse(R.steady(paths['motion']));motion_id=bindings['motion'][0];selected_motion=live._upstream(motion_id)
+        rigs={p['id']:A[p['id']] for p in record['parents'] if A[p['id']]['kind']=='skeleton'}
+        used=set();rig_bytes={}
+        for who,ref in M['skeletons'].items():
+            hs=[i for i,a in rigs.items() if a['sha256']==ref['sha256']]
+            need(len(hs)<=1,'ambiguous selected skeleton for '+who)
+            if not hs:
+                need(record.get('draft') is True,'non-draft camera lacks exact selected skeleton '+who)
+                continue
+            i=hs[0];need(i in selected_motion,'camera skeleton is not exact selected motion ancestry '+who)
+            raw=R.steady(live.file(i));need(sha(raw)==rigs[i]['sha256'],'camera skeleton bytes changed')
+            sk=parse(raw)
+            if sk.get('fixture') is not True:need(sk.get('character')==ref.get('character',who),'foreign selected rig actor '+who)
+            used.add(i);rig_bytes[who]=raw
+        need(set(rigs)==used,'foreign or unused exact selected camera skeleton')
+        result=check(c.file,paths['stage'],paths['motion'],paths['plan'],artifact=me,registered=bindings,rig_bytes=rig_bytes)
         need(PG._closure(PG.Manifest(c.m.path,project=c.m.project,trust=c.m.trust),c.id,declared)==closure,'camera ancestry changed during replay')
         return result
     except Exception as ex:return blocked(str(ex),me)
@@ -482,7 +504,7 @@ def _reg(k,purpose):
                 tolerance='exact provenance / engineering projection, framing and movement bounds',tolerance_source='current project engineering policy, not artistic approval',
                 department='camera',severity='blocking',controls=['f6_camera_gate:test_two_unrelated_story_controls','f6_camera_gate:test_reviewability_complete_vs_missing'],faults=['f6_camera_gate:'+f for f in FAULTS[k]],checker=CHECKER[0])
 FAULTS={
-    'MCAM-01':['test_wrong_camera_motion_binding','test_wrong_plan_seal_and_stage_shot_binding','test_actual_manifest_registered_direct_parents_and_stale'],
+    'MCAM-01':['test_wrong_camera_motion_binding','test_wrong_plan_seal_and_stage_shot_binding','test_actual_manifest_registered_direct_parents_and_stale','test_selected_rig_ancestry_and_guard_only'],
     'MCAM-02':['test_extra_missing_reordered_native_frame'],
     'MCAM-03':['test_wrong_look_metadata_and_bad_matrix','test_wrong_lens_metadata'],
     'MCAM-04':['test_subject_clipped_behind_near_plane','test_capsule_clips_when_joint_centres_still_inside','test_missing_skeleton_pixels_and_unsupported_insert_review'],

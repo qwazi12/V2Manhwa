@@ -155,8 +155,9 @@ class Tests(unittest.TestCase):
         # registered bytes, not owner approval or final film eligibility.
         with tempfile.TemporaryDirectory() as t:
             root=Path(t);m=Manifest(root/'manifest.json','synthetic-camera')
-            for name in ('tall','small'):shutil.copyfile(self.root/f'{name}.json',root/f'{name}.json')
-            for name,obj,kind,parents in [('plan',self.P,'plan',[]),('stage',self.S,'stage',['plan']),('motion',self.M,'motion',['stage']),('camera',self.C,'camera',['plan','stage','motion'])]:
+            rig=next(iter(self.M['skeletons'].values()));name=Path(rig['path']).stem
+            shutil.copyfile(self.root/f'{name}.json',root/f'{name}.json');m.register('rig','skeleton',name+'.json',draft=True)
+            for name,obj,kind,parents in [('plan',self.P,'plan',[]),('stage',self.S,'stage',['plan']),('motion',self.M,'motion',['stage','rig']),('camera',self.C,'camera',['plan','stage','motion','rig'])]:
                 path=root/f'{name}.json';path.write_bytes(G.canon(obj));m.register(name,kind,path.name,parents=parents,draft=True)
             c=SimpleNamespace(id='camera',m=m,file=root/'camera.json');rows=G.gate(c)
             self.assertFalse(any(x['verdict']=='FAIL' for x in rows),rows)
@@ -165,11 +166,35 @@ class Tests(unittest.TestCase):
             e=next(x for x in rows if x['rule']=='MCAM-01')['evidence']
             self.assertEqual(e['sha256'],G.sha(c.file.read_bytes()));self.assertEqual(e['version'],m.d['artifacts']['camera']['version'])
             g=root/'guard.json';g.write_text('{}');m.register('guard','data',g.name)
-            m.register('camera','camera','camera.json',parents=['plan','stage','motion'],draft=True,guard_parents=['guard'])
+            m.register('camera','camera','camera.json',parents=['plan','stage','motion','rig'],draft=True,guard_parents=['guard'])
             self.assertFalse(any(x['verdict']=='FAIL' for x in G.gate(c)),G.gate(c))
             g.write_text('{"changed":true}');self.assertTrue(failed(G.gate(c),'MCAM-01'));g.write_text('{}')
             p=root/'stage.json';old=p.read_bytes();p.write_bytes(old+b' ')
             self.assertTrue(failed(G.gate(c),'MCAM-01'))
             p.write_bytes(old);m.register('camera','camera','camera.json',parents=['stage','motion'],draft=True,guard_parents=['guard'])
             self.assertTrue(failed(G.gate(c),'MCAM-01'))
+    def test_selected_rig_ancestry_and_guard_only(self):
+        with tempfile.TemporaryDirectory() as t:
+            root=Path(t);m=Manifest(root/'manifest.json','synthetic-rig-selection')
+            rig=next(iter(self.M['skeletons'].values()));name=Path(rig['path']).stem
+            shutil.copyfile(self.root/f'{name}.json',root/f'{name}.json')
+            m.register('rig','skeleton',name+'.json',draft=True)
+            for i,obj,kind,parents in [('plan',self.P,'plan',[]),('stage',self.S,'stage',['plan']),('motion',self.M,'motion',['stage','rig']),('camera',self.C,'camera',['plan','stage','motion','rig'])]:
+                p=root/(i+'.json');p.write_bytes(G.canon(obj));m.register(i,kind,p.name,parents=parents,draft=True)
+            c=SimpleNamespace(id='camera',m=m,file=root/'camera.json')
+            self.assertFalse(failed(G.gate(c),'MCAM-01'));self.assertFalse(reviewed(G.gate(c),'MCAM-04'))
+            # A matching physical colocated copy and even registered guard
+            # reference cannot substitute for the direct selected rig.
+            m.register('camera','camera','camera.json',parents=['plan','stage','motion'],guard_parents=['rig'],draft=True)
+            rows=G.gate(c);self.assertTrue(reviewed(rows,'MCAM-04'));self.assertFalse(reviewable(next(x for x in rows if x['rule']=='MCAM-09')))
+            m.register('camera','camera','camera.json',parents=['plan','stage','motion'],guard_parents=['rig'],draft=False)
+            self.assertTrue(failed(G.gate(c),'MCAM-01'))
+            # Registered same bytes under a foreign artifact alias must not
+            # substitute the exact selected skeleton used by motion.
+            alias=root/'alias.json';shutil.copyfile(root/(name+'.json'),alias);m.register('alias','skeleton',alias.name,draft=True)
+            for id_,rigs in [('camera-alias',['alias']),('camera-duplicate',['rig','alias'])]:
+                path=root/(id_+'.json');path.write_bytes((root/'camera.json').read_bytes())
+                m.register(id_,'camera',path.name,parents=['plan','stage','motion',*rigs],draft=True)
+                self.assertTrue(failed(G.gate(SimpleNamespace(id=id_,m=m,file=path)),'MCAM-01'))
+
 if __name__=='__main__':unittest.main(verbosity=2)
