@@ -17,7 +17,7 @@ import rendered as RD
 WORKER='render/ordinary_prop_scene_bridge.py';RULES='ordinary-prop-scene-bridge-1'
 ACQ='ordinary-prop-scene-frame-acquisition';FRAME='ordinary-prop-scene-frame-proof';RENDERED='ordinary-prop-rendered'
 VISIBLE='ordinary-prop-scene-visible-mask';AMODAL='ordinary-prop-scene-amodal-mask';PLATE='ordinary-prop-scene-empty-plate'
-MODES=(ACQ,FRAME,RENDERED);AMODAL_JOB='ordinary-prop-scene-amodal-job';READ_MODES=(*MODES,VISIBLE,AMODAL,AMODAL_JOB,PLATE);MASKS={VISIBLE:'observer-delivery',AMODAL:'independent-amodal',PLATE:'plate-replay'}
+MODES=(ACQ,FRAME,RENDERED);AMODAL_JOB='ordinary-prop-scene-amodal-job';READ_MODES=(*MODES,VISIBLE,AMODAL,AMODAL_JOB,PLATE,'ordinary-prop-actor-frame-semantics','ordinary-prop-actor-sequence-semantics');MASKS={VISIBLE:'observer-delivery',AMODAL:'independent-amodal',PLATE:'plate-replay'}
 COMMON={'renderrequest','motion','camera','picture-plan',LED.KIND,PR.KIND,PP.CANDIDATE,OPA.ALL}
 need=PC.need;wait=PC.wait;same=PC.same
 

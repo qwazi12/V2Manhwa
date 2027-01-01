@@ -1,0 +1,65 @@
+"""Numerical and inert metadata controls only, no actual images or approvals."""
+import copy,sys,unittest
+from pathlib import Path
+from unittest.mock import patch
+import numpy as np
+R=Path(__file__).resolve().parents[1];sys.path[:0]=[str(R),str(R/'studio'),str(R/'gates'),str(R/'regress')]
+import run
+from render import ordinary_prop_actor_semantics as A
+from f_prop_layer_scope import pin
+import f_face_hand_proof as Face
+import f_body_topology as Body
+
+def fixture(actor):
+    m=dict(format='motion-3',hz=[240,1],samples_n=21,samples=[dict(i=i,actors={actor:{}}) for i in range(21)])
+    c=dict(rates={});cp=pin(A.PP.CANDIDATE,'candidate-'+actor);op=pin(A.OPA.ALL,'prop-'+actor);rows=[]
+    for r in (24,48,60):
+        c['rates'][str(r)]=[]
+        for n,i in enumerate(range(0,20,240//r)):
+            z=dict(n=n,i=i,shot='s',image_sha256=A.PC.digest([actor,r,n]));c['rates'][str(r)].append(z)
+            d=dict(format=A.RULES,kind=A.FRAME,candidate=cp,prop_complete=op,production_release=False,clock=dict(fps=[r,1],i=i,frame=n,shot='s'),image=dict(sha256=z['image_sha256']),actors=[dict(actor=actor)],body=dict(raw_picture_sha256=z['image_sha256'],findings=[],sockets={actor+':shoulder':dict(state='visible',residual=[0,0],radius=6.)}),mouths=[])
+            rows.append((pin(A.FRAME,'frame-'+str(r)+'-'+str(n)),d))
+    speech=dict(treatment=dict(mode='narrator_only',events=[]),events=[],tracks={})
+    return m,c,cp,op,rows,speech
+class T(unittest.TestCase):
+    def test_unrelated_cast_and_exact_sequence(self):
+        for n in ('clerk','sailor'):
+            d=A.sequence_data(*fixture(n));self.assertEqual(d['required'],11);self.assertEqual(d['comparable_socket_transitions'],8);self.assertEqual(d['speech']['covered'],0)
+    def test_foreign_frame_actor_source_and_seam(self):
+        for change in ('missing','duplicate','source','actor','image','body','jump','narrator-lips'):
+            a=fixture('pilot');p=a[4]
+            if change=='missing':p.pop()
+            elif change=='duplicate':p.append(p[0])
+            elif change=='source':p[0][1]['candidate']=dict(p[0][1]['candidate'],id='foreign')
+            elif change=='actor':p[0][1]['actors'][0]['actor']='other'
+            elif change=='image':p[0][1]['image']['sha256']='a'*64
+            elif change=='body':p[0][1]['body']['findings']=[dict(verdict='FAIL')]
+            elif change=='jump':p[1][1]['body']['sockets']['pilot:shoulder']['residual']=[12,0]
+            else:p[0][1]['mouths']=[dict(scope={})]
+            with self.assertRaises((ValueError,A.PC.Hold),msg=change):A.sequence_data(*a)
+    def test_actual_body_raw_side_identity_and_extra_limbs(self):
+        h='a'*64;clock=dict(fps=[24,1],shot='s',frame=0,i=0);scope=dict(actor='crew',pack=dict(sha256=h))
+        d=dict(image=dict(sha256=h),clock=clock,associated={'crew.Lshin':dict(region='anonymous-r',runs=[[0,3]])})
+        f=dict(expected=dict(parts=[dict(id='crew.Lshin',actor='crew',name='Lshin',side='L')]))
+        raw=dict(actor='crew',asset_pack_sha256=h,image_sha256=h,clock=clock,visible_parts=[dict(id='crew.Lshin',name='Lshin',side='L',region='anonymous-r',visible_pixels=3)],extra_parts=[],identity='OBSERVED_MATCH',method='INDEPENDENT_ACTUAL_BODY_GROUP_NO_RENDERER_LABELS_OR_PROJECTED_MARKS',observed='Numerical no-media independent-review fixture fields only.')
+        self.assertTrue(A.body_observation(d,f,scope,raw))
+        for mut in (lambda r:r.update(asset_pack_sha256='b'*64),lambda r:r['visible_parts'][0].update(side='R'),lambda r:r['visible_parts'][0].update(region='foreign'),lambda r:r.update(extra_parts=['arm']),lambda r:r.update(visible_parts=[]),lambda r:r['visible_parts'][0].update(visible_pixels=2)):
+            x=copy.deepcopy(raw);mut(x)
+            with self.assertRaises(ValueError):A.body_observation(d,f,scope,x)
+    def test_detached_body_and_wrong_face_eye_hand_side(self):
+        b=Body.Tests();a,z,o=b.arrays();self.assertEqual(A.BT.local_contact([14.5,15],6,a,z,a,z,a,z,o,states=('visible','visible'))['state'],'visible')
+        det=a.copy();det[:,14]=False
+        self.assertEqual(A.BT.local_contact([14.5,15],6,det,z,a,z,a,z,o,states=('visible','visible'))['state'],'fail')
+        f=Face.Tests();s=f.scope();x=f.raw(s);self.assertTrue(A.FH.raw_actor(s,x))
+        for mut in (lambda z:z['hands'][0].update(side='R'),lambda z:z['hands'][0].update(count=6),lambda z:z['face'].update(eye_marks={'L':[5,5],'R':[7,5]}),lambda z:z['face'].update(expression='fear')):
+            y=copy.deepcopy(x);mut(y)
+            with self.assertRaises(ValueError):A.FH.raw_actor(s,y)
+    def test_no_actual_review_and_no_private_read(self):
+        with patch.object(A.CW,'selected_tree',side_effect=AssertionError('private source read')):
+            for mode in A.MODES:
+                with self.assertRaises(ValueError):A.stage(None,None,None,[],[],None,{},mode=mode,approved_media=False)
+                with self.assertRaises(ValueError):A.stage(None,None,None,[],[],None,{},mode=mode,approved_media=True)
+        with patch('studio.art_terminal_verifier.signed',side_effect=ValueError('no reviewer')):
+            d=dict(body=dict(findings=[]),actors=[dict(actor='x')]);f=dict(expected=dict(parts=[dict(actor='x',id='x.head')]));a=dict(associated={'x.head':{}})
+            with self.assertRaises(A.PC.Hold):A.review_frame(type('M',(),{'d':dict(artifacts={'frame':{}})})(),'frame',d,None,f,a)
+if __name__=='__main__':unittest.main()

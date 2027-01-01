@@ -33,7 +33,7 @@ def shape(d,scope):
     return d
 
 def authorize(c,*,review=True):
-    MA.active(MODE,PP.PROOF,KIND,'ordinary-prop-amodal-job','ordinary-prop-amodal-acquisition','ordinary-prop-amodal-proof','ordinary-prop-amodal-complete','ordinary-prop-scene-frame-acquisition','ordinary-prop-rendered','ordinary-prop-visual-video','ordinary-prop-scene-frame-proof','ordinary-prop-scene-visible-mask','ordinary-prop-scene-amodal-job','ordinary-prop-scene-amodal-mask','ordinary-prop-scene-empty-plate');HA.require_read_scope(c.m,c.project,c.id,WORKER,KIND)
+    MA.active(MODE,PP.PROOF,KIND,'ordinary-prop-amodal-job','ordinary-prop-amodal-acquisition','ordinary-prop-amodal-proof','ordinary-prop-amodal-complete','ordinary-prop-scene-frame-acquisition','ordinary-prop-rendered','ordinary-prop-visual-video','ordinary-prop-scene-frame-proof','ordinary-prop-scene-visible-mask','ordinary-prop-scene-amodal-job','ordinary-prop-scene-amodal-mask','ordinary-prop-scene-empty-plate','ordinary-prop-actor-frame-semantics','ordinary-prop-actor-sequence-semantics');HA.require_read_scope(c.m,c.project,c.id,WORKER,KIND)
     m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=PC.exact(m,c,c.id);a=rec[c.id][1]
     need(a['kind']==KIND and not a['draft'] and all(not x['draft'] for _,x in rec.values()),'draft/foreign prop backend')
     roles=exact_roles(rec,PC.selected(a),('renderrequest',LED.KIND,PR.KIND,PP.SCENE,IB.EXE_KIND,BQ.KIND))
@@ -141,7 +141,7 @@ def stage(m,root,project,selected,guards,output,declared,*,approved_media=False)
 def read_current(c,m,rec,id):
     """Actual independent readback of all registered candidate bytes. No
     self-attested execution receipt or detached process output admitted."""
-    MA.active(MODE,PP.PROOF,'ordinary-prop-amodal-job','ordinary-prop-amodal-acquisition','ordinary-prop-amodal-proof','ordinary-prop-amodal-complete','ordinary-prop-scene-frame-acquisition','ordinary-prop-rendered','ordinary-prop-visual-video','ordinary-prop-scene-frame-proof','ordinary-prop-scene-visible-mask','ordinary-prop-scene-amodal-job','ordinary-prop-scene-amodal-mask','ordinary-prop-scene-empty-plate');a=rec[id][1];need(a['kind']==MODE and not a['draft'],'wrong prop candidate record');HA.require_read_scope(m,c.project,id,WORKER,MODE)
+    MA.active(MODE,PP.PROOF,'ordinary-prop-amodal-job','ordinary-prop-amodal-acquisition','ordinary-prop-amodal-proof','ordinary-prop-amodal-complete','ordinary-prop-scene-frame-acquisition','ordinary-prop-rendered','ordinary-prop-visual-video','ordinary-prop-scene-frame-proof','ordinary-prop-scene-visible-mask','ordinary-prop-scene-amodal-job','ordinary-prop-scene-amodal-mask','ordinary-prop-scene-empty-plate','ordinary-prop-actor-frame-semantics','ordinary-prop-actor-sequence-semantics');a=rec[id][1];need(a['kind']==MODE and not a['draft'],'wrong prop candidate record');HA.require_read_scope(m,c.project,id,WORKER,MODE)
     d=RPV.jd(rec,id);wait(LIVE.get((str(Path(m.path).resolve()),a['sha256']))==PC.digest(d),'actual prop isolated execution not observed in this process')
     by=exact_roles(rec,PC.selected(a),('renderrequest',LED.KIND,PR.KIND,PP.SCENE,KIND));bid=by[KIND]
     from gateset import Ctx

@@ -14,7 +14,7 @@ from world import background_plan as BG
 from studio import media_authority as MA
 import rendered as RD
 RULES='native-nonactor-observation-1';EPS=1e-6
-MODES=('native-render-visible-acquisition','native-render-frame-observation','observed-render','native-render-visible-mask','native-render-amodal-job','native-render-amodal-mask','native-render-empty-plate','ordinary-prop-scene-frame-acquisition','ordinary-prop-rendered','ordinary-prop-scene-frame-proof','ordinary-prop-scene-visible-mask','ordinary-prop-scene-amodal-job','ordinary-prop-scene-amodal-mask','ordinary-prop-scene-empty-plate')
+MODES=('native-render-visible-acquisition','native-render-frame-observation','observed-render','native-render-visible-mask','native-render-amodal-job','native-render-amodal-mask','native-render-empty-plate','ordinary-prop-scene-frame-acquisition','ordinary-prop-rendered','ordinary-prop-scene-frame-proof','ordinary-prop-scene-visible-mask','ordinary-prop-scene-amodal-job','ordinary-prop-scene-amodal-mask','ordinary-prop-scene-empty-plate','ordinary-prop-actor-frame-semantics','ordinary-prop-actor-sequence-semantics')
 class Hold(PC.Hold):pass
 def need(ok,msg):
     if not ok:raise ValueError(msg)

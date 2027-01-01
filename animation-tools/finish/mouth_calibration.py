@@ -68,7 +68,7 @@ def authorization(m,project,*,id=None,declared=None):
     from assets import historical_character_archive as HA
     from finish import production_cels as PC
     try:
-        MA.active(KIND,'speech-mouth-frame-proof','optical-mouth-coverage')
+        MA.active(KIND,'speech-mouth-frame-proof','optical-mouth-coverage','ordinary-prop-actor-frame-semantics')
         if id is not None:HA.require_read_scope(m,project,id,WORKER,KIND)
         else:MA.require(m,project,KIND,declared)
     except (MA.Refused,HA.Hold) as e:raise PC.Hold('current signed private mouth calibration source read scope required') from e
