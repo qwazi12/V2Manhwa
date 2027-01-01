@@ -298,6 +298,10 @@ def continuation(project,home,inputs,current_pins,*,root=ROOT):
                 e=ER.extend_local_requests(add,scene,work['normalized']['id'],work['source_authority']['id'],z,env_roles)
                 z.update(e['roles'])
                 for msg in e['holds']:hold(scene,msg)
+                from studio import chapter_light_requests as LR
+                lighting=LR.extend_local_requests(add,z,work,env_roles,by,owners,selected,guards,requests)
+                z.update(lighting['roles'])
+                for msg in lighting['holds']:hold(scene,msg)
                 # continue_scene already checked these pins and their visual lineage.
                 if 'background_observation' in supplied:
                     z['background_observation']=role(supplied['background_observation'],CSCO.ROLES['background_observation'])
