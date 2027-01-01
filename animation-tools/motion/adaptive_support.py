@@ -5,10 +5,7 @@ sealed supported-lift/source relations and separately reviewed finite plane
 geometry. No inferred surface height, object volume, hand grip or force.
 """
 from plan import schema as PS,approach
-from world import source_fixed_support as FS
-from character import skeleton as SK
 import numpy as np
-import math
 RULE='adaptive-fixed-support-1'
 class Hold(ValueError):pass
 def need(v,msg):
