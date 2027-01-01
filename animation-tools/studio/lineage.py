@@ -74,7 +74,7 @@ def required(project,out=None):
         if RUN.coordinator_mode(st) in RUN.CODE_GUARD_MODES:
             code_guards={i for i in ins if need[i]['kind']=='code'};all_ids|=code_guards;ins-=code_guards
         for what,p in files_named(scripts,R/st.get('cwd','.')):
-            if not (given_paths.get(p.resolve(),{source_id(p,home)}) & ins): loose.append((sid,'NEEDS REVIEW',f'{what}, which exists and is not one of its inputs'))
+            if not (given_paths.get(p.resolve(),{source_id(p,home)}) & (ins|all_ids if RUN.coordinator_mode(st) in RUN.CODE_GUARD_MODES else ins)): loose.append((sid,'NEEDS REVIEW',f'{what}, which exists and is not one of its inputs'))
         for o in st['makes']: need[o['id']]=dict(stage=sid,kind=o['kind'],inputs=set(ins),guards=all_ids-ins,file=None,asset=None,st=st)
         made[sid]=[o['id'] for o in st['makes']]
     return P,home,out,need,loose

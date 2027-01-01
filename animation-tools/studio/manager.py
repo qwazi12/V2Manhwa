@@ -15,6 +15,7 @@ from pathlib import Path
 from dataclasses import asdict
 ROOT=Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
+if str(ROOT.parent) not in sys.path:sys.path.insert(0,str(ROOT.parent))
 import dag_scheduler as D
 import accounting as AC
 from manifest import Manifest,record_fingerprint,dependency_refs,gates_for
@@ -89,7 +90,7 @@ def plan_from_validated_project(project,policy,*,source_ids,code_ids,requirement
 def event_hash(e):return digest({k:v for k,v in e.items() if k!='sha256'})
 def replay(d):
     exact_fields(d,'format events head','journal');need(d['format']==FORMAT and isinstance(d['events'],list) and d['events'],'invalid/empty manager journal')
-    prev='0'*64;last=-1;plan=None;claims={};latest={};costs={};receipts={};ordinal={}
+    prev='0'*64;last=-1;plan=None;claims={};latest={};costs={};receipts={};ordinal={};rewitnesses={}
     for n,e in enumerate(d['events']):
         exact_fields(e,'seq time_ns type body prev sha256','event')
         need(type(e['seq']) is int and e['seq']==n and e['prev']==prev and e['sha256']==event_hash(e) and int_ge(e['time_ns']) and e['time_ns']>=last,'manager journal hash/clock chain invalid')
@@ -97,8 +98,25 @@ def replay(d):
         if n==0:
             exact_fields(b,'plan','initial event');need(typ=='INIT','first event must install plan');plan=b['plan'];jobs,closure=normalize_plan(plan)
             created=e['time_ns'];continue
-        need(typ in ('CLAIM','RENEW','FINISH','RECOVER'),'unknown manager event')
+        need(typ in ('CLAIM','RENEW','FINISH','RECOVER','REWITNESS'),'unknown manager event')
         i=b['claim_id'];sid=b['stage'];need(sid in jobs,'unknown claimed stage')
+        if typ=='REWITNESS':
+            exact_fields(b,'claim_id stage proof','re-witness event')
+            need(i in claims and latest.get(sid)==i and claims[i]['stage']==sid and claims[i]['status']=='COMPLETE','re-witness may only refer to completed original claim')
+            original=D.Receipt.from_dict(claims[i]['settlement']['receipt']);proof=b['proof'];s,row=jobs[sid]
+            exact_fields(proof,'format stage project_path project_sha256 prior_receipt_sha256 outputs source_sha256 gates reviewers','re-witness proof')
+            need(original.blocked and not s.diagnostic and row['quote_micro']==0 and proof['format']=='metadata-review-rewitness-1' and proof['stage']==sid and proof['prior_receipt_sha256']==digest(original.record()) and proof['outputs']==[asdict(x) for x in original.outputs],'foreign/nonblocked original receipt')
+            need(isinstance(proof['project_path'],str) and Path(proof['project_path']).is_absolute() and all(hash_ok(proof[k]) for k in ('project_sha256','source_sha256')),'invalid proof project/source identity')
+            need(isinstance(proof['gates'],list) and proof['gates'] and isinstance(proof['reviewers'],list) and proof['reviewers'],'missing exact gate/reviewer roster')
+            keys=set()
+            for item in proof['gates']:
+                exact_fields(item,'artifact gate rule_version verdict_sha256','gate pin');k=(item['artifact'],item['gate']);need(k not in keys and hash_ok(item['verdict_sha256']) and all(isinstance(item[x],str) and item[x] for x in ('artifact','gate','rule_version')),'invalid/duplicate gate pin');keys.add(k)
+            review_keys=set()
+            for item in proof['reviewers']:
+                exact_fields(item,'artifact gate event sha256','reviewer pin');k=(item['artifact'],item['gate']);need(k in keys and k not in review_keys and item['artifact'] in {x.id for x in original.outputs} and hash_ok(item['sha256']) and isinstance(item['event'],str) and item['event'],'invalid/foreign reviewer evidence');review_keys.add(k)
+            rewitnesses[sid]=proof
+            receipts[sid]=D.Receipt(original.stage,original.key,original.attempt,original.number,original.snapshot,original.outputs,False)
+            continue
         if typ=='CLAIM':
             exact_fields(b,'claim_id stage worker department snapshot key target_ids expires_ns reserved_micro ordinal','claim')
             s,row=jobs[sid];w=plan['workers'].get(b['worker']);need(w and w['no_paid'] and b['department']==row['department'] and b['department'] in w['departments'] and set(row['capabilities'])<=set(w['capabilities']),'foreign claim worker/department')
@@ -112,6 +130,7 @@ def replay(d):
             need(all(leases[k]+v<=plan['quotas'][k] for k,v in s.demand().items()),'journal exceeded resource quota')
             need(sum(c['department']==b['department'] for c in active_claims)<plan['departments'][b['department']] and sum(c['worker']==b['worker'] for c in active_claims)<w['slots'],'journal exceeded worker/department quota')
             need(i not in claims and (sid not in latest or claims[latest[sid]]['status'] not in ('CLAIMED',)),'duplicate active claim')
+            rewitnesses.pop(sid,None)
             claim=dict(b,status='CLAIMED',started_ns=e['time_ns']);claims[i]=claim;latest[sid]=i;ordinal[sid]=ordinal.get(sid,0)+1
         else:
             need(i in claims and claims[i]['stage']==sid and claims[i]['status']=='CLAIMED' and latest.get(sid)==i,'event does not belong to active claim')
@@ -132,7 +151,7 @@ def replay(d):
                 costs[i]=b['cost']
                 if b.get('receipt') is not None:receipts[sid]=D.Receipt.from_dict(b['receipt'])
     need(d['head']==prev,'journal head does not match event chain')
-    return dict(plan=plan,jobs=jobs,closure=closure,created=created,last=last,claims=claims,latest=latest,costs=costs,receipts=receipts,ordinals=ordinal,head=prev)
+    return dict(plan=plan,jobs=jobs,closure=closure,created=created,last=last,claims=claims,latest=latest,costs=costs,receipts=receipts,rewitnesses=rewitnesses,ordinals=ordinal,head=prev)
 
 def fresh_ref(m,i):
     a=m.d['artifacts'].get(i);need(a is not None,'unregistered input '+i)
@@ -210,11 +229,17 @@ class Manager:
             got=read_tree(m,[x.id for x in r.outputs]+[x.id for x in r.snapshot.refs])
             return all(got.get(x.id)==x for x in (*r.outputs,*r.snapshot.refs))
         except (ValueError,TypeError,OSError,KeyError):return False
+    def rewitness_current(self,m,q,sid):
+        p=q['rewitnesses'].get(sid)
+        if p is None:return True
+        from studio import review_rewitness as RW
+        return RW.live(m,q,sid,p,self.policy)
     def stage_snapshot(self,m,q,sid,*,extra_refs=()):
         s,row=q['jobs'][sid];refs=set(row['inputs'])
         deps={}
         for dep in q['closure'][sid]:
             r=q['receipts'].get(dep);last=q['claims'].get(q['latest'].get(dep));need(last and last['status']=='COMPLETE' and r is not None and self.current_receipt(m,q['jobs'][dep][0],r),'dependency has no current scheduler receipt '+dep)
+            if not self.rewitness_current(m,q,dep):raise ManagerError('dependency requires current independent re-witness '+dep)
             if r.blocked and not s.diagnostic:raise ManagerError('dependency is gate-blocked/draft '+dep)
             deps[dep]=r;refs.update(x.id for x in (*r.outputs,*r.snapshot.refs))
         refs.update(extra_refs)
@@ -258,6 +283,7 @@ class Manager:
             try:need(self.stage_snapshot(m,q,sid,extra_refs=[x.id for x in r.snapshot.refs])==r.snapshot,'current dependency snapshot differs')
             except Exception as e:return 'STALE',[str(e)]
             p=self.issues(m,[x.id for x in r.outputs])
+            if not p and not self.rewitness_current(m,q,sid):return 'REVIEWED_PENDING_REWITNESS',['independent review must be re-witnessed against current source, gate rows and immutable receipt']
             if not p and not r.blocked:return 'COMPLETE',['current receipt; live runner gate witness still required before release']
             if not p and r.blocked:return 'REVIEWED_PENDING_REWITNESS',['historical blocked receipt remains immutable; actual ordinary runner re-witness required before dependent claim']
             return 'REVIEW' if p and all(x['code'] in ('NEEDS REVIEW','NO VERDICT','UNSIGNED','BAD SIGNATURE','STALE VERDICT') for x in p) else 'BLOCKED',[f"{x['code']} {x['artifact']} {x.get('gate') or ''}" for x in p] or ['historical blocked/draft receipt still requires ordinary runner re-witness; a human signature does not refresh it']
@@ -419,17 +445,40 @@ class Manager:
             need(callable(verify_reaped) and verify_reaped(c,evidence) is True,'actual worker stop/reap must be independently verified')
             cost=self.accounting(m,c,bundle,pins,verify_accounting)
             return self.append(d,'RECOVER',dict(claim_id=claim_id,stage=c['stage'],outcome='PAUSED',receipt=None,error=str(reason)[:500],reap_evidence=asdict(evidence),cost=cost))
+    def rewitness(self,sid,project_path,project_sha256):
+        """Append exact read-only metadata review proof after ordinary gate
+        recomputation. No worker, lease, retry, charge, or old receipt edit."""
+        from studio import review_rewitness as RW
+        with self.lock():
+            d,q=self.load();m=self.manifest(q['plan']['project']);s,row=q['jobs'][sid]
+            need(sid in q['latest'],'no historical completed receipt')
+            cid=q['latest'][sid];claim=q['claims'][cid]
+            need(claim['status']=='COMPLETE' and claim['settlement']['receipt'] is not None,'no historical completed receipt')
+            orig=D.Receipt.from_dict(claim['settlement']['receipt'])
+            need(orig.blocked and not s.diagnostic and self.current_receipt(m,s,orig),'historical receipt not current blocked nondraft')
+            need(not any(c['status']=='CLAIMED' for c in q['claims'].values()),'reconcile all active leases first')
+            need(self.stage_snapshot(m,q,sid,extra_refs=[x.id for x in orig.snapshot.refs])==orig.snapshot,'current exact dependency snapshot differs')
+            p=Path(project_path);need(p.is_absolute() and p.resolve()==p,'explicit exact project path required')
+            proof=RW.derive(m,q,sid,orig,p,project_sha256,self.policy,recompute=True)
+            fresh=self.manifest(q['plan']['project'])
+            need(self.current_receipt(fresh,s,orig) and fresh.d==m.d,'source/gates changed during re-witness')
+            RW.remember(fresh,proof)
+            previous=q['rewitnesses'].get(sid)
+            if previous==proof:return dict(format=RW.FORMAT,state='CURRENT_REWITNESS',stage=sid,head=q['head'],proof_sha256=digest(proof),no_new_attempt=True)
+            e=self.append(d,'REWITNESS',dict(claim_id=cid,stage=sid,proof=proof))
+            return dict(format=RW.FORMAT,state='REWITNESSED',stage=sid,head=e['sha256'],proof_sha256=digest(proof),no_new_attempt=True)
     def scheduler_receipts(self):
         """Advisory cache for the existing DAG scheduler; adapter.current must
         still verify live bytes/lineage/gates before a cache hit."""
         with self.lock():
             _,q=self.load();m=self.manifest(q['plan']['project'])
-            return [r for sid,r in q['receipts'].items() if q['claims'][q['latest'][sid]]['status']=='COMPLETE' and self.current_receipt(m,q['jobs'][sid][0],r)]
+            return [r for sid,r in q['receipts'].items() if q['claims'][q['latest'][sid]]['status']=='COMPLETE' and self.current_receipt(m,q['jobs'][sid][0],r) and self.rewitness_current(m,q,sid)]
 
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--manifest',required=True);p.add_argument('--journal',required=True)
     sub=p.add_subparsers(dest='cmd',required=True);a=sub.add_parser('init');a.add_argument('plan')
     sub.add_parser('status');sub.add_parser('doctor');sub.add_parser('commands')
+    a=sub.add_parser('rewitness');a.add_argument('stage');a.add_argument('--project',required=True);a.add_argument('--project-sha256',required=True)
     a=sub.add_parser('snapshot');a.add_argument('stage');a.add_argument('--extra',action='append',default=[])
     a=sub.add_parser('claim');a.add_argument('stage');a.add_argument('worker');a.add_argument('snapshot');a.add_argument('--lease-ns',type=int,required=True);a.add_argument('--retry-stale',action='store_true')
     a=sub.add_parser('renew');a.add_argument('claim_id');a.add_argument('worker');a.add_argument('--lease-ns',type=int,required=True)
@@ -441,6 +490,7 @@ def main(argv=None):
         elif ns.cmd in ('status','doctor'):
             import gateset
             out=m.status(routes=gateset.ROUTES);out=out['doctor'] if ns.cmd=='doctor' else out
+        elif ns.cmd=='rewitness':out=m.rewitness(ns.stage,ns.project,ns.project_sha256)
         elif ns.cmd=='snapshot':out=m.snapshot_for(ns.stage,ns.extra).record()
         elif ns.cmd=='claim':
             d=strict(Path(ns.snapshot).read_bytes());out=m.claim(ns.stage,ns.worker,D.Snapshot(tuple(D.Ref.from_dict(r) for r in d['refs']),d['policy_key']),ns.lease_ns,retry_stale=ns.retry_stale)
