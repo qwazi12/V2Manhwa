@@ -92,6 +92,8 @@ SUITES = {
     'typed_story_scene_jobs':'regress/typed_story_scene_jobs.py',
     'typed_story_scene_join':'regress/typed_story_scene_join.py',
     'finite_fracture':'regress/finite_fracture.py',
+    'terminal_scene_diagnostic_routes':'regress/terminal_scene_diagnostic_routes.py',
+    'typed_story_scene_factory':'regress/typed_story_scene_factory.py',
     'typed_story_scene_assembly':'regress/typed_story_scene_assembly.py',
     'typed_story_scene_record':'regress/typed_story_scene_record.py',
     'environment_reuse_catalog':'regress/environment_reuse_catalog.py',

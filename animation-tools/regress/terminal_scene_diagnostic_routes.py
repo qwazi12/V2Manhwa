@@ -1,0 +1,37 @@
+"""Closed diagnostic route metadata; no files of production media."""
+import sys,unittest
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[1]
+sys.path[:0]=[str(ROOT),str(ROOT/'studio')]
+import run as RUN,policy as PL,gateset as GS,production_contract as PC
+from studio import department_graph as DG
+from plan import story_scene_record as TSA,story_scene_jobs_record as TSJ,story_scene_join_record as TSC
+from world import finite_fracture as FF
+from motion import terminal_route as TR
+class Tests(unittest.TestCase):
+    def test_typed_scene_and_environment_routes(self):
+        for mod,n,g in ((TSA,2,'typed-story-scenes'),(TSJ,1,TSJ.KIND),(TSC,1,TSC.KIND),(FF,5,'finite-fracture')):
+            w,d,m=DG.declaration(mod.KIND,'s',{'output_id':'scope'})
+            self.assertEqual((w,m),(mod.WORKER,[mod.declaration('scope')]))
+            st=dict(run=['{py}',w,mod.KIND],makes=m,inputs=[str(i) for i in range(n)],diagnostic=True)
+            self.assertEqual(RUN.coordinator_mode(st),mod.KIND)
+            self.assertNotIn(mod.KIND,RUN.MEDIA_MODES)
+            self.assertEqual(PL.POLICY['gates'][mod.KIND][g],mod.RULES)
+            self.assertEqual(GS.ROUTES[mod.KIND][g][0],mod.gate)
+            with self.assertRaises(ValueError):RUN.coordinator_mode(dict(st,diagnostic=False))
+    def test_terminal_diagnostic_route_and_production_guards(self):
+        w,d,m=DG.declaration('terminal-diagnostic-stage','s',{'output_id':'metric'})
+        self.assertEqual((w,d),('motion/worker.py','layout'));self.assertEqual([i['kind'] for i in m],['stage','report'])
+        for k,fn,gate in ((TR.PROPOSAL,TR.proposal_gate,'terminal-proposal'),(TR.PROOF,TR.proof_gate,'terminal-proof')):
+            w,d,m=DG.declaration(k,'s',{'output_id':'terminal'})
+            self.assertEqual((w,d),('motion/terminal_route.py','motion'))
+            self.assertEqual(GS.ROUTES[k][gate][0],fn);self.assertNotIn(k,RUN.MEDIA_MODES)
+        for source in ('typed-text','chapter-package'):
+            q=PC.requirements(source,'wordless',['first','second'],[24,48,60],character_mode='native-generated')
+            self.assertIn('swept-body-source-documents',q['motion'].guard_direct)
+            self.assertEqual(q[TR.PROPOSAL].mode,'diagnostic');self.assertEqual(q[TR.PROOF].mode,'diagnostic')
+            self.assertNotIn(TR.PROOF,q['motion'].direct)
+            self.assertIn('terminal-diagnostic-stage',q[TR.PROPOSAL].direct)
+            self.assertEqual(FF.KIND in q,True)
+            self.assertEqual(TSC.KIND in q,source=='typed-text')
+if __name__=='__main__':unittest.main()

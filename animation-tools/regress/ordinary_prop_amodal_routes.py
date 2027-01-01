@@ -33,13 +33,13 @@ class Tests(unittest.TestCase):
             self.assertIn('ordinary-prop-amodal-complete',missing);self.assertIn('native-prop-contact-force-proof',missing)
     def test_ordinary_project_preflight_rejects_candidate_without_proof(self):
         from render import ordinary_prop_proof as PP,ordinary_prop_runtime as RT
-        p=dict(name='qc6-negative',fps=[24,48,60],stages=[dict(id='prop',department='render',run=['{py}',RT.WORKER,RT.MODE],needs=[],inputs=[],makes=[PP.declaration(RT.MODE,'prop-out')])]);b=PC.canon(p)
-        scope=dict(format=PC.FORMAT,project=p['name'],project_sha256=PC.sha(b),source_mode='chapter-package',source_sha256='a'*64,audio_mode='wordless',cast=['guard'],rates=[24,48,60],bindings={'ordinary-prop-render-candidate':['prop']},auxiliary=[],character_mode='native-generated');raw=PC.canon(scope)
+        p=dict(name='qc6-negative',fps=[24,48,60],render_mode='ordinary-prop',stages=[dict(id='prop',department='render',run=['{py}',RT.WORKER,RT.MODE],needs=[],inputs=[],makes=[PP.declaration(RT.MODE,'prop-out')])]);b=PC.canon(p)
+        scope=dict(format=PC.FORMAT,project=p['name'],project_sha256=PC.sha(b),source_mode='chapter-package',source_sha256='a'*64,audio_mode='wordless',cast=['guard'],rates=[24,48,60],bindings={'ordinary-prop-render-candidate':['prop']},auxiliary=[],character_mode='native-generated',render_mode='ordinary-prop');raw=PC.canon(scope)
         d=PC.examine(b,raw,PC.sha(raw),policy=PL.POLICY,routes=GS.ROUTES)
         self.assertFalse(d['shape_complete']);self.assertFalse(d['production_ready'])
         self.assertEqual({x['role'] for x in d['structural_faults'] if x['code']=='MISSING_REQUIRED_PROP_EVIDENCE'},set(PC.ORDINARY_PROP_CHAIN)-{'ordinary-prop-render-candidate','ordinary-prop-scene-amodal-job'})
     def test_scope_and_profile(self):
-        r=PC.requirements('chapter-package','wordless',['guard'],[24,48,60],character_mode='native-generated',render_mode='bloodshot')
+        r=PC.requirements('chapter-package','wordless',['guard'],[24,48,60],character_mode='native-generated',render_mode='ordinary-prop')
         self.assertIn('chapter-panels',r[PA.JOB].any_direct)
         self.assertIn('environment-props',r[PA.JOB].any_direct)
         self.assertEqual(dict(r[PA.PROOF].exact_parent_kinds),{PA.JOB:1,PA.ACQ:1})
@@ -47,8 +47,8 @@ class Tests(unittest.TestCase):
         self.assertIn(PA.REVIEW,PL.POLICY['gates'][PA.ACQ]);self.assertIn(PA.CAP_REVIEW,PL.POLICY['gates'][PA.CAP])
         self.assertEqual(PL.POLICY['human'][PA.REVIEW],'reviewer');self.assertEqual(PL.POLICY['human'][PA.CAP_REVIEW],'reviewer')
         with self.assertRaises(ValueError):PA.declaration(PA.JOB,'test',dict(rate='48',n=2,i=9,shot='S'),'prop.example')
-        for profile in ('optical','bloodshot'):
+        for profile in ('optical','bloodshot','ordinary-prop'):
             rr=PC.requirements('typed-text','wordless',['guard'],[24,48,60],character_mode='native-generated',render_mode=profile)
-            self.assertEqual(PA.JOB in rr,profile=='bloodshot')
-            if profile=='bloodshot':self.assertNotIn('chapter-panels',rr[PA.JOB].any_direct)
+            self.assertEqual(PA.JOB in rr,profile=='ordinary-prop')
+            if profile=='ordinary-prop':self.assertNotIn('chapter-panels',rr[PA.JOB].any_direct)
 if __name__=='__main__':unittest.main()

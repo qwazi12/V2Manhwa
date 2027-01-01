@@ -20,7 +20,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(PL.POLICY['gates'][SB.RENDERED]['scene-rendered'],SB.RULES)
     def test_native_prop_branch_all_rates(self):
         for source in ('typed-text','chapter-package'):
-            q=PC.requirements(source,'wordless',['one','two'],[24,48,60],character_mode='native-generated')
+            q=PC.requirements(source,'wordless',['one','two'],[24,48,60],character_mode='native-generated',render_mode='ordinary-prop')
             self.assertIn(VS.JOB,PC.ORDINARY_PROP_CHAIN);self.assertIn(VS.REVIEW,PC.ORDINARY_PROP_CHAIN)
             self.assertEqual(q[SB.RENDERED].guard_direct,('ordinary-prop-actor-sequence-semantics',VS.REVIEW))
             self.assertIn(VS.JOB,q[VS.REVIEW].direct)
