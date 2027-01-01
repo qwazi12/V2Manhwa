@@ -23,7 +23,7 @@ def canon(o):return AL.canonical(o)
 def exact(raw,pin,label):
     need(type(raw) is bytes and isinstance(pin,str) and sha(raw)==pin,'changed '+label+' bytes')
     return AL._json(raw,label)
-def intervals(aligned):
+def intervals(aligned,*,allow_empty_words=False):
     """Independently validate the declared word/silence and cut partitions."""
     need(aligned.get('format')=='narration-aligned-timing-1' and aligned.get('version')==1,'unsupported alignment')
     need(aligned.get('authority')=='timing-only-no-semantic-or-audio-reading-proof' and aligned.get('production_blocking') is True,'alignment authority missing or falsely upgraded')
@@ -36,7 +36,7 @@ def intervals(aligned):
     N=exact_index(C.duration*X.FPS,'narration duration at plan fps')
     need(aligned.get('common_cut_step_native')==math.lcm(*(C.export_step(r) for r in (24,48,60))) and aligned.get('export_frames')=={str(r):len(C.full_export(r)) for r in (24,48,60)},'wrong export timing metadata')
     S=aligned['shots'];B=aligned['beats'];W=aligned['words'];Q=aligned['silence_obligations']
-    need(all(type(z) is list for z in (S,B,W,Q)) and S and B and W,'missing ordered timing inventory')
+    need(all(type(z) is list for z in (S,B,W,Q)) and S and B and (W or allow_empty_words and Q),'missing ordered timing inventory')
     need(len({s['id'] for s in S})==len(S) and len({b['id'] for b in B})==len(B),'duplicate cut/beat')
     # A single original gap may straddle a cut. AL preserves the exact
     # original source list in each resulting fragment, not per-shot attribution.
@@ -80,35 +80,58 @@ def _compile_plan(plan_raw,alignment_raw,pins,*,projection_review=None):
     need(p['source']['sha256']==pins['source']==p['reader']['source_sha256'],'stale source binding')
     need(not p['unresolved'] and p['status']=='COMPLETE','unresolved source cannot be retimed')
     prior=[f for f in X.check(p) if f['verdict']=='FAIL'];need(not prior,'source plan is already invalid: '+str([f['rule'] for f in prior]))
-    C,N,rows=intervals(al);B=al['beats']
-    # Explicit narrow mode: the semantic partition already came from authorized
-    # narration planner. It must match the independent source-unit ledger exactly.
-    need(len(B)==len(p['beats'])==len(rows),'one narration shot per source beat needed in this mode')
-    windows={};S=[];chapter_rel=[r for r in p['reader'].get('relations',[]) if r.get('type') in ('chapter-context','chapter-credit')]
-    # A canonical chapter beat often contains several *source* units: the
-    # actual event plus exact composition/context/corroboration of that
-    # panel. They share the measured beat/shot window. They are not new
-    # movements, nor may a producer silently omit or reorder them.
-    chapter=bool(chapter_rel or any('exact chapter context' in str(s.get('prov',{}).get('why','')) for s in p['shots']))
-    original={}
-    if chapter:
-        need(len(p['shots'])==len(B),'chapter needs exact one source-informed shot per narration beat; separate multi-shot allocation required')
-        for shot in p['shots']:
-            need(len(shot['beats'])==1 and shot['beats'][0] not in original,'ambiguous original chapter shot/beat relation')
-            original[shot['beats'][0]]=shot
-    source_order=[u['id'] for u in p['source']['units']]
-    for b,e,(s,a,z) in zip(p['beats'],B,rows):
-        U=b['units'];need(type(U) is list and U and len(U)==len(set(U)) and all(u in source_order for u in U) and U==[u for u in source_order if u in set(U)],'foreign, duplicate or reordered source beat cohort')
-        need(e['id']==b['id']==s['beat_id'] and e['source_ids']==s['source_ids']==U and e['shot_ids']==[s['id']] and e['native_range']==s['native_range'] and e['word_range']==s['word_range'],'mismatched source/beat/shot partition')
-        need(not set(U)&set(windows) and P.SHOT_MIN<=z-a<=P.SHOT_MAX,'duplicate source unit or forbidden shot duration')
+    C,N,rows=intervals(al,allow_empty_words=projection_review is not None);B=al['beats']
+    complex_scope=projection_review is not None and 'chapter_physical_beat_windows' in al
+    if complex_scope:
+        windows={};S=[];chapter=True;chapter_rel=[r for r in p['reader'].get('relations',[]) if r.get('type') in ('chapter-context','chapter-credit')]
+        bb=al['chapter_physical_beat_windows'];need(type(bb) is list and len(bb)==len(p['beats']),'missing physical beat timing allocation')
+        beat_span={};at=0;source_order=[u['id'] for u in p['source']['units']]
+        for b,e in zip(p['beats'],bb):
+            need(type(e) is dict and set(e)=={'beat','source_ids','native_range'} and e['beat']==b['id'] and e['source_ids']==b['units'],'foreign physical beat source scope')
+            v=e['native_range'];need(type(v) is list and len(v)==2 and all(type(i) is int and i%20==0 for i in v),'noncommon exact physical beat window')
+            a,z=[i//10 for i in v];need(a==at<z<=N,'physical beat allocation gap or overlap');at=z
+            need(not set(b['units'])&set(windows),'duplicate physical source beat identity')
+            beat_span[b['id']]=[a,z]
+            for u in b['units']:windows[u]=(a,z)
+        need(at==N and list(windows)==source_order,'physical beat allocation omitted source/timing')
+        original={o['id']:o for o in p['shots']};need(len(rows)==len(p['shots']),'measured shot roster changed')
+        partition=P.shared_cuts(p['actions'],p['timing']['actions'],p['timing']['frames'],2)
+        need([o['f'] for o in p['shots']]==[x[:2] for x in partition],'original shot lead/cut replay differs')
+        old_leads={o['id']:r[2] for o,r in zip(p['shots'],partition)}
+        for o,(s,a,z) in zip(p['shots'],rows):
+            need(o['id']==s['id'] and o['units']==s['source_ids'] and P.SHOT_MIN<=z-a<=P.SHOT_MAX,'foreign canonical shot source or timing')
+            hits=[i for i,(lo,hi) in beat_span.items() if lo<z and hi>a]
+            need(hits==o['beats'],'physical beat allocation changes exact shot membership')
+            S.append((s,a,z,dict(id=o['id'],units=o['units'])))
+    else:
+        # Explicit narrow mode: the semantic partition already came from authorized
+        # narration planner. It must match the independent source-unit ledger exactly.
+        need(len(B)==len(p['beats'])==len(rows),'one narration shot per source beat needed in this mode')
+        windows={};S=[];chapter_rel=[r for r in p['reader'].get('relations',[]) if r.get('type') in ('chapter-context','chapter-credit')]
+        # A canonical chapter beat often contains several *source* units: the
+        # actual event plus exact composition/context/corroboration of that
+        # panel. They share the measured beat/shot window. They are not new
+        # movements, nor may a producer silently omit or reorder them.
+        chapter=bool(chapter_rel or any('exact chapter context' in str(s.get('prov',{}).get('why','')) for s in p['shots']))
+        original={}
         if chapter:
-            o=original.get(b['id']);need(o and o['id']==s['id'] and o['units']==U,'canonical chapter shot identifier or source cohort changed')
-        for u in U:windows[u]=(a,z)
-        S.append((s,a,z,b))
-    if chapter:
-        # Any omitted source unit needs exact reviewed handling elsewhere;
-        # this bounded retime may only consume the full ordered chapter cohort.
-        need(list(windows)==source_order,'canonical chapter narration cohort omitted or reordered source units')
+            need(len(p['shots'])==len(B),'chapter needs exact one source-informed shot per narration beat; separate multi-shot allocation required')
+            for shot in p['shots']:
+                need(len(shot['beats'])==1 and shot['beats'][0] not in original,'ambiguous original chapter shot/beat relation')
+                original[shot['beats'][0]]=shot
+        source_order=[u['id'] for u in p['source']['units']]
+        for b,e,(s,a,z) in zip(p['beats'],B,rows):
+            U=b['units'];need(type(U) is list and U and len(U)==len(set(U)) and all(u in source_order for u in U) and U==[u for u in source_order if u in set(U)],'foreign, duplicate or reordered source beat cohort')
+            need(e['id']==b['id']==s['beat_id'] and e['source_ids']==s['source_ids']==U and e['shot_ids']==[s['id']] and e['native_range']==s['native_range'] and e['word_range']==s['word_range'],'mismatched source/beat/shot partition')
+            need(not set(U)&set(windows) and P.SHOT_MIN<=z-a<=P.SHOT_MAX,'duplicate source unit or forbidden shot duration')
+            if chapter:
+                o=original.get(b['id']);need(o and o['id']==s['id'] and o['units']==U,'canonical chapter shot identifier or source cohort changed')
+            for u in U:windows[u]=(a,z)
+            S.append((s,a,z,b))
+        if chapter:
+            # Any omitted source unit needs exact reviewed handling elsewhere;
+            # this bounded retime may only consume the full ordered chapter cohort.
+            need(list(windows)==source_order,'canonical chapter narration cohort omitted or reordered source units')
     A=p['actions'];need(all(x['unit'] in windows for x in A),'action outside narrated source')
     starts={a['id']:windows[a['unit']][0] for a in A}
     # Only action durations within library bounds are attempted. Earliest-start
@@ -128,7 +151,7 @@ def _compile_plan(plan_raw,alignment_raw,pins,*,projection_review=None):
             good &= X.least(x)<=g-f and (X.most(x) is None or g-f<=X.most(x))
             good &= all(v[1]-v[0]>=max(1,math.floor(P.ACTIONS[x['verb']]['phases'][k]*X.FPS)) for k,v in t['phases'].items()) # inherited fractional-frame rounding, no lost phase
         if not good:continue
-        q=copy.deepcopy(p);q['timing'].update(frames=N,samples_n=N+1,actions=T,beats={b['id']:[a,z] for s,a,z,b in S});q['seconds']=N/X.FPS
+        q=copy.deepcopy(p);q['timing'].update(frames=N,samples_n=N+1,actions=T,beats=beat_span if complex_scope else {b['id']:[a,z] for s,a,z,b in S});q['seconds']=N/X.FPS
         q['seconds_prov']=P.designed('exact pinned measured narration windows; independent timing witness still required')
         V=X.View(q)
         for b in q['beats']:b['state']=V.beat_state[b['id']]
@@ -140,10 +163,10 @@ def _compile_plan(plan_raw,alignment_raw,pins,*,projection_review=None):
         for sh,a,z,b in S:
             told=[x for x in q['actions'] if x['unit'] in b['units'] and x['role']=='told']
             need(told,'narration beat contains no exact told source action')
-            main=max(told,key=lambda x:P.ACTIONS[x['verb']]['weight'])
+            main=old_leads[sh['id']] if complex_scope else max(told,key=lambda x:P.ACTIONS[x['verb']]['weight'])
             part.append((a,z,main))
             if chapter:
-                old=original[b['id']]
+                old=original[sh['id']] if complex_scope else original[b['id']]
                 related=[r for r in chapter_rel if r.get('type')=='chapter-context' and r.get('unit') in b['units']]
                 hashes={r.get('context_sha256') for r in related}
                 need(len(hashes)==1 and all(isinstance(v,str) and re.fullmatch(r'[0-9a-f]{64}',v) for v in hashes),'exact original source chapter context evidence missing')
@@ -157,7 +180,7 @@ def _compile_plan(plan_raw,alignment_raw,pins,*,projection_review=None):
             if shot['units']!=sh['source_ids']:
                 changed='regenerated action source cohort differs';break
             if chapter:
-                old=original[b['id']]
+                old=original[sh['id']] if complex_scope else original[b['id']]
                 if not (shot['beats']==old['beats'] and shot['focus']==old['focus'] and shot['part']==old['part'] and set(old['extra'])<=set(shot['extra'])):
                     changed='retimed shot loses canonical original source visibility or source action focus';break
                 if set(shot['actions'])!=set(old['actions']):
@@ -170,7 +193,8 @@ def _compile_plan(plan_raw,alignment_raw,pins,*,projection_review=None):
         # Never hide a new temporal, reaction, camera or contact finding.
         last=[(f['rule'],f['observed']) for f in findings if f['verdict'] in ('FAIL','NEEDS REVIEW') and not (projection_review is not None and all(f.get(k)==projection_review.get(k) for k in ('rule','verdict','shot','frames','entity','expected','observed')))]
         if last:continue
-        receipt=dict(format='narration-plan-timing-1',version=1,status='NEEDS REVIEW',production_blocking=True,input_sha256=dict(pins),output_sha256=sha(X.canon(q).encode()),alignment_input_sha256=al['input_sha256'],plan_sha256=q['plan_sha256'],mode='exact-ordered-source-cohort-per-beat-and-shot' if chapter or any(len(b['units'])>1 for b in q['beats']) else 'one-source-unit-per-beat-and-shot',timing_witness=al['timing_witness'],silence_obligations=al['silence_obligations'],semantic_scope_witness='Pending independent source-to-narration interpretation; equal source IDs alone do not prove meaning.',windows=[dict(shot=sh['id'],source_ids=sh['source_ids'],frames=[a,z]) for sh,a,z,b in S])
+        receipt=dict(format='narration-plan-timing-1',version=1,status='NEEDS REVIEW',production_blocking=True,input_sha256=dict(pins),output_sha256=sha(X.canon(q).encode()),alignment_input_sha256=al['input_sha256'],plan_sha256=q['plan_sha256'],mode='exact-measured-physical-beat-windows-and-canonical-shot-cohorts' if complex_scope else 'exact-ordered-source-cohort-per-beat-and-shot' if chapter or any(len(b['units'])>1 for b in q['beats']) else 'one-source-unit-per-beat-and-shot',timing_witness=al['timing_witness'],silence_obligations=al['silence_obligations'],semantic_scope_witness='Pending independent source-to-narration interpretation; equal source IDs alone do not prove meaning.',windows=[dict(shot=sh['id'],source_ids=sh['source_ids'],frames=[a,z]) for sh,a,z,b in S])
+        if complex_scope:receipt['physical_beat_windows']=al['chapter_physical_beat_windows']
         if projection_review is not None:receipt['retained_source_projection_review']=dict(predecessor=projection_review,successor=[f for f in findings if f['rule']=='PLN-18' and f['verdict']=='NEEDS REVIEW'])
         return q,receipt
     raise Refused('no verified feasible action/shot schedule for exact narration windows; revise narration or plan, do not speed blindly: '+str(last[:4]))

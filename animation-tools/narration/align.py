@@ -354,7 +354,7 @@ def _silences(rows,gaps,source_ids):
     return out
 
 
-def _plan(plan,scope,words,duration,hashes):
+def _plan(plan,scope,words,duration,hashes,*,canonical_chapter_shots=None):
     shape(scope,'format version source_ids','source scope')
     header(scope,'narration-source-scope-1')
     ids=scope['source_ids']
@@ -366,6 +366,13 @@ def _plan(plan,scope,words,duration,hashes):
     for k in ('text','audio','words','scope'):
         need(plan[k+'_sha256']==hashes[k],f'plan has stale {k} hash')
     need(type(plan['beats']) is list and bool(plan['beats']),'ordered semantic beats required')
+    if canonical_chapter_shots is not None:
+        # The chapter caller independently derives this exact roster from
+        # canonical source. A continuing physical beat may be visible in
+        # multiple shots. Only that exact source overlap is accepted here.
+        expected=[(s['id'],s['beat_id'],s['source_ids']) for s in canonical_chapter_shots]
+        actual=[(s['id'],b['id'],s['source_ids']) for b in plan['beats'] for s in b['shots']]
+        need(actual==expected and ids==list(dict.fromkeys(u for _,_,refs in expected for u in refs)),'foreign canonical repeated chapter shot/source scope')
     shots=[];beats=[];beat_ids=set();shot_ids=set();source_seen=[];cursor=0
     for beat in plan['beats']:
         shape(beat,'id source_ids word_range shots','beat')
@@ -393,10 +400,12 @@ def _plan(plan,scope,words,duration,hashes):
                 need(fixed is None,f'{sid}: fixed silence declared for speaking shot')
             shots.append(dict(id=sid,beat_id=bid,source_ids=srefs,word_range=(x,y),fixed=fixed));scursor=y
         need(scursor==b,f'{bid}: shot coverage does not cover beat words')
-        _coverage(seen,refs,bid+' shot coverage')
+        if canonical_chapter_shots is None:_coverage(seen,refs,bid+' shot coverage')
+        else:need(list(dict.fromkeys(seen))==refs,bid+' exact canonical continuation source coverage')
         beats.append(dict(id=bid,source_ids=refs,word_range=[a,b],shot_range=[start_count,len(shots)]));cursor=b
     need(cursor==len(words),'semantic beats omit narration words')
-    _coverage(source_seen,ids,'beat coverage')
+    if canonical_chapter_shots is None:_coverage(source_seen,ids,'beat coverage')
+    else:need(list(dict.fromkeys(source_seen))==ids,'missing or reordered exact canonical chapter source cohorts')
     return beats,shots,_silences(plan['silences'],_gaps(words,duration),ids)
 
 
@@ -454,7 +463,7 @@ def _native_span(t,u,hz):
     return span(t*hz,u*hz)
 
 
-def _align(text_bytes,audio_bytes,words_bytes,scope_bytes,plan_bytes,expected_hashes,hz):
+def _align(text_bytes,audio_bytes,words_bytes,scope_bytes,plan_bytes,expected_hashes,hz,*,canonical_chapter_shots=None):
     need(type(expected_hashes) is dict and set(expected_hashes)=={'text','audio','words','scope','plan'},'exact trusted input hash ledger required')
     sources=dict(text=text_bytes,audio=audio_bytes,words=words_bytes,scope=scope_bytes,plan=plan_bytes)
     hashes={k:_pin(v,expected_hashes[k],k) for k,v in sources.items()}
@@ -467,7 +476,7 @@ def _align(text_bytes,audio_bytes,words_bytes,scope_bytes,plan_bytes,expected_ha
     # No terminal rounding or rate choice.
     for fps in RATES:clock.export_step(fps)
     words=_words(_json(words_bytes,'word alignment'),text,hashes,duration)
-    beats,shots,silences=_plan(_json(plan_bytes,'plan'),_json(scope_bytes,'scope'),words,duration,hashes)
+    beats,shots,silences=_plan(_json(plan_bytes,'plan'),_json(scope_bytes,'scope'),words,duration,hashes,canonical_chapter_shots=canonical_chapter_shots)
     slices,grid=_cuts(shots,words,clock)
     # A gap can straddle a cut: its source references may be used by either
     # intersecting shot. Do not silently accept globally valid but disjoint
