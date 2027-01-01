@@ -66,6 +66,14 @@ def declaration(mode,sid,params):
         need(set(params)=={'output_id','shot','i'},'exact native environment rank tick required')
         o=dict(id=params['output_id'],kind=ERL.KIND,path=ERL.path_for(params['output_id']),shot=params['shot'],frames=[params['i'],params['i']])
         ERL.declaration(o);return RUN.ENV_RANK_WORKER,'compositing',[o]
+    if mode in RUN.POSE_RASTER_MODES:
+        from assets import articulation_raster as PR
+        group=None
+        if mode in (PR.LAYER_MODE,PR.MASK_MODE):
+            need(set(params)=={'output_id','job','actor','side','part'},'exact pose group role parameters required')
+            group={k:params[k] for k in ('job','actor','side','part')}
+        else:need(set(params)=={'output_id','job'},'exact pose/calibration job required')
+        return RUN.POSE_RASTER_WORKER,'character-design',[PR.declaration(mode,params['output_id'],params['job'],group)]
     if mode=='environment-frame-plan':
         from render import environment_frame_plan as EF
         need(set(params) in ({'output_id'},{'output_id','shot','frames'}),'environment work needs exact output or inclusive native shot scope')

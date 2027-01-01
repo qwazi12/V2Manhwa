@@ -16,9 +16,10 @@ class Tests(unittest.TestCase):
             for x in ({'diagnostic':True},{'makes':[dict(o,path='fake.json')]},{'makes':[dict(o,extra='fake')]},{'inputs':[]}):
                 with self.assertRaises(ValueError):RUN.coordinator_mode(dict(st,**x))
     def test_future_media_and_observer_types_stay_held(self):
-        for k in (*AP.MEDIA,AP.OBS):
+        for k in (AP.MASK,AP.OBS):
             self.assertEqual(PL.POLICY['gates'][k],{'production':'not-built'});self.assertIsNone(GS.routed(k,'production'))
             if k in AP.MEDIA:self.assertIn(k,RUN.MATERIAL_MEDIA_KINDS)
+        for k,g in ((AP.LAYER,'pose-layer'),(AP.PICTURE,'pose-picture')):self.assertIn(g,PL.POLICY['gates'][k]);self.assertIsNotNone(GS.routed(k,g))
         self.assertEqual(PL.POLICY['gates'][AP.JOBS]['assembly-jobs'],AP.JOBS_RULES);self.assertEqual(PL.POLICY['gates'][AP.EVIDENCE]['pose-evidence'],AP.EV_RULES)
         for k,g in ((AP.JOBS,'assembly-jobs'),(AP.EVIDENCE,'pose-evidence'),('articulation','articulation')):
             self.assertIn('assets/articulation_pipeline.py',GS.routed(k,g)[1]);self.assertIn('studio/observer.py',GS.routed(k,g)[1]);self.assertIn('studio/observe.py',GS.routed(k,g)[1])

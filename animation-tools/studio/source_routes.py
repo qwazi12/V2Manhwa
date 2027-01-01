@@ -22,6 +22,9 @@ NAV_RULE='navigation-proposal-record-1'
 AWO_RULE='articulation-work-orders-1'
 AAJ_RULE='articulation-assembly-jobs-1'
 APE_RULE='articulation-pose-evidence-1'
+PCL_RULE='articulation-component-calibration-2'
+PRP_RULE='articulation-pose-raster-plan-1'
+PRR_RULE='articulation-pose-raster-1'
 C2M_RULE='c2-metadata-1'
 C2SIG_RULE='c2-sheet-signature-1'
 C2_DESIGN_OWNER='c2-design-owner'
@@ -170,3 +173,9 @@ def navigation_proposal_gate(c):
     from motion import navigation_record as NAV
     need(NAV.RULES==NAV_RULE,'navigation proposal rule drift')
     return NAV.gate(c)
+
+
+def articulation_raster_gate(c):
+    from assets import articulation_raster as PR
+    need(PR.CAL_RULE==PCL_RULE and PR.PLAN_RULE==PRP_RULE and PR.RULES==PRR_RULE,'pose raster rule drift')
+    return PR.gate(c)

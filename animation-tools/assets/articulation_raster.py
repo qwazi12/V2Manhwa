@@ -7,14 +7,14 @@ source views and uncalibrated costume/hair cannot cover arbitrary pose: HOLD.
 import math,re
 from pathlib import Path
 import numpy as np
-from assets import articulation_pipeline as AP,design_adoption as DA,pack as P
+from assets import articulation_pipeline as AP,design_adoption as DA,pack as P,component_catalog as CC
 from character import skeleton as SK,common as CM
 from finish import production_cels as PC,production_cel_worker as CW
 from motion import worker as W
 from manifest import Manifest
-CAL='articulation-component-calibration';CAL_RULE='articulation-component-calibration-1';CAL_REVIEW='component-calibration-review';CAL_REVIEW_RULE='component-calibration-review-1'
+CAL='articulation-component-calibration';CAL_RULE='articulation-component-calibration-2';CAL_REVIEW='component-calibration-review';CAL_REVIEW_RULE='component-calibration-review-1'
 PLAN='articulation-pose-raster-plan';PLAN_RULE='articulation-pose-raster-plan-1';RENDER_MASK='articulation-renderer-mask';RULES='articulation-pose-raster-1'
-PLAN_MODE='articulation-pose-raster-plan';LAYER_MODE='articulation-pose-layer';PICTURE_MODE='articulation-pose-picture';MASK_MODE='articulation-renderer-mask';MODES=(PLAN_MODE,LAYER_MODE,PICTURE_MODE,MASK_MODE)
+CAL_MODE=CAL;PLAN_MODE='articulation-pose-raster-plan';LAYER_MODE='articulation-pose-layer';PICTURE_MODE='articulation-pose-picture';MASK_MODE='articulation-renderer-mask';MODES=(CAL_MODE,PLAN_MODE,LAYER_MODE,PICTURE_MODE,MASK_MODE)
 ANGLE_DEG=2.0;SIMILARITY_TOL_PX=1.0;DEPTH_TIE_M=.0001
 class Hold(ValueError):pass
 def need(ok,msg):
@@ -37,7 +37,8 @@ def fit_similarity(source,target):
     U,S,Vt=np.linalg.svd(ac.T@bc);Q=Vt.T@U.T;hold(np.linalg.det(Q)>0,'component projection would mirror source art');scale=float(S.sum()/np.sum(ac*ac));need(.1<=scale<=10,'source calibration scale outside bounded raster fit');M=scale*Q;t=b.mean(0)-M@a.mean(0);err=np.max(np.linalg.norm(a@M.T+t-b,axis=1));hold(err<=SIMILARITY_TOL_PX,'component needs non-rigid stretch/foreshortening beyond calibrated similarity');return np.column_stack((M,t))
 
 def calibration_shape(d,source):
-    need(type(d) is dict and set(d)=={'format','component','role','geometry','view_local','source_xy','canvas','independent_method'} and d['format']==CAL_RULE and d['component']==source['art'] and d['role']==source['role'] and d['geometry']==source['geometry'],'calibration does not name exact current component role/geometry')
+    base={'format','component','role','geometry','view_local','source_xy','canvas','independent_method'}
+    need(type(d) is dict and set(d) in (base,base|{'source_observation','review_sha256','raw','source_job'}) and d['format']==CAL_RULE and d['component']==source['art'] and d['role']==source['role'] and d['geometry']==source['geometry'],'calibration does not name exact current component role/geometry')
     v=vec(d['view_local'],3);need(abs(np.linalg.norm(v)-1)<1e-6,'unit independently calibrated local camera direction required');native_triple(d['geometry'],v)
     w,h=d['canvas'];need(type(w) is int and type(h) is int and 64<=w<=4096 and 64<=h<=4096 and type(d['source_xy']) is list and len(d['source_xy'])==3 and all(DA.point(p,w,h) for p in d['source_xy']) and isinstance(d['independent_method'],str) and len(d['independent_method'].strip())>=8,'calibrated source pixel triple/measurement method required')
     need(np.linalg.norm(np.array(d['source_xy'][0])-np.array(source['anchor_xy']))<=2,'source capsule root anchor differs from separately observed artwork anchor')
@@ -104,8 +105,27 @@ def composite(arrays,depths):
 def exact_source(J,id):
     hits={W.sha(W.canon(s)):s for q in J['items'] for g in q['layers'] for s in g['source_components'] if s['art']['id']==id};need(len(hits)==1,'source component role absent or aliased');return next(iter(hits.values()))
 
+def reviewer_calibration(src,observed,verdict,materialized_pin,observation_pin):
+    """Exact metadata extracted from independently verified reviewer evidence.
+    Reviewer signs actual source observation and measured calibration together;
+    no new source root or guessed view vector/endpoints.
+    """
+    need(verdict.get('verdict')=='PASS','actual independent reviewer decision required')
+    hits=[x for x in observed['items'] if x['role']==src['role'] and x['raw']['sha256']==materialized_pin['sha256']];need(len(hits)==1,'wrong independently observed raw component role');o=hits[0]
+    rows=[r for e in verdict['evidence'] for r in e.get('pose_calibrations',[]) if isinstance(r,dict) and r.get('job')==o['job']];hold(len(rows)==1,'independent reviewer has not measured exact directional component calibration');r=rows[0]
+    need(set(r)=={'job','raw','role','geometry','view_local','source_xy','canvas','independent_method'} and r['raw']==o['raw'] and r['role']==src['role'] and r['geometry']==src['geometry'],'signed calibration belongs to another component/geometry')
+    d=dict(format=CAL_RULE,component=materialized_pin,role=r['role'],geometry=r['geometry'],view_local=r['view_local'],source_xy=r['source_xy'],canvas=r['canvas'],independent_method=r['independent_method'],source_observation=observation_pin,review_sha256=W.sha(W.canon(verdict)),raw=r['raw'],source_job=r['job'])
+    return calibration_shape(d,src)
+
+def derive_calibration(m,c,rec,selected,guards):
+    from studio.art_terminal_verifier import signed
+    ids=[i for i in selected if rec[i][1]['kind']!='code'];ji=DA._role(rec,ids,AP.JOBS);ci=DA._role(rec,ids,'component-materialized');oi=DA._role(rec,ids,CC.OBS_KIND)
+    need(set(ids)=={ji,ci,oi} and len(ids)==3 and DA.approved_live(m,ji,'assembly-jobs') and DA.approved_live(m,ci,'component-materialized') and DA.approved_live(m,oi,'component-observation-data'),'exact current job, source and independent observation required');PC.approved(c,m,[*selected,*guards]);J=DA._read(rec,ji);src=exact_source(J,ci);need(src['art']==PC.pin(rec[ci][1]) and ci in m._upstream(ji) and oi in m._upstream(ci),'source component/observation not current approved selected ancestry')
+    v=signed(m,rec[oi][1],'component-observation-review','component-observation-review-1','reviewer');d=reviewer_calibration(src,DA._read(rec,oi),v,PC.pin(rec[ci][1]),PC.pin(rec[oi][1]));need(d['raw']['id'] in m._upstream(ci) and PC.pin(rec[d['raw']['id']][1])==d['raw'],'calibration raw candidate not actual selected materialized source');return d
+
 def calibration_scope(m,c,rec,selected,guards,doc,*,pixels=False):
-    ids=[i for i in selected if rec[i][1]['kind']!='code'];ji=DA._role(rec,ids,AP.JOBS);ci=DA._role(rec,ids,'component-materialized');need(set(ids)=={ji,ci} and len(ids)==2 and DA.approved_live(m,ji,'assembly-jobs') and DA.approved_live(m,ci,'component-materialized'),'exact current job+source component required');PC.approved(c,m,[*selected,*guards]);J=DA._read(rec,ji);src=exact_source(J,ci);need(src['art']==PC.pin(rec[ci][1]) and ci in m._upstream(ji),'source component not current approved job ancestry');calibration_shape(doc,src)
+    d=derive_calibration(m,c,rec,selected,guards);need(d==doc,'calibration metadata differs from exact signed independent source measurement')
+    ids=[i for i in selected if rec[i][1]['kind']!='code'];ji=DA._role(rec,ids,AP.JOBS);ci=DA._role(rec,ids,'component-materialized');J=DA._read(rec,ji);src=exact_source(J,ci)
     if pixels:
         im=decode_png(rec[ci][0],doc['canvas'],rec[ci][1]['sha256'])
         for p in doc['source_xy']:
@@ -116,8 +136,7 @@ def derive_plan(m,c,rec,selected,guards,job):
     ids=[i for i in selected if rec[i][1]['kind']!='code'];ji=DA._role(rec,ids,AP.JOBS);ki=DA._role(rec,ids,'skeleton');cs=[i for i in ids if rec[i][1]['kind']==CAL];need(set(ids)=={ji,ki,*cs} and cs and len(ids)==len(set(ids)) and DA.approved_live(m,ji,'assembly-jobs') and DA.approved_live(m,ki,'skeleton'),'exact selected pose work order, canonical rig and component calibrations required');PC.approved(c,m,[*selected,*guards]);J=DA._read(rec,ji);K=DA._read(rec,ki);need(J['roles']['skeleton']==PC.pin(rec[ki][1]),'foreign actual pose rig')
     out={}
     for i in cs:
-        doc=DA._read(rec,i);a=rec[i][1];need(DA.approved_live(m,i,'calibration-data'),'current actual source calibration witness missing');from studio.art_terminal_verifier import signed
-        signed(m,a,CAL_REVIEW,CAL_REVIEW_RULE,'reviewer');p=[r['id'] for r in a['parents']];g=[r['id'] for r in a.get('guard_parents',[])];src=calibration_scope(m,c,rec,p,g,doc);cid=src['art']['id'];need(ji in p and cid not in out,'calibration belongs to another job set/duplicate source');out[cid]=dict(doc=doc,pin=PC.pin(a))
+        doc=DA._read(rec,i);a=rec[i][1];need(DA.approved_live(m,i,'calibration-data'),'current actual source calibration witness missing');p=[r['id'] for r in a['parents']];g=[r['id'] for r in a.get('guard_parents',[])];src=calibration_scope(m,c,rec,p,g,doc);cid=src['art']['id'];need(ji in p and cid not in out,'calibration belongs to another job set/duplicate source');out[cid]=dict(doc=doc,pin=PC.pin(a))
     d=make_plan(J,K,job,out);d['job_set']=PC.pin(rec[ji][1]);return d
 
 def exact_plan(m,c,rec,selected,guards):
@@ -128,6 +147,7 @@ def group_spec(d,job):
 
 def declaration(mode,id,job,group=None):
     need(mode in MODES and DA.plain(id) and W.ishex(job),'exact pose raster declaration identity')
+    if mode==CAL_MODE:return dict(id=id,kind=CAL,path='component-calibration-'+job+'.json')
     if mode==PLAN_MODE:return dict(id=id,kind=PLAN,path='pose-plan-'+job+'.json')
     if mode==PICTURE_MODE:return dict(id=id,kind=AP.PICTURE,path='pose-picture-'+job+'.png')
     need(group is not None and group['job']==job,'exact pose group raster required');kind=AP.LAYER if mode==LAYER_MODE else RENDER_MASK;tag='pose-layer-' if mode==LAYER_MODE else 'renderer-mask-'
@@ -163,6 +183,8 @@ def picture_arrays(m,c,rec,selected,guards,job,*,mask=False):
     return d,None,composite(arr,depth)
 
 def selected_output(m,c,rec,selected,guards,declared,mode):
+    if mode==CAL_MODE:
+        d=derive_calibration(m,c,rec,selected,guards);need(declared==declaration(mode,declared.get('id'),d['source_job']),'wrong exact source calibration declaration');return W.canon(d)+b'\n'
     if mode==PLAN_MODE:
         name=declared.get('path','');hit=re.fullmatch(r'pose-plan-([a-f0-9]{64})\.json',name);need(hit is not None,'wrong pose raster plan filename');job=hit.group(1);need(declared==declaration(mode,declared['id'],job),'wrong pose plan declaration');d=derive_plan(m,c,rec,selected,guards,job);return W.canon(d)+b'\n'
     if mode==PICTURE_MODE:
@@ -173,7 +195,7 @@ def selected_output(m,c,rec,selected,guards,declared,mode):
 
 def stage(m,root,project,selected,guards,output,declared,*,mode,code_only=True,approved_media=False):
     need(mode in MODES and type(code_only) is bool,'wrong pose raster mode or execution intent')
-    if mode!=PLAN_MODE:
+    if mode not in (PLAN_MODE,CAL_MODE):
         need(approved_media is True and code_only is False,'explicit signed actual pose media execution required')
         from studio import media_authority as MA
         MA.active(mode)
@@ -191,7 +213,8 @@ def gate(c):
     def row(v,msg):return [dict(rule=rule,verdict=v,entity=c.id,shot='all',unit='item',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=msg,expected='exact calibrated physical geometry and independent approved source bytes; deterministic raster candidate only',evidence=dict(kind='measured',source='current exact source/calibrated native pose recipe and direct registered raster lineage',checker='assets/articulation_raster.py',checker_version=rv,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))]
     try:
         m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);full=PC.exact(m,c,c.id);a=full[c.id][1];rec={i:x for i,x in full.items() if i!=c.id};s=[r['id'] for r in a['parents']];g=[r['id'] for r in a.get('guard_parents',[])];need(not a['draft'],'draft pose raster not approved')
-        if mode==CAL:calibration_scope(m,c,rec,s,g,W.exact_json(c.file.read_bytes(),'source component calibration'),pixels=True)
+        if mode==CAL:
+            doc=W.exact_json(c.file.read_bytes(),'source component calibration');need(c.file.name==declaration(CAL_MODE,c.id,doc['source_job'])['path'],'wrong exact source calibration filename');calibration_scope(m,c,rec,s,g,doc,pixels=True)
         else:
             decl=dict(id=c.id,kind=a['kind'],path=c.file.name)
             if mode in (LAYER_MODE,MASK_MODE):decl['draws']=a.get('draws')

@@ -174,6 +174,10 @@ ENVIRONMENT_MODES=('environment-frame-plan','environment-light-design')
 ENV_RANK_WORKER='render/environment_rank_layers.py'
 ENV_RANK_MODE='environment-rank-layer-plan'
 C2_PACKAGE_WORKER='assets/c2_package.py'
+POSE_RASTER_WORKER='assets/articulation_raster.py'
+POSE_RASTER_META=('articulation-component-calibration','articulation-pose-raster-plan')
+POSE_RASTER_MEDIA=('articulation-pose-layer','articulation-pose-picture','articulation-renderer-mask')
+POSE_RASTER_MODES=POSE_RASTER_META+POSE_RASTER_MEDIA
 ARTICULATION_WORKER='assets/articulation_pipeline.py'
 ARTICULATION_MODES=('articulation-assembly-jobs','articulation-pose-evidence','articulation-adopt')
 RIG_SUCCESSOR_WORKER='assets/rig_successors.py'
@@ -188,15 +192,15 @@ PERFORMANCE_MODES=('performance-exposure','performance-work-orders')
 DESIGN_MEDIA=('design-art-return-bytes','design-art-raw')
 DESIGN_METADATA=('design-candidate-batch','design-candidate-pack')
 DESIGN_ADOPTION=('character-sheet-recipe','candidate-design-adoption')
-CODE_GUARD_MODES=NARRATION_MODES+ARTICULATION_MODES+RIG_SUCCESSOR_MODES+C2_METADATA_MODES+DESIGN_MEDIA+DESIGN_METADATA+DESIGN_ADOPTION+PERFORMANCE_MODES+CONTINUITY_MODES+COMPONENT_META+RANK_MODES+(RANK_PROVIDER_MODE,)+ENVIRONMENT_MODES+(ENV_RANK_MODE,)+('c2-unsigned-package',)+('component-materialized','design-view-materialized')+('local-stems','local-master')+('original-source','local-sfx-plan','reviewed-sfx-binding','sound-stems','sound-master','design-jobs','design-art-jobs','raster','ledger','candidate','intent','master')
-MEDIA_MODES=DESIGN_MEDIA+('depth-rank-raster',)+('design-view-materialized','component-materialized','local-stems','sound-stems','raster','ledger','candidate','master')
+CODE_GUARD_MODES=NARRATION_MODES+POSE_RASTER_MODES+ARTICULATION_MODES+RIG_SUCCESSOR_MODES+C2_METADATA_MODES+DESIGN_MEDIA+DESIGN_METADATA+DESIGN_ADOPTION+PERFORMANCE_MODES+CONTINUITY_MODES+COMPONENT_META+RANK_MODES+(RANK_PROVIDER_MODE,)+ENVIRONMENT_MODES+(ENV_RANK_MODE,)+('c2-unsigned-package',)+('component-materialized','design-view-materialized')+('local-stems','local-master')+('original-source','local-sfx-plan','reviewed-sfx-binding','sound-stems','sound-master','design-jobs','design-art-jobs','raster','ledger','candidate','intent','master')
+MEDIA_MODES=POSE_RASTER_MEDIA+DESIGN_MEDIA+('depth-rank-raster',)+('design-view-materialized','component-materialized','local-stems','sound-stems','raster','ledger','candidate','master')
 def design_draws(d):
     role=lambda x:isinstance(x,str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}',x) is not None
     return isinstance(d,dict) and set(d)=={'actor','side','part','item'} and role(d['actor']) and role(d['part']) and d['side'] in ('L','R','C') and isinstance(d['item'],str) and re.fullmatch(r'[a-f0-9]{64}',d['item']) is not None
 
 def coordinator_mode(st):
     """Closed in-process workers; no arbitrary Python callback."""
-    cmd=st.get('run');workers={ENV_RANK_WORKER:(ENV_RANK_MODE,),ENVIRONMENT_WORKER:ENVIRONMENT_MODES,ARTICULATION_WORKER:ARTICULATION_MODES,NARRATION_WORKER:NARRATION_MODES,RIG_SUCCESSOR_WORKER:RIG_SUCCESSOR_MODES,C2_METADATA_WORKER:C2_METADATA_MODES,DEPTH_RANK_WORKER:RANK_MODES,C2_PACKAGE_WORKER:('c2-unsigned-package',),DESIGN_VIEW_WORKER:('design-view-materialized',),CONTINUITY_WORKER:CONTINUITY_MODES,REVIEWED_SOUND_WORKER:('build',),COMPONENT_WORKER:COMPONENT_META+('component-materialized',),PERFORMANCE_WORKER:PERFORMANCE_MODES,LOCAL_PACKAGE_WORKER:('local-stems','local-master'),LOCAL_SFX_WORKER:('plan',),ORIGINAL_SOURCE_WORKER:('original-source',),DESIGN_ADOPTION_WORKER:DESIGN_ADOPTION,DESIGN_RETURN_WORKER:DESIGN_MEDIA+DESIGN_METADATA,SOUND_WORKER:('sound-stems','sound-master'),DESIGN_ART_WORKER:('design-art-jobs',),DESIGN_JOB_WORKER:('design-jobs',),CEL_WORKER:('jobs','returns'),RASTER_WORKER:('raster','ledger'),CANDIDATE_WORKER:('candidate',RANK_PROVIDER_MODE),MUX_WORKER:('intent','master')}
+    cmd=st.get('run');workers={POSE_RASTER_WORKER:POSE_RASTER_MODES,ENV_RANK_WORKER:(ENV_RANK_MODE,),ENVIRONMENT_WORKER:ENVIRONMENT_MODES,ARTICULATION_WORKER:ARTICULATION_MODES,NARRATION_WORKER:NARRATION_MODES,RIG_SUCCESSOR_WORKER:RIG_SUCCESSOR_MODES,C2_METADATA_WORKER:C2_METADATA_MODES,DEPTH_RANK_WORKER:RANK_MODES,C2_PACKAGE_WORKER:('c2-unsigned-package',),DESIGN_VIEW_WORKER:('design-view-materialized',),CONTINUITY_WORKER:CONTINUITY_MODES,REVIEWED_SOUND_WORKER:('build',),COMPONENT_WORKER:COMPONENT_META+('component-materialized',),PERFORMANCE_WORKER:PERFORMANCE_MODES,LOCAL_PACKAGE_WORKER:('local-stems','local-master'),LOCAL_SFX_WORKER:('plan',),ORIGINAL_SOURCE_WORKER:('original-source',),DESIGN_ADOPTION_WORKER:DESIGN_ADOPTION,DESIGN_RETURN_WORKER:DESIGN_MEDIA+DESIGN_METADATA,SOUND_WORKER:('sound-stems','sound-master'),DESIGN_ART_WORKER:('design-art-jobs',),DESIGN_JOB_WORKER:('design-jobs',),CEL_WORKER:('jobs','returns'),RASTER_WORKER:('raster','ledger'),CANDIDATE_WORKER:('candidate',RANK_PROVIDER_MODE),MUX_WORKER:('intent','master')}
     if not isinstance(cmd,list) or len(cmd)<2 or not isinstance(cmd[1],str) or cmd[1] not in workers:return None
     path=cmd[1];modes=workers[path]
     if len(cmd)!=3 or cmd[0]!='{py}' or cmd[2] not in modes:raise ValueError('invalid trusted coordinator mode')
@@ -264,6 +268,15 @@ def coordinator_mode(st):
         if mode in COMPONENT_META:
             from studio import role_output as RO
             if not RO.matches(o,dict(id=id,kind=mode,path=mode+'.json')):raise ValueError('wrong exact scoped metadata declaration')
+        if mode in POSE_RASTER_MODES:
+            from assets import articulation_raster as PR
+            if mode in (PR.LAYER_MODE,PR.MASK_MODE):
+                d=o.get('draws');job=d['item'] if design_draws(d) else None
+                if job is None or o!=PR.declaration(mode,id,job,dict(job=job,actor=d['actor'],side=d['side'],part=d['part'])):raise ValueError('wrong exact pose group raster declaration')
+            else:
+                tag={PR.CAL_MODE:'component-calibration-',PR.PLAN_MODE:'pose-plan-',PR.PICTURE_MODE:'pose-picture-'}[mode];ext='.png' if mode==PR.PICTURE_MODE else '.json'
+                match=re.fullmatch(re.escape(tag)+r'([a-f0-9]{64})'+re.escape(ext),name) if isinstance(name,str) else None
+                if not match or o!=PR.declaration(mode,id,match.group(1)):raise ValueError('wrong exact pose recipe/picture declaration')
         if mode in ARTICULATION_MODES:
             from assets import articulation_pipeline as AP
             from studio import role_output as RO
@@ -299,7 +312,7 @@ def coordinator_mode(st):
     return mode
 
 NATIVE_RENDER_MEDIA=('native-render-visible-mask','native-render-amodal-mask','native-render-empty-plate')
-MATERIAL_MEDIA_KINDS={*NATIVE_RENDER_MEDIA,'film','video','bloodshot-raster','native-preview-frame','production-art-raw','production-cel','cel-candidate','cel','plate','sound-worker-pcm','narration-source-audio','local-sfx-source','local-sfx-stem-pcm','depth-ranked-raster','depth-ranked-render-candidate','component-materialized','design-view-materialized','environment-prop-rgba','environment-layer-rgba','articulation-pose-layer','articulation-pose-picture','articulation-pose-mask',*DESIGN_MEDIA}
+MATERIAL_MEDIA_KINDS={*NATIVE_RENDER_MEDIA,'film','video','bloodshot-raster','native-preview-frame','production-art-raw','production-cel','cel-candidate','cel','plate','sound-worker-pcm','narration-source-audio','local-sfx-source','local-sfx-stem-pcm','depth-ranked-raster','depth-ranked-render-candidate','component-materialized','design-view-materialized','environment-prop-rgba','environment-layer-rgba','articulation-pose-layer','articulation-pose-picture','articulation-pose-mask','articulation-renderer-mask',*DESIGN_MEDIA}
 def media_stage(st):
     """Any declared media materialization, even a legacy/direct command."""
     return coordinator_mode(st) in MEDIA_MODES or any(o.get('kind') in MATERIAL_MEDIA_KINDS or Path(o['path']).suffix.lower() in MEDIA for o in st.get('makes',[]))
@@ -350,6 +363,9 @@ def _coordinator_call(mode,m,project,selected,guards,output,*,declared=None,appr
         from render import depth_rank_worker as worker
         if mode=='depth-rank-raster':return worker.stage_raster(m,R,project,selected,guards,output,declared,approved_media=True)
         return worker.stage_ledger(m,R,project,selected,guards,output,declared,code_only=False)
+    if mode in POSE_RASTER_MODES:
+        from assets import articulation_raster as worker
+        return worker.stage(m,R,project,selected,guards,output,declared,mode=mode,code_only=False,approved_media=approved_media)
     if mode in ARTICULATION_MODES:
         from assets import articulation_pipeline as worker
         return worker.stage(m,R,project,selected,guards,output,declared,mode=mode,code_only=False)
