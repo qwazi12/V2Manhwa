@@ -1,0 +1,73 @@
+"""Actual disposable enrolled reader commit/reveal, authorized original source.
+No provider, real keys, actual independent reading session or media.
+"""
+import copy,datetime,json,sys,tempfile,unittest
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT/'regress'),str(ROOT/'studio'),str(ROOT)]
+from studio import reader_commit_reveal as RC,reader_work_orders as RO,source_normalization as SN,signer as SG
+from plan import readings as RD
+from motion import worker as W
+from manifest import Manifest
+from gateset import Ctx
+import keys
+class Tests(unittest.TestCase):
+    def setUp(self):
+        t=tempfile.TemporaryDirectory();self.addCleanup(t.cleanup);self.h=Path(t.name).resolve();self.trust,self.people=keys.make(self.h/'keys',{'owner':'owner','reader-a':'reader','reader-b':'reader','reviewer':'reviewer'});self.h=self.h/'project';self.h.mkdir();self.m=Manifest(self.h/'manifest.json',project='reader-protocol',trust=self.trust);self.P={'name':self.m.project,'stages':[]};self.c=Ctx(ROOT,self.P,self.m.path,m=self.m,id=None);self.text='In a station, a clerk waits.'
+        self.data('source',self.text.encode());self.data('roster',dict(format=RO.ROSTER,readers=[dict(principal='reader-a',kind='person'),dict(principal='reader-b',kind='person')]));src=SN.derive_source(SN._rows(self.m,['source']),'source');self.write('normalized',SN.SOURCE,src,['source']);self.authorize();d=RO.derive(self.c,self.m,SN._rows(self.m,['source','roster','normalized']),diagnostic=False);self.write('order',RO.KIND,d,['source','roster','normalized']);self.d=d;self.assertEqual(RO.gate(self.ctx('order'))[0]['verdict'],'PASS')
+    def authorize(self):self.m.source('disposable exact authorized reader input roots',True,by=self.people['owner']);self.assertTrue(self.m.source_ok())
+    def ctx(self,i):return Ctx(ROOT,self.P,self.m.file(i),m=self.m,id=i)
+    def write(self,i,kind,v,parents=(),draft=False):
+        p=self.h/(i+'.json');p.write_bytes(v if isinstance(v,bytes) else RC.raw_document(v));self.m.register(i,kind,p.name,parents=parents,draft=draft);return self.m.file(i)
+    def data(self,i,v):return self.write(i,'data',v)
+    def response(self,j,copy_records=False,made_at=None):
+        p='a' if j['reader']=='reader-a' or copy_records else 'b';return W.canon(dict(format=RD.FORMAT,reader=j['reader'],kind=j['kind'],recorded_as='live',made_at=made_at or RC.now(),source_sha256=W.sha(self.text.encode()),records=[dict(id=p+'place',type='entity',unit='000_001',quote='a station',what='place',name='station'),dict(id=p+'actor',type='entity',unit='000_001',quote='a clerk',what='person',name='clerk'),dict(id=p+'event',type='event',unit='000_001',quote='waits',actor=p+'actor',verb='wait',places=[['in',p+'place']])]))
+    def phase1(self,*,copy_records=False,raw_time=None):
+        self.raws={j['id']:self.response(j,copy_records,raw_time) for j in self.d['jobs']};self.commits=[]
+        for j in self.d['jobs']:
+            b=RC.signing_commitment(self.c,self.m,'order',j['id'],W.sha(self.raws[j['id']]));self.commits.append(RC.sign_for_test_or_explicit_reader(b,self.people[j['reader']],'commitment'))
+        for i,b in zip(('commit-a','commit-b'),self.commits):self.data(i,b)
+        self.authorize();at=RC.now();ledger=dict(self.m.ledger());d=RC.commitment_set(self.c,self.m,'order',['commit-a','commit-b'],accepted_at=at,checked_at=RC.now(),ledger=ledger);self.write('pair',RC.COMMIT_SET,d,['order','commit-a','commit-b']);self.assertEqual(RC.gate(self.ctx('pair'))[0]['verdict'],'PASS');self.pair=d;return d
+    def phase2(self,*,early=False):
+        self.reveals=[]
+        for j in self.d['jobs']:
+            b=RC.signing_reveal(self.c,self.m,'pair',j['id']);s=self.people[j['reader']];self.reveals.append(RC.sign_for_test_or_explicit_reader(b,s,'reveal',at=self.pair['accepted_at'] if early else None))
+        for i,b in zip(('reveal-a','reveal-b'),self.reveals):self.data(i,b)
+        for i,j in zip(('response-a','response-b'),self.d['jobs']):self.data(i,self.raws[j['id']])
+        self.authorize();self.at=RC.now()
+    def accept(self,read=None):return RC.revealed_pair(self.c,self.m,'pair',['reveal-a','reveal-b'],['response-a','response-b'],accepted_at=self.at,checked_at=RC.now(),ledger=dict(self.m.ledger()),read_response=read)
+    def test_actual_pair(self):
+        self.phase1();self.assertNotIn('response-a',self.m.d['artifacts']);self.phase2();reads=[]
+        def loader(i):reads.append(i);return self.m.file(i).read_bytes()
+        d,reg,comp=self.accept(loader);self.assertEqual(reads,['response-a','response-b']);self.assertEqual([r['did'] for r in reg['entries']],['registered','registered','opened','opened']);self.assertEqual(len({r['file_sha256'] for r in reg['entries'][:2]}),2);self.assertEqual(comp['disagreements'],[]);self.assertFalse(d['semantic_approved']);self.assertFalse(d['blind_timing_proved']);self.assertFalse(d['production_release'])
+        self.write('revealed',RC.REVEAL_SET,d,['pair','reveal-a','reveal-b','response-a','response-b']);self.assertEqual(RC.gate(self.ctx('revealed'))[0]['verdict'],'PASS');self.write('register',RC.REGISTER_KIND,reg,['revealed']);self.write('comparison',RC.COMPARISON_KIND,comp,['revealed']);self.assertEqual(RC.gate(self.ctx('register'))[0]['verdict'],'PASS');self.assertEqual(RC.gate(self.ctx('comparison'))[0]['verdict'],'PASS')
+    def test_phase_faults(self):
+        self.phase1();self.phase2(early=True);reads=[]
+        with self.assertRaisesRegex(ValueError,'early reveal|clock'):self.accept(lambda i:reads.append(i))
+        self.assertEqual(reads,[])
+        self.phase2();self.assertEqual(self.accept()[0]['pair_sha256'],self.pair['pair_sha256'])
+        # Changing raw bytes, even freshly re-registered with an owner scope,
+        # cannot make them match the already verified signed response hash.
+        self.data('response-a',self.m.file('response-a').read_bytes()+b' ');self.authorize();self.at=RC.now();self.assertRaisesRegex(ValueError,'hash',self.accept);self.data('response-a',self.raws[self.d['jobs'][0]['id']]);self.authorize();self.at=RC.now()
+        # Both reveal stamp validation before any semantic raw loader call.
+        bad=copy.deepcopy(self.reveals[1]);bad['pair_sha256']='f'*64;self.data('reveal-b',bad);self.authorize();self.at=RC.now();reads=[];self.assertRaises(ValueError,self.accept,lambda i:reads.append(i));self.assertEqual(reads,[])
+        # Future timestamp and independently registered stale changed commitment
+        # invalidate the pair even when the raw response files did not change.
+        self.data('reveal-b',self.reveals[1]);self.authorize();self.at=RC.now();self.assertRaisesRegex(ValueError,'future',RC.verify_reveals,self.c,self.m,'pair',['reveal-a','reveal-b'],accepted_at='2099-01-01T00:00:00Z',checked_at=RC.now(),ledger={})
+        b=copy.deepcopy(self.commits[1]);b['response_sha256']='0'*64;self.data('commit-b',b);self.authorize();self.at=RC.now();self.assertRaises(ValueError,self.accept)
+    def test_copied_records_refused(self):
+        self.phase1(copy_records=True);self.phase2();self.assertRaisesRegex(ValueError,'not independent|copy',self.accept)
+    def test_foreign_and_clock_faults(self):
+        self.phase1();b=copy.deepcopy(self.commits[1]);body={k:v for k,v in b.items() if k!='signed'};body['scope']=dict(body['scope'],project='foreign-project');self.data('commit-b',RC.sign_for_test_or_explicit_reader(body,self.people[body['reader']],'commitment'));self.authorize();self.assertRaisesRegex(ValueError,'foreign',RC.commitment_set,self.c,self.m,'order',['commit-a','commit-b'],accepted_at=RC.now(),checked_at=RC.now(),ledger={})
+        body={k:v for k,v in b.items() if k!='signed'};self.data('commit-b',RC.sign_for_test_or_explicit_reader(body,self.people[body['reader']],'commitment',at='2020-01-01T00:00:00Z'));self.authorize();self.assertRaisesRegex(ValueError,'clock',RC.commitment_set,self.c,self.m,'order',['commit-a','commit-b'],accepted_at=RC.now(),checked_at=RC.now(),ledger={})
+    def test_duplicate_hash_and_single_key_under_two_names(self):
+        self.phase1();a,b=self.commits;body={k:v for k,v in b.items() if k!='signed'};body['response_sha256']=a['response_sha256'];self.data('commit-b',RC.sign_for_test_or_explicit_reader(body,self.people[body['reader']],'commitment'));self.authorize();self.assertRaisesRegex(ValueError,'copied raw response',RC.commitment_set,self.c,self.m,'order',['commit-a','commit-b'],accepted_at=RC.now(),checked_at=RC.now(),ledger={})
+        # Deliberate disposable enrollment fault: both distinct principals use
+        # one key. Independently valid signatures are still not independent.
+        first=self.people[a['reader']];second=b['reader'];path=Path(self.trust)/'allowed_signers';public=Path(str(first.key)+'.pub').read_text().strip();path.write_text(path.read_text()+'\n'+second+' '+public+'\n');alias=SG.Signer(first.key,second);body={k:v for k,v in b.items() if k!='signed'};self.data('commit-b',RC.sign_for_test_or_explicit_reader(body,alias,'commitment'));self.authorize();self.assertRaisesRegex(ValueError,'reused signing key',RC.commitment_set,self.c,self.m,'order',['commit-a','commit-b'],accepted_at=RC.now(),checked_at=RC.now(),ledger={})
+    def test_raw_creation_after_commit_refused(self):
+        self.phase1(raw_time='2099-01-01T00:00:00Z');self.phase2();self.assertRaisesRegex(ValueError,'creation',self.accept)
+    def test_commit_key_and_replay_faults(self):
+        self.phase1();b=copy.deepcopy(self.commits[1]);body={k:v for k,v in b.items() if k!='signed'};# wrong key even though enrolled under its own name
+        z=dict(by=body['reader'],key_id=self.people['reader-a'].id,event=b['signed']['event'],time=RC.now());bad=dict(body,signed=dict(z,sig=self.people['reader-a'].sign(SG.canon(RC.signed_facts(body,z,'commitment')))));self.data('commit-b',bad);self.authorize();self.assertRaises(ValueError,RC.commitment_set,self.c,self.m,'order',['commit-a','commit-b'],accepted_at=RC.now(),checked_at=RC.now(),ledger={})
+        self.data('commit-b',b);self.authorize();ledger={b['signed']['event']:'a'*64};self.assertRaisesRegex(ValueError,'replay',RC.commitment_set,self.c,self.m,'order',['commit-a','commit-b'],accepted_at=RC.now(),checked_at=RC.now(),ledger=ledger)
+if __name__=='__main__':unittest.main(verbosity=2)
