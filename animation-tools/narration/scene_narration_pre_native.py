@@ -3,7 +3,7 @@ No invented TSN, scene sound plan/cues, actual PCM, signed review or art.
 """
 from pathlib import Path
 from manifest import Manifest
-from narration import scene_narration_record as R,scene_narration_projection as P
+from narration import scene_narration_record as R,scene_narration_projection as P,source_dialogue_work as SD
 from plan import story_scene_join_record as J
 from finish import production_cels as PC,production_cel_worker as CW,speech_performance as SP
 from world import precipitation_coordinator as TREE
@@ -12,7 +12,7 @@ from motion import worker as W
 from gates import voice
 WORKER='narration/scene_narration_pre_native.py'
 KIND=MODE='scene-narration-pre-native-requirements'
-RULES=KIND+'-1'
+RULES=KIND+'-2'
 need=PC.need
 
 def declaration(i):
@@ -24,12 +24,12 @@ def requirements(src,reading,assembly,roster,join,md,intent):
     need(intent.get('format')=='audio-intent-1' and intent.get('narration')=='spoken' and intent.get('effects') is True and isinstance(intent.get('reason'),str) and intent['reason'].strip(),'exact global original narrator intent required')
     # Speech treatment must be explicitly chosen where source contains
     # dialogue. Source-only claims do not imply an actor says narrator words.
-    Q=P.request(src,reading,assembly,roster,join,md['alignment'],md['text']);scenes=[]
+    Q=P.request(src,reading,assembly,roster,join,md['alignment'],md['text']);dialogue=SD.derive(src,reading,assembly=assembly,roster=roster,join=join);scenes=[]
     for s,j in zip(assembly['scenes'],roster['scenes']):
         p=s['plan'];t=SP.treatment(p,intent);a,b=[v*200 for v in j['window']['native_range']]
-        scenes.append(dict(scene=s['id'],job_sha256=j['job_sha256'],source_plan_sha256=p['plan_sha256'],source_units=j['source_units'],source_events=j['source_events'],original_samples=[a,b],local_samples=[0,b-a],source_speech=t,
+        scenes.append(dict(scene=s['id'],job_sha256=j['job_sha256'],source_plan_sha256=p['plan_sha256'],source_units=j['source_units'],source_events=j['source_events'],original_samples=[a,b],local_samples=[0,b-a],source_speech=t,source_dialogue_events=[x for x in dialogue['speech_events'] if x['unit'] in j['source_units']],
           native_motion=None,scene_sound_plan=None,diegetic_word_alignment=None,original_narrator_pcm_verified=False))
-    return dict(format=RULES+'-source-scope',join_sha256=join['join_sha256'],source_sha256=src['sha256'],reading_sha256=join['reading_sha256'],review_scope=Q,scenes=scenes,
+    return dict(format=RULES+'-source-scope',join_sha256=join['join_sha256'],source_sha256=src['sha256'],reading_sha256=join['reading_sha256'],review_scope=Q,scenes=scenes,source_dialogue_work=dialogue,source_quote_ownership_complete=all(x['unique_exact_speech_owner'] is not None for x in dialogue['source_quote_inventory']) and all(x['exact_quote'] is not None and x['source_speaker'] is not None and x['source_addressee'] is not None for x in dialogue['speech_events']),
       independent_global_review_required=True,native_scene_results_required=False,actual_pcm_verified=False,retimed=False,production_blocking=True)
 
 def derive(m,c,rec,selected,guards):
@@ -49,7 +49,7 @@ def derive(m,c,rec,selected,guards):
       original_metadata=R.S.pin(rec,mi),global_audio_intent=R.S.pin(rec,ai),review_scope=scope['review_scope'],source_only=scope,
       independent_review=dict(required_role='reviewer',exact_original_audio_sha256=md['alignment']['input_sha256']['audio'],actual_original_pcm_measurement_required=True,
        status='HOLD_NO_CURRENT_GLOBAL_NARRATION_INDEPENDENT_REVIEW'),
-      holds=['ORIGINAL_PCM_CURRENT_PRIVATE_READ_AND_INDEPENDENT_WORD_GAP_SOURCE_MEANING','SOURCE_DIALOGUE_DISTINCT_FROM_GLOBAL_NARRATOR','NATIVE_MOTION_AND_SCENE_ACOUSTIC_WORK_NOT_BUILT','NO_AUTOMATIC_RETIMER_OR_AUDIO_MIX'],production_blocking=True,production_release=False)
+      holds=(['SOURCE_DIEGETIC_QUOTE_SPEAKER_ADDRESSEE_OWNERSHIP_UNRESOLVED_BEFORE_NATIVE'] if not scope['source_quote_ownership_complete'] else [])+['ORIGINAL_PCM_CURRENT_PRIVATE_READ_AND_INDEPENDENT_WORD_GAP_SOURCE_MEANING','SOURCE_DIALOGUE_DISTINCT_FROM_GLOBAL_NARRATOR','NATIVE_MOTION_AND_SCENE_ACOUSTIC_WORK_NOT_BUILT','NO_AUTOMATIC_RETIMER_OR_AUDIO_MIX'],production_blocking=True,production_release=False)
 
 def declared_scope(project,o,s,g,rec):
     need(RO.matches(o,declaration(o['id'])),'wrong exact pre-native narrator declaration')
@@ -84,6 +84,6 @@ def gate(c):
         rel=Path(a['path']);want=Path(o['path']);scoped=rel.parts==want.parts or (len(rel.parts)==len(want.parts)+3 and rel.parts[:2]==('.store',st['id']) and rel.parts[3:]==want.parts)
         need(not rel.is_absolute() and '..' not in rel.parts and scoped and rec[c.id][0]==m.root.resolve()/rel==Path(c.file).resolve(),'foreign pre-native narrator metadata path')
         d=derive(m,c,rec,s,g);need(c.file.read_bytes()==W.canon(d)+b'\n' and PC.exact(Manifest(m.path,project=m.project,trust=m.trust),c,c.id)==rec,'current source-only narrator replay differs')
-        return [row('SNP-01','PASS','exact global narrative review scope directly from independently read source scene plans without native solve'),row('SNP-02','NEEDS REVIEW','no independent current original PCM/narrator listening/source witness, native motion, diegetic voice or mix approval')]
+        return [row('SNP-01','PASS','exact global narrative review scope directly from independently read source scene plans without native solve'),row('SNP-02','NEEDS REVIEW','source diegetic quote/speaker/addressee ownership unresolved before native; no original PCM, native motion or mix approval' if not d['source_only']['source_quote_ownership_complete'] else 'no independent current original PCM/narrator listening/source witness, native motion, diegetic voice or mix approval')]
     except (Exception,SystemExit) as e:return [row('SNP-01','FAIL',e)]
 REGISTRY=[dict(id=i,family='scene-narration',department='sound',purpose=p,applies_to=['studio'],inputs=[J.KIND,R.SOURCE,'audio-intent'],unit='artifact',tolerance='exact current source-only original narration metadata with original clock and scene source',tolerance_source='exact independently read JOIN/JOBS and declared original global narrator metadata/intent',severity='blocking',checker=WORKER+':gate',controls=['scene_narration_pre_native:test_registered_pre_native_source'],faults=['scene_narration_pre_native:test_registered_pre_native_source','scene_narration_pre_native:test_two_source_speaker_contexts']) for i,p in [('SNP-01','source-only global narration review requirements before native'),('SNP-02','actual independent original source/PCM and native/mix work pending')]]

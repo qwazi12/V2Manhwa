@@ -3,7 +3,9 @@ No media, actual credentials, audio generation or renderer."""
 import copy,os,sys,tempfile,unittest
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT/'studio'),str(ROOT/'regress'),str(ROOT)]
-from typed_story_scene_assembly import pair,B
+from typed_story_scene_assembly import pair,B,T
+from f5_source_plan_effects import entity,event,ref,rec
+from plan import story
 from regress.layout_requirements import fixture
 from plan import story_scene_record as SR,story_scene_jobs_record as JR,story_scene_join_record as JOIN,story_scene_native_candidate as N,story_scene_asset_binding as AB,story_scene_assembly as SA,story_scene_jobs as J,planner as PP,readings as RD
 from studio import source_normalization as SN,reader_attestation as RA,run as RUN,department_graph as DG,policy as PL
@@ -17,35 +19,65 @@ from motion import worker as W
 from manifest import Manifest
 from gateset import Ctx
 import keys
+def dialogue_pair(repeat):
+    last='Hello' if repeat else 'Goodbye'
+    text=f'Nia waits in a shop. Sol waits in the shop. Ivo waits in the shop. Uma waits in the shop. Nia says "Hello" to Sol while Ivo says "{last}" to Uma. Tess waits in a hall.'
+    rows=[entity('p1',1,'a shop','place','shop'),entity('a1',1,'Nia','person','Nia'),event('w1',1,'waits','wait','a1',places=[['in','p1']])]
+    for u,(i,n) in enumerate([('b1','Sol'),('a2','Ivo'),('b2','Uma')],2):rows += [ref('pl'+str(u),u,'the shop','p1'),entity(i,u,n,'person',n),event('w'+str(u),u,'waits','wait',i,places=[['in','p1']])]
+    rows += [ref('r1',5,'Nia','a1'),ref('r2',5,'Sol','b1'),ref('r3',5,'Ivo','a2'),ref('r4',5,'Uma','b2'),event('s1',5,'says','speak','a1',nth=1,places=[['to','b1']],target='b1',says='Hello'),event('s2',5,'says','speak','a2',nth=2,places=[['to','b2']],target='b2',says=last),rec('ord','order',5,'while',first='s1',second='s2',relation='during'),entity('p3',6,'a hall','place','hall'),entity('a3',6,'Tess','person','Tess'),event('w6',6,'waits','wait','a3',places=[['in','p3']])]
+    ids={x['id'] for x in rows}
+    def rename(v):
+        if isinstance(v,str) and v in ids:return 'b'+v
+        if isinstance(v,list):return [rename(x) for x in v]
+        return v
+    other=[]
+    for r in rows:
+        z=copy.deepcopy(r);z['id']='b'+z['id']
+        for k in ('actor','target','means','among','first','second'):
+            if k in z:z[k]=rename(z[k])
+        if 'places' in z:z['places']=[[w,rename(i)] for w,i in z['places']]
+        other.append(z)
+    reg=RD.new_register(text);files=[]
+    for name,rr in [('reader-a',rows),('reader-b',other)]:
+        raw=W.canon(dict(format=RD.FORMAT,reader=name,kind='person',recorded_as='live',made_at=T,source_sha256=W.sha(text.encode()),records=rr));RD.register(reg,raw,text,T);files.append(raw)
+    C=RD.compare(text,files,reg);return text,(story.text_source(text,'typed story'),C['reading'],C,files,reg)
+
 class Tests(unittest.TestCase):
     def test_registered_pre_native_source(self):
+        self._registered_case()
+    def test_registered_paired_quote_ownership(self):
+        for repeat in (False,True):
+            with self.subTest(repeat=repeat):self._registered_case(repeat)
+    def _registered_case(self,repeat=None):
         with tempfile.TemporaryDirectory() as td:
             h=Path(td).resolve();d=h/'project';d.mkdir()
             trust,people=keys.make(h/'keys',{'owner':'owner','reader-a':'reader','reader-b':'reader','reviewer':'reviewer'})
-            src,R,C,files,reg=pair(B);P=PP.make(src,reading=R,delivery_rates=(24,48,60));review=RD.review(P,people['reviewer'],'disposable independent source review')
+            source_text,raw_pair=(B,pair(B)) if repeat is None else dialogue_pair(repeat)
+            src,R,C,files,reg=raw_pair;self.assertFalse(R['unresolved']);P=PP.make(src,reading=R,delivery_rates=(24,48,60));review=RD.review(P,people['reviewer'],'disposable independent source review')
             m=Manifest(d/'manifest.json',project='scene-sound-work-fixture',trust=trust);project=dict(name=m.project,source=dict(origin='disposable original fixture'),fps=[24,48,60],stages=[])
             def put(i,k,b,parents=(),draft=False,path=None):
                 f=d/(path or (i+('.txt' if i=='source' else '.json')));f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(b if type(b) is bytes else W.canon(b)+b'\n');m.register(i,k,f.relative_to(d).as_posix(),parents=parents,draft=draft);return Ctx(ROOT,project,f,m=m,id=i)
-            put('source','data',B.encode());put('reader-a','data',files[0]);put('reader-b','data',files[1]);put('register','data',reg);put('review','data',review)
+            put('source','data',source_text.encode());put('reader-a','data',files[0]);put('reader-b','data',files[1]);put('register','data',reg);put('review','data',review)
             att=RA.create(m,'source','register',['reader-a','reader-b'],'review',[people['reader-a'],people['reader-b']],people['reviewer']);put('accountability','data',att)
             ss=SN.derive_source(SN._rows(m,['source']),'source');put('story','story-source',ss,['source'])
             ins=['source','story','reader-a','reader-b','register','review','accountability'];rr=SN.derive_reading(SN._rows(m,ins),'source','story',['reader-a','reader-b'],'register','review');put('reading','story-reading',rr,ins)
             assembly=SA.compile(ss,rr);roster=J.compile(ss,rr,assembly)
             ai='src:audio-intent.json'
-            put(ai,'audio-intent',dict(format='audio-intent-1',narration='spoken',effects=True,reason='disposable no-media local clock control'),path='audio-intent.json')
+            put(ai,'audio-intent',dict(format='audio-intent-1',narration='spoken',effects=True,reason='disposable no-media local clock control',**({} if repeat is None else {'source_speech':'diegetic_dialogue'})),path='audio-intent.json')
             project['stages'].append(dict(id='global-intent',department='sound',kind='audio-intent',files=[str(d/'audio-intent.json')]))
             # Exact metadata only, no WAV, no actual independent review.
             join=__import__('plan.story_scene_join',fromlist=['compile']).compile(ss,rr,assembly,roster)
-            text='Ivo waits. He looks. Ivo waits. He looks.'
+            text='Ivo waits. He looks. Ivo waits. He looks.' if repeat is None else 'Nia Ivo Hello Tess'
+            per=4 if repeat is None else 1
             tok=AL.lexical(text);words=[];beats=[];g=[];prior=F(0)
             for ix,sh in enumerate(join['narration']['shots']):
-                a,b=[F(v,240) for v in sh['native_range']];lo=a+F(1,4);hi=b-F(1,4);dt=(hi-lo)/4
-                for n in range(4):
-                    i=ix*4+n;x,y,t=tok[i];words.append(dict(i=i,chars=[x,y],text=t,time=AL.span(lo+n*dt,lo+(n+1)*dt)))
+                a,b=[F(v,240) for v in sh['native_range']];lo=a+F(1,4);hi=b-F(1,4);dt=(hi-lo)/per
+                for n in range(per):
+                    i=ix*per+n;x,y,t=tok[i];words.append(dict(i=i,chars=[x,y],text=t,time=AL.span(lo+n*dt,lo+(n+1)*dt)))
                 refs=sh['source_ids'] if ix==0 else join['narration']['shots'][ix-1]['source_ids']+sh['source_ids']
-                g.append(dict(id='gap:'+str(ix*4),time=AL.span(prior,lo),kind='hold',intent='Exact editorial visibility',source_ids=refs))
+                g.append(dict(id='gap:'+str(ix*per),time=AL.span(prior,lo),kind='hold',intent='Exact editorial visibility',source_ids=refs))
                 prior=hi
-                beats.append(dict(id='beat'+str(ix),source_ids=sh['source_ids'],word_range=[ix*4,ix*4+4],shots=[dict(id=sh['id'],source_ids=sh['source_ids'],word_range=[ix*4,ix*4+4],fixed_silence=None)]))
+                beats.append(dict(id='beat'+str(ix),source_ids=sh['source_ids'],word_range=[ix*per,ix*per+per],shots=[dict(id=sh['id'],source_ids=sh['source_ids'],word_range=[ix*per,ix*per+per],fixed_silence=None)]))
             end=b;g.append(dict(id='gap:'+str(len(words)),time=AL.span(prior,end),kind='hold',intent='Exact editorial visibility',source_ids=sh['source_ids']))
             raw=dict(text=text.encode(),audio=b'INERT NOT AUDIO')
             raw['words']=W.canon(dict(format='narration-words-1',version=1,text_sha256=W.sha(raw['text']),audio_sha256=W.sha(raw['audio']),audio_duration=[end.numerator,end.denominator],words=words))
@@ -76,6 +108,32 @@ class Tests(unittest.TestCase):
             q=PN.gate(ctx);self.assertEqual([x['verdict'] for x in q],['PASS','NEEDS REVIEW'],q)
             req=W.exact_json(good,'pre-native narrator request');self.assertFalse(req['source_only']['native_scene_results_required']);self.assertNotIn('scene_sound',req);self.assertFalse(req['production_release'])
             self.assertTrue(all(z['native_motion'] is None and z['scene_sound_plan'] is None for z in req['source_only']['scenes']))
+            if repeat is not None:
+                self.assertEqual(req['source_only']['source_quote_ownership_complete'],not repeat)
+                dialogue=req['source_only']['source_dialogue_work'];self.assertEqual(len(dialogue['speech_events']),2)
+                # Structural review template only: all source meanings
+                # retained as visual-carry obligations, no listening claim.
+                from narration import scene_narration_projection as NP
+                Q=req['review_scope'];items=[x['word'] for x in Q['words']]
+                rv=dict(word_observations=[dict(scope=x,decision='WORDS_AND_TIME_CONFIRMED',observed='Synthetic metadata only') for x in Q['words']],gap_observations=[dict(scope=x,decision='NO_UNTRANSCRIBED_SPEECH',observed='Synthetic metadata only') for x in Q['gaps']],
+                    claims=[dict(word_range=[x['i'],x['i']+1],text=x['text'],decision='NONASSERTIVE_CONNECTIVE',task_ids=[],observed='Synthetic nonassertive test only') for x in items],
+                    source_dispositions=[dict(task_id=x['id'],decision='VISUAL_CARRY_REQUIRED',word_range=None,shot_id=next(sh['id'] for sh in Q['shots'] if x['unit'] in sh['source_ids']),observed='Synthetic visual carry only') for x in Q['source_tasks']])
+                w=NP.review_scope(Q,text,rv)
+                intent=W.exact_json(m.file(ai).read_bytes(),'source intent metadata')
+                proj=LT.source_projection(ss,rr,assembly,roster,join,Q,al,text,w,intent)
+                speaker_rows=[x for sc in proj['scenes'] for x in sc['source_speaker_obligations']]
+                self.assertEqual(len(speaker_rows),2)
+                self.assertTrue(all(x['actual_diegetic_phones'] is None and not x['actor_mouth_authorized'] for x in speaker_rows))
+                self.assertTrue(all(x['status']==('HOLD_SOURCE_QUOTE_SPEAKER_OR_ADDRESSEE_OWNERSHIP_UNRESOLVED' if repeat else 'HOLD_SEPARATE_INDEPENDENT_LOCAL_SPEAKER_WORD_PHONE_ALIGNMENT_REQUIRED') for x in speaker_rows))
+
+                if repeat:
+                    self.assertTrue(all(x['exact_quote'] is None and 'SOURCE_QUOTE_OWNERSHIP_AMBIGUOUS_OR_WORDS_DIFFER' in x['holds'] for x in dialogue['speech_events']))
+                    self.assertIn('SOURCE_DIEGETIC_QUOTE_SPEAKER_ADDRESSEE_OWNERSHIP_UNRESOLVED_BEFORE_NATIVE',req['holds'])
+                    self.assertIn('ownership unresolved before native',q[1]['observed'])
+                    bad=copy.deepcopy(req);bad['source_only']['source_quote_ownership_complete']=True
+                    forged=put('pre-native',PN.KIND,bad,roles,draft=True,path=str(dest));self.assertEqual(PN.gate(forged)[0]['verdict'],'FAIL')
+                else:self.assertEqual([x['exact_quote']['text'] for x in dialogue['speech_events']],['Hello','Goodbye'])
+
             self.assertFalse(any(a['kind'] in (N.KIND,SS.KIND) for a in m.d['artifacts'].values()))
             # A changed/wider source-only request cannot be rehashed into
             # actual native or independent timing authority.

@@ -6,7 +6,7 @@ reads those identical words. No synthesized voice, media or retiming.
 """
 from pathlib import Path
 from manifest import Manifest
-from narration import scene_narration_projection as P,scene_narration_review as G
+from narration import scene_narration_projection as P,scene_narration_review as G,source_dialogue_work as SD
 from plan import story_scene_jobs_record as JR,story_scene_jobs as JOBS,story_scene_join as JOIN
 from finish import speech_performance as SP,production_cels as PC,production_cel_worker as CW
 from studio import media_authority as MA,role_output as RO
@@ -15,7 +15,7 @@ from world import precipitation_coordinator as TREE
 
 WORKER='narration/scene_local_timing.py'
 KIND=MODE='scene-local-narration-timing'
-RULES=KIND+'-1'
+RULES=KIND+'-2'
 need=PC.need
 
 def declaration(i):
@@ -32,6 +32,7 @@ def source_projection(source,reading,assembly,roster,join,Q,aligned,text,witness
     need(Q['format']==P.FORMAT+'-review-scope' and Q['source_sha256']==source['sha256'] and Q['reading_sha256']==join['reading_sha256'] and Q['join_sha256']==join['join_sha256'] and Q['shots']==join['narration']['shots'] and Q['sample_rate']==48000 and Q['total_samples']==join['clock']['plan_frames']*2000,'foreign global original narration scope')
     need(W.sha(text.encode())==Q['input_sha256']['text'] and witness==P.review_scope(Q,text,witness['review']),'foreign global original narrator word/gap/source metadata')
     need(intent['format']=='audio-intent-1' and intent['narration']=='spoken','exact global spoken original narrator intent required')
+    dialogue=SD.derive(source,reading,assembly=assembly,roster=roster,join=join);dialogue_rows={x['event']:x for x in dialogue['speech_events']}
     out=[];all_words=[];all_gaps=[]
     for s,j in zip(assembly['scenes'],roster['scenes']):
         p=s['plan'];sid=s['id'];a,b=[i*200 for i in j['window']['native_range']]
@@ -70,14 +71,16 @@ def source_projection(source,reading,assembly,roster,join,Q,aligned,text,witness
             disposition=next((q for q in dispositions if q['task_id']=='event:'+e['event']),None);need(disposition is not None,'missing source dialogue meaning disposition')
             # A narrator assertion, even an exact quotation of the source
             # line, cannot be transferred into diegetic speaker timing.
+            source_dialogue=dialogue_rows[e['event']];need(source_dialogue['unit']==e['unit'] and source_dialogue['editorial']['scene']==sid and source_dialogue['editorial']['local_editorial_action_samples']==[lo,hi],'foreign exact source dialogue timing obligation')
+            identity_hold=source_dialogue['exact_quote'] is None or source_dialogue['source_speaker']!=e['actor'] or source_dialogue['source_addressee'] is None
             utterances.append(dict(scene=sid,global_shot=sh['id'],local_shot=e['shot'],source_event=e['event'],actor=e['actor'],source_unit=e['unit'],source_action=e['action'],source_utterance=e['words'],source_anchor=e['source'],
-              local_source_action_window=[lo,hi],global_editorial_action_window=[a+lo,a+hi],source_disposition=disposition,treatment=treatment['mode'],
+              local_source_action_window=[lo,hi],global_editorial_action_window=[a+lo,a+hi],source_disposition=disposition,treatment=treatment['mode'],source_dialogue=source_dialogue,
               actual_diegetic_word_range=None,actual_diegetic_local_samples=None,actual_diegetic_phones=None,actual_voice_asset=None,actor_mouth_authorized=False,
-              narrator_words_reused_as_actor_voice=False,status='NARRATOR_ONLY_NO_ACTOR_VOICE_REQUEST' if treatment['mode']=='narrator_only' else 'HOLD_SEPARATE_INDEPENDENT_LOCAL_SPEAKER_WORD_PHONE_ALIGNMENT_REQUIRED'))
+              narrator_words_reused_as_actor_voice=False,status='HOLD_SOURCE_QUOTE_SPEAKER_OR_ADDRESSEE_OWNERSHIP_UNRESOLVED' if identity_hold else 'NARRATOR_ONLY_NO_ACTOR_VOICE_REQUEST' if treatment['mode']=='narrator_only' else 'HOLD_SEPARATE_INDEPENDENT_LOCAL_SPEAKER_WORD_PHONE_ALIGNMENT_REQUIRED'))
         out.append(dict(scene=sid,location=j['location'],job_sha256=j['job_sha256'],scene_sha256=s['scene_sha256'],source_plan_sha256=p['plan_sha256'],source_units=j['source_units'],original_samples=[a,b],local_samples=[0,b-a],original_narrator_fragments=fr,original_narrator_claims=claims,source_tasks=tasks,source_dispositions=dispositions,
           source_speech_treatment=treatment['mode'],source_speaker_obligations=utterances,local_native_motion_verified=False,global_physical_location=None,narrator_world_position=None,narrator_pcm_slice_written=False,art_or_audio_authorized=False))
     need(all_words==[x['word']['i'] for x in Q['words']] and len(all_gaps)==len(set(all_gaps)) and set(all_gaps)=={(x['gap']['id'],x['gap']['shot_id']) for x in Q['gaps']},'missing/reused original narrator interval')
-    return dict(format=RULES,source_sha256=source['sha256'],reading_sha256=join['reading_sha256'],join_sha256=join['join_sha256'],review_scope_sha256=P.digest(Q),original_narrator_witness_sha256=P.digest(witness),original_global_samples=[0,Q['total_samples']],scenes=out,independent_review_verified=False,retimed=False,production_eligible=False)
+    return dict(format=RULES,source_sha256=source['sha256'],reading_sha256=join['reading_sha256'],join_sha256=join['join_sha256'],review_scope_sha256=P.digest(Q),original_narrator_witness_sha256=P.digest(witness),original_global_samples=[0,Q['total_samples']],scenes=out,source_dialogue_work=dialogue,independent_review_verified=False,retimed=False,production_eligible=False)
 
 def authorized(m,project,declared,selected=None):
     MA.active(MODE);MA.require(m,project,MODE,declared)
