@@ -16,6 +16,7 @@ def main(argv=None):
     sub=a.add_subparsers(dest='mode',required=True)
     x=sub.add_parser('archive');x.add_argument('--reviewed-binding-id',required=True)
     x=sub.add_parser('acoustic-coverage');x.add_argument('--native-id',action='append',required=True)
+    x=sub.add_parser('acoustic-perspective');x.add_argument('--native-id',action='append',required=True);x.add_argument('--camera-id',required=True);x.add_argument('--cue-id',action='append',required=True);x.add_argument('--listener-purpose',required=True)
     x=sub.add_parser('options');x.add_argument('--archive-id',required=True);x.add_argument('--native-id',action='append',required=True);x.add_argument('--current-asset-id',action='append',default=[])
     n=a.parse_args(argv)
     try:
@@ -26,6 +27,9 @@ def main(argv=None):
         elif n.mode=='acoustic-coverage':
             from finish import source_acoustic_coverage as AC
             z=AC.work_live(m,n.native_id)
+        elif n.mode=='acoustic-perspective':
+            from finish import sound_acoustic_perspective as AP
+            z=AP.work_live(m,n.native_id,n.camera_id,n.cue_id,n.listener_purpose)
         else:z=R.reuse_live(m,n.native_id,n.archive_id,n.current_asset_id)
         R.need(p.read_bytes()==raw,'manifest bytes changed during metadata-only work')
         print(json.dumps(dict(format='sound-reuse-desk-1',mode=n.mode,metadata=z,media_authorized=False,spend_authorized=False,release_authorized=False),indent=1));return 0

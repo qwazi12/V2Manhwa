@@ -119,3 +119,29 @@ def derive(plan,motion,shots,camera,editorial,rigs,request):
             predicted=declared_relative_loss(distance,model['reference_distance_m'],[loss[x['surface']] for x in hits],unknown)
         result.append(dict(cue=qid,source_event_ids=ctx['source_event_ids'],actor=a,contact=ctx['contact'],patch=p,native_i=i,sample=ctx['sample'],shot=sid,contact_patch_center_proxy_m=source.tolist(),editorial_listener_proxy_m=B.tolist(),distance_m=distance,geometric_intersections=hits,unknown_transmission_or_geometry=unknown,declared_model_relative_loss_db_interval=predicted,unmodelled_acoustics=['actor_and_garment_transmission','diffraction','reflection','reverberation','frequency_response','source_level','listener_directivity','post_onset_cut_perspective'],source_level_db=None,measured_audibility=None,measured_acoustic_occlusion=None,approved_mix_gain=None,approved_pan=None,status='NEEDS_REVIEW_INDEPENDENT_ACOUSTIC_PERSPECTIVE',production_eligible=False))
     return dict(format=VERSION,request_sha256=sha(request),parents=request['parents'],rows=result,authority='GEOMETRIC_AND_UNVERIFIED_DECLARED_MODEL_ONLY',production_eligible=False,automatic_mix=False)
+
+def work_live(m,native_ids,camera_id,cue_ids,listener_purpose):
+    """Standalone metadata work desk: no audio, rights, model or gain inference."""
+    from finish import sound_event_reuse as RE,source_acoustic_coverage as AC
+    from studio.manifest import Manifest
+    from world import record_worker as REC
+    m=Manifest(m.path,project=m.project,trust=m.trust);ids=[*native_ids,camera_id]
+    need(len(ids)==len(set(ids)),'duplicate exact native/camera selection')
+    before=RE.metadata_closure(m,ids)
+    refs={i:dict(id=i,kind=before[i]['kind'],version=before[i]['version'],fp=before[i]['fp'],sha256=before[i]['sha256']) for i in native_ids}
+    snap=RE.native_snapshot(m,refs);ed,D,*_=AC.native_docs(snap);C0=before[camera_id]
+    need(C0['kind']=='camera' and not C0.get('draft') and m.file(camera_id).suffix=='.json','exact current camera metadata role required')
+    motion_id=next(i for i,x in ed['parents'].items() if x['kind']=='motion')
+    need(motion_id in m._upstream(camera_id),'camera lacks exact current movement ancestry')
+    entry={camera_id:dict(path=str(m.file(camera_id)),kind=C0['kind'],version=C0['version'],fingerprint=C0['fp'],sha256=C0['sha256'],parents=C0['parents'],draws=C0.get('draws'),draft=False)}
+    camera,_=W.read_json(entry,camera_id,{'camera'})
+    rigs={}
+    for a,r in D['motion']['skeletons'].items():
+        matches=[i for i,x in snap.items() if x['kind']=='skeleton' and x['sha256']==r['sha256']]
+        need(len(matches)==1,'foreign/ambiguous native rig')
+        _,rigs[a]=W.read_json(snap,matches[0],{'skeleton'})
+    p,motion,shots=D['plan'],D['motion'],D['shots']
+    request=dict(format=REQUEST,parents=pins(p,motion,shots,camera,ed,rigs),cues=cue_ids,listener=dict(kind='DECLARED_EDITORIAL_CAMERA_EYE_PROXY',purpose=listener_purpose),model=None)
+    result=derive(p,motion,shots,camera,ed,rigs,request)
+    need(before==RE.metadata_closure(m,ids) and Manifest(m.path,project=m.project,trust=m.trust).d==m.d,'current metadata changed during perspective work')
+    return dict(request=request,perspective=result,registered_selection={i:dict(id=i,version=before[i]['version'],fp=before[i]['fp'],sha256=before[i]['sha256'],kind=before[i]['kind']) for i in ids},audio_bytes_read=False,production_eligible=False)
