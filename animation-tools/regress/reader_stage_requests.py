@@ -27,8 +27,8 @@ def pin(i, digest='d' * 64):
     return dict(id=i, version=1, fingerprint='e' * 64, sha256=digest)
 
 
-def fixture(home, scenes=F.B, *, pending=False):
-    spec, _ = F.fixture(home, scenes)
+def fixture(home, scenes=F.B, *, pending=False, given=None):
+    spec = F.fixture(home, scenes)[0] if given is None else given
     pair = spec['reader_pair']
     names = ['reader-a', 'reader-b']
     roster = dict(format=RO.ROSTER, readers=[dict(principal=n, kind='person') for n in names])

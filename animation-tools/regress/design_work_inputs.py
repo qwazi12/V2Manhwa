@@ -15,9 +15,9 @@ from regress import character_setup as F, reader_stage_requests as R, typed_stag
 from studio import design_work_inputs as D, production_contract as PC, run as RUN
 
 
-def entry(home, *, missing=None, pending=False):
-    spec, _ = F.fixture(home,F.B)
-    readers, protocol = R.fixture(home, pending=pending)
+def entry(home, *, missing=None, pending=False, given=None):
+    spec = F.fixture(home,F.B)[0] if given is None else given
+    readers, protocol = R.fixture(home, pending=pending, given=spec)
     for k in ('reader_roster','reader_pair','reader_attestations','reading_review'):
         spec[k] = readers[k]
     spec['reader_protocol'] = protocol
