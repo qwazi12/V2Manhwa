@@ -16,7 +16,7 @@ sys.path[:0]=[str(ROOT),str(ROOT/'studio'),str(ROOT/'finish')]
 from manifest import Manifest,dependency_refs,guard,Blocked
 from assets import pack_gate as PG
 from finish import cel_on_record as CEL,cel_visual_review as CVR,cel_join_qc as CJ,art_dispatch as AD
-RULES='production-cels-8'
+RULES='production-cels-9'
 JOB_KIND='production-cel-job-set';JOB_FORMAT='production-cel-jobs-1'
 DELIVERY_KIND='production-cel-delivery';DELIVERY_FORMAT='production-cel-delivery-1'
 RAW_KIND='production-art-raw';CEL_KIND='production-cel';RETURN_KIND='production-cel-return-set';RETURN_FORMAT='production-cel-returns-1'
@@ -84,6 +84,17 @@ def _derive(c,m,rec,a):
     # a file as raw or guard-only. Never re-register a draft under another ID.
     need(all(not rec[i][1].get('draft') and rec[i][1]['kind'] not in ('cel-job-set','cel-candidate','cel-return-set') for i in rec if i!=c.id),'draft or diagnostic cel ancestor')
     approved(c,m,deps)
+    # Source/design owner approval does not constitute independent visual
+    # pack review. Enforce the same exact current pack authority used by the
+    # render request *before* a drawing work order can be derived or signed
+    # for dispatch. standing() replays make_jobs() before any reservation.
+    from render import request as RQ
+    from policy import POLICY
+    packs=CEL.direct(a,rec,'asset-pack')
+    wait(packs and len(set(packs))==len(packs),'exact selected production source asset pack(s) required')
+    for i in packs:
+        errors=RQ.pack_authority(m,POLICY,i)
+        wait(not errors,'current independent source pack review blocked: '+'; '.join(errors)[:320])
     from motion import preview_technical as PVT
     PVT.require_drawing_guard(c,m,rec,a)
     # CEL.derive accepts exactly its numeric selected roles; code and

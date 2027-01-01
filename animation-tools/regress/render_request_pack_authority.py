@@ -109,6 +109,28 @@ class Tests(unittest.TestCase):
     def test_independent_reviewer_can_resolve_after_owner_self_review(self):
         q=self.review_with(self.people['fixture-owner']);self.m.resolve('a-pack','visual-art',q['finding'],self.people['fixture-reviewer'],'separate actual fixture reviewer','disposable metadata only',PAV.RULES)
         self.assertFalse(Q._approved(self.m,self.policy,'design','a-pack',owner=True));self.assertEqual(len(Q.build(self.m,self.policy,self.roles)['inputs']['designs']),2)
+    def author_work(self,allowed):
+        # Actual production _derive entrypoint and actual recursive approved()
+        # guard using this disposable signed metadata manifest. Stand in only
+        # for already measured geometry/CEL compilation, which cannot run on
+        # these metadata-only fixtures. No media or provider is invoked.
+        from types import SimpleNamespace
+        from finish import production_cels as PC
+        from regress.production_cels import data
+        n,*_=data();a=dict(parents=[{k:self.m.d['artifacts'][i][k] for k in ('id','version','fp','sha256')} for i in ('a-pack','b-pack')],guard_parents=[])
+        rec={i:(self.m.file(i),v) for i,v in self.m.d['artifacts'].items()};c=SimpleNamespace(id=None,project={})
+        with patch.object(PL,'POLICY',self.policy),patch.object(CEL,'derive',return_value=n) as geometry:
+            if allowed:
+                q=PC._derive(c,self.m,rec,a);geometry.assert_called_once();self.assertFalse(q['provider_authorized']);self.assertFalse(q['art_approved'])
+            else:
+                with self.assertRaisesRegex(PC.Hold,'current independent source pack review blocked.*distinct independently enrolled reviewer'):PC._derive(c,self.m,rec,a)
+                geometry.assert_not_called()
+    def test_production_job_stops_self_review_before_geometry(self):
+        self.review_with(self.people['fixture-owner']);self.author_work(False)
+    def test_production_job_stops_shared_owner_key_before_geometry(self):
+        self.review_with(self.enroll_fixture_alias('fixture-shared-owner-key',self.people['fixture-owner']));self.author_work(False)
+    def test_production_job_current_independent_review_reaches_geometry(self):
+        self.author_work(True)
     def test_wrong_owner_not_laundered_by_mock_machine(self):
         self.make_actor('a',foreign=True);self.make_motion();self.m.source('data-only new exact synthetic source decision',True,self.people['fixture-owner']);self.with_scope()
         with self.assertRaisesRegex(Q.Refused,'owner-signed character sheet'):Q.build(self.m,self.policy,self.roles)
