@@ -201,6 +201,9 @@ def generate(plan_raw,contract,skeletons):
         keys(route,('goal_anchor','source'),(),'route '+place);require(place in {p['id'] for p in plan['places']} and route['goal_anchor'] in anchors,'unknown route place/goal');text(route['source'],place+' route source')
     for act in plan['actions']:
         aid,w,verb=act['id'],act['actor'],act['verb'];extra=actions.get(aid,{})
+        if ST.visual_only(plan,act):
+            require(not extra,aid+' no geometry may be attached to visual-only connecting time')
+            continue
         if verb not in ST.VERB or w not in cast:raise ReviewRequired('unsupported action/body in metric layout: '+aid+' '+str(verb))
         if extra:keys(extra,('source',),('goal_anchor','look_anchor','bearing_deg','part','target_part','target_patch','params','motion_phases'),'action constraint '+aid);text(extra['source'],aid+' action source')
         q={};target=act.get('target');v=ST.VERB[verb]

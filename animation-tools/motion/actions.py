@@ -283,8 +283,18 @@ def _hand_goal(B, W, rq, s, a, b, target, away):
     g = dict(a=a, b=max(b, a + 2), c=None, d=None, target=target, away0=away, away=np.full(B.n, float(away)), request=rq['id'], side=s, grip=None, choice=None); B.arm[s]['goals'].append(g); return g
 
 
-def _held_thing(B, W, k):
-    return next((g for g in B.grips if g['thing'] and g['hold'][0] <= k and (g['hold'][1] is None or k <= g['hold'][1])), None)
+def _held_thing(B, W, k, rq):
+    # The request's actual prop and hand are authoritative. A legacy request
+    # with no target is usable only when exactly one eligible grip exists.
+    target=rq.get('target') or {}; side=rq.get('part')
+    if target and (set(target)!={'thing'} or target['thing'] not in W.things):
+        raise Refused(rq['id'], 'carry/give needs the exact held prop, not a person or a location', actor=B.id)
+    if side not in (None,'L','R'):
+        raise Refused(rq['id'], 'carry/give hand must be L or R', actor=B.id)
+    hits=[g for g in B.grips if g['thing'] and g['hold'][0]<=k and (g['hold'][1] is None or k<=g['hold'][1]) and (not target or target['thing']==g['thing']) and side in (None,g['side'])]
+    if len(hits)>1:
+        raise Refused(rq['id'], 'carry/give has ambiguous or multiple held grips; exact one-hand prop selection required',actor=B.id,contacts=[g['id'] for g in hits])
+    return hits[0] if hits else None
 
 
 def reach(B, W, rq):
@@ -332,7 +342,7 @@ def release(B, W, rq):
 
 def carry(B, W, rq, pose='carry'):
     """lift: the hand that holds the thing brings it to the carrying place in front of the body. hold: it stays there, with the body, until asked otherwise."""
-    ph = phases(rq); a = rq['i'][0]; grip = _held_thing(B, W, a)
+    ph = phases(rq); a = rq['i'][0]; grip = _held_thing(B, W, a, rq)
     if grip is None: raise Refused(rq['id'], f'{B.id}: nothing is in a hand to {rq["verb"]} at sample {a}', actor=B.id)
     if W.things[grip['thing']].mass is None: W.unknown(f"things.{grip['thing']}.mass", f"{B.id} carries {grip['thing']}, whose mass is not known: its weight on the body is left out, and the load of the hold is not stated")
     first = ph['lift' if pose == 'carry' else 'offer']; to = None

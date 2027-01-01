@@ -69,11 +69,16 @@ def problems(stage, verbs=()):
         if not isinstance(p.get('skeleton'), str): P.append(f"{p['id']}: no skeleton is named")
         if not vec(p.get('at'), 2) or p.get('surface') not in surfaces or not number(p.get('facing')): P.append(f"{p['id']}: a place [x, z] on a surface of the stage and a facing are needed")
         if p.get('posture') not in POSTURES: P.append(f"{p['id']}: posture {p.get('posture')!r} is not built")
+    initial_hands={}
     for t in stage['things']:
         sh, at = t.get('shape') or {}, t.get('at') or {}
         if not (sh.get('kind') == 'prism' and type(sh.get('sides')) is int and 4 <= sh['sides'] <= 12 and number(sh.get('radius')) and sh['radius']>0 and number(sh.get('height')) and sh['height']>0 or sh.get('kind') == 'box' and vec(sh.get('size'), 3) and all(x>0 for x in sh['size'])): P.append(f"thing {t['id']}: its shape is not a prism or a box with sizes")
         if not isinstance(t.get('mass'), dict) or t['mass'].get('value') is not None and (not known(t['mass']) or t['mass']['value']<=0): P.append(f"thing {t['id']}: mass must be stated as a value with its source, or as null")
         if not (at.get('surface') in surfaces and vec(at.get('p'), 2) or at.get('held_by') in people and at.get('hand') in ('L', 'R')): P.append(f"thing {t['id']}: it lies on no surface and is in no hand")
+        if at.get('held_by') in people and at.get('hand') in ('L','R'):
+            key=(at['held_by'],at['hand'])
+            if key in initial_hands:P.append(f"thing {t['id']}: initial hand {key} already holds {initial_hands[key]}; no multiple-object grip solver")
+            initial_hands[key]=t['id']
     for k in ('wind', 'tracks'):
         if stage.get(k) is not None and not isinstance(stage[k], (dict, list)): P.append(f'{k}: a record of another tool, or nothing')
     for r in stage['requests']:
@@ -97,6 +102,19 @@ def load(path): return json.loads(Path(path).read_text(encoding='utf-8'))
 
 
 # ---- plan-2 -> stage-1 -----------------------------------------------------------------------------------------------------------
+def visual_only(plan,a):
+    """One exact no-effect connective is time to see the source, not motion.
+
+    The source action(s) and effect-free visual hold must be on the actual
+    shot ledger. Unknown or physical world actions are never classified here.
+    """
+    if not (a.get('verb')==a.get('read_as')=='show' and a.get('actor')=='world' and a.get('role')=='connecting' and a.get('event') is None and a.get('prov',{}).get('kind')=='inferred' and a['prov'].get('from') and not any(a.get(k) for k in ('target','recipient','target_part','affects','words','expression','hand','because_of','manner','mutual','arrives'))):return False
+    by={b['id']:b for b in plan.get('actions',[])}
+    if not all(r in by and by[r]['unit']==a['unit'] and by[r]['role']=='told' for r in a['prov']['from']):return False
+    if not a.get('relations') or not all(r.get('type')=='once' and r.get('to') in by for r in a['relations']):return False
+    T=plan.get('timing',{}).get('actions',{}).get(a['id'],{}).get('f')
+    return bool(T and any(a['id'] in s.get('actions',[]) and a['unit'] in s.get('units',[]) and s['f'][0]<=T[0]<s['f'][1] for s in plan.get('shots',[])))
+
 def from_plan(plan, layout=None):
     """A plan says who does what and when. It gives no metres, kilograms or polygons, so everything of that kind comes from `layout`
     (the same sections as a stage, each record found by its id; requests: {action id: {target, part, params}}) or is listed as unresolved.
@@ -119,8 +137,10 @@ def from_plan(plan, layout=None):
     n = at(plan['timing']['frames']) + 1
     people = [dict(id=c['id'], skeleton=take('people', c['id'], 'skeleton', 'a plan names no skeleton file'), at=take('people', c['id'], 'at', 'a plan gives no positions'),
                    surface=take('people', c['id'], 'surface', 'a plan names a surface but no polygon'), facing=take('people', c['id'], 'facing', 'a plan gives no facing in degrees'),
-                   posture=((L.get('people') or {}).get(c['id']) or {}).get('posture',((plan.get('opening') or {}).get('people') or {}).get(c['id'], {}).get('posture'))) for c in plan['characters']]
+                   posture=((plan.get('opening') or {}).get('people') or {}).get(c['id'], {}).get('posture')) for c in plan['characters']]
     for p in people:
+        authored=((L.get('people') or {}).get(p['id']) or {}).get('posture')
+        if authored is not None and authored!=p['posture']:un.append(dict(field=f"people.{p['id']}.posture",why='layout posture contradicts exact source-plan opening; cannot substitute a supported pose'))
         if p['posture'] not in POSTURES: un.append(dict(field=f"people.{p['id']}.posture",why='no supported initial standing/crouching posture is stated'))
         presence=(plan.get('presence') or {}).get(p['id'])
         cursor=0; valid=isinstance(presence,list) and bool(presence)
@@ -132,7 +152,17 @@ def from_plan(plan, layout=None):
                 cursor=f[1]
         if not valid or cursor!=plan['timing']['frames']:
             un.append(dict(field=f"people.{p['id']}.presence",why='entry/exit or missing presence is unsupported by this movement solver; exact contiguous present ranges required'))
-    held = {v: (who, h[0]) for who, p in ((plan.get('opening') or {}).get('people') or {}).items() for h, v in (p.get('hands') or {}).items() if v}
+    claims={}
+    for who,p in ((plan.get('opening') or {}).get('people') or {}).items():
+        for h,v in (p.get('hands') or {}).items():
+            if v:claims.setdefault(v,[]).append((who,h[0]))
+    held={}
+    for v,owners in claims.items():
+        if v not in {q['id'] for q in plan['props']}:continue
+        if len(owners)!=1:
+            un.append(dict(field=f'things.{v}.at',why=f'initial source has {len(owners)} holding hands/owners; native prop model permits one exact hand, coupled multi-hand grip is not built'))
+            dec.append(dict(field=f'things.{v}.source_holds',value=[list(o) for o in owners],reason='all plan holding claims preserved; none selected arbitrarily'))
+        else:held[v]=owners[0]
     things = []
     for p in plan['props']:
         place = dict(held_by=held[p['id']][0], hand=held[p['id']][1]) if p['id'] in held else take('things', p['id'], 'at', 'a plan gives no position for a prop')
@@ -145,6 +175,12 @@ def from_plan(plan, layout=None):
     requests = []
     for a in plan['actions']:
         T = plan['timing']['actions'].get(a['id']); extra = (L.get('requests') or {}).get(a['id']) or {}
+        if visual_only(plan,a):
+            dec.append(dict(field=f'requests.{a["id"]}.visual_hold',value=dict(i=[at(T['f'][0]),at(T['f'][1])],unit=a['unit'],source_actions=a['prov']['from']),reason='source-plan connecting show is visual time only, not a physical world action; shot coverage remains mandatory'))
+            continue
+        if a['verb']=='hold' and a.get('target') in {q['id'] for q in plan['props']}:
+            un.append(dict(field=f'requests.{a["id"]}.verb',why='prop holding is not person load support; exact active prop grip and hold behavior are not mapped'))
+            continue
         if a['verb'] not in VERB: un.append(dict(field=f"requests.{a['id']}.verb", why=f"no movement is built for the plan verb {a['verb']!r}")); continue
         if a['actor'] not in {c['id'] for c in plan['characters']}: continue          # weather and the like: not a body
         target = extra.get('target')
@@ -153,7 +189,10 @@ def from_plan(plan, layout=None):
             if kind == 'person': target = dict(person=a['target'], part=extra.get('part'), patch=extra.get('patch'))
             elif kind == 'thing': target = dict(thing=a['target'])
             if kind is None or kind == 'person' and VERB[a['verb']] in ('reach', 'grab') and not (target['part'] and target['patch']): un.append(dict(field=f"requests.{a['id']}.target", why=f"the plan says {a['target']!r} ({a.get('target_part')!r}) but no part and patch of a skeleton"))
-        if target is None and VERB[a['verb']] in ('walk', 'run', 'turn'): un.append(dict(field=f"requests.{a['id']}.target", why='the plan gives no distance, place or angle'))
+        if VERB[a['verb']] in ('walk','run') and not (isinstance(target,dict) and (vec(target.get('place'),2) or vec(target.get('point'),3) or number(target.get('distance')))):
+            un.append(dict(field=f"requests.{a['id']}.target",why='locomotion needs an exact metric route goal or distance; a named prop/person is not a walk destination'))
+        if VERB[a['verb']]=='turn' and target is None:
+            un.append(dict(field=f"requests.{a['id']}.target",why='the plan gives no angle, place or person'))
         part = extra.get('part') or ({'Rhand': 'R', 'Lhand': 'L'}.get(a.get('hand')))
         authored={k:[at(v[0]),at(v[1])] for k,v in (T.get('phases') or {}).items()}
         engine_phases=extra.get('motion_phases') or {}
