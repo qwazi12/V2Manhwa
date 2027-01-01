@@ -138,7 +138,7 @@ from studio import legacy_on_record as LEG,provider_source_record as PSR,provide
 from finish import native_effect_work as NEW
 from finish import native_effect_material as NEM, native_effect_geometry as NEG
 from render import native_optical_recipe as NOR, native_optical_proof as NOP, native_optical_consumer as NCR, optical_successor as OSP
-from render import environment_light_calibration as ELC
+from render import environment_light_calibration as ELC,native_light_authoring as NLA_LIGHT
 from render import raster_source_evidence as NRS, worker as RW, proof_on_record as RPO, raster_provenance as RPV, native_raster_plan as NRP, isolated_backend as IB, candidate_coordinator as BSC, environment_recipe as ENV, environment_visual as EV, native_occlusion_record as NOC, depth_rank_consumer as DRC, ranked_candidate as RC, environment_frame_plan as EFP, environment_rank_layers as ERL, environment_rank_consumer as ERC, actor_shadow as ASG
 from render import backend_qualification as BQ
 sys.path.insert(0,str(R/'film')); import final_on_record as FIN, mux_worker as MUX, semantic_on_record as SEM; sys.path.remove(str(R/'film'))
@@ -472,7 +472,8 @@ ROUTES={
  'design-art-raw':{'raw-provenance':(CSR.design_raw_gate,['assets/design_returns.py','studio/source_routes.py']+PRODUCTIONCEL+CSRCODE)},
  'design-art-candidate-pack':{'design-candidate-pack':(CSR.design_candidate_pack_gate,['assets/design_returns.py','studio/source_routes.py']+PRODUCTIONCEL+CSRCODE)},
  EFP.INTENT:{'light-intent':(EFP.intent_gate,EFPCODE)},
- EFP.LIGHT:{'light-design':(EFP.light_gate,EFPCODE+['render/environment_light_calibration.py']),'physical-light':(ELC.gate,EFPCODE+['render/environment_light_calibration.py','render/optical_physical_light.py','render/environment_rank_layers.py','world/background_plan.py','studio/source_review_identity.py'])},
+ NLA_LIGHT.REQUEST:{'light-authoring-request':(NLA_LIGHT.gate,EFPCODE+['render/native_light_authoring.py','world/native_layout_authoring.py','world/background_contracts.py','studio/art_terminal_verifier.py','studio/manifest.py','studio/signer.py'])},
+ EFP.LIGHT:{'light-design':(EFP.light_gate,EFPCODE+['render/native_light_authoring.py','render/environment_light_calibration.py','render/native_light_authoring.py']),'physical-light':(ELC.gate,EFPCODE+['render/environment_light_calibration.py','render/optical_physical_light.py','render/environment_rank_layers.py','world/background_plan.py','studio/source_review_identity.py'])},
  NEG.INTENT:{'effect-style-intent':(NEG.intent_gate,NEGCODE)},
  NEG.STYLE:{'effect-style':(NEG.style_gate,NEGCODE)},
  OSP.INTENT:{'optical-pixel-review-intent':(OSP.intent_gate,OSPCODE)},

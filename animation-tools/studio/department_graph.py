@@ -276,6 +276,10 @@ def declaration(mode,sid,params):
         from motion import grounded_jump_authority as GJA
         need(set(params)=={'output_id'},'exact grounded jump source calibration role')
         return RUN.GROUND_JUMP_AUTH_WORKER,'layout',[GJA.declaration(mode,params['output_id'])]
+    if mode==RUN.NATIVE_LIGHT_MODE:
+        from render import native_light_authoring as NL
+        need(set(params)=={'output_id'},'exact current light authoring request output')
+        return NL.WORKER,'lighting',[NL.declaration(params['output_id'])]
     if mode==RUN.GENERATED_METRIC_MODE:
         from motion import layout_input_claims as IC
         need(set(params)=={'output_id'},'exact generated source calibration claim output')
@@ -661,6 +665,10 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             auth=sum(c[k] for k in MR.SOURCE_KINDS);need(auth<=1,"exact one documentary source authority")
             if mode==MR.REQUEST:need(sum(c.values())==2+auth and set(selected)==available,"exact direct metric work-order roles")
             else:need(c[MR.REQUEST]==1 and c["skeleton"]>0 and c[RUN.GENERATED_METRIC_MODE]<=1 and c["data"]+c[RUN.GENERATED_METRIC_MODE]>=5 and all(kinds[i]=="articulation" for i in available-set(selected)),"exact work order, measured inputs and articulation guards")
+        if mode==RUN.NATIVE_LIGHT_MODE:
+            from render import native_light_authoring as NL
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};roles=[kinds[i] for i in selected]
+            need(len(roles)>=2 and roles[0]=='background-layout' and all(k in NL.SOURCE_KINDS for k in roles[1:]) and selected[1:]==sorted(selected[1:]) and set(selected)==available,'exact ordered current native layout and independent source evidence')
         if mode==RUN.SOURCE_REACTION_MODE:
             from collections import Counter
             from world import source_reaction_scope as SR
@@ -1038,7 +1046,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
             roles=[kinds[i] for i in selected]
             if mode=='environment-frame-plan':need(roles in (['renderrequest','environment-surface-package'],['renderrequest','environment-surface-package','environment-light-design']),'exact ordered environment request, source package and optional light design required')
-            else:need(roles[:2]==['background-layout','environment-light-intent'] and len(roles)>2 and all(k in ('panel','data','world-source-evidence') for k in roles[2:]) and selected[2:]==sorted(selected[2:]),'light design needs selected layout, signed given intent and exact ordered source refs')
+            else:need(roles[:2] in (['background-layout','environment-light-intent'],['background-layout','environment-light-authoring-request']) and len(roles)>2 and all(k in ('panel','data','world-source-evidence') for k in roles[2:]) and selected[2:]==sorted(selected[2:]),'light design needs selected layout, signed given intent and exact ordered source refs')
         if mode==RUN.RANK_PROVIDER_MODE:
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
             need([kinds[i] for i in selected]==['renderrequest','depth-ranked-layer-ledger','bloodshot-executable'],'rank provider exact selected request, ranked ledger, executable order required')

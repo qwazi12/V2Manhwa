@@ -115,7 +115,9 @@ def gate(c):
         m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=PC.exact(m,c,c.id);p,a=rec[c.id]
         need(a['kind']==REQUEST and not a['draft'] and p==Path(c.file).resolve(),'exact non-draft light authoring request')
         hits=[s for s in c.project['stages'] if s.get('makes')==[declaration(c.id)]]
-        need(len(hits)==1 and not hits[0].get('diagnostic') and hits[0].get('run')==['{py}',WORKER,REQUEST] and hits[0].get('inputs')==[i for i in PC.selected(a) if rec[i][1]['kind']!='code'],'actual derived native light request route missing')
+        need(len(hits)==1 and not hits[0].get('diagnostic') and hits[0].get('run')==['{py}',WORKER,REQUEST] and hits[0].get('inputs')==[i for i in PC.selected(a) if rec[i][1]['kind']!='code'] and not hits[0].get('guard_inputs'),'actual derived native light request route missing')
+        rel=Path(a['path']);want=Path(declaration(c.id)['path']);scoped=rel.parts==want.parts or (len(rel.parts)==len(want.parts)+3 and rel.parts[:2]==('.store',hits[0]['id']) and rel.parts[3:]==want.parts)
+        need(not rel.is_absolute() and '..' not in rel.parts and scoped and p==m.root.resolve()/rel,'wrong exact current light request output path')
         d=request(m,c,rec,PC.selected(a),PC.guarded(a));need(d==CEL.read(p),'current native light request metadata differs')
         need(rec==PC.exact(Manifest(m.path,project=m.project,trust=m.trust),c,c.id),'current native light source changed')
         return row('PASS','exact derived current layout-state source requirements; independent owner/reviewer light response remains mandatory')

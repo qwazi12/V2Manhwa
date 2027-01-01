@@ -109,14 +109,21 @@ def add_metric_roles(r,*,native=False,source_mode='typed-text',optional=False,pa
     r('optical-occlusion','visual-qc',N.KIND,direct=(p,package_role,'prop-layer-scope') if native else (p,package_role),any_=('optical-environment-observation',),many=True,workers=(M.WORKER,))
 
 
-def add_light_roles(r,*,optional=False,package_role='optical-environment-package'):
+def add_light_roles(r,*,native=False,optional=False,package_role='optical-environment-package'):
     original=r
     def r(*args,**kwargs):
         if optional:kwargs['optional']=True
         return original(*args,**kwargs)
     p='render-request'
-    r('optical-light-design-intent','quality',L.E.INTENT,mode='supplied')
-    r('optical-light-design','lighting',L.E.LIGHT,direct=('background-layout','optical-light-design-intent','world-source-evidence'),workers=('render/environment_frame_plan.py',))
+    if native:
+        # Current layout descends exact world-directive-evidence through
+        # world-directives. The independent general evidence roster is not
+        # necessarily a layout ancestor and cannot substitute it.
+        r('optical-light-design-intent','lighting','environment-light-authoring-request',direct=('background-layout','world-directive-evidence'),workers=('render/native_light_authoring.py',),exact_parents={'background-layout':1,'world-source-evidence':1})
+        r('optical-light-design','lighting',L.E.LIGHT,direct=('background-layout','optical-light-design-intent','world-directive-evidence'),workers=('render/environment_frame_plan.py',),exact_parents={'background-layout':1,'environment-light-authoring-request':1,'world-source-evidence':1})
+    else:
+        r('optical-light-design-intent','quality',L.E.INTENT,mode='supplied')
+        r('optical-light-design','lighting',L.E.LIGHT,direct=('background-layout','optical-light-design-intent','world-source-evidence'),workers=('render/environment_frame_plan.py',))
     r('optical-physical-light-intent','quality',L.INTENT,mode='supplied',many=True)
     r('optical-physical-light-proof','visual-qc',L.KIND,direct=(p,package_role,'camera','optical-light-design'),any_=('optical-environment-observation','optical-occlusion','optical-actor-reference','optical-physical-light-intent'),many=True,workers=(L.WORKER,))
     r(SSV.INTENT,'quality',SSV.INTENT,mode='supplied',many=True,optional=True)
@@ -125,7 +132,7 @@ def add_light_roles(r,*,optional=False,package_role='optical-environment-package
 def add(r,rates,sound_mode,*,native=False,source_mode='typed-text',packs=(),rigs=(),audio_mode='wordless'):
     p='render-request';b='layer-ledger'
     add_metric_roles(r,native=native,source_mode=source_mode)
-    add_light_roles(r)
+    add_light_roles(r,native=native)
     r('optical-source-delivery','render',OP.DELIVERY,mode='supplied',many=True)
     r('optical-source-frame','render',OP.RAW,direct=(p,b),any_=('world-source-evidence','optical-occlusion','optical-source-delivery'),many=True,workers=(WORKERS[OP.RAW],),exact_parents={'renderrequest':1,'bloodshotlayers':1,N.KIND:1,'world-source-evidence':1,OP.DELIVERY:1})
     r('optical-frame-attestation','quality',OP.INTENT,mode='supplied',many=True)
@@ -163,6 +170,7 @@ def coordinator(role,*,native=False):
     if stem=='optical-face-hand-coverage':return OFH.KIND
     if stem=='optical-mouth-coverage':return OMC.KIND
     if stem=='mouth-calibration':return MCL.KIND
+    if native and stem=='optical-light-design-intent':return 'environment-light-authoring-request'
     if native and stem=='optical-environment-package':
         from render import native_environment_package as NEP
         return NEP.MODE

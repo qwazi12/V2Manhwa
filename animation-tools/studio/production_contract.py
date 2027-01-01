@@ -530,7 +530,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     if render_mode=='optical':OPT.add(r,rates,sound_mode,native=native,source_mode=source_mode,packs=packs,rigs=rigs,audio_mode=audio_mode)
     elif render_mode=='bloodshot':
         OPT.add_metric_roles(r,native=native,source_mode=source_mode,optional=True,package_role='native-environment-surface-package' if native else 'optical-environment-package',include_package=not native)
-        OPT.add_light_roles(r,optional=True,package_role='native-environment-surface-package' if native else 'optical-environment-package')
+        OPT.add_light_roles(r,native=native,optional=True,package_role='native-environment-surface-package' if native else 'optical-environment-package')
         r('renderer-executable','render','bloodshot-executable',mode='supplied')
         r('renderer-runtime-observation','render','bloodshot-runtime-observation',mode='supplied')
         r('renderer-backend','render','bloodshot-backend',direct=('render-request','layer-ledger','renderer-executable','renderer-runtime-observation'),workers=('render/isolated_backend.py',),exact_parents={'renderrequest':1,'bloodshotlayers':1,'bloodshot-executable':1,'bloodshot-runtime-observation':1})
@@ -578,7 +578,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
             r(f'semantic-review-jobs@{f}','visual-qc','semantic-review-job-set',direct=(f'film@{f}',),rate=f,mode='diagnostic',optional=True,workers=('film/semantic_jobs_record.py',),exact_parents={'film':1})
     if prop_mode:
         OPT.add_metric_roles(r,native=native,source_mode=source_mode,optional=True,package_role='native-environment-surface-package',include_package=False)
-        OPT.add_light_roles(r,optional=True,package_role='native-environment-surface-package')
+        OPT.add_light_roles(r,native=native,optional=True,package_role='native-environment-surface-package')
     # No invented release stage. Actual last film gates and existing
     # studio/run.py --release are the only release boundary.
     # Check the canonical dependency graph itself for omissions/cycles.
@@ -651,6 +651,7 @@ GATE_FLOOR={
  'plan-2':{'plan'},'character-sheet':{'character-sheet'},'skeleton':{'skeleton'},'articulation':{'articulation'},'asset-catalog':{'catalog'},'asset-pack':{'pack','visual-art'},
  'grounded-jump-force-diagnosis':{'force-diagnosis'},'grounded-jump-force-work-order':{'force-work'},'grounded-jump-force-calibration-review':{'force-calibration','grounded-jump-force-reviewer','grounded-jump-force-owner'},'grounded-jump-force-model-proof':{'force-model'},
  'grounded-jump-calibration-review':{'calibration-scope','grounded-jump-calibration-owner','grounded-jump-calibration-reviewer'},'grounded-jump-source-authority':{'source-authority'},
+ 'environment-light-authoring-request':{'light-authoring-request','environment-light-authoring-owner','environment-light-authoring-review'},
  'source-reaction-scope':{'reaction-scope'},
  'adaptive-geometry-claims-generated':{'generated-metric-claims'},
  'metric-source-work-order':{'metric-source'},'metric-source-candidate':{'metric-source'},
