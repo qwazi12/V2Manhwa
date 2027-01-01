@@ -71,6 +71,16 @@ def derive_selected(m,c,rec,selected,guards):
     # provider budget, transport and candidate return path. It cannot blend a
     # turnaround intent with independently approved component work.
     from assets import component_jobs as CJ
+    from world import environment_art_dispatch as EAD
+    env=[]
+    for p in parents:
+        if rec[p][1]['kind']!='data' or rec[p][0].suffix.lower()!='.json':continue
+        try:z=W.exact_json(rec[p][0].read_bytes(),'environment dispatch intent')
+        except ValueError:continue
+        if type(z) is dict and z.get('format')==EAD.INTENT:env.append((p,z))
+    if env:
+        need(len(env)==1,'ambiguous environment dispatch intent')
+        return EAD.derive_selected(m,c,rec,selected,guards,*env[0])
     component=[]
     for p in parents:
         if rec[p][1]['kind']!='data' or rec[p][0].suffix.lower()!='.json':continue

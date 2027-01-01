@@ -1,0 +1,150 @@
+"""Source-authorized environment art planning before any plate catalog.
+
+No image, model, provider or source invention. Exact same view, material,
+state and geometry may share one candidate across rate/native uses; each
+requested tick remains explicit. Prop art is separate and needs exact current
+ownership, attachment, shape and material. Unknown is a blocker.
+"""
+from pathlib import Path
+from world import background_plan as B,background_contracts as BC,source_proof as SP
+from finish import production_cels as PC,production_cel_worker as CW,cel_on_record as CEL
+from motion import worker as W
+from studio import role_output as RO
+from manifest import Manifest
+LAYOUT_MODE='background-layout-adopt';KIND='environment-art-work-orders';FORMAT=KIND+'-1';RULES=FORMAT
+WORKER='world/environment_art_jobs.py';MODES=(LAYOUT_MODE,KIND);MAX_JOBS=20000;MAX_USES=150000
+class Hold(ValueError):pass
+def need(ok,msg):
+    if not ok:raise ValueError(msg)
+def wait(ok,msg):
+    if not ok:raise Hold(msg)
+def one(rec,ids,kind):
+    hit=[i for i in ids if rec[i][1]['kind']==kind];need(len(hit)==1,'exact selected '+kind+' required');return hit[0]
+def data(rec,i):return CEL.read(rec[i][0])
+def declaration(mode,id):
+    need(mode in MODES and PC.AD.ident(id),'exact environment metadata work')
+    kind,name=('background-layout','background-layout.json') if mode==LAYOUT_MODE else (KIND,KIND+'.json')
+    return dict(id=id,kind=kind,path=RO.scoped(id,name))
+def layout_adopt(m,c,rec,selected,guards):
+    s=[i for i in selected if rec[i][1]['kind']!='code'];ids={k:one(rec,s,k) for k in ('motion','camera','picture-plan','world-source-evidence','data')}
+    need(set(s)==set(ids.values()),'exact independent layout source/direct geometry only')
+    PC.approved(c,m,[*selected,*guards]);from gateset import Ctx
+    li=ids['world-source-evidence'];proof=SP.ledger_inspect(Ctx(c.root,c.project,rec[li][0],m=m,id=li));wait(not proof['missing'],'independent layout authored source evidence incomplete')
+    ri=ids['data'];need(proof['raw']['id']==ri and proof['raw']['sha256']==rec[ri][1]['sha256'],'raw layout not exact independently reviewed source')
+    d=data(rec,ri);parents={k:BC.G.pin(rec[ids[v]][1]) for k,v in (('motion','motion'),('camera','camera'),('plan','picture-plan'))}
+    need(d.get('format')==B.LAYOUT and d['parents']==parents,'stale exact layout parents')
+    need(proof['ledger']['context']['motion']['id']==ids['motion'],'source layout proof belongs to other native motion')
+    M,C,P=(data(rec,ids[k]) for k in ('motion','camera','picture-plan'));clock=B.MotionClock.from_motion(M)
+    for rate in P['fps']:B.Layout(M,d,P,C,clock,B.export_rate(rate),*P['size'])
+    # Exact immutable raw copy, never a rewritten or self-approved layout.
+    return rec[ri][0].read_bytes()
+def surface_row(L,sid,g):
+    return dict(id=sid,object=g['object'],role=g['role'],world_m=g['world'].tolist(),normal=g['normal'].tolist(),material=L.mat[sid],rgb=L.locations[L.roles[g['object']]['location']]['palette'][L.mat[sid]])
+def source_claims(proof,layout,loc,objects,i):
+    # Exact ledger claims already independently verified by WSP. Scope each
+    # location/object/material/shot to this native use; no future source refs.
+    lix=next((n for n,r in enumerate(layout['locations']) if r['id']==loc),None);need(lix is not None,'foreign location')
+    obidx={n for n,r in enumerate(layout['objects']) if r['id'] in objects}
+    # surface_materials field keys are escaped in JSON pointer paths.
+    claims=[];refs={}
+    for k,v in proof['claims'].items():
+        bits=k.split('/')
+        relevant=(len(bits)>2 and bits[1]=='locations' and bits[2]==str(lix)) or (len(bits)>2 and bits[1]=='objects' and bits[2].isdigit() and int(bits[2]) in obidx) or (len(bits)>1 and bits[1] in ('surface_materials','anchors','shots'))
+        if not relevant or not v['scope'][0]<=i<=v['scope'][1]:continue
+        r=v['evidence']['artifact'];refs[r['id']]=r;unit=v['evidence']['unit']
+        for z in proof.get('art_source_units',{}).get(unit,[]):refs[z['id']]=z
+        claims.append(dict(path=k,value_sha256=v['value_sha256'],relation=v['relation'],source=r,unit=unit))
+    wait(claims and refs,'exact current independently sourced environment/prop art fields missing')
+    return sorted(refs.values(),key=lambda x:x['id']),W.sha(W.canon(sorted(claims,key=lambda x:x['path'])))
+def prop_data(stage,tracks,oid,i,geometry):
+    wait(stage is not None and tracks is not None,'current approved prop ownership/attachment/metric source tracks absent')
+    q=[r for r in stage['things'] if r['id']==oid];t=[r for r in tracks['props'] if r['id']==oid]
+    wait(len(q)==len(t)==1,'unknown prop metric/owner identity')
+    x=q[0];rows=t[0]['samples'];need(0<=i<len(rows) and rows[i]['i']==i,'prop state wrong native tick')
+    s=rows[i]['state'];need(s['mode'] in ('attached','free','rest') and ('owner' in s and 'attachment' in s) and (s['owner'] is not None and s['attachment'] is not None if s['mode']=='attached' else s['owner'] is None and s['attachment'] is None),'incomplete exact prop owner/grip')
+    wait(x.get('material') not in (None,'not stated','unknown') and x.get('shape') and geometry,'unknown prop material/metric shape or source faces')
+    return dict(id=oid,shape=x['shape'],material=x['material'],owner=s['owner'],mode=s['mode'],attachment=s['attachment'],source=s.get('source'))
+def recipe(M,C,P,L,proof,pins,*,stage=None,tracks=None):
+    clock=B.MotionClock.from_motion(M);w,h=B.size(P['size'],'environment canvas');rates=sorted(P['fps'],key=int)
+    need(len(set(rates))==len(rates) and rates,'exact requested rates')
+    groups={};uses_n=0
+    for rate in rates:
+        R=B.Layout(M,L,P,C,clock,B.export_rate(rate),w,h);step=clock.export_step(B.export_rate(rate))
+        for shot in R.shots.values():
+            sid=shot['id'];loc=R.shotloc[sid]['location']
+            for i in range(*shot['i'],step):
+                geo=R.geometry(loc,i);state=R.state(loc,i);cam=R.cams[sid][i][0].tolist()
+                bg=[surface_row(R,k,v) for k,v in sorted(geo.items()) if v['role']!='prop']
+                sky=R.locations[loc]['sky'];wait(bg or sky is not None,'empty environment geometry has no explicit background/sky')
+                loc_objects=[o for o,r in R.roles.items() if r['location']==loc and r['role']!='prop']
+                # No actor/prop shadows prepainted; those follow independent
+                # runtime lighting/depth. Reject unexplained object without faces.
+                wait(all(any(g['object']==o for g in geo.values()) for o in loc_objects),'located set object has no exact source geometry')
+                items=[('background',loc,bg,None,loc_objects,sky)]
+                for oid,r in sorted(R.roles.items()):
+                    if r['location']!=loc or r['role']!='prop':continue
+                    faces=[surface_row(R,k,v) for k,v in sorted(geo.items()) if v['object']==oid]
+                    prop=prop_data(stage,tracks,oid,i,faces);items.append(('prop',oid,faces,prop,[oid],None))
+                for kind,identity,faces,prop,objects,sky in items:
+                    refs,claim_digest=source_claims(proof,L,loc,set(objects),i)
+                    scope=dict(role=kind,identity=identity,scene=R.scene,location=loc,state={k:state[k] for k in ('id','weather','lighting')},camera=cam,canvas=[w,h],surfaces=faces,sky=sky,palette=R.locations[loc]['palette'],prop=prop,source_refs=refs,actor_placeholders=False,transparent_outside_prop=kind=='prop')
+                    # Camera/tick/shot identity remains in uses. Reuse only
+                    # when exact world/material/light/view/owner all match.
+                    key=W.sha(W.canon(scope));g=groups.setdefault(key,dict(scope=scope,uses=[]))
+                    g['uses'].append(dict(rate=str(rate),frame=i//step,i=i,shot=sid,source_claims_sha256=claim_digest));uses_n+=1
+                    wait(len(groups)<=MAX_JOBS and uses_n<=MAX_USES,'exact environment art workload exceeds bound; partition source ranges, never silently sample')
+    rows=[]
+    for k,v in sorted(groups.items()):
+        v['uses'].sort(key=lambda x:(int(x['rate']),x['frame']));need(len({(u['rate'],u['frame'],u['shot']) for u in v['uses']})==len(v['uses']),'duplicate environment art native use')
+        v.update(scope_sha256=k);v['id']=W.sha(W.canon(v));rows.append(v)
+    need(rows and sum(len(v['uses']) for v in rows)==uses_n,'incomplete environment art roster')
+    d=dict(format=FORMAT,version=RULES,inputs=pins,rates=[str(r) for r in rates],jobs=rows,uses_n=uses_n,authority='SOURCE_GEOMETRY_ART_WORK_ONLY_NO_ART_OR_PROVIDER_APPROVAL',production_release=False)
+    d['jobs_sha256']=W.sha(W.canon(d));return d
+def derive(m,c,rec,selected,guards):
+    s=[i for i in selected if rec[i][1]['kind']!='code'];ids={k:one(rec,s,k) for k in ('background-layout','motion','camera','picture-plan','world-source-evidence')}
+    extras=set(s)-set(ids.values());props={}
+    if extras:
+        need(len(extras)==2,'prop work needs exact stage and state tracks pair')
+        props={k:one(rec,list(extras),k) for k in ('stage','actor-state-tracks')}
+    PC.approved(c,m,[*selected,*guards]);from gateset import Ctx
+    li=ids['background-layout'];proof=SP.authored(Ctx(c.root,c.project,rec[li][0],m=m,id=li),m,rec,rec[li][1],rec[li][0]);wait(not proof['missing'],'current source proof is incomplete')
+    need(ids['world-source-evidence'] in PC.selected(rec[li][1]) and proof['ledger']==data(rec,ids['world-source-evidence']),'foreign selected independent layout evidence')
+    # For chapter units, exact authorized actual source crop must be a
+    # selected ancestor of the actual reviewed analysis record. Never infer
+    # a crop from names or substitute a text summary for visual source.
+    story=data(rec,proof['ledger']['context']['story']['id']);units={u['id']:u for u in story['units']};art_source_units={}
+    for claim in proof['claims'].values():
+        unit=claim['evidence']['unit'];u=units[unit]
+        if u.get('kind')!='panel' or unit in art_source_units:continue
+        hits=[i for i in m._upstream(li) if i in rec and rec[i][1]['kind']=='data' and rec[i][1]['sha256']==u.get('record_sha256')];wait(len(hits)==1,'current exact chapter analysis record for environment source art missing')
+        panels=[i for i in m._upstream(hits[0]) if i in rec and rec[i][1]['kind']=='panel'];wait(len(panels)==1,'current exact authorized source panel ancestor missing; no generic substitute')
+        art_source_units[unit]=[PC.pin(rec[hits[0]][1]),PC.pin(rec[panels[0]][1])]
+    proof=dict(proof,art_source_units=art_source_units)
+    L,M,C,P=(data(rec,ids[k]) for k in ('background-layout','motion','camera','picture-plan'))
+    # Stage/track versions are part of actual source selection; no diagnostic
+    # or source-absent prop track may be treated as approved physical art scope.
+    if props:
+        S,T=(data(rec,props[k]) for k in ('stage','actor-state-tracks'));need(props['stage']==proof['ledger']['context']['stage']['id'] and T['samples_n']==M['samples_n'] and T['hz']==M['hz'] and T['inputs']['motion_sha256']==W.sha(W.canon(M)),'current exact prop state not bound to source/native motion')
+    else:S=T=None
+    pins={k:PC.pin(rec[i][1]) for k,i in {**ids,**props}.items()}
+    return recipe(M,C,P,L,proof,pins,stage=S,tracks=T)
+def stage(m,root,project,selected,guards,output,declared,*,mode,code_only=True):
+    need(mode in MODES and type(code_only) is bool,'exact environment metadata mode')
+    if code_only:need(output is None,'code-only cannot write scoped environment work');return dict(mode=mode,authority='CODE_ONLY_NO_ENVIRONMENT_ART')
+    need(RO.matches(declared,declaration(mode,declared['id'])),'wrong exact environment output')
+    p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
+    raw=layout_adopt(live,c,rec,selected,guards) if mode==LAYOUT_MODE else W.canon(derive(live,c,rec,selected,guards))+b'\n'
+    CW.snapshot_same(live,c,rec,selected,guards);W.atomic_output(p,{declared['path']:raw});f=p/declared['path']
+    try:CW.snapshot_same(live,c,rec,selected,guards);need(W.sha(f.read_bytes())==W.sha(raw),'staged source/work order changed')
+    except Exception:
+        if f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw):f.unlink()
+        raise
+    return dict(mode=mode,output={**declared,'sha256':W.sha(raw)},provider_authorized=False,production_release=False)
+def gate(c):
+    a=c.m.d['artifacts'][c.id]
+    def row(v,why):return [dict(rule='EAJ-01',verdict=v,entity=c.id,shot='all',unit='item',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=why,expected='current exact source geometry material/owner scoped art work order only',evidence=dict(kind='declared' if v=='NEEDS REVIEW' else 'measured',source='independently verified world fields and native frame scope',checker=WORKER,checker_version=RULES,artifact=c.id,sha256=a['sha256'],version=a['version'],fingerprint=a['fp']))]
+    try:
+        m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=PC.exact(m,c,c.id);d=derive(m,c,rec,PC.selected(a),PC.guarded(a));need(d==CEL.read(c.file),'wrong exact environment job roster')
+        return row('PASS','complete exact source-approved art work scope and native use roster; no artwork approval')
+    except (Hold,PC.Hold,SP.Hold) as e:return row('NEEDS REVIEW',str(e)[:250])
+    except (Exception,SystemExit) as e:return row('FAIL',str(e)[:250])

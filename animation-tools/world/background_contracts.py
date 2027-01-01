@@ -36,10 +36,24 @@ def layout(c):
     try:
         m,D,a,p=source(c);G.need(a['kind']=='background-layout','wrong registered layout kind');ids,data=geometry(D,a);L,_=layout_data(D,a,p,ids,data)
         G.need(G.closure(G.Manifest(m.path,project=m.project,trust=m.trust),c.id,G.declared_paths(c))==D,'background sources changed while checking')
-        return rows(c,'BG-CONTRACT-LAYOUT',f'{len(L.locations)} locations, {len(L.objects)} objects, {len(L.surfaces)} material-bound surfaces and all shot/rate camera ticks verified','authored layout palette/material/lighting requires independent source verification')
+        # Existing source-proof remains independently required. For exact
+        # typed current WSP-approved raw adoption only, geometry is a
+        # technical PASS; no visual/art approval claim.
+        native=not a.get('draft') and any(D[i][1]['kind']=='world-source-evidence' for i in [x['id'] for x in a['parents']])
+        if native:
+            from world import source_proof as SP
+            F=SP.gate(c);native=bool(F) and all(x['verdict']=='PASS' for x in F)
+        return rows(c,'BG-CONTRACT-LAYOUT',f'{len(L.locations)} locations, {len(L.objects)} objects, {len(L.surfaces)} material-bound surfaces and all shot/rate camera ticks verified',None if native else 'authored layout palette/material/lighting requires independent source verification')
     except (ValueError,KeyError,TypeError,AttributeError,OSError) as e:return rows(c,'BG-CONTRACT-LAYOUT',str(e),fail=True)
 def catalog(c):
     try:
+        a0=c.m.d['artifacts'][c.id];A=c.m.d['artifacts']
+        native0=any(A[x['id']]['kind']=='plate' and any(A[y['id']]['kind']=='environment-art-observation' for y in A[x['id']]['parents']) for x in a0['parents'])
+        if native0:
+            from world import environment_art_returns as ER
+            from assets import historical_character_archive as HA
+            try:HA.require_read_scope(c.m,c.project,c.id,ER.WORKER,ER.CATALOG)
+            except HA.Hold as e:return rows(c,'BG-CONTRACT-CATALOG','not measured',str(e))[-1:]
         m,D,a,p=source(c);G.need(a['kind']=='background-plate-catalog','wrong registered catalog kind');ids,data=geometry(D,a)
         lay=G.direct(a,D,'background-layout');G.need(len(lay)==1,'exact one direct background-layout required')
         lp,la=D[lay[0]];G.need(set(ids.values())<=set(x['id'] for x in la['parents']),'layout lacks exact common source lineage')
@@ -60,9 +74,13 @@ def catalog(c):
         f,z=D[lay[0]];reg[lay[0]]=dict(kind=B.LAYOUT,version=z['version'],sha256=z['sha256'],path=str(f.relative_to(base)))
         for i in plate_ids:
             f,z=D[i];reg[i]=dict(kind='background-plate',version=z['version'],sha256=z['sha256'],path=str(f.relative_to(base)))
-        approved,issues=B.approved_plates(cd,parents,L,reg,base,m.trust)
+        native=None
+        if any(isinstance(q.get('approval'),dict) and q['approval'].get('format')=='environment-native-owner-plate-1' for q in cd['plates']):
+            from world import environment_art_returns as ER
+            native=ER.catalog_native(c,m,D,a)
+        approved,issues=B.approved_plates(cd,parents,L,reg,base,m.trust,verified_native=native)
         G.need(G.closure(G.Manifest(m.path,project=m.project,trust=m.trust),c.id,G.declared_paths(c))==D,'background sources changed while checking')
-        review=f'{len(issues)} plates lack exact owner approval; independent actor-free pixels, source style and lighting still unverified' if issues else 'exact owner plate signatures not independent source/style/actor-free pixel proof'
+        review=None if native is not None and not issues and set(native)==set(plate_ids) else f'{len(issues)} plates lack exact owner approval; independent actor-free pixels, source style and lighting still unverified' if issues else 'exact owner plate signatures not independent source/style/actor-free pixel proof'
         return rows(c,'BG-CONTRACT-CATALOG',f'{len(plate_ids)} registered plate assets and exact catalog/world/guide ancestry verified; {len(approved)} exact signed owner entries',review)
     except (ValueError,KeyError,TypeError,AttributeError,OSError) as e:return rows(c,'BG-CONTRACT-CATALOG',str(e),fail=True)
 

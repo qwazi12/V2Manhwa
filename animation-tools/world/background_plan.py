@@ -229,7 +229,7 @@ class Layout:
                    'transform':self.objects[o]['transforms'][0 if self.objects[o]['static'] else i],
                    'transform_sha256':digest(self.objects[o]['transforms'][0 if self.objects[o]['static'] else i])} for o,r in self.roles.items()}
 
-def approved_plates(c,parents,L,registry,root,trust):
+def approved_plates(c,parents,L,registry,root,trust,*,verified_native=None):
     keys(c,{'format','plates'},'plate catalog');need(c['format']==PLATES,'unknown plate catalog format')
     plates=index(c['plates'],'id','plates');out={};issues=[]
     for pid,p in plates.items():
@@ -253,6 +253,13 @@ def approved_plates(c,parents,L,registry,root,trust):
         allowed={s for s in ids if L.roles[L.surfaces[s]['object']]['role']!='prop'}|({sky['id']} if sky else set())
         need(isinstance(p['surfaces'],list) and len(set(p['surfaces']))==len(p['surfaces']) and set(p['surfaces'])<=allowed,'plate claims invented surface or separate prop')
         a=p['approval'];facts=plate_facts(p)
+        if isinstance(a,dict) and a.get('format')=='environment-native-owner-plate-1':
+            # Standalone planning cannot verify Manifest owner decisions.
+            # Only actual current studio catalog adapter supplies exact rows;
+            # no caller-supplied approval count or fabricated detached signature.
+            if not isinstance(verified_native,dict) or verified_native.get(pid)!=p:
+                issues.append({'plate':pid,'reason':'native current Manifest owner approval not independently replayed'});continue
+            out[pid]=p;continue
         if (not isinstance(a,dict) or set(a)!=set(CM.SG.FORM)|{'sig'}
             or not all(same(a.get(k),v) for k,v in facts.items()
                        if k not in ('signer','key_id','time','event'))

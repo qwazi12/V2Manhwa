@@ -129,7 +129,11 @@ def plate_catalog(m,rec,cid,context):
     for row in jd(rec,cid)['plates']:
         pid=row['asset']['id'];need(pid in ids(a) and row['asset']==BGC.G.pin(rec[pid][1]),'foreign or stale registered plate')
         sig=row['approval'];facts=BP.plate_facts(row)
-        need(isinstance(sig,dict) and set(sig)==set(BP.CM.SG.FORM)|{'sig'} and all(BP.same(sig.get(k),v) for k,v in facts.items() if k not in ('signer','key_id','time','event')) and not BP.CM.signature_problem(sig,'owner',m.trust),'plate does not have current exact signed owner approval')
+        if isinstance(sig,dict) and sig.get('format')=='environment-native-owner-plate-1':
+            from world import environment_art_returns as ER
+            need(row==ER.native_plate_row(rec,pid,context,m),'native plate owner Manifest observation changed')
+        else:
+            need(isinstance(sig,dict) and set(sig)==set(BP.CM.SG.FORM)|{'sig'} and all(BP.same(sig.get(k),v) for k,v in facts.items() if k not in ('signer','key_id','time','event')) and not BP.CM.signature_problem(sig,'owner',m.trust),'plate does not have current exact signed owner approval')
         out[pid]=row
     return out,ids_
 

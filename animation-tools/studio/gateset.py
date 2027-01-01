@@ -137,7 +137,20 @@ def native_render_media_gate(c):
     from render import native_render_media_worker as NRM
     return NRM.gate(c)
 NATIVE_RENDER_MEDIA_CODE=['render/native_render_media_worker.py','render/native_render_evidence.py','render/native_render_assets.py','render/native_layer_provenance.py','render/native_render_acquisition.py','render/raster_provenance.py','motion/preview_visual.py','studio/media_authority.py','studio/art_terminal_verifier.py']
-PRODUCTIONCEL=['motion/preview_technical.py',*CEL_OBSERVER_CODE,'finish/production_cel_delivery.py','finish/cel_picture_observation.py','motion/preview_alignment.py','finish/production_cels.py','finish/art_authority_shape.py','assets/design_dispatch.py']+CELCODE+['finish/cel_visual_review.py','finish/cel_geometry_qc.py','finish/cel_join_qc.py','finish/art_dispatch.py','finish/art_execution.py','finish/art_dispatch_store.py','studio/art_executor_runtime.py','studio/art_terminal_verifier.py','studio/provider_guard.py','studio/manifest.py']
+def environment_jobs_gate(c):
+    from world import environment_art_jobs as EAJ
+    return EAJ.gate(c)
+def environment_return_gate(c):
+    from world import environment_art_returns as EAR
+    return EAR.gate(c)
+def environment_plate_gate(c):
+    from world import environment_art_returns as EAR
+    return EAR.plate_gate(c)
+def environment_catalog_visual_gate(c):
+    from world import environment_art_returns as EAR
+    return EAR.catalog_visual_gate(c)
+ENVART=['world/environment_art_jobs.py','world/environment_art_dispatch.py','world/environment_art_returns.py','world/source_proof.py','world/background_plan.py','world/background_contracts.py','finish/background_observation.py','studio/art_terminal_verifier.py','studio/media_authority.py']
+PRODUCTIONCEL=ENVART+['motion/preview_technical.py',*CEL_OBSERVER_CODE,'finish/production_cel_delivery.py','finish/cel_picture_observation.py','motion/preview_alignment.py','finish/production_cels.py','finish/art_authority_shape.py','assets/design_dispatch.py']+CELCODE+['finish/cel_visual_review.py','finish/cel_geometry_qc.py','finish/cel_join_qc.py','finish/art_dispatch.py','finish/art_execution.py','finish/art_dispatch_store.py','studio/art_executor_runtime.py','studio/art_terminal_verifier.py','studio/provider_guard.py','studio/manifest.py']
 BLOOD=['render/ordinary_auxiliary.py','render/bloodshot_layers.py','render/bloodshot_scene.py','render/request.py','gates/rendered.py']
 PDRCODE=['studio/provider_doc_record.py','studio/provider_source_record.py','studio/provider_guard.py','studio/manifest.py','studio/signer.py','assets/pack_gate.py','finish/art_dispatch.py']
 CSRCODE=['series/chapter_source_record.py','series/catalog.py','series/reader_bridge.py','series/legacy_catalog_adapter.py','studio/chapter_project_entry.py','studio/signer.py','studio/source_routes.py','studio/manifest.py']
@@ -297,7 +310,10 @@ ROUTES={
  'plan':{'coverage':(LEG.coverage,LEGCODE),'frames':(LEG.frames,LEGCODE)},
  'sheet':{'sheet':(LEG.artifact,LEGCODE)},
  'cel':{'cel':(LEG.artifact,LEGCODE)},
- 'plate':{'plate':(LEG.artifact,LEGCODE)},
+ 'plate':{'plate':(environment_plate_gate,LEGCODE+ENVART+PRODUCTIONCEL),'migration':(environment_return_gate,ENVART+PRODUCTIONCEL)},
+ 'environment-art-work-orders':{'environment-art-jobs':(environment_jobs_gate,ENVART+PRODUCTIONCEL)},
+ 'environment-art-observation':{'environment-art-observation':(environment_return_gate,ENVART+PRODUCTIONCEL)},
+ 'environment-prop-rgba':{'source-art':(environment_return_gate,ENVART+PRODUCTIONCEL)},
  'sound':{'sound':(LEG.artifact,LEGCODE)},
  'plan-2':{'plan':(CSR.plan_gate,NATIVE+['plan/schema.py','plan/story.py','plan/continuity_obligations.py','narration/timing_record.py','narration/align.py','narration/plan_timing.py','narration/source_review.py','finish/speech_performance.py','world/source_state_effects.py','finish/sound_master.py']+CSRCODE+SNCODE)},
  'metric-layout':{'layout':(NG.layout,NATIVE+['motion/stage.py','motion/layout.py','motion/worker.py','character/skeleton.py'])},
@@ -319,7 +335,7 @@ ROUTES={
  'actor-state-tracks':{'actors':(WG.actors,['world/state_gate.py','world/actor_state.py','motion/living_continuity.py','world/motion3_air.py','world/visibility_worker.py','grey3d/motion3_clock.py']),'actor-art':(APERF.gate,['world/actor_performance.py','world/state_gate.py','world/actor_state.py','world/visibility_worker.py','world/source_proof.py','grey3d/motion3_clock.py','plan/schema.py'])},
  'air-tracks':{'air':(WG.air,['world/state_gate.py','world/actor_state.py','world/motion3_air.py','grey3d/motion3_clock.py']),'physical-air':(AINV.gate,['world/air_invariants.py','world/state_gate.py','world/motion3_air.py','world/source_proof.py','grey3d/motion3_clock.py'])},
  'background-layout':{'layout':(BGC.layout,['world/background_contracts.py','world/background_gate.py','world/background_plan.py','grey3d/motion3_clock.py','character/common.py']),'source-proof':(WSP.gate,WSPCODE)},
- 'background-plate-catalog':{'catalog':(BGC.catalog,['world/background_contracts.py','world/background_gate.py','world/background_plan.py','grey3d/motion3_clock.py','character/common.py'])},
+ 'background-plate-catalog':{'catalog':(BGC.catalog,ENVART+PRODUCTIONCEL+['world/background_gate.py','grey3d/motion3_clock.py','character/common.py']),'visual-art':(environment_catalog_visual_gate,ENVART+PRODUCTIONCEL)},
  'background-observation':{'background-observation':(BGO.gate,['finish/background_observation.py','world/background_gate.py','world/background_plan.py','studio/signer.py'])},
  'background-projection-preflight':{'background-projection-preflight':(BPP.gate,['finish/background_projection_preflight.py','finish/background_observation.py','world/background_gate.py','world/background_plan.py','world/background_contracts.py','studio/manifest.py'])},
  'camera-intent':{'intent':(CAMI.gate,['motion/camera_intent_worker.py','motion/camera_intent.py','motion/stage.py','motion/worker.py','world/source_state_effects.py','world/record_worker.py','world/state_gate.py','gates/motion_camera.py','grey3d/motion3_clock.py','plan/planner.py'])},

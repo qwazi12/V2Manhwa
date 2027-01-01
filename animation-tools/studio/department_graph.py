@@ -84,6 +84,16 @@ def declaration(mode,sid,params):
         else:
             need(set(params)=={'output_id'},'exact optical part observation output');o=dict(id=params['output_id'],kind=mode,path=OPART.PATH);OPART.declaration(o)
         return RUN.OPTICAL_PARTS_WORKER,'quality',[o]
+    if mode in RUN.ENV_ART_JOBS_MODES+RUN.ENV_ART_RETURN_MODES:
+        from world import environment_art_jobs as EJ,environment_art_returns as ER
+        if mode in RUN.ENV_ART_JOBS_MODES:
+            need(set(params)=={'output_id'},'exact environment metadata request')
+            return RUN.ENV_ART_JOBS_WORKER,'background',[EJ.declaration(mode,params['output_id'])]
+        if mode==ER.CATALOG:
+            need(set(params)=={'output_id'},'exact environment catalog request')
+            return RUN.ENV_ART_RETURN_WORKER,'background',[ER.catalog_declaration(params['output_id'])]
+        need(set(params)==({'output_id','job'} if mode==ER.OBS else {'output_id','job','use'}),'exact environment artifact request')
+        return RUN.ENV_ART_RETURN_WORKER,'background',[ER.declaration(mode,params['output_id'],params['job'],params.get('use'))]
     if mode in RUN.OPTICAL_MASTER_MODES:
         from film import optical_master as OM
         need(set(params)=={'output_id','fps'},'exact optical master output rate');r=params['fps'];o=dict(id=params['output_id'],kind=OM.INTENT if mode==OM.INTENT else 'film',path=f'optical-master-intents/{r}/intent.json' if mode==OM.INTENT else f'optical-masters/{r}/master.mov',fps=r);OM.declaration(mode,o);return RUN.OPTICAL_MASTER_WORKER,'finishing',[o]
