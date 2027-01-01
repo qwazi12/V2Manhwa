@@ -1,0 +1,165 @@
+"""Owner-supplied original background source, not a provider return.
+
+Request derivation is metadata-only. A future trusted media stage must replay
+the exact independent source-work gate, current owner source grant, separate
+owner/reviewer decisions and actual decoded source before consuming the
+observation. Neither the request nor submitted measurements authorize a plate.
+"""
+import unicodedata
+from pathlib import Path
+from finish import production_cels as PC
+from motion import worker as W
+from world import environment_art_jobs as J, environment_art_returns as EAR
+from studio import media_authority as MA, role_output as RO
+from studio.manifest import Manifest, record_fingerprint, dependency_refs
+from studio.art_terminal_verifier import signed
+from studio import signer as SG
+
+SOURCE='supplied-background-source'
+REQUEST='supplied-background-adoption-request'
+OBS='supplied-background-source-observation'
+WORKER='world/supplied_background_adoption.py'
+RULES='supplied-background-adoption-1'
+REVIEW='supplied-background-source-review'
+OWNER='supplied-background-source-owner'
+need=PC.need; wait=PC.wait
+
+def record(A,i,kind):
+    a=A[i]
+    need(a['id']==i and a['kind']==kind and not a['draft'] and record_fingerprint(a)==a['fp'],'foreign, draft or invalid registered '+kind)
+    return a
+
+def metadata_closure(A,i,active=(),seen=None):
+    """Exact record version/guard closure only; no source files opened."""
+    if seen is None:seen=set()
+    need(i not in active,'source record ancestry cycle')
+    if i in seen:return seen
+    a=record(A,i,A[i]['kind'])
+    refs=dependency_refs(a);need(len({r['id'] for r in refs})==len(refs),'duplicate source/guard reference')
+    for r in refs:
+        p=record(A,r['id'],A[r['id']]['kind'])
+        need(all(r[k]==p[k] for k in ('version','fp','sha256')),'stale source/guard reference')
+        metadata_closure(A,p['id'],active+(i,),seen)
+    seen.add(i);return seen
+
+def declaration(mode,id):
+    need(mode in (REQUEST,OBS) and PC.AD.ident(id),'invalid supplied background declaration')
+    return dict(id=id,kind=mode,path=RO.scoped(id,mode+'.json'))
+
+def request(m,source,work,job_id):
+    """No media data, rights grant, reviewer or independent replay implied."""
+    live=Manifest(m.path,project=m.project,trust=m.trust);need(live.d==m.d,'stale request manifest metadata');A=live.d['artifacts'];a=record(A,source,SOURCE);b=record(A,work,J.KIND)
+    need(not PC.selected(a) and not PC.guarded(a) and source!=work,'supplied image must be an original root, not a provider-derived result')
+    closure=metadata_closure(A,work);metadata_closure(A,source)
+    # Work order is JSON metadata, not a provider capability or a plate.
+    raw=m.file(work).read_bytes();d=W.exact_json(raw,'supplied source work metadata')
+    need(W.sha(raw)==b['sha256'],'current work document bytes changed')
+    need(d['format']==J.FORMAT and d['version']==J.RULES and d['authority']=='SOURCE_GEOMETRY_ART_WORK_ONLY_NO_ART_OR_PROVIDER_APPROVAL' and d['production_release'] is False and d['jobs_sha256']==W.sha(W.canon({k:v for k,v in d.items() if k!='jobs_sha256'})),'foreign exact environment work contract')
+    need(all(p['id'] in closure and p==PC.pin(A[p['id']]) for p in d['inputs'].values()) and {p['id'] for p in d['inputs'].values()}=={i for i in PC.selected(b) if A[i]['kind']!='code'} and
+         {'background-layout','motion','camera','picture-plan'}<=set(d['inputs']),'missing/stale exact geometry inputs')
+    jobs=d['jobs'];need(type(jobs) is list and 0<len(jobs)<=J.MAX_JOBS and len({j['id'] for j in jobs})==len(jobs),'invalid work roster')
+    hits=[j for j in jobs if j['id']==job_id];need(len(hits)==1,'foreign supplied background job')
+    j=hits[0];g=j['scope'];uses=j['uses']
+    need(j['id']==W.sha(W.canon({k:v for k,v in j.items() if k!='id'})) and j['scope_sha256']==W.sha(W.canon(g)) and g['role']=='background' and g['prop'] is None and g['actor_placeholders'] is False and g['transparent_outside_prop'] is False,'supplied background cannot adopt prop/actor paint')
+    need(type(uses) is list and uses and len({(x['rate'],x['frame'],x['shot'],x['i']) for x in uses})==len(uses) and all(x['rate'] in d['rates'] for x in uses),'invalid supplied background native use roster')
+    need(Manifest(m.path,project=m.project,trust=m.trust).d==live.d,'source work metadata changed during request')
+    return dict(format=REQUEST+'-1',project=m.project,scope_id=m.d['scope_id'],source=PC.pin(a),work=PC.pin(b),job=job_id,guide=g,uses=uses,geometry=d['inputs'],
+        authority='SUPPLIED_SOURCE_METADATA_REQUEST_ONLY',provider_return=False,actual_pixels_verified=False,production_release=False)
+
+def review_evidence(packet):
+    need(len(W.canon(packet))<=32*1024*1024,'bounded independent supplied-background annotation')
+    return [dict(rule=REVIEW,verdict='PASS',observed='Independent reviewer submitted exact supplied source measurements; actual replay and owner adoption separate',packet=packet)]
+
+def packet_shape(p,d,ref):
+    PC.keys(p,'format request source job use surface_runs rgba_sha256 surface_rgba source_refs review landmarks','independent supplied background packet')
+    need(p['format']==REVIEW+'-1' and p['request']==ref and p['source']==d['source'] and p['job']==d['job'] and p['use'] in d['uses'] and p['source_refs']==d['guide']['source_refs'] and W.ishex(p['rgba_sha256']),'foreign supplied source/guide/use observation')
+    r=p['review'];need(type(r) is dict and set(r)=={'source_design','palette_and_light','actor_prop_free','visible_surface_ownership'} and all(v in ('OBSERVED_MATCH','UNKNOWN','MISMATCH') for v in r.values()),'invalid independent source review fields')
+    need('MISMATCH' not in r.values(),'independent supplied source mismatch')
+    wait('UNKNOWN' not in r.values(),'independent supplied source art remains unresolved')
+    # Full measurement shape and labels, not just a digest/assurance.
+    w,h=d['guide']['canvas'];need(type(w) is int and type(h) is int and 0<w*h<=2_100_000,'bounded native canvas')
+    ids={s['id'] for s in d['guide']['surfaces']}
+    if d['guide']['sky'] is not None: ids.add(d['guide']['sky']['id'])
+    runs=p['surface_runs'];need(type(runs) is list and runs and len(runs)<=w*h,'missing independently reported surface coverage')
+    counts={}
+    for x in runs:
+        need(type(x) is list and len(x)==2 and type(x[0]) is int and x[0]>0 and x[1] in ids,'unknown/foreign observed source surface')
+        counts[x[1]]=counts.get(x[1],0)+x[0]
+    wait(sum(counts.values())==w*h,'incomplete independent full canvas observation')
+    v=p['surface_rgba'];need(type(v) is dict and set(v)==set(counts) and all(type(x) is dict and set(x)=={'pixels','rgba_sha256'} and type(x['pixels']) is int and x['pixels']==counts[k] and W.ishex(x['rgba_sha256']) for k,x in v.items()),'independent source ownership/pixel digest scope differs')
+    from world import set_landmark_continuity as SLC
+    SLC.check(d['guide'],p['landmarks'])
+    return p
+
+def owner_evidence(d,ref,packet):
+    return [dict(rule=OWNER,verdict='PASS',observed='Owner chose these exact separately reviewed supplied source bytes and native guide; no provider, renderer or release authority',
+        scope=dict(request=ref,source=d['source'],work=d['work'],job=d['job'],review_packet_sha256=W.sha(W.canon(packet))))]
+
+def principal(s):
+    return unicodedata.normalize('NFKC',s).strip().casefold()
+
+def decisions(m,a,d):
+    """No signing here. Manifest decisions must be current and independent."""
+    ref=PC.pin(a)
+    wait(m.verdict(a['id'],REVIEW,RULES) is not None and m.verdict(a['id'],OWNER,RULES) is not None,'independent reviewer and separate current owner source adoption decisions required')
+    rv=signed(m,a,REVIEW,RULES,'reviewer');ov=signed(m,a,OWNER,RULES,'owner')
+    e=rv['evidence'];need(type(e) is list and len(e)==1 and 'packet' in e[0] and e==review_evidence(e[0]['packet']),'exact independently signed source observation packet required')
+    p=packet_shape(e[0]['packet'],d,ref)
+    source=m.d['source']
+    need(ov['evidence']==owner_evidence(d,ref,p) and ov['by']==source['by'] and ov['key_id']==source['key_id'] and rv['key_id']!=ov['key_id'] and principal(rv['by'])!=principal(ov['by']),'signed source owner/reviewer scope or independence differs')
+    return p,rv,ov
+
+def verify_observation(m,c,request_id,declared):
+    """Future trusted read/verify only; no standalone source decoder access.
+
+    A runner must explicitly enroll OBS in its signed media stage modes, with
+    current pinned production trust and exact declared selected source/work/
+    request roles, before this function can open any actual source bytes.
+    Returns a non-draft observation payload only after actual replay.
+    """
+    MA.active(OBS);need(declared==declaration(OBS,declared['id']),'exact supplied observation declaration')
+    MA.require(m,c.project,OBS,declared)
+    need(Path(m.trust).resolve()==Path(SG.PINNED).resolve(),'actual supplied observation requires current enrolled production trust')
+    a=record(m.d['artifacts'],request_id,REQUEST);rec=PC.exact(m,c,request_id)
+    s=PC.noncode(a,rec);need(len(s)==2 and [rec[i][1]['kind'] for i in s]==[SOURCE,J.KIND] and all(rec[i][1]['kind']=='code' for i in PC.guarded(a)),'wrong supplied request selected roles')
+    source,work=s
+    hits=[z for z in c.project['stages'] if z.get('makes')==[declared] and z.get('run')==['{py}',WORKER,OBS]]
+    need(len(hits)==1 and not hits[0].get('diagnostic') and hits[0].get('inputs')==[request_id,source,work],'exact supplied observation producer/selected roles required')
+    old=W.exact_json(rec[request_id][0].read_bytes(),'current supplied request')
+    d=request(m,source,work,old['job']);need(PC.same(old,d),'current request differs from exact source/work metadata')
+    need(m.source_ok(),'current exact authorized supplied source root required')
+    scope={r['id']:r for r in m.d['source']['scope']['inputs']};need(source in scope and all(scope[source][k]==rec[source][1][k] for k in ('version','fp','sha256')),'source root outside current owner grant')
+    PC.approved(c,m,[work,*PC.guarded(a)])
+    p,rv,ov=decisions(m,a,d)
+    # Re-use the actual returned-environment pixel arithmetic; no invented
+    # observer or source approval. Source itself is user supplied, not DD.RAW.
+    from render import raster_provenance as RPV,proof_on_record as P
+    from world import background_plan as B
+    geo=d['geometry'];M,C,Q,L=(W.exact_json(rec[geo[k]['id']][0].read_bytes(),'exact source work geometry') for k in ('motion','camera','picture-plan','background-layout'))
+    use=p['use'];layout=B.Layout(M,L,Q,C,B.MotionClock.from_motion(M),B.export_rate(int(use['rate'])),*Q['size'])
+    MA.active(OBS);raw=RPV.stable(rec,source,P.MAX_PNG)
+    rgba=RPV.decode_image(raw,d['guide']['canvas'],'plate')[:,:,[2,1,0,3]].copy()
+    surfaces=EAR.visual_readback({'guide':d['guide']},p,rgba,layout)
+    MA.active(OBS);need(rec==PC.exact(m,c,request_id),'source or request changed during actual readback')
+    p2,r2,o2=decisions(m,a,d);need((p,rv,ov)==(p2,r2,o2),'source review changed during readback')
+    return dict(format=OBS+'-1',request=PC.pin(a),source=d['source'],work=d['work'],job=d['job'],guide=d['guide'],uses=d['uses'],observation=p,
+        source_event=m.d['source']['event'],review_event=rv['event'],owner_event=ov['event'],surface_ids=surfaces,
+        actual_source_pixels_verified=True,provider_return=False,authority='EXACT_SUPPLIED_SOURCE_OBSERVATION_ONLY',production_release=False)
+
+def request_gate(c):
+    """Future structural role callback, no source/media access whatsoever."""
+    a=c.m.d['artifacts'][c.id]
+    def row(v,msg):
+        return dict(rule='SBA-REQUEST-01',verdict=v,entity=c.id,shot='all',unit='artifact',units=[c.id] if v=='PASS' else [],missing=[] if v=='PASS' else [c.id],observed=str(msg),
+                    expected='exact current original supplied source and geometry work request, not actual observed pixels or art authority',
+                    evidence=dict(kind='measured' if v=='PASS' else 'declared',source='registered metadata only',checker=WORKER,checker_version=RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))
+    try:
+        A=c.m.d['artifacts'];record(A,c.id,REQUEST);metadata_closure(A,c.id)
+        need(c.file.resolve()==c.m.file(c.id).resolve(),'foreign registered request path')
+        ids=PC.selected(a);need(len(ids)==2 and [A[i]['kind'] for i in ids]==[SOURCE,J.KIND] and all(A[i]['kind']=='code' for i in PC.guarded(a)),'exact supplied source/work selected roles')
+        raw=c.file.read_bytes();need(W.sha(raw)==a['sha256'],'current request bytes changed')
+        d=W.exact_json(raw,'supplied adoption request')
+        need(PC.same(d,request(c.m,*ids,d['job'])),'actual supplied request not exact current replay')
+        return [row('PASS','metadata request only; actual separate current source grant, independent pixel observation and owner adoption mandatory')]
+    except (PC.Hold,MA.Refused) as e:return [row('NEEDS REVIEW',e)]
+    except (Exception,SystemExit) as e:return [row('FAIL',e)]
