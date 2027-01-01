@@ -81,6 +81,7 @@ SUITES = {
     'render_request_art_guards':'regress/render_request_art_guards.py',
     'native_preart_routes':'regress/native_preart_routes.py',
     'native_chapter_coverage':'regress/native_chapter_coverage.py',
+    'native_narration_coverage':'regress/native_narration_coverage.py',
     'f_cel_review_identity':'regress/f_cel_review_identity.py',
     'native_asset_coverage':'regress/native_asset_coverage.py',
     'native_role_selection':'regress/native_role_selection.py',
