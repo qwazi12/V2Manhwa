@@ -11,6 +11,9 @@ from series import scene_asset_source as SAS
 from studio import production_contract as PC, provider_request_stage as PRQ
 from studio import provider_tool_inputs as PTI, reader_commit_reveal as CR
 
+from studio import provider_position as PP
+
+POSITIONS = {'scene-design-budget':PP.BUDGET,'scene-design-ledger':PP.LEDGER}
 JOB = 'scene-design-art-jobs'
 ROLE = 'scene-design-provider-request'
 PREFIX = 'scene-design-tool-'
@@ -203,6 +206,9 @@ def verify_declaration(project,st):
     if o['kind']==PRQ.KIND:
         need(o['role']==ROLE,'not a source-first design request')
         return PRQ.validate_inputs(st,by,st['inputs'],_home(by))
+    if o['kind'] in PP.KINDS:
+        need(o['request_role']==ROLE,'not a source-first budget or ledger')
+        return PP.validate_inputs(st,by,st['inputs'],_home(by))
     need(o['kind'] in PA.KINDS and o['request_role']==ROLE,'not a source-first observation')
     parent, = st['needs']
     q = PA.proposal(by[parent],o['kind'])
@@ -237,7 +243,7 @@ def context(project,scope,req,graph,home):
                 need(out[sid][0]['hash']==intent['model']['executable_sha256'],
                      'different executable and source design dispatch')
     checks,mapped = dict(req),dict(bound)
-    keys = [ROLE,*(PREFIX+k for k in PA.KINDS)]
+    keys = [ROLE,*(PREFIX+k for k in PA.KINDS),*POSITIONS]
     need(not {JOB,*keys}.intersection(req.keys() | bound.keys()),
          'scene design may not alias canonical roles')
     mapped[JOB] = [JOB]
@@ -247,12 +253,17 @@ def context(project,scope,req,graph,home):
         key = PREFIX+kind
         checks[key] = PC.Role(key,DEPT,((kind,1),),per_request=(ROLE,),workers=(PA.WORKER,),
                               exact_parent_kinds=((PRQ.KIND,1),))
+    for key,kind in POSITIONS.items():
+        prev = (ROLE,) if kind==PP.BUDGET else (ROLE,'scene-design-budget')
+        checks[key]=PC.Role(key,DEPT,((kind,1),),any_direct=prev,many=True,workers=(PP.WORKER,))
     for sid,st in by.items():
         for o in st.get('makes',()):
             if o['kind']==PRQ.KIND and o.get('role')==ROLE:
                 key = ROLE
             elif o['kind'] in PA.KINDS and o.get('request_role')==ROLE:
                 key = PREFIX+o['kind']
+            elif o['kind'] in PP.KINDS and o.get('request_role')==ROLE:
+                key, = [k for k,v in POSITIONS.items() if v==o['kind']]
             else:
                 continue
             need(key not in mapped and sid in scope['auxiliary'] and verify_declaration(project,st),
@@ -267,18 +278,18 @@ def offers(project,scope,req,bound,graph,home,*,manifest=None):
     if ROLE not in req:
         return []
     rows = []
-    for key in (ROLE,*(PREFIX+k for k in PA.KINDS)):
+    for key in (ROLE,*(PREFIX+k for k in PA.KINDS),*POSITIONS):
         if key in bound:
             continue
         rule = req[key]
-        missing = [k for k in rule.direct+rule.guard_direct+rule.per_request if k not in bound]
+        missing = [k for k in rule.direct+rule.guard_direct+rule.per_request+rule.any_direct if k not in bound]
         blocker,detail = PS.HOLDS[rule.kinds[0][0]]
         item = dict(role=key,department=DEPT,auxiliary=True,missing=missing,proposal=None,
                     status='WAIT_DEPENDENCIES' if missing else 'EXACT_DECLARATION_HELD',
                     blocker=blocker,detail=detail,execution_authorized=False,provider_authorized=False,
                     production_release=False,media_authorized=False)
         if not missing:
-            planner = PS._requests if key==ROLE else PS._attestations
+            planner = PS._requests if key==ROLE else PS._positions if key in POSITIONS else PS._attestations
             try:
                 planner(item,project,dict(scope,bindings=bound),req,graph,home,manifest)
             except (ValueError,KeyError,TypeError,IndexError,AttributeError,OSError,RUN.Invalid):

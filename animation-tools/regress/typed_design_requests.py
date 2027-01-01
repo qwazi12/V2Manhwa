@@ -103,10 +103,17 @@ class Tests(unittest.TestCase):
         graph = PC.project_structure(p,S.RUN.PL.POLICY,ROOT,h)
         req = PC.requirements('typed-text',s['audio_mode'],s['cast'],s['rates'],s['sound_mode'],
                               s['character_mode'],s['render_mode'],s['environment_mode'])
+        budget,ledger=[R.stage(p,added[k]) for k in TD.POSITIONS]
+        self.assertEqual(budget['inputs'],[st['id']])
+        self.assertEqual(ledger['inputs'],[st['id'],budget['id']])
+        for stage in (budget,ledger):
+            self.assertTrue(TD.verify_declaration(p,stage))
+            self.assertIn(stage['id'],s['auxiliary'])
         before = deepcopy(s)
         rules,checked = TD.context(p,s,req,graph,h)
         self.assertFalse(list(PS.request_faults(rules,checked,graph,h)))
         self.assertFalse(list(PS.attestation_faults(rules,checked,graph,h)))
+        self.assertFalse(list(TD.PP.faults(rules,checked,graph,h)))
         self.assertTrue(list(PS.request_faults(req,b,graph,h)))
         self.assertTrue(list(PS.attestation_faults(req,b,graph,h)))
         self.assertEqual(s,before)
@@ -131,7 +138,7 @@ class Tests(unittest.TestCase):
         result = self.compose(h,p,s,128)
         added = {d['role']:d['stage'] for d in result['added']}
         for case in ('wrong-parent','swapped-tools','removed-proof','substituted-proof',
-                     'substituted-source','wrong-observation','duplicate','singleton','hidden'):
+                     'substituted-source','wrong-observation','wrong-budget','wrong-ledger','duplicate','singleton','hidden'):
             with self.subTest(case=case):
                 p,s = deepcopy((result['project'],result['scope']))
                 st = R.stage(p,added[TD.ROLE])
@@ -148,6 +155,10 @@ class Tests(unittest.TestCase):
                     R.stage(p,TD.JOB)['inputs'][2:] = reversed(st['inputs'][3:5])
                 elif case=='wrong-observation':
                     R.stage(p,added[TD.PREFIX+PA.AUTH])['makes'][0]['request_role'] = 'art-provider-request'
+                elif case=='wrong-budget':
+                    R.stage(p,added['scene-design-budget'])['makes'][0]['request_role']='art-provider-request'
+                elif case=='wrong-ledger':
+                    R.stage(p,added['scene-design-ledger'])['inputs'].reverse()
                 elif case=='duplicate':
                     clone = deepcopy(st)
                     clone['id'] = 'duplicate-request'

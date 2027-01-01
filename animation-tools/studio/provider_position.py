@@ -21,9 +21,9 @@ def role(key):
     """Return the one actor and family for an existing contract role."""
     name,sep,who = key.partition('@')
     for kind in KINDS:
-        for lane in ('design','component','art','environment'):
+        for lane in ('design','component','art','environment','scene-design'):
             if name==lane+'-'+kind.removeprefix('provider-') and (
-                (lane in ('design','component') and sep and who) or (lane in ('art','environment') and not sep)):
+                (lane in ('design','component') and sep and who) or (lane in ('art','environment','scene-design') and not sep)):
                 return kind,lane+'-provider-request'+sep+who
     return None
 
