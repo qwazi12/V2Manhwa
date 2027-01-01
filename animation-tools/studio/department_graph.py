@@ -43,6 +43,7 @@ SINGLE={
  'rank-provider':(RUN.CANDIDATE_WORKER,'render','depth-ranked-candidate-provider','ranked-provider.json'),
  **{k:(RUN.READER_PROTOCOL_WORKER,'intake',k,k+'.json') for k in RUN.READER_PROTOCOL_MODES},
  RUN.APPROVED_CHAPTER_COVERAGE_MODE:(RUN.APPROVED_CHAPTER_COVERAGE_WORKER,'planning','approved-chapter-coverage','approved-chapter-coverage.json'),
+ RUN.CHAPTER_COVERAGE_MODE:(RUN.CHAPTER_COVERAGE_WORKER,'planning','chapter-coverage','chapter-coverage.json'),
  RUN.SOURCE_INTEGRITY_MODE:(RUN.SOURCE_INTEGRITY_WORKER,'intake','chapter-source-integrity','chapter-source-integrity.json'),
  RUN.SERIES_CONTINUITY_MODE:(RUN.SERIES_RESEARCH_WORKER,'intake','series-research-continuity','series-research-continuity.json'),
  RUN.SERIES_RESEARCH_MODE:(RUN.SERIES_RESEARCH_WORKER,'intake','series-research','series-research.json'),
@@ -1372,6 +1373,10 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};k=[kinds[i] for i in selected]
             expected=['reader-work-orders','data','data'] if mode==RC.COMMIT_SET else [RC.COMMIT_SET,*['data']*4] if mode==RC.REVEAL_SET else [RC.REVEAL_SET]
             need(k==expected and set(selected)==available,'exact ordered addressed reader commitments/reveals and raw response scopes')
+        if mode==RUN.CHAPTER_COVERAGE_MODE:
+            from series import chapter_coverage_record as CC
+            st0=dict(id=sid,department=dept,needs=q['needs'],inputs=selected,guard_inputs=sorted(available-set(selected)),run=['{py}',CC.WORKER,CC.MODE],makes=makes,diagnostic=True)
+            CC.graph_scope(st0,list(by.values())+[st0],home,root)
         if mode==RUN.APPROVED_CHAPTER_COVERAGE_MODE:
             from series import approved_chapter_coverage as AC
             from collections import Counter
@@ -1562,7 +1567,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
 
         if mode==RUN.SEMANTIC_REVIEW_MODE:
             need(roles==['film'],'exact selected film for independent review roster');st['diagnostic']=True
-        if mode in (RUN.CHAPTER_LOCAL_SCOPE_MODE,RUN.SCENE_FINISHING_WORK_MODE,RUN.SCENE_GLOBAL_DEPARTMENT_JOIN_MODE,RUN.SCENE_ENVIRONMENT_ROSTER_MODE,RUN.SCENE_GLOBAL_PHYSICAL_WORK_MODE,RUN.SCENE_GLOBAL_ACTOR_WORK_MODE,RUN.SCENE_RUNTIME_CALIBRATION_MODE,RUN.SCENE_RUNTIME_ACOUSTIC_WORK_MODE,RUN.SCENE_DEPARTMENT_JOIN_MODE,RUN.SCENE_ACTOR_VIEW_WORK_MODE,RUN.SCENE_RUNTIME_PHYSICAL_MODE,RUN.SCENE_ACTOR_DRAWING_WORK_MODE,RUN.SCENE_ENVIRONMENT_VIEW_MODE,RUN.SCENE_RUNTIME_SOUND_ROSTER_MODE,RUN.SCENE_RUNTIME_SOUND_MODE,RUN.SCENE_ENVIRONMENT_MODE,RUN.SCENE_RUNTIME_CAMERA_MODE,RUN.SCENE_RUNTIME_MOTION_MODE,RUN.POPULATION_MODE,RUN.RENDERER_ADVICE_MODE,RUN.DEPARTMENT_ROSTER_MODE,RUN.WORLD_GEOMETRY_ROLE_MODE,RUN.FINITE_OCCLUSION_MODE,RUN.TYPED_STORY_JOBS_MODE,RUN.TYPED_STORY_JOIN_MODE,RUN.TYPED_STORY_SOUND_MODE,RUN.SCENE_NARRATION_MODE,RUN.SCENE_NARRATION_PRE_NATIVE_MODE,RUN.SCENE_NARRATION_REVIEW_MODE,RUN.SCENE_LOCAL_NARRATION_MODE,RUN.TYPED_STORY_NATIVE_MODE,RUN.TYPED_STORY_ASSET_MODE,RUN.BACKGROUND_SEED_MODE,RUN.FINITE_FRACTURE_MODE,getattr(RUN,'TYPED_STORY_SCENE_MODE','typed-story-scene-assembly')):st['diagnostic']=True
+        if mode in (RUN.CHAPTER_COVERAGE_MODE,RUN.CHAPTER_LOCAL_SCOPE_MODE,RUN.SCENE_FINISHING_WORK_MODE,RUN.SCENE_GLOBAL_DEPARTMENT_JOIN_MODE,RUN.SCENE_ENVIRONMENT_ROSTER_MODE,RUN.SCENE_GLOBAL_PHYSICAL_WORK_MODE,RUN.SCENE_GLOBAL_ACTOR_WORK_MODE,RUN.SCENE_RUNTIME_CALIBRATION_MODE,RUN.SCENE_RUNTIME_ACOUSTIC_WORK_MODE,RUN.SCENE_DEPARTMENT_JOIN_MODE,RUN.SCENE_ACTOR_VIEW_WORK_MODE,RUN.SCENE_RUNTIME_PHYSICAL_MODE,RUN.SCENE_ACTOR_DRAWING_WORK_MODE,RUN.SCENE_ENVIRONMENT_VIEW_MODE,RUN.SCENE_RUNTIME_SOUND_ROSTER_MODE,RUN.SCENE_RUNTIME_SOUND_MODE,RUN.SCENE_ENVIRONMENT_MODE,RUN.SCENE_RUNTIME_CAMERA_MODE,RUN.SCENE_RUNTIME_MOTION_MODE,RUN.POPULATION_MODE,RUN.RENDERER_ADVICE_MODE,RUN.DEPARTMENT_ROSTER_MODE,RUN.WORLD_GEOMETRY_ROLE_MODE,RUN.FINITE_OCCLUSION_MODE,RUN.TYPED_STORY_JOBS_MODE,RUN.TYPED_STORY_JOIN_MODE,RUN.TYPED_STORY_SOUND_MODE,RUN.SCENE_NARRATION_MODE,RUN.SCENE_NARRATION_PRE_NATIVE_MODE,RUN.SCENE_NARRATION_REVIEW_MODE,RUN.SCENE_LOCAL_NARRATION_MODE,RUN.TYPED_STORY_NATIVE_MODE,RUN.TYPED_STORY_ASSET_MODE,RUN.BACKGROUND_SEED_MODE,RUN.FINITE_FRACTURE_MODE,getattr(RUN,'TYPED_STORY_SCENE_MODE','typed-story-scene-assembly')):st['diagnostic']=True
         if mode not in RUN.CONTINUITY_APPROVED_MODES and mode in (RUN.GROUND_JUMP_DIAG_MODE,RUN.GROUND_JUMP_FORCE_MODES[2])+RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','sound-delivery-credit-work',RUN.DUCK_MODE,RUN.QUAL_PRECIP_MODE,RUN.PRECIP_RETENTION_MODE,RUN.SOURCE_INTEGRITY_MODE,RUN.APERTURE_MODE,RUN.APERTURE_ADAPTER_MODE,RUN.COUPLED_APERTURE_MODE,'environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
         legacy=mode in ('prop-continuity-production','source-ambient-response','precipitation-contact-budget','terminal-diagnostic-stage','terminal-route-proposal','terminal-route-proof','grounded-turn-proof','head-action-proof','hand-wave-proof','standing-bow-proof','hand-point-proof','passive-support-proof','elevated-step-proof','seat-cycle-proof','seat-diagnostic-stage','seat-diagnostic-motion')
         if legacy:

@@ -1208,7 +1208,7 @@ def coordinator_mode(st):
     if mode==CHAPTER_COVERAGE_MODE:
         from series import chapter_coverage_record as CC
         ins=st.get('inputs')
-        if st.get('diagnostic') is not True or st.get('cwd','.')!='.' or not isinstance(ins,list) or len(ins) not in (4,5) or len(ins)!=len(set(ins)) or not isinstance(makes,list) or len(makes)!=1 or set(makes[0])!={'id','kind','path'} or (makes[0]['kind'],makes[0]['path'])!=(CC.KIND,CC.PATH):raise ValueError('exact diagnostic chapter coverage roles required')
+        if st.get('diagnostic') is not True or st.get('guard_inputs') or st.get('cwd','.')!='.' or not isinstance(ins,list) or len(ins) not in (4,5) or len(ins)!=len(set(ins)) or not isinstance(makes,list) or len(makes)!=1 or not isinstance(makes[0],dict) or set(makes[0])!={'id','kind','path'} or (makes[0]['kind'],makes[0]['path'])!=(CC.KIND,CC.PATH):raise ValueError('exact diagnostic chapter coverage roles required')
         return mode
     if mode in CHAPTER_SCENE_MODES:
         from plan import chapter_scene_record as worker
@@ -2528,6 +2528,9 @@ def load(project,out,expected_project_sha=None):
         try:
             if 'run' in st and ('inputs' in st or 'guard_inputs' in st):
                 chosen=selected_inputs(st,roster)
+                if coordinator_mode(st)==CHAPTER_COVERAGE_MODE:
+                    from series import chapter_coverage_record as CC
+                    CC.graph_scope(st,S,home,R)
                 if coordinator_mode(st)==SCENE_ACTOR_VIEW_WORK_MODE:actor_view_inputs(st,S,chosen)
                 if coordinator_mode(st)==CHAPTER_LOCAL_SCOPE_MODE:chapter_local_scope_inputs(st,S,chosen)
                 if coordinator_mode(st) in CHAPTER_SCENE_ASSET_MODES:chapter_scene_asset_inputs(st,S,chosen,home)
