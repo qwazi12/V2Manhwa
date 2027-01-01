@@ -183,6 +183,7 @@ def project(m,project,root,policy,pack,findings,registry,*,inputs=None,construct
     try:chapter_scope=NC.scope(m,project,root,policy,cleaned,owned,far,construction,inputs,witness,direct_inputs=direct_inputs,direct_guards=direct_guards)
     except (Exception,SystemExit) as e:issues.append(dict(code='CHAPTER COVERAGE HOLD',artifact='project',gate='coverage',detail=str(e)[:240]))
     future=future_rows(m,project,root,policy,pack['files'],owned,far,chapter_scope,findings,registry,witness)
+    future+=prior_chapter_rows(m,project,root,policy,pack['files'],owned,far,chapter_scope,findings,registry,witness,construction,direct_inputs,direct_guards)
     unique={}
     for p in issues:unique[(p['code'],p.get('artifact'),p.get('gate'),p.get('detail'))]=p
     return dict(pack=cleaned,findings=filtered,policy_rows=policy_rows,owned=owned,policy_blockers=list(unique.values()),pre_art_plan=plan,chapter_scope=chapter_scope,future_policy_rows=future)
@@ -212,6 +213,39 @@ def future_rows(m,project,root,policy,files,owned,far,chapter_scope,findings,reg
             out.append(dict(finding=f,problem=O.problem('UNREGISTERED ENTITY',i,f'{rule} judged something the project does not have'),authority='UNRELATED_RAW_SOURCE_AWAITING_LIVE_GATE_NOT_SETTLED'))
         except (ValueError,KeyError,TypeError,AttributeError,OSError):continue
     return out
+
+def prior_chapter_rows(m,project,root,policy,files,owned,far,scope,findings,registry,witness,construction,direct_inputs,direct_guards):
+    """Exact current own prior output, independently replayed *before* its
+    constructor reruns. Never a new live gate witness or a source waiver."""
+    if construction!='approved-chapter-coverage' or not scope or scope.get('authority')!='EXACT_INDEPENDENT_CHAPTER_COVERAGE_PRECHECK_ONLY':return []
+    from series import approved_chapter_coverage as A
+    from studio import run as RUN,obligations as O
+    from motion import worker as W
+    import gateset as GS,observer,registry as REG
+    try:
+        need(direct_inputs is not None and direct_guards is not None,'exact direct constructor roles required')
+        direct={i for i in direct_inputs if m.d['artifacts'][i]['kind']!='code'}
+        guards={i for i in direct_guards if m.d['artifacts'][i]['kind']!='code'}
+        st=[s for s in project['stages'] if RUN.coordinator_mode(s)==A.KIND and not s.get('diagnostic') and set(s.get('inputs',[]))==direct and set(s.get('guard_inputs',[]))==guards]
+        need(len(st)==1 and len(st[0]['makes'])==1 and not guards,'wrong exact current constructor')
+        o=st[0]['makes'][0];i=o['id'];r=owned[i];a=m.d['artifacts'][i]
+        need(i not in far and o==A.declaration(i) and r==declared(m,project,files,policy,i),'wrong prior own current declaration')
+        f=[q for q in findings if q.get('entity')==i or q.get('evidence',{}).get('artifact')==i]
+        need(len(f)==1,'nonunique or conflicting prior own evidence');f=f[0];rule=f['rule'];gate=f['gate'];e=f['evidence'];rv=r['gate_versions'][gate]
+        need(rule=='APPROVED-CHAPTER-COVERAGE-01' and gate==A.KIND and f['entity']==e['artifact']==i and f['verdict']=='PASS' and not f.get('legacy') and f.get('not_run')==f'{gate} on {i} is only on record: this process did not run that check' and witness(i,r['version'],r['fingerprint'],gate,rv) is None,'not exact prior own pending machine finding')
+        need(sum(q.get('key')==f['key'] for q in findings)==1,'duplicate own prior finding key')
+        row=registry.by_id[registry.qualify(rule,gate)]
+        need(set(REG.kinds_of(row))=={REG.STUDIO} and row['checker']==A.WORKER+':gate' and e['kind']=='measured' and e['checker']==A.WORKER and e['checker_sha256']==observer.code_of(Path(root)/A.WORKER),'wrong exact own checker')
+        k,why=O.read_key(f);need(not why and k['artifact']==i and all(str(r[n])==k[n] for n in ('version','fingerprint','sha256')),'stale exact own prior key')
+        proof=W.exact_json(m.file(i).read_bytes(),'exact current prior chapter proof')
+        need(W.sha(W.canon(proof))==scope['coverage_sha256'] and proof['roles']['plan']['id']==scope['plan'],'prior own artifact differs from independently rederived current constructor proof')
+        route=GS.routed(A.KIND,gate);need(route and route[0] is GS.approved_chapter_coverage_gate and route[1][0]==A.WORKER,'foreign actual own gate route')
+        raw={k:v for k,v in f.items() if k not in ('gate','not_run')}
+        v=m.verdict(i,gate,rv)
+        replay=GS.shaped(route[0](GS.Ctx(root,project,m.file(i),m=m,id=i)),dict(artifact=i,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']),route[1][0],rv,allowed_checkers=route[1])
+        need(v and v['verdict']=='PASS' and v['sha256']==a['sha256'] and v['evidence']==replay==[raw],'prior own independent replay disagrees')
+        return [dict(finding=f,problem=O.problem('UNREGISTERED ENTITY',i,f'{rule} judged something the project does not have'),authority='CURRENT_PRIOR_OWN_CHAPTER_CONSTRUCTOR_REPLAY_NOT_LIVE_WITNESS')]
+    except (Exception,SystemExit):return []
 
 def defer_future_problem(problem,projection):
     return any(problem==r['problem'] for r in projection.get('future_policy_rows',[]))
