@@ -179,6 +179,54 @@ class ChapterSceneRecord(unittest.TestCase):
         with self.assertRaises(ValueError):
             f.extend(f.local)
 
+    def test_runner_and_private_routing(self):
+        from studio import department_graph as DG, run as RUN, scene_runtime_receipts as receipts
+        from studio import policy, media_authority as MA
+        import gateset
+        f=Scene('local')
+        _,calls=f.extend(f.local)
+        i='local-record'
+        worker,dept,makes=DG.declaration(SC.MODE,i,dict(output_id=i))
+        self.assertEqual((worker,dept,makes),(SC.WORKER,'planning',[SC.declaration(i)]))
+        st=dict(inputs=calls[0][3],run=['{py}',worker,SC.MODE],makes=makes)
+        self.assertEqual(RUN.coordinator_mode(st),SC.MODE)
+        self.assertTrue(RUN.media_stage(st))
+        self.assertIn(SC.MODE,RUN.PRIVATE_GATE_READ_MODES)
+        self.assertEqual(MA.ORDINARY_SCENE_PRIVATE[SC.MODE],(SC.WORKER,SC.KIND))
+        self.assertTrue(receipts.owns(SC.MODE))
+        self.assertEqual(policy.POLICY['gates'][SC.KIND],{'chapter-scene-completion':SC.RULES})
+        gate,files=gateset.routed(SC.KIND,'chapter-scene-completion')
+        self.assertIs(gate,SC.gate)
+        self.assertIn(SC.WORKER,files)
+        with self.assertRaises(ValueError):
+            DG.declaration(SC.MODE,i,dict(output_id=i,approved=True))
+        with self.assertRaises(MA.Refused):
+            MA.chapter_scene_graph_before_read(dict(stages=[dict(st,id=i)]),b'',None,None,None,None)
+
+    def test_reviewed_delivery_matches_all_scene_roles_and_rates(self):
+        for rate in SC.RATES:
+            records,scenes=[],[]
+            for j in range(2):
+                common=dict(scene=str(j),source_units=[j],source_panels=[j],source_events=[j],
+                            global_native_range=[240*j,240*(j+1)],global_samples=[48000*j,48000*(j+1)])
+                roles={k:k+str(j) for k in SC.ROLES}
+                frames=[rate*j,rate*(j+1)]
+                records.append(dict(**common,format=SC.RULES,source_event='event',chapter_scope='source',
+                                    production_release=False,roles=roles,canonical_location=str(j),
+                                    exports={str(rate):frames}))
+                scenes.append(dict(**common,ordinary_plan=roles['plan'],native_motion=roles['motion'],
+                                   visual=roles['rendered'],state_join=roles['state_join'],location=str(j),
+                                   local_effects_master=roles['effects_master'],destination_frames=frames))
+            admission=dict(scenes=scenes,source_event='event',source_work='source',rate=[rate,1])
+            SC.check_delivery(records,admission)
+            SC.check_delivery(records[:1],dict(admission,scenes=scenes[:1]))
+            for bad in (records[:1],records[::-1],[records[0]]*2):
+                with self.assertRaises(ValueError):SC.check_delivery(bad,admission)
+            for key in ('ordinary_plan','native_motion','visual','local_effects_master','state_join',
+                        'source_panels','global_samples','destination_frames'):
+                wrong=[dict(scenes[0],**{key:scenes[1][key]}),scenes[1]]
+                with self.assertRaises(ValueError):SC.check_delivery(records,dict(admission,scenes=wrong))
+
     def test_no_private_read(self):
         with self.assertRaisesRegex(ValueError, 'signed private'):
             SC.stage_metadata(None, None, None, [], [], None, None)

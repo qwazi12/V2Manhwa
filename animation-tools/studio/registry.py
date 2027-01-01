@@ -60,6 +60,7 @@ SCENE_SOURCE_EMITTERS={
     'approved-chapter-local-audio-intent/chapter-local-audio-intent':('finish/chapter_local_audio_intent.py',('CLAI-01',)),
     'chapter-local-audio-work/chapter-local-audio-work':('finish/chapter_local_audio_work.py',('CLAW-01','CLAW-02')),
     'chapter-global-audio-work/chapter-global-audio-work':('finish/chapter_global_audio_work.py',('CGAW-01','CGAW-02')),
+    'approved-chapter-scene-completion/chapter-scene-completion':('studio/chapter_scene_completion.py',('CSCO-01',)),
     'approved-chapter-global-state-admission/chapter-global-state-admission':('world/chapter_global_state_admission.py',('CGSA-01','CGSA-02')),
     'approved-chapter-global-source-scope/chapter-global-source-scope':('studio/chapter_global_source_scope.py',('CGSS-01',)),
     'approved-scene-global-state-admission/global-state-admission':('world/scene_global_state_admission.py',('SGSA-01','SGSA-02')),

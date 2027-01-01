@@ -428,6 +428,21 @@ def discover(m,project,home,*,root=CP.ROOT):
                         if environment:ee[scene]=environment
                     except (ValueError,TypeError,KeyError,AttributeError,OSError) as ex:holds.append('local exact state/environment review held '+scene+': '+str(ex)[:120])
                 inputs.update(world_evidence=we,environment_evidence=ee,visual_evidence=ve)
+                from studio import chapter_scene_completion as CSCO
+                records={}
+                for i in descendants(CSCO.KIND,mp['id']):
+                    try:
+                        with MA.stage_scope(m,project,CSCO.MODE,CSCO.declaration(i)):
+                            evidence,record=envelope(i,CSCO.KIND,CSCO.MODE)
+                            need(record['format']==CSCO.RULES and record['source_event']==work['source_event']
+                                 and record['production_release'] is False,'stale or foreign chapter scene record')
+                            scene=record['scene']
+                    except (CEL.Hold,ValueError,TypeError,KeyError,OSError,MA.Refused) as error:
+                        holds.append('scene record is not current '+i+': '+str(error)[:160])
+                        continue
+                    need(scene not in records,'duplicate approved scene completion')
+                    records[scene]=evidence
+                inputs['scene_records']=records
 
             need(Manifest(m.path,project=m.project,trust=m.trust).d==m.d and m.source_ok(),'registered chapter source changed during discovery')
     except (ValueError,OSError,TypeError,KeyError,AttributeError) as e:return held(e)

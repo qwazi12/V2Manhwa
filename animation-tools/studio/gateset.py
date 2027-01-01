@@ -1020,3 +1020,17 @@ for _kind,_route in ROUTES.items():
     for _gate,(_fn,_deps) in list(_route.items()):
         if isinstance(_deps,list) and any(d in _deps for d in (CEI.WORKER,CILM.WORKER)):
             _route[_gate]=(_fn,list(dict.fromkeys(_deps+_cntr_code)))
+
+from studio import chapter_scene_completion as CSCO
+_csco_code=[CSCO.WORKER,'studio/chapter_visual_requests.py','studio/chapter_sound_requests.py',
+            'studio/native_role_selection.py','studio/scene_production_roles.py','studio/lineage.py',
+            'studio/scene_runtime_receipts.py','studio/media_authority.py','studio/role_output.py',
+            'studio/production_contract.py','studio/chapter_scene_ordinary.py']+_cgsa_code
+for _role in (*CSCO.ROLES.values(),*CSCO.MANY.values(),'video'):
+    for _fn,_deps in ROUTES.get(_role,{}).values():
+        _csco_code.extend(_deps)
+_csco_code=list(dict.fromkeys(_csco_code))
+ROUTES[CSCO.KIND]={'chapter-scene-completion':(CSCO.gate,_csco_code)}
+for _kind in (*GMUX.MODES,TSGF.REVIEW,TSGF.COMPLETE):
+    for _gate,(_fn,_deps) in list(ROUTES[_kind].items()):
+        ROUTES[_kind][_gate]=(_fn,list(dict.fromkeys(_deps+_csco_code)))

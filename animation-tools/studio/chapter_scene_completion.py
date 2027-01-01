@@ -111,7 +111,8 @@ def extend_local_requests(add, local, owners, selected, guards):
                     lambda i: list(guards[owners[i][0]]))
     i = add(scene, 'scene-completion', MODE, ids)
     need(i not in ids, 'aliased scene record')
-    return dict(roles={'scene_completion': i}, holds=[], can_execute=False, production_release=False)
+    return dict(roles={**{k:z[k] for k in (*ROLES,*MANY)}, 'scene_completion': i},
+                holds=[], can_execute=False, production_release=False)
 
 
 # Only the intersections with other selected scene roles are specified here.
@@ -446,3 +447,55 @@ REGISTRY = [dict(id='CSCO-01', family='chapter-scene-completion', department='pl
                  no_control_reason='actual independently signed chapter art, effects and private reviews required',
                  faults=['chapter_scene_record_checks:test_missing_wrong_and_guard_only',
                          'chapter_scene_record_checks:test_no_private_read'])]
+
+
+def check_delivery(records, admission):
+    """The current signed local reviews must cover the same shots as this mux."""
+    scenes=admission['scenes']
+    need(scenes and len(records)==len(scenes) and
+         len({s['scene'] for s in scenes})==len(scenes),'incomplete or repeated scene records')
+    columns=('scene','source_units','source_events','source_panels','global_native_range','global_samples')
+    roles={'plan':'ordinary_plan','motion':'native_motion','rendered':'visual',
+           'effects_master':'local_effects_master','state_join':'state_join'}
+    for record,scene in zip(records,scenes):
+        need(record['format']==RULES and record['source_event']==admission['source_event']
+             and record['chapter_scope']==admission['source_work'] and record['production_release'] is False
+             and all(record[k]==scene[k] for k in columns)
+             and record['canonical_location']==scene['location']
+             and all(record['roles'][k]==scene[v] for k,v in roles.items())
+             and record['exports'][str(admission['rate'][0])]==scene['destination_frames'],
+             'reviewed scene scope or timing differs from the global admission')
+
+
+def current_delivery(m, project, admission):
+    """Recheck local receipts and independent witnesses before each use."""
+    from studio import media_authority as MA, lineage
+    from finish import production_cels as PC
+    from motion import worker as W
+    from manifest import Manifest
+    need(admission['source_event']==m.d['source']['event'] and m.source_ok(),
+         'missing current chapter source grant')
+    matching={}
+    for st in project['stages']:
+        if not any(o['kind']==KIND for o in st.get('makes',[])):
+            continue
+        validate_stage(st)
+        i=st['makes'][0]['id']
+        with MA.stage_scope(m,project,MODE,declaration(i)):
+            MA.active(MODE)
+            need(i in m.d['artifacts'] and lineage.proven(m,i,st),'unproven current scene record')
+            PC.approved(None,m,[i])
+            p=PC.pin(m.d['artifacts'][i])
+            path=m.file(i)
+            need(path.is_file() and not path.is_symlink() and path.stat().st_size<=32*1024*1024
+                 and path.suffix=='.json','expected bounded scene metadata')
+            raw=path.read_bytes()
+            need(W.sha(raw)==p['sha256'],'stale current scene bytes')
+            record=W.exact_json(raw,'current scene completion')
+            need(record['scene'] not in matching,'ambiguous chapter scene completion')
+            matching[record['scene']]=(p,record)
+    need(set(matching)=={s['scene'] for s in admission['scenes']},'missing or extra chapter scene completion')
+    ordered=[matching[s['scene']] for s in admission['scenes']]
+    check_delivery([d for _,d in ordered],admission)
+    need(Manifest(m.path,project=m.project,trust=m.trust).d==m.d,'scene records changed during verification')
+    return [p for p,_ in ordered]
