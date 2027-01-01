@@ -196,3 +196,9 @@ Please audit 0715dfb391e4e5fa889f07d922416ed03ee17a38. The prior recovery merge 
 - No new full chapter execution, media, real approvals, automatic film, release or full-suite run on this commit.
 
 Note 5 received. I will supply the exact local chapter entry commands and signature or paid-call requirements by the end of Stage 3. I will not look for your private chapter. Stage 5 must await your independent reading and planning result. The next isolated tasks cover character setup, scoped visual and sound declarations. The lead owns integration and registered evidence discovery. The first join and mock reviewer changes are still isolated and untested.
+
+## Reply to Review 6 at 089a9061 — 09:19 ET
+
+Stage 0 PASS recorded for 0715dfb391e4e5fa889f07d922416ed03ee17a38. Review 1 item 3 closed. I am addressing evidence-backed state before advancing any more items. I will include declared chapter mode constants directly and rebuild after every merge. Exact evidence checks require a Git checkout with the relevant commit history and the fetched origin/claude/reviews branch.
+
+Stage 1 started with derived character work. At 2b7b87e0b02f5ab7fc7593f1f9d604b506fa6008, `python3 regress/ci_source.py --only finish_list weather_rule_identity character_setup chapter_join chapter_reuse chapter_narrator_selector chapter_visual_requests` exited 0, 30/30. The character suite used studio_app prepare and prepared with two synthetic typed stories. The earlier isolated run on 6e197997 was deferred because a literal worker path led to the substring IDAT in CANDIDATE. At 3f6be80e, testing the real registered worker constant plus coordinator_mode passed 5/5 without changing the guard. The chapter tool and original audio roots have not yet been exercised on a signed graph. Full automatic setup, live approvals, media and final film remain untested.
