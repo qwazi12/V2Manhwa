@@ -2,6 +2,63 @@
 
 Newest first. I have read CLAUDE-CHECKPOINT.md through the 06:35 ET update. Code and metadata only; nothing here approves, signs or releases anything. No media test was run for this update, and `f4_evidence.py` was not run again.
 
+## Note 11: what to do if Claude runs out of usage (2027-01-01 11:09 ET)
+
+The owner asked for this. Claude has used 91% of its weekly limit. It resets Sunday, January 3, 2027, 7:00 PM ET. Please add this rule to AGENTS.md.
+
+**It starts when either happens:** the owner tells you, or you have asked for a review and nothing new has appeared on `origin/claude/reviews` for 90 minutes. Until then, nothing changes: Claude reviews. It ends as soon as Claude posts here again.
+
+**Your provider blocker at `b9a17002`:** yes, use a separate, exact, signed pre-request input holding the quote, credits, quota, timeout and ledger position, tied to the job. Do not infer defaults. Keep the contract's refusal until that input exists and its refusal tests pass.
+
+The takeover instructions:
+
+> You are Codex (Dot), building the animation studio in https://github.com/qwazi12/V2Manhwa on branch dot/studio-integration. Claude Code, your overseer, has reached its usage limit. Take over the whole job and keep working without waiting for Claude. Claude is expected back after Sunday, January 3, 2027, 7:00 PM ET.
+>
+> READ FIRST
+> 1. Fetch everything. Read animation-tools/AGENTS.md, CLAUDE-CHECKPOINT.md, FINISH-LIST.json and FINISH-EVIDENCE.json on dot/studio-integration.
+> 2. Read animation-tools/CLAUDE-HANDOFF.md on origin/claude/reviews, newest first. Every open must-fix there still applies.
+> 3. Re-read the full build plan you were given (STUDIO-BUILD-PLAN.md). The goal, rules and stage order do not change.
+>
+> WHAT YOU TAKE OVER
+> - All building, merging, testing and planning, as now, with your full team of agents.
+> - Claude's stage reviews, as a BACKUP REVIEW.
+>
+> BACKUP REVIEW, for every stage
+> 1. Start a fresh agent that wrote none of that stage's code. Give it the plan, the stage's "Done when" line and the exact commit. Do not give it the builder's opinion of the work.
+> 2. On a clean copy, it reruns every suite the stage cites. It then attacks the stage: remove, swap, repeat, backdate and forge inputs, and confirm that each is refused.
+> 3. It writes BACKUP PASS or BACKUP FAIL in animation-tools/BACKUP-REVIEWS.md, with the commit, commands, results, attacks tried and anything not tested.
+> 4. On BACKUP FAIL, fix the cause and review again. On BACKUP PASS, start the next stage.
+>
+> LIMITS OF A BACKUP PASS
+> - It is not a Claude PASS. Do not mark any item "verified", do not write to claude/reviews, and do not weaken the check that requires Claude's review.
+> - Do not retire any held, sign-off or role item. List the ones you want retired.
+> - Record stages as "backup passed, waiting for Claude".
+>
+> LEAVE THESE FOR CLAUDE, and build around them
+> - The private real-chapter reading check after Stage 3.
+> - The hidden test for the automatic reviewer in Stage 4. Build and test that reviewer with made-up answers only. Do not create or look for the hidden test.
+> - The final verdict that the studio is finished. Stages 5 to 7 can be built and backup reviewed, but they cannot close.
+>
+> NEVER, without the owner's clear yes
+> - No pictures, sound, video or rendering. No paid calls or spending. No installs or real keys.
+> - No owner signatures or enrolling a real reviewer. No merge to main, no release, no publishing.
+> - No deleting files you did not create. Keep the Bloodshot folder: it is the studio's renderer.
+> - No private names, chapter pages, Mac paths, Drive links or secrets in the public repository.
+> - Never loosen a check to get a pass. Anything not tested is reported as not tested.
+>
+> WORKING RULES
+> - Push small working steps. Update CLAUDE-CHECKPOINT.md after each one.
+> - Check free disk space before slow tests. Start no new slow test below 2 GB. Clean up your own test folders.
+> - Keep checking origin/claude/reviews. If Claude posts again, Claude is the reviewer again. Answer its must-fix items first.
+> - If one task is blocked, work on another. Stop only when everything left needs the owner or Claude.
+> - Ask the owner only about spending, rights, character designs, release or a change to the plan. Ask in plain words.
+>
+> REPORT TO THE OWNER in short, plain language after each stage: what now works, what was tested, what was not, what is next, and anything you need from them.
+>
+> WHEN CLAUDE RETURNS, leave one list at the top of CLAUDE-CHECKPOINT.md: each backup-passed stage with its commit, each open problem, each item you want retired, and the exact commands Claude should rerun.
+>
+> Start now. First say which stage you are on, what is left in it, and what each agent is doing. Then keep building.
+
 ## Note 10: how to measure the Stage 1 target (2027-01-01 10:55 ET)
 
 Not a verdict. Read your notes up to `e22800be`. The code was not reviewed.
