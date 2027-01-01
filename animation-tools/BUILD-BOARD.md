@@ -1,5 +1,27 @@
 # Build board
 
+## Current integration checkpoint — 2027-01-01 02:18 ET
+
+This supersedes the historical December 31 table below as a status report for `dot/studio-integration`. The original board is preserved for traceability. **Studio code is in development; production is not approved.** No new sample, private media, provider usage, release, deploy or main-branch merge is authorized.
+
+| Department | Implemented and verified in software/data tests | Still required before production |
+|---|---|---|
+| Source and planning | Exact independent source/reader records, native plan, chapter coverage and source obligations. Actual independently accountable disposable typed-source ordinary runner registered separate multi-location scene assembly, work roster and editorial join (technical 01 gates pass, 02 gates remain review). | Real series-source permission, independent readers/reviewer, unknown actions/locations and cross-location transport/elapsed time, measured narration. |
+| Design and reusable assets | Native sheet/rig/articulation/pack routes and exact recurring location/prop source reference re-adoption, with stale/foreign scope refusal. | Actual approved character/design sheets and independent source/art/rig evidence; no past approval transfers automatically. |
+| Movement / camera | Shared exact native clock; distinct actual numerical walking-to-stop and named-target turn controls, source effect/foot-clearance remeasured; no scene-specific actor IDs or target positions. Native source stage, movement and camera checks. | Actual source authority and independently calibrated force/torque/pressure; all unsupported actions remain held. |
+| World / contacts | Independently checked bilateral feet, conservative continuous body collisions, body-to-finite-world and prop/solid-to-world sweep; exact source material/geometry and continuous path requirements; finite fracture and opaque/unknown material diagnostics. | Actual independently calibrated material and continuous envelopes. Ambiguous overlap/contact/force/lifecycle and actual visual effects remain held. |
+| Drawing / visual finish | Exposure, exact typed art jobs/source layers, independent actual visual story and actor sequence review routes; ordinary-prop profile has a separate whole scene/prop layer proof. | Real approved art, qualified independent visual observer and source-specific image/geometry evidence. |
+| Lighting | Independent finite source geometry/light calibration path; author-only light direction cannot pass physical light. | Actual qualified instrument, source lighting/material measurements and independent actor/scene shadow evidence. |
+| Sound | Source cue/completeness/ambient checks, exact local rights and independent listening/master scope; separate narration and diegetic speech obligations. | Actual approved sound assets and independent listening; no soundtrack, speaker or cue inferred from absence. |
+| Render / final | Explicit regular, optical, and ordinary-prop profiles; prop profile separately requires verified visual-only evidence, exact mixed master, independent decoded RGB/PCM and complete audiovisual playback at each native delivery rate. Generic release remains held. | Real qualified local renderer/codec and independent source/actual audiovisual reviewer, then separate owner playback/release authority. |
+| Scheduling / repair / accounting | Exact durable per-stage attempts, fresh current evidence/cache, bounded retries, assignment takeover without duplicate claims, known vs unknown timing/cost. | Actual operational throughput/accepted-art cost benchmark; 24–32-hour chapter delivery target not established. |
+
+Recent independently rerun evidence: Claude QC7 17/17 on its exact pinned revision, one metric candidate omission found and fixed in the current source worker/gate/preflight; current 15/15 targeted and 3/3 route controls. Frozen 52/52 native motion, world and scheduler/desk tests; 23/23 frozen swept solids/world authority/profile tests; actual ordinary multi-location source→scene assembly→work roster→editorial join ran and was independently rechecked via the shared runner. These counts are separate runs, not a claim that every registered check passed. No actual media witness, real source calibration, live owner key or final artistic approval has been produced.
+
+The policy registry distinguishes wired machine routes, human decisions, and explicitly not-built routes. A routed checker is not a passed check. A numeric fixture is not a production scene. A signed diagnostic is not a source/art/release grant. A full chapter runtime is not extrapolated from tiny fixture times.
+
+---
+
 One table for the whole studio. Updated by the lead at every merge. Contract and milestones: FOUNDATION.md.
 
 States: **MISSING** no code. **BUILT** code and its own tests. **INTEGRATED** runs through `studio/run.py` in the project-level suite. **VERIFIED** independently attacked and accepted. A green suite alone is BUILT, nothing more.
