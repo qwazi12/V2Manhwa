@@ -17,7 +17,7 @@ from studio.art_terminal_verifier import signed
 from studio.reader_attestation import principal_identity
 from finish import production_cels as PC,production_cel_worker as CW
 from world import precipitation_coordinator as TREE
-WORKER='motion/chapter_scene_runtime.py'
+VERSION='chapter-scene-runtime-1';WORKER='motion/chapter_scene_runtime.py'
 REVIEW='chapter-scene-runtime-plan-review';PLAN='approved-chapter-scene-runtime-plan';STAGE='approved-chapter-scene-runtime-stage'
 MODES=(REVIEW,PLAN,STAGE);OWNER='chapter-scene-runtime-source-owner';REVIEWER='chapter-scene-runtime-source-reviewer'
 OWNER_RULE=OWNER+'-1';REVIEWER_RULE=REVIEWER+'-1'

@@ -347,8 +347,10 @@ def build(receipt_source=REG.RECEIPTS):
                     owners.add('motion/scene_ordinary_motion.py') # exact signed local ordinary camera replay
                 if pair in ('metric-layout/layout','stage/stage') and own=='studio/native_gates.py' and 'motion/scene_ordinary_geometry.py' in files:
                     owners.add('motion/scene_ordinary_geometry.py') # exact local ordinary route branch
+                    if 'studio/chapter_scene_ordinary.py' in files:owners.add('studio/chapter_scene_ordinary.py') # exact conditional chapter source-local branch
                 if pair=='plan-2/plan' and own=='studio/source_routes.py' and f.__name__=='plan_gate' and 'narration/timing_record.py' in files:
                     owners.add('narration/timing_record.py')  # explicit independent retiming adoption callback in the plan gate chain
+                    if 'studio/chapter_scene_ordinary.py' in files:owners.add('studio/chapter_scene_ordinary.py')
                     if 'studio/scene_ordinary_plan.py' in files:owners.add('studio/scene_ordinary_plan.py') # exact separately reviewed source-local ordinary projection branch
                 # This one legacy wrapper deliberately delegates the ART-xx
                 # records to the older mapped-point checker; it downgrades

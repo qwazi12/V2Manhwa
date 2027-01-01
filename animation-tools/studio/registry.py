@@ -45,6 +45,9 @@ STUDIO = 'studio'                                       # applies_to for a rule 
 # checker file/function, but a finding of one role cannot qualify another.
 # Rule coverage still requires genuine current regression receipt evidence.
 SCENE_SOURCE_EMITTERS={
+    'chapter-scene-runtime-plan-review/chapter-runtime-plan-review-data':('motion/chapter_scene_runtime.py',('CSRT-01',)),
+    'approved-chapter-scene-runtime-plan/chapter-runtime-plan':('motion/chapter_scene_runtime.py',('CSRT-02',)),
+    'approved-chapter-scene-runtime-stage/chapter-runtime-stage':('motion/chapter_scene_runtime.py',('CSRT-03',)),
     'chapter-scene-local-metric-review/chapter-local-metric-review-data':('motion/chapter_scene_local_metric.py',('CILR-01',)),
     'approved-chapter-scene-local-metric-return/chapter-local-metric-return':('motion/chapter_scene_local_metric.py',('CILR-02',)),
     'chapter-scene-local-metric-work-orders/chapter-intrinsic-metric-work':('plan/chapter_scene_intrinsic_metric_work.py',('CILM-01',)),
@@ -113,6 +116,28 @@ SCENE_SOURCE_EMITTERS={
     'source-population-work-order/source-population-work-order':('studio/population_work_record.py',('POPULATION-WORK-01',)),
 }
 SCENE_RULE_GATES={(file,rule):pair.split('/',1)[1] for pair,(file,ids) in SCENE_SOURCE_EMITTERS.items() for rule in ids}
+# Conditional canonical chapter ordinary gates share existing plan/layout/stage
+# callbacks. Do not narrow the entire old gate to only the chapter rule.
+CHAPTER_ORDINARY_DELEGATES={
+    'plan-2/plan':('studio/source_routes.py','plan_gate','PLAN','CSOP-01'),
+    'metric-layout/layout':('studio/native_gates.py','layout','LAYOUT','CSOG-01'),
+    'stage/stage':('studio/native_gates.py','stage','STAGE','CSOG-02'),
+}
+SCENE_RULE_GATES.update({('studio/chapter_scene_ordinary.py',r):p.split('/',1)[1] for p,(_,_,_,r) in CHAPTER_ORDINARY_DELEGATES.items()})
+def chapter_ordinary_delegate(pair,fn,files):
+    """Exact private conditional callback and declared actual checker closure."""
+    import inspect,textwrap
+    try:
+        f,name,mode,_=CHAPTER_ORDINARY_DELEGATES[pair];target='studio/chapter_scene_ordinary.py'
+        if fn.__name__!=name or Path(fn.__code__.co_filename).resolve()!=(R/f).resolve() or target not in files:return False
+        from studio import chapter_scene_ordinary as Q
+        if Path(Q.__file__).resolve()!=(R/target).resolve():return False
+        t=ast.parse(textwrap.dedent(inspect.getsource(fn)));body=t.body[0].body
+        alias=next((a.asname or a.name for n in body if isinstance(n,ast.ImportFrom) and n.module=='studio' for a in n.names if a.name=='chapter_scene_ordinary'),None)
+        def shape(call,method,args):return ast.dump(call,include_attributes=False)==ast.dump(ast.parse(alias+'.'+method+'('+args+')',mode='eval').body,include_attributes=False)
+        return bool(alias and any(isinstance(n,ast.If) and shape(n.test,'applies','c,'+alias+'.'+mode) and len(n.body)==1 and isinstance(n.body[0],ast.Return) and shape(n.body[0].value,'gate','c') for n in body))
+    except (KeyError,AttributeError,StopIteration,SyntaxError,TypeError,ValueError,OSError):return False
+
 
 # Which file holds the tests a `controls` or `faults` entry names, written suite:TEST-ID.
 SUITES = {
@@ -273,6 +298,8 @@ SUITES = {
     'chapter_scene_actor_intrinsic':'regress/chapter_scene_actor_intrinsic.py',
     'chapter_scene_design_dispatch':'regress/chapter_scene_design_dispatch.py',
     'chapter_scene_asset_source':'regress/chapter_scene_asset_source.py',
+    'chapter_scene_runtime':'regress/chapter_scene_runtime.py',
+    'chapter_scene_ordinary':'regress/chapter_scene_ordinary.py',
     'chapter_scene_local_metric':'regress/chapter_scene_local_metric.py',
     'chapter_scene_intrinsic_metric_work':'regress/chapter_scene_intrinsic_metric_work.py',
     'chapter_environment_intrinsic':'regress/chapter_environment_intrinsic.py',
@@ -1120,6 +1147,8 @@ def wiring(routes=None, policy=None, runner=None):
                 continue
             for place in reach([route[0]], route[1],refs_cache,where_cache):
                 out.setdefault(place, []).append(f'{kind}/{gate}')
+            pair=f'{kind}/{gate}'
+            if chapter_ordinary_delegate(pair,route[0],route[1]):out.setdefault(('studio/chapter_scene_ordinary.py','gate'),[]).append(pair)
     for place in reach([runner],refs_cache=refs_cache,where_cache=where_cache):
         out.setdefault(place, []).append('runner')
     return out

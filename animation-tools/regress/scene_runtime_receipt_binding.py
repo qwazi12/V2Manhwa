@@ -17,6 +17,12 @@ import gateset as GS
 def h(s):return hashlib.sha256(s.encode()).hexdigest()
 def kinds(mode,n):
     return {
+        'chapter-scene-runtime-plan-review':['approved-chapter-scene-local-metric-return'],
+        'approved-chapter-scene-runtime-plan':['chapter-scene-runtime-plan-review'],
+        'approved-chapter-scene-runtime-stage':['approved-chapter-scene-runtime-plan','approved-chapter-scene-local-metric-return'],
+        'approved-chapter-scene-ordinary-plan':['approved-chapter-scene-runtime-plan'],
+        'approved-chapter-scene-ordinary-layout':['plan-2','approved-chapter-scene-local-metric-return'],
+        'approved-chapter-scene-ordinary-stage':['plan-2','metric-layout','approved-chapter-scene-runtime-stage'],
         'chapter-scene-local-metric-review':['chapter-scene-local-metric-work-orders','approved-chapter-environment-documentary-binding']+['data']*5+['skeleton','articulation']*n,
         'approved-chapter-scene-local-metric-return':['chapter-scene-local-metric-review'],
         'chapter-scene-local-metric-work-orders':['chapter-scene-design-work-orders','approved-chapter-scene-actor-intrinsic-binding','approved-chapter-environment-documentary-binding']+(['approved-chapter-scene-prop-intrinsic-binding'] if n>1 else []),
@@ -141,14 +147,14 @@ class Tests(unittest.TestCase):
             self.assertTrue(c.ok());self.assertEqual(c.w['selected'],c.S);self.assertEqual(c.w['guards'],c.G)
             self.assertEqual(RUN.coordinator_execution(c.mode),R.EXECUTION);self.assertIn(c.mode,RUN.PRIVATE_GATE_READ_MODES);self.assertIn(c.mode,RUN.MEDIA_MODES);self.assertIn(c.mode,RUN.CODE_GUARD_MODES)
             route=GS.ROUTES['motion']['bound'] if c.mode==RUN.SCENE_ORDINARY_MOTION_MODES[0] else next(iter(GS.ROUTES[c.o['kind']].values()));
-            if c.mode=='approved-scene-ordinary-plan':
+            if c.mode in ('approved-scene-ordinary-plan','approved-chapter-scene-ordinary-plan'):
                 from studio import source_routes as SR
                 self.assertIs(route[0],SR.plan_gate);self.assertIn(c.u.WORKER,route[1])
             elif c.mode in RUN.SCENE_ORDINARY_MOTION_MODES:
                 self.assertIn(c.u.WORKER,GS.ROUTES[c.o['kind']]['bound' if c.mode==RUN.SCENE_ORDINARY_MOTION_MODES[0] else 'camera'][1])
-            elif c.mode in RUN.SCENE_ORDINARY_GEOMETRY_MODES:
+            elif c.mode in RUN.SCENE_ORDINARY_GEOMETRY_MODES+RUN.CHAPTER_ORDINARY_MODES[1:]:
                 import native_gates as NG
-                self.assertIs(route[0],NG.layout if c.mode==RUN.SCENE_ORDINARY_GEOMETRY_MODES[0] else NG.stage);self.assertIn(c.u.WORKER,route[1])
+                self.assertIs(route[0],NG.layout if c.mode in (RUN.SCENE_ORDINARY_GEOMETRY_MODES[0],RUN.CHAPTER_ORDINARY_MODES[1]) else NG.stage);self.assertIn(c.u.WORKER,route[1])
             elif c.mode!='chapter-scene-design-art-jobs':self.assertIs(route[0],c.u.gate)
             self.assertIn('studio/scene_runtime_receipts.py',route[1])
             i=c.registered(c.publish());self.assertEqual(L.broken(c.m,i,c.st)[0],'',L.broken(c.m,i,c.st))

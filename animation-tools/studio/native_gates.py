@@ -122,10 +122,12 @@ def narrator_input(c,P,p,L):
     return raw
 
 def layout(c):
+    from studio import chapter_scene_ordinary as Q
+    if Q.applies(c,Q.LAYOUT):return Q.gate(c)
     from motion import scene_ordinary_geometry as SOG
     if SOG.applies(c,SOG.LAYOUT):return SOG.gate(c)
     # Source-local plan must not reach generic authored/diagnostic adoption.
-    if c.m.d['artifacts'][c.id].get('draft') is False and any(q['kind']=='plan-2' and any(c.m.d['artifacts'][x['id']]['kind']==SOG.RT.PLAN for x in q['parents']) for q in (c.m.d['artifacts'][x['id']] for x in c.m.d['artifacts'][c.id]['parents'])):
+    if c.m.d['artifacts'][c.id].get('draft') is False and any(q['kind']=='plan-2' and any(c.m.d['artifacts'][x['id']]['kind'] in (SOG.RT.PLAN,Q.RT.PLAN) for x in q['parents']) for q in (c.m.d['artifacts'][x['id']] for x in c.m.d['artifacts'][c.id]['parents'])):
         return [row(c,'NAT-LAYOUT','FAIL','approved local source plan requires exact corresponding local ordinary geometry producer')]
     def go():
         _,p,P=one(c,'plan-2');d=json.loads(c.file.read_text());L=layout_data(c,d,P,p);speech=narrator_input(c,P,p,L)
@@ -161,10 +163,12 @@ def layout(c):
     return wrap(c,'NAT-LAYOUT',go)
 
 def stage(c):
+    from studio import chapter_scene_ordinary as Q
+    if Q.applies(c,Q.STAGE):return Q.gate(c)
     from motion import scene_ordinary_geometry as SOG
     if SOG.applies(c,SOG.STAGE):return SOG.gate(c)
     # Source-local plan must not reach generic authored/diagnostic adoption.
-    if c.m.d['artifacts'][c.id].get('draft') is False and any(q['kind']=='plan-2' and any(c.m.d['artifacts'][x['id']]['kind']==SOG.RT.PLAN for x in q['parents']) for q in (c.m.d['artifacts'][x['id']] for x in c.m.d['artifacts'][c.id]['parents'])):
+    if c.m.d['artifacts'][c.id].get('draft') is False and any(q['kind']=='plan-2' and any(c.m.d['artifacts'][x['id']]['kind'] in (SOG.RT.PLAN,Q.RT.PLAN) for x in q['parents']) for q in (c.m.d['artifacts'][x['id']] for x in c.m.d['artifacts'][c.id]['parents'])):
         return [row(c,'NAT-STAGE','FAIL','approved local source plan requires exact corresponding local ordinary geometry producer')]
     def go():
         from motion import approved_native as AN

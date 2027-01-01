@@ -158,6 +158,8 @@ def chapter_plan(c):
         return [row('PASS','exact selected chapter package and independent current original signed source replay matched; no semantic approval')]
     except (Exception,SystemExit) as e:return [row('FAIL',e)]
 def plan_gate(c):
+    from studio import chapter_scene_ordinary as Q
+    if Q.applies(c,Q.PLAN):return Q.gate(c)
     from studio import scene_ordinary_plan as SOP
     if SOP.applies(c):return SOP.gate(c)
     from narration import timing_record as NTR

@@ -12,7 +12,7 @@ from series import chapter_coverage_record as CV
 from studio import scene_ordinary_plan as OP,media_authority as MA,role_output as RO
 from finish import production_cels as PC,production_cel_worker as CW
 from world import precipitation_coordinator as TREE
-WORKER='studio/chapter_scene_ordinary.py'
+VERSION='chapter-scene-ordinary-1';WORKER='studio/chapter_scene_ordinary.py'
 PLAN='approved-chapter-scene-ordinary-plan';LAYOUT='approved-chapter-scene-ordinary-layout';STAGE='approved-chapter-scene-ordinary-stage';MODES=(PLAN,LAYOUT,STAGE)
 KINDS={PLAN:'plan-2',LAYOUT:'metric-layout',STAGE:'stage'}
 need=PC.need

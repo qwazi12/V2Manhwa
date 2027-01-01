@@ -146,9 +146,9 @@ class Tests(unittest.TestCase):
                 self.assertRaises(ValueError,B.compile_scope,q,src,read,work['scene_scope'],work['jobs'],bad)
                 bad=copy.deepcopy(work['scene_scope']);bad['subjects'][0]['subject']['canonical_entity']='foreign:actor'
                 self.assertRaises(ValueError,B.compile_scope,q,src,read,bad,work['jobs'],sch)
-                from studio import obligations as O
+                from studio import obligations as O,registry as REG
                 from policy import POLICY
-                raw_rows=O.findings_from_run(m,POLICY);reg=O._REGISTRY[0];file_rows=O.files_now(m)
+                raw_rows=O.findings_from_run(m,POLICY);reg=REG.Registry();file_rows=O.files_now(m)
                 with MA.scope(doc,raw,None,RUN.coordinator_mode,RUN.MEDIA_MODES,p):
                     good=CSM.witnesses(m,ROOT,P,POLICY,reg,raw_rows,file_rows);self.assertEqual({x['artifact'] for x in good},{'chapter-source-art','chapter-design-work'})
                     stale=copy.deepcopy(raw_rows);row=next(x for x in stale if x.get('entity')=='chapter-source-art' and x.get('rule')=='CSAS-01');row['not_run']='stale witness'

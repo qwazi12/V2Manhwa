@@ -309,6 +309,11 @@ def declaration(mode,sid,params):
     if mode==RUN.SCENE_DESIGN_INTENT_MODE:
         from assets import scene_design_intent_worker as A
         need(set(params)=={'output_id'},'exact source-first original design intent identity');return A.WORKER,'character-design',[A.declaration(params['output_id'])]
+    if mode in RUN.CHAPTER_RUNTIME_MODES+RUN.CHAPTER_ORDINARY_MODES:
+        from motion import chapter_scene_runtime as R
+        from studio import chapter_scene_ordinary as O
+        A=R if mode in R.MODES else O;need(set(params)=={'output_id'},'exact chapter source-local runtime/ordinary identity')
+        return A.WORKER,'planning' if mode in R.MODES or mode==O.PLAN else 'layout',[A.declaration(mode,params['output_id'])]
     if mode in RUN.CHAPTER_LOCAL_METRIC_MODES:
         from motion import chapter_scene_local_metric as A
         need(set(params)=={'output_id'},'exact chapter local metric review/return identity')
@@ -1235,6 +1240,13 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
         if mode==RUN.SCENE_DESIGN_INTENT_MODE:
             from assets import scene_design_intent_worker as A
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need(A.roles(kinds[i] for i in selected) and set(selected)==available,'exact source-first original owner choices roles')
+        if mode in RUN.CHAPTER_RUNTIME_MODES+RUN.CHAPTER_ORDINARY_MODES:
+            from motion import chapter_scene_runtime as R
+            from studio import chapter_scene_ordinary as O
+            A=R if mode in R.MODES else O;kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            need(A.roles(mode,(kinds[i] for i in selected)) and set(selected)==available,'exact current chapter source-local runtime/ordinary roles')
+            fake=dict(id=sid,needs=q['needs'],run=['{py}',worker,mode],makes=makes,inputs=selected)
+            need(RUN.chapter_runtime_ordinary_inputs(fake,list(by.values()),selected),'exact chapter source-local runtime/ordinary producer')
         if mode in RUN.CHAPTER_LOCAL_METRIC_MODES:
             from motion import chapter_scene_local_metric as A
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
