@@ -81,6 +81,9 @@ def propose(project_raw,scope_raw,scope_sha,home,*,manifest=None):
     TAI.verify_scope(p,s,home,by,out)
     ctx=(s['source_mode'],s['audio_mode'],s['cast'],s['rates'],s.get('sound_mode','procedural'),s.get('character_mode','supplied'),s.get('render_mode','bloodshot'))
     req=PC.requirements(*ctx,environment_mode=s.get('environment_mode'));bound=s['bindings'];seen=set()
+    if 'local_plans' in s:
+        from studio import typed_plan_bindings as TP
+        seen.update(TP.verify_scope(p,s,home,graph,manifest=manifest))
     from studio import provider_tool_inputs as PTI
     PTI.verify(p,s,by,out,home,req)
     need(set(bound)<=set(req),'unknown canonical role binding')

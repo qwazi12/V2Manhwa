@@ -19,7 +19,7 @@ READY = 'DECLARATION_READY_NOT_APPROVED'
 need = PC.need
 
 
-def _scene_required(project, scope, home, graph):
+def _scene_required(project, scope, home, graph, *, documents=False):
     """Reuse the factory comparison only to rule out a global physical plan.
 
     The diagnostic register is never selected for production. The registered
@@ -54,6 +54,7 @@ def _scene_required(project, scope, home, graph):
          and len(reading['readers']) == 2 and all(r['recorded_as']=='live' for r in reading['readers'])
          and sorted(e['id'] for e in reading['entities'] if e['kind']=='character') == sorted(scope['cast']),
          'unresolved original reading, offline reader or different cast')
+    if documents:return PF.STORY.text_source(text,'typed story'),reading
     return SA.requires_scene_assembly(reading)
 
 
@@ -241,6 +242,9 @@ def enrich(project, scope, home, rows, requirements, *, manifest=None):
         actual = [sid for sid, stage in by.items() if stage.get('run', [None])[-1] == mode]
         need(actual == bound.get(role, []) and len(actual) <= 1, 'hidden or duplicate typed '+role)
     local = READING in bound and _scene_required(project, scope, home, graph)
+    if local:
+        from studio import typed_plan_bindings as TP
+        return TP.enrich(project,scope,home,rows,graph,manifest=manifest)
     if base == 'original-plan' and 'plan' in bound:
         _retimed(requirements, bound, graph)
     for role, mode in phases.items():
