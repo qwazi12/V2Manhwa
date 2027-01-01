@@ -365,6 +365,20 @@ def visual_finish_matches(st,w,files):
         return w['mode']==mode and w['release'] is False and w['provider_authorized'] is False and w['output']['id']==o['id'] and w['output']['kind']==o['kind'] and w['output']['path']==o['path'] and w['output']['sha256']==files[o['path']]['sha256'] and set(files)=={o['path']}
     except (KeyError,TypeError,ValueError):return False
 
+def precipitation_matches(st,w,files,inputs,guards):
+    try:
+        from world import precipitation_coordinator as PP
+        from studio import role_output as RO
+        mode=st['run'][2];o=st['makes'][0]
+        if not st.get('diagnostic') or mode not in PP.MODES or not RO.matches(o,PP.declaration(mode,o['id'])):return False
+        if set(w)!={'format','mode','output','selected','guards','must_register_draft','production_eligible','authority'} or w['format']!='precipitation-coordinator-1' or w['mode']!=mode or w['authority']!='NATIVE_WEATHER_METADATA_ONLY' or w['must_register_draft'] is not True or w['production_eligible'] is not False:return False
+        if w['output']!=dict(o,sha256=files[o['path']]['sha256']) or set(files)!={o['path']}:return False
+        def roster(rows):
+            if not isinstance(rows,list) or any(set(q)!={'id','kind','version','fp','sha256'} for q in rows) or len(set(q['id'] for q in rows))!=len(rows):raise ValueError('invalid exact receipt roster')
+            return {q['id']:q for q in rows}
+        return [q['id'] for q in w['selected']]==st['inputs'] and PP.roles(mode,[q['kind'] for q in w['selected']]) and roster(w['selected'])==roster(inputs) and roster(w['guards'])==roster(guards) and all(q['kind'] in ('code','report') for q in w['guards'])
+    except (KeyError,TypeError,ValueError,AttributeError):return False
+
 def write_receipt(m,st,key,run,attempt,inputs,folder,command,started,guard_ids=(),execution='subprocess',worker_proof=None):
     """for studio/run.py, inside its transaction, after the inputs were compared and before the folder is published. -> the hash that goes on record"""
     if execution not in ('in-process-visual-finish','in-process-preview-visual','in-process-preview-media','subprocess','in-process-metadata','in-process-raster','in-process-render','in-process-mux','in-process-sound','in-process-design-return','in-process-component-materialization','in-process-design-view','in-process-depth-rank','in-process-environment-metadata'):raise ValueError('unknown execution receipt')
@@ -386,6 +400,7 @@ def write_receipt(m,st,key,run,attempt,inputs,folder,command,started,guard_ids=(
     if execution=='in-process-design-return' and not design_return_matches(st,worker_proof,o['files']):raise ValueError('exact derived design-return receipt missing or wrong')
     if execution=='in-process-sound' and not sound_proof_matches(st,worker_proof,o['files']):raise ValueError('exact sound package receipt missing or wrong')
     if guard_ids:o['guards']=[{k:A[i][k] for k in ('id','kind','version','fp','sha256')} for i in sorted(guard_ids)]
+    if RUN.coordinator_mode(st) in RUN.PRECIP_MODES and (execution!='in-process-metadata' or not precipitation_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact diagnostic precipitation receipt/selected/guard scope missing or wrong')
     f=Path(folder)/RECEIPT; f.write_text(json.dumps(o,indent=1,sort_keys=True)); os.chmod(f,0o444); return sha(f)
 NOTE=re.compile(r'^stage (.+?); (?:receipt ([0-9a-f]{64}); )?key ([0-9a-f]{16})$')
 def broken(m,i,st):
@@ -405,6 +420,7 @@ def broken(m,i,st):
     mode=RUN.coordinator_mode(st);expected=RUN.coordinator_execution(mode)
     if r.get('execution','subprocess')!=expected:return 'broken','receipt execution mode differs from declared worker'
     if mode and r.get('ran')!=['in-process',st['run'][1],mode]:return 'broken','internal worker identity differs'
+    if mode in RUN.PRECIP_MODES and (not a.get('draft') or not precipitation_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact diagnostic precipitation receipt/selected/guard scope missing or wrong'
     if expected=='in-process-visual-finish' and not visual_finish_matches(st,r.get('worker_proof'),r.get('files',{})):return 'broken','exact visual finish receipt missing or wrong'
     if expected=='in-process-preview-visual' and not preview_visual_matches(st,r.get('worker_proof'),r.get('files',{})):return 'broken','exact independent preview visual receipt missing or wrong'
     if expected=='in-process-preview-media' and not preview_media_matches(st,r.get('worker_proof'),r.get('files',{})):return 'broken','exact private preview media receipt missing or wrong'
