@@ -20,7 +20,7 @@ from plan import schema as PLAN
 from world import plan_world as PW,wind_adapter as WIND
 from grey3d.motion3_clock import MotionClock,export_rate
 
-RULES='world-source-2'
+RULES='world-source-3'
 FORMAT='world-source-evidence-1'
 KIND='world-source-evidence'
 ASSUMPTION='world-engineering-assumption-1'
@@ -229,6 +229,18 @@ def completeness(d,S,P,clock):
         if not isinstance(d.get('field'),dict) or not d['field'].get('samples'):miss('/field','missing authored field samples')
     return bad
 
+def explicit_air_null(payload,path):
+    """A signed exact authored absence is not an unknown material value.
+    Only the actual non-tether anchor and free no-surface cases supported
+    by the native AIR kernel qualify; all other nulls retain HOLD.
+    """
+    if payload.get('format')!='world-directives-1':return False
+    b=path.split('/')
+    if len(b)!=5 or b[1]!='air' or b[2] not in ('scope','entities') or not b[3].isdigit():return False
+    row=pointer(payload,'/'.join(b[:-1]))
+    if b[4]=='anchor':return row.get('mode') in ('free','rigid') and row.get('anchor') is None
+    return b[2]=='entities' and b[4]=='settle_surface' and row.get('mode')=='free' and row.get('settle_surface') is None and text(row.get('no_surface_reason'))
+
 def quote(values,first,by,unit,span,quote,scope):
     need(unit in by and unit in first and first[unit]<=scope[0],'source unit is excluded, not shown yet, or future')
     t=by[unit]['text'];need(isinstance(span,list) and len(span)==2 and all(type(v) is int for v in span) and 0<=span[0]<span[1]<=len(t)
@@ -339,7 +351,7 @@ def ledger_inspect(c):
                     need(F and all(x['verdict']=='PASS' for x in F),'material hash lacks current approved catalog witness')
                 verified_design.add(ea['id'])
         else:raise Invalid('unsupported source evidence relation')
-        if value is None or isinstance(value,str) and (not text(value) or value.strip().lower() in ('unknown','not stated','unresolved')):missing.append((r['path'],'null/unknown value is not source proof'))
+        if (value is None and not explicit_air_null(payload,r['path'])) or isinstance(value,str) and (not text(value) or value.strip().lower() in ('unknown','not stated','unresolved')):missing.append((r['path'],'null/unknown value is not source proof'))
         if r['path'].endswith('/fixture') and value is True:missing.append((r['path'],'fixture is not production source evidence'))
         claims[r['path']]=r
     # Actual material inventory source hashes cannot be arbitrary typed strings.
@@ -390,6 +402,9 @@ def authored(c,m,rec,a,p):
     return out
 
 def derived(c,m,rec,a,p):
+    if a.get('draft') is False:
+        from world import approved_world_compile as AWC
+        return AWC.approved_replay(c,m,rec,a,p)
     from gateset import Ctx
     ids={k:one(a,rec,kind) for k,kind in [('plan','plan-2'),('stage','stage'),('directives','world-directives')]}
     mo=[r['id'] for r in a['parents'] if rec[r['id']][1]['kind']=='motion'];need(len(mo)<=1,'ambiguous motion input')
@@ -442,14 +457,16 @@ def row(c,r,v,msg,units,kind='measured'):
         observed=msg[:500],expected='exact scoped independent source/material facts or explicitly signed assumptions; no physical visual approval',
         evidence=dict(kind=kind,source='current registered raw source and canonical signed scope',artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],checker='world/source_proof.py',checker_version=RULES))
 def result(c,mode):
+    from finish import production_cels as PC
     try:
+        qualified=False
         if mode=='ledger':out=ledger_inspect(c)
         else:
             m,rec,a,p=assert_live(c)
             if a['kind']=='wind-field':out=wind(c,m,rec,a,p)
             elif a['kind'] in DERIVED and not any(rec[r['id']][1]['kind']==KIND for r in a['parents']):
                 if not any(rec[r['id']][1]['kind']=='world-directives' for r in a['parents']):raise Hold('missing typed authored directive source proof')
-                out=derived(c,m,rec,a,p)
+                out=derived(c,m,rec,a,p);qualified=a.get('draft') is False
             else:
                 need(a['kind'] in TARGETS,'unsupported source proof target kind');out=authored(c,m,rec,a,p)
             unchanged(c,m,rec)
@@ -457,13 +474,16 @@ def result(c,mode):
         if missing:
             return [row(c,'WSP-01','NEEDS REVIEW',f'{len(missing)} source evidence gaps: '+str(missing[:4]),[k for k,v in missing],'declared')]
         rows=[row(c,'WSP-01','PASS',f'{len(units)} exact scoped authored source/approved engineering fields, no physical or visual approval',units)]
-        if mode!='ledger' and c.m.d['artifacts'][c.id]['kind'] in (set(DERIVED)|{'wind-field'}):
+        if qualified:rows.append(row(c,'WSP-03','PASS','current exact approved source/material inventory and native numeric compiler replay; physical material and visual measurements remain owed',[c.id],'measured'))
+        if mode!='ledger' and c.m.d['artifacts'][c.id]['kind'] in (set(DERIVED)|{'wind-field'}) and not qualified:
             rows.append(row(c,'WSP-02','NEEDS REVIEW','derived diagnostic compiler/field: source provenance is not measured physical or visual approval',[c.id],'declared'))
         return rows
-    except Hold as e:return [row(c,'WSP-01','NEEDS REVIEW',str(e),[c.id],'declared')]
+    except (Hold,PC.Hold) as e:return [row(c,'WSP-01','NEEDS REVIEW',str(e),[c.id],'declared')]
     except (Exception,SystemExit) as e:return [row(c,'WSP-01','FAIL',str(e),[c.id])]
 def ledger_gate(c):return result(c,'ledger')
 def gate(c):return result(c,'target')
 REGISTRY=[
  dict(id='WSP-01',family='world-source',purpose='exhaustive exact scoped source/approved assumption evidence and owner/reviewer decision',applies_to=['studio'],inputs=['world-source-evidence','story-source-1','world-directives','background-layout','wind-field'],unit='field',tolerance='exact',tolerance_source='registered source/field hashes and native scope',department='world',severity='blocking',controls=['world_source_proof:test_control'],faults=['world_source_proof:test_stale_scope','world_source_proof:test_future_source','world_source_proof:test_missing_claim'],checker='world/source_proof.py:result'),
  dict(id='WSP-02',family='world-source',purpose='derived source proof does not approve physical or visual output',applies_to=['studio'],inputs=['world-compile','actor-state-plan','air-roster','air-spec','wind-field'],unit='field',tolerance='not measured',tolerance_source='independent physical/art gate required',department='world',severity='blocking',controls=['world_source_proof:test_wind_typed_authority_replay'],faults=['world_source_proof:test_wind_typed_authority_replay'],checker='world/source_proof.py:result')]
+
+REGISTRY.append(dict(id='WSP-03',family='world-source',purpose='independent current material source model and approved native numeric world replay, no physical or visual approval',applies_to=['studio'],inputs=['world-compile','actor-state-plan','air-roster','air-spec','world-source-evidence'],unit='field',tolerance='exact source and numerical replay',tolerance_source='current independent signed authored source fields',department='world',severity='blocking',controls=['approved_world_compile:test_actual_two_numeric_worlds'],faults=['approved_world_compile:test_missing_foreign_or_fixture_material','approved_world_compile:test_wrong_or_unrelated_material_subject'],checker='world/source_proof.py:result'))

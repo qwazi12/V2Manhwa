@@ -13,7 +13,7 @@ from motion import stage as ST, layout as ML
 import schema as PLAN, story
 import wind_adapter as WIND
 from world import plan_world as PW
-RULES='native-parents-5'; LAYOUT='metric-layout-1';
+RULES='native-parents-6'; LAYOUT='metric-layout-1';
 class Refused(ValueError): pass
 class Missing(Refused): pass
 
@@ -149,6 +149,15 @@ def world_compile(c):
     Compiler remains diagnostic until signed material/directive authority is
     implemented. Exact technical replay does not clear that missing proof.
     """
+    if c.m.d['artifacts'][c.id].get('draft') is False:
+        from world import source_proof as SP,approved_world_compile as AWC
+        from finish import production_cels as PC
+        try:
+            m,rec,a,p=SP.assert_live(c)
+            AWC.approved_replay(c,m,rec,a,p);SP.unchanged(c,m,rec)
+            return [row(c,'NAT-WORLD-COMPILE','PASS','exact current independent source-approved actual numeric world replay; physical material and visual evidence remain separately required')]
+        except (PC.Hold,SP.Hold) as e:return [row(c,'NAT-WORLD-COMPILE','NEEDS REVIEW',str(e),kind='declared')]
+        except (Exception,SystemExit) as e:return [row(c,'NAT-WORLD-COMPILE','FAIL',str(e))]
     def go():
         selected={k:one(c,fmt,optional=(k=='motion')) for k,fmt in [('plan','plan-2'),('stage','stage-1'),('directives',PW.FORMAT),('motion','motion-3')]}
         raw={k:v[1].read_bytes() for k,v in selected.items() if v};pins={k:PW.raw_sha(b) for k,b in raw.items()}
@@ -196,4 +205,4 @@ def _rule(id,purpose,fn,unit,controls,faults):
 _TEST='f_routes:test_native_plan_layout_stage_real_registered_parent_replay'
 REGISTRY=[_rule('NAT-PLAN','exact registered story source and independent reading boundary','plan','artifacts',[_TEST],[_TEST]),_rule('NAT-LAYOUT','explicit metric-layout contract and registered plan hashes; generated region replay','layout','artifacts',[_TEST,'f_routes:test_generated_metric_layout_exact_registered_replay'],[_TEST,'f_routes:test_generated_metric_layout_exact_registered_replay']),_rule('NAT-STAGE','exact rederived native stage from typed plan and layout','stage','artifacts',[_TEST,'adaptive_supported_surfaces:test_registered_independent_source_review_then_stage','grounded_jump_authority:test_two_current_source_calibration_review_and_stage'],[_TEST,'adaptive_supported_surfaces:test_foreign_support_wrong_destination_and_manual_coordinates_refused','grounded_jump_authority:test_missing_wrong_stale_and_synthetic_scope_refused']),_rule('NAT-WIND','diagnostic wind replay, no production physical or visual approval','wind','artifacts',['f_routes:test_actual_wind_route_stays_diagnostic'],['f_routes:test_actual_wind_route_stays_diagnostic'])]
 
-REGISTRY.append(_rule('NAT-WORLD-COMPILE','exact registered world compiler replay with nonwaivable independent source/material hold','world_compile','artifacts',['f_routes:test_world_compiler_registered_replay','f6_plan_world:test_source_fixed_support_bridge_and_release_fault'],['f_routes:test_world_compiler_registered_replay','f6_plan_world:test_source_fixed_support_bridge_and_release_fault']))
+REGISTRY.append(_rule('NAT-WORLD-COMPILE','exact registered world compiler replay with nonwaivable independent source/material hold','world_compile','artifacts',['f_routes:test_world_compiler_registered_replay','f6_plan_world:test_source_fixed_support_bridge_and_release_fault','approved_world_compile:test_actual_two_numeric_worlds'],['f_routes:test_world_compiler_registered_replay','f6_plan_world:test_source_fixed_support_bridge_and_release_fault','approved_world_compile:test_wrong_declared_scope_before_source_approval']))
