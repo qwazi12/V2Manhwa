@@ -67,6 +67,11 @@ def raster_findings(m,policy,i):
 
 def raster_gate(c):
     import policy as PL
+    from render import raster_source_evidence as NRS
+    from studio import media_authority as MA
+    from assets import historical_character_archive as HA
+    try:NRS.raster_scope(c.m,c.project,c.id)
+    except (MA.Refused,HA.Hold) as e:return [dict(rule='BSR-01',verdict='NEEDS REVIEW',shot='all',frames=None,observed=str(e),expected='exact signed source read scope')]
     return raster_findings(c.m,PL.POLICY,c.id)
 
 def inspect(m,policy,i):
@@ -118,6 +123,11 @@ def findings(m,policy,i):
 
 def gate(c):
     import policy as PL
+    from render import raster_source_evidence as NRS
+    from studio import media_authority as MA
+    from assets import historical_character_archive as HA
+    try:NRS.ledger_scope(c.m,c.project,c.id)
+    except (MA.Refused,HA.Hold) as e:return [dict(rule=r,verdict='NEEDS REVIEW',shot='all',frames=None,observed=str(e),expected='exact signed source read scope') for r in ('BSL-01','BSL-02')]
     return findings(c.m,PL.POLICY,c.id)
 
 

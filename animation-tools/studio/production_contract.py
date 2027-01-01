@@ -415,7 +415,7 @@ GATE_FLOOR={
  'story-source':{'normalize-source'},'story-reading':{'normalize-reading'},
  'sound-editorial':{'editorial','acoustic-review'},'sound-procurement-draft':{'procurement','source-asset-clearance'},'reviewed-sfx-binding':{'reviewed-binding'},'local-sfx-mix-plan':{'mix-intent'},'local-sfx-source':{'source','source-rights','source-listening','rights-listening'},'local-sfx-stem-pcm':{'pcm'},'local-sfx-stem-report':{'package','listening'},'local-sfx-master':{'master'},
  'sound-plan':{'soundplan'},'sound-worker-pcm':{'sound-worker-pcm'},'sound-worker-report':{'sound-worker-report','listening'},'sound-master':{'sound-master'},'soundtrack':{'soundtrack'},
- 'renderrequest':{'request','render'},'bloodshot-executable':{'source-record'},'bloodshot-runtime-observation':{'runtime-qualification'},'bloodshot-backend':{'backend','bloodshot-isolation','bloodshot-execute'},'bloodshot-raster':{'bloodshot-raster'},'bloodshotlayers':{'bloodshot-pixels','bloodshot-art','raster-provenance'},'bloodshot-render-candidate':{'bloodshot-render-worker','render-proof','render-raster-provenance','isolated-execution'},
+ 'renderrequest':{'request','render'},'bloodshot-executable':{'source-record'},'bloodshot-runtime-observation':{'runtime-qualification'},'bloodshot-backend':{'backend','bloodshot-isolation','bloodshot-execute'},'bloodshot-raster':{'bloodshot-raster','raster-source-evidence'},'bloodshotlayers':{'bloodshot-pixels','bloodshot-art','raster-provenance'},'bloodshot-render-candidate':{'bloodshot-render-worker','render-proof','render-raster-provenance','isolated-execution'},
  'ordinary-auxiliary-design':{'ordinary-auxiliary-design'},'ordinary-auxiliary-recipe':{'ordinary-auxiliary-recipe','ordinary-auxiliary-authority','ordinary-auxiliary-design-review'},'ordinary-auxiliary-paint':{'ordinary-auxiliary-paint','ordinary-auxiliary-art-review'},
  'video':{'delivered'},'rendered':{'rendered'},'native-render-observer-capability':{'native-render-capability','native-render-capability-review'},'native-render-visible-acquisition':{'native-visible-acquisition'},'native-render-frame-observation':{'independent-observation'},'native-render-visible-mask':{'observer-delivery'},'native-render-amodal-job':{'amodal-work-order','native-amodal-packet-review'},'native-render-amodal-mask':{'independent-amodal'},'native-render-empty-plate':{'plate-replay'},'final-mux-intent':{'master-intent','master-mux'},'film':{'timeline','final-decoded','sequence','shot','playback'},
  'semantic-review-job-set':{'semantic-jobs','semantic-review-queue-ack','dispatch'},'coverage':{'coverage-file'},'chapter-coverage':{'chapter-coverage-replay'},
@@ -434,10 +434,10 @@ def finishing_gate_versions():
     from render import observed_render as OBR
     import final_on_record as FIN
     import bodies,rendered,timeline
-    from render import backend_qualification as BQ
+    from render import backend_qualification as BQ,raster_source_evidence as NRS
     return {'bloodshot-runtime-observation':{'runtime-qualification':BQ.RULES},'bloodshot-executable':{'source-record':IB.RULES},
         'bloodshot-backend':{'backend':IB.RULES,IB.REVIEW:IB.REVIEW_RULE,IB.OWNER:IB.OWNER_RULE},
-        'bloodshot-raster':{'bloodshot-raster':BL.RASTER_RULES},
+        'bloodshot-raster':{'bloodshot-raster':BL.RASTER_RULES,'raster-source-evidence':NRS.RULES},
         'bloodshotlayers':{'bloodshot-pixels':BL.RULES,'raster-provenance':RPV.RULES,'bloodshot-art':'owner-art-1'},
         'bloodshot-render-candidate':{'bloodshot-render-worker':RW.RULES,'render-proof':RPO.RULES,'render-raster-provenance':RPV.RULES,'isolated-execution':CC.RULES},
         'video':{'delivered':timeline.RULES+'+'+VV.RULES},'rendered':{'rendered':rendered.RULES+'+'+bodies.RULES+'+'+OBR.RULES},'final-mux-intent':{'master-intent':MC.MW.RULES,'master-mux':'owner-master-1'},'film':{'final-decoded':FIN.RULES}}

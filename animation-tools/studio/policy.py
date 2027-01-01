@@ -297,7 +297,7 @@ POLICY=dict(
   'xsheet':{'xsheet':XS.RULES},
   'renderrequest':{'request':RQ.RULES,'render':'owner-render-1'},
   'renderresult':{'backend':RB.RULES},
-  'bloodshot-raster':{'bloodshot-raster':BS.RASTER_RULES},
+  'bloodshot-raster':{'bloodshot-raster':BS.RASTER_RULES,'raster-source-evidence':'native-raster-source-1'},
   'bloodshot-render-candidate':{'bloodshot-render-worker':RW.RULES,'isolated-execution':BSC.RULES,'render-proof':RPO.RULES,'render-raster-provenance':RPV.RULES},
   'final-mux-intent':{'master-intent':MUX.RULES,'master-mux':'owner-master-1'},
   'bloodshotlayers':{'bloodshot-pixels':BS.RULES,'raster-provenance':RPV.RULES,'bloodshot-art':'owner-art-1'},

@@ -138,6 +138,8 @@ def derive_recipe(m,c,rec,selected,qid,q,F,_within_stage=None):
 
 def prepare_recipe(m,root,project,selected,guards=()):
     """Trusted in-process data-only recipe computation, no media writer."""
+    from studio import media_authority as MA
+    MA.active('raster')
     live,c,rec=stage_scope(m,root,project,selected,guards);qid,q,F=request_scope(live,c,rec,selected)
     s=derive_recipe(live,c,rec,selected,qid,q,F)
     need(selected==[x['id'] for x in s['parents']] or list(selected)==[x['id'] for x in s['parents']],'selected exact parent role order differs')
@@ -189,7 +191,7 @@ def staged_recipe(m,root,project,selected,guards,output,declared,*,code_only=Tru
     with same selected+guard pins, then run BSR/RPV independently."""
     need(code_only is False,'code-only mode: no raster materialization')
     from studio import media_authority as MA
-    MA.active('raster')
+    MA.active('raster');MA.require(m,project,'raster',declared)
     p=CW.attempt_folder(m,output);live,c,rec=stage_scope(m,root,project,selected,guards)
     qid,q,F=request_scope(live,c,rec,selected);s=derive_recipe(live,c,rec,selected,qid,q,F)
     need(list(selected)==[x['id'] for x in s['parents']],'selected exact parent role order differs')
@@ -239,11 +241,15 @@ def ledger_recipe(q,F,bindings):
 def prepare_ledger(m,root,project,selected,guards=()):
     """Actual complete registered raster set only; rederive all exact source
     pairs and compare the actual decoded bytes without generating new media."""
+    from studio import media_authority as MA
+    MA.active('ledger')
     live,c,rec=stage_scope(m,root,project,selected,guards);qid,q,F=request_scope(live,c,rec,selected)
     raster_ids=[i for i in selected if rec[i][1]['kind']=='bloodshot-raster']
     need(raster_ids and set(selected)==set(raster_ids)|{qid},'ledger needs exactly request and selected individual raster artifacts')
     bindings=[];specs={};within_stage={}
+    from render import raster_source_evidence as NRS
     for i in raster_ids:
+        NRS.raster_scope(live,project,i)
         p,a=rec[i];roles=BL.raster_roles(live,a,qid)
         need(set(roles) in ({'renderrequest',PC.CEL_KIND,PC.RETURN_KIND},{'renderrequest','plate','background-plate-catalog'},{'renderrequest','ordinary-auxiliary-recipe','ordinary-auxiliary-paint'}),'legacy sole-request raster cannot supply production ledger')
         parent_ids=[x['id'] for x in a['parents']]
@@ -266,7 +272,7 @@ def staged_ledger(m,root,project,selected,guards,output,declared,*,code_only=Tru
     Runner still independently executes official ledger/RPV gates."""
     need(code_only is False,'code-only mode: no ledger staging')
     from studio import media_authority as MA
-    MA.active('ledger')
+    MA.active('ledger');MA.require(m,project,'ledger',declared)
     p=CW.attempt_folder(m,output)
     need(isinstance(declared,dict) and declared.get('kind')=='bloodshotlayers' and declared.get('path')==LEDGER_FILE and isinstance(declared.get('id'),str) and declared['id'],'wrong exact ledger stage declaration')
     doc,sources,live,c,rec,qid=prepare_ledger(m,root,project,selected,guards)

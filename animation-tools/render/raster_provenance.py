@@ -146,6 +146,11 @@ def inspect(c,policy,*,reload=True,decoder=None,return_verifier=None,catalog_ver
     from gateset import Ctx
     current=lambda:Manifest(c.m.path,project=c.m.project,trust=c.m.trust) if reload else c.m
     m=current();A=m.d['artifacts'];a=A[c.id]
+    if reload and decoder is None and return_verifier is None and catalog_verifier is None:
+        from render import raster_source_evidence as NRS
+        NRS.ledger_scope(m,c.project,c.id)
+        rasters=[p['id'] for p in a['parents'] if A[p['id']]['kind']=='bloodshot-raster']
+        PC.approved(c,m,rasters)
     if any(A.get(p['id'],{}).get('kind')=='bloodshot-raster' and any(A.get(q['id'],{}).get('kind')=='ordinary-auxiliary-paint' for q in A[p['id']]['parents']) for p in a['parents']):
         from studio import media_authority as MA
         from render import ordinary_auxiliary as OA
@@ -246,7 +251,10 @@ def gate(c):
         out,holds,live=inspect(c,PL.POLICY)
         if holds or not live:return [f('NEEDS REVIEW',f'{len(out)} exact source uses, {len(holds)} unsupported/unproven: {holds[:4]}',[k for k,_ in out],[k for k,_ in holds] or ['live authority'])]
         return [f('PASS',f'{len(out)} exact registered approved source uses with matching decoded pixels',[k for k,_ in out],[])]
-    except (Exception,SystemExit) as e:return [f('FAIL',str(e)[:500],[],[c.id])]
+    except (Exception,SystemExit) as e:
+        from studio import media_authority as MA
+        from assets import historical_character_archive as HA
+        return [f('NEEDS REVIEW' if isinstance(e,(MA.Refused,HA.Hold,PC.Hold)) else 'FAIL',str(e)[:500],[],[c.id])]
 
 def candidate_gate(c):
     """Candidate route independently recomputes actual ledger source proof.
