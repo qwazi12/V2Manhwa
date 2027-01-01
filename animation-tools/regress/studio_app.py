@@ -13,11 +13,13 @@ class Tests(unittest.TestCase):
         self.story.write_text('A clerk runs.')
         with self.assertRaises(A.Held):A.prepared(self.spec,self.h,self.rp,self.rh)
     def test_exact_metadata_coordinator_only(self):
-        def stage(mode,kind,cmd='finish/sound_coordinator.py'):
-            return dict(stages=[dict(id='meta',run=['{py}',cmd,mode],diagnostic=True,makes=[dict(kind=kind,path='out.json')])])
+        def stage(mode,kind,cmd='finish/sound_coordinator.py',path=None,diagnostic=False):
+            paths={'sound-master':'sound/master/sound-master.json','design-jobs':'design-jobs.json','original-source':'original-source-record.json'}
+            return dict(stages=[dict(id='meta',run=['{py}',cmd,mode],diagnostic=diagnostic,inputs=['source'],makes=[dict(id='artifact',kind=kind,path=path or paths.get(mode,'out.json'))])])
         self.assertTrue(A.verify_data_graph(stage('sound-master','sound-master')))
         self.assertTrue(A.verify_data_graph(stage('design-jobs','design-job-set','assets/design_job_worker.py')))
-        for d in (stage('sound-stems','sound-worker-pcm'),stage('sound-master','sound-worker-pcm'),stage('design-art-jobs','design-art-raw','assets/design_dispatch.py')):
+        self.assertTrue(A.verify_data_graph(stage('original-source','original-story-source-record','series/original_source_record.py')))
+        for d in (stage('sound-stems','sound-worker-pcm'),stage('sound-master','sound-worker-pcm'),stage('design-art-jobs','design-art-raw','assets/design_dispatch.py'),stage('original-source','original-story-source-record','series/original_source_record.py',diagnostic=True),stage('design-jobs','design-job-set','assets/design_job_worker.py',path='wrong.json')):
             with self.assertRaises(A.Held):A.verify_data_graph(d)
     def test_foreign_commands_and_media_rejected(self):
         for st in (dict(id='bad',run=['{py}','render/worker.py'],diagnostic=True,makes=[]),dict(id='bad',run=['{py}','motion/worker.py'],diagnostic=True,makes=[dict(kind='film',path='fake.json')]),dict(id='bad',run=['{py}','motion/worker.py'],makes=[dict(kind='data',path='out.json')])):
