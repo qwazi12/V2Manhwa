@@ -334,8 +334,8 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('reviewed-narration-timing','planning','reviewed-narration-timing',direct=('narration','original-plan','source-normalized','reading-comparison',*narr),guards=('approved-chapter-coverage',) if chapter else (),workers=('narration/reviewed_coordinator.py',),exact_parents={'narration':1,'plan-2':1,'story-source':1,'story-reading':1,'narration-source-audio':1,'data':4})
         narr=('narration',*narr)
     r('shots','planning','shot-plan',direct=('plan','stage','motion','audio-intent',*narr),guards=(GTRF.KIND,) if native else (),workers=('finish/shot_plan.py',))
-    r('exposure','animation','xsheet',direct=('motion','shots','plan') if native else ('motion','shots'),workers=('finish/xsheet.py',))
-    r('picture','compositing','picture-plan',direct=('motion','camera','exposure',*rigs),guards=tuple(arts) if native else (),workers=('finish/layerplan.py',))
+    r('exposure','animation','xsheet',direct=('motion','shots','plan') if native else ('motion','shots'),workers=('finish/xsheet.py','finish/native_picture_record.py') if native else ('finish/xsheet.py',))
+    r('picture','compositing','picture-plan',direct=('motion','camera','exposure',*rigs),guards=tuple(arts) if native else (),workers=('finish/layerplan.py','finish/native_picture_record.py') if native else ('finish/layerplan.py',))
     if native:
         r('precipitation-retention-reference','effects','data',mode='source',optional=True)
         r('precipitation-retention-review','effects','data',mode='source',optional=True)

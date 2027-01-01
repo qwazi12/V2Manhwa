@@ -4,7 +4,7 @@ The existing chapter fixture normally creates tiny decodable PNGs. Here we
 supply only an incomplete 24-byte header plus dimensions, not an image, to
 exercise the established metadata reader. No source artwork is approved.
 """
-import copy,struct,sys,tempfile,unittest
+import copy,sys,tempfile,unittest
 from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import patch
@@ -17,8 +17,7 @@ from assets import scene_actor_global_work as G
 from motion import worker as W
 from regress.scene_intrinsic_binding import pin
 
-def header_only():
-    return b'\x89PNG\r\n\x1a\n'+struct.pack('>I',13)+b'IHDR'+struct.pack('>II',4,3)
+from regress.chapter_metadata_fixture import header_only
 
 class Tests(unittest.TestCase):
     def test_two_chapter_source_actor_panel_scopes(self):

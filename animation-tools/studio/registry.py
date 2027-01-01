@@ -158,6 +158,10 @@ def chapter_ordinary_delegate(pair,fn,files):
 
 # Which file holds the tests a `controls` or `faults` entry names, written suite:TEST-ID.
 SUITES = {
+    'chapter_visual_requests':'regress/chapter_visual_requests.py',
+    'chapter_narrator_selector':'regress/chapter_narrator_selector.py',
+    'chapter_reuse':'regress/chapter_reuse.py',
+    'chapter_two_location':'regress/chapter_two_location.py',
     'ci_package_resolution':'regress/ci_package_resolution.py',
     'weather_rule_identity':'regress/weather_rule_identity.py',
     'f5_weather_subject':'regress/f5_weather_subject.py',

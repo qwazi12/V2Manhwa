@@ -104,7 +104,8 @@ def require_current(m,c,rec,oid,exe):
 
 def declaration(o):
     PC.keys(o,'id kind path','exact backend output')
-    need(o['kind']==MODE and PC.AD.ident(o['id']) and o['path']==OUT,'foreign fixed backend declaration')
+    from studio import role_output as RO
+    need(PC.AD.ident(o['id']) and RO.matches(o,dict(id=o['id'],kind=MODE,path=OUT)),'foreign fixed backend declaration')
     return o
 
 def roles(kinds):need(kinds==ROLES,'exact selected request, ledger, executable and independently observed runtime')

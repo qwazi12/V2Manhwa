@@ -33,6 +33,10 @@ TOOL_RE = re.compile(r'(?i)(?<![a-z])(' + '|'.join(TOOLS) + r'|libx26[45])(?![a-
 MAGIC = (b'\x89PNG', b'IHDR', b'IDAT', b'RIFF', b'WAVEfmt', b'ftyp', b'moov')
 MEDIA_EXT = re.compile(r'(?i)\.(png|jpe?g|webp|gif|exr|tiff?|bmp|mp4|mov|mkv|webm|avi|m4v|wav|mp3|aac|m4a|flac|ogg)(?![a-z0-9])')
 DATA_ONLY_REVIEWED = frozenset({
+    'chapter_visual_requests.py',
+    'chapter_narrator_selector.py',
+    'chapter_reuse.py',
+    'chapter_two_location.py', 'chapter_scene_metric_scope.py', 'source_weather_work.py',
     'weather_rule_identity.py', 'ci_package_resolution.py',
     'f5_grounding_guard.py','f5_planner.py','f5_chapter_reader_execution.py',
     'f5_reader_launch.py','f5_chapter_reader_bridge.py','f5_reader_provider.py',
@@ -370,7 +374,7 @@ def run_one(name, timeout, keep):
     if state is None: state = 'BLOCKED-MEDIA' if reached else 'PASSED' if rc == 0 else 'FAILED'
     if state == 'PASSED' and (not isinstance(total,int) or total<=0): state='UNVERIFIED'
     if state == 'PASSED' and ok!=total: state='FAILED'      # exit 0 with failing cases printed is not a pass
-    return dict(suite=name, state=state, exit=rc, seconds=secs, passed=ok, total=total, reached=reached, tail=[l[:200] for l in text.strip().splitlines()[-3:]])
+    return dict(suite=name, state=state, exit=rc, seconds=secs, passed=ok, total=total, reached=reached, tail=[l[:200] for l in text.strip().splitlines()[-(20 if state == 'FAILED' else 3):]])
 
 
 def main(argv):

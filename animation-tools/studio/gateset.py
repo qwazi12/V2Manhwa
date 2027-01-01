@@ -961,8 +961,8 @@ for _routes in ROUTES.values():
 from world import chapter_global_state_admission as CGSA
 _cgsa_code=list(dict.fromkeys([CGSA.WORKER,'world/chapter_recurrence_review.py','world/source_recurrence_review.py','studio/source_review_identity.py','studio/reader_attestation.py','studio/signer.py','studio/scene_runtime_receipts.py','studio/media_authority.py','world/approved_native_state_join.py','world/source_proof.py','motion/chapter_scene_runtime.py','studio/chapter_scene_ordinary.py']+ROUTES[CGSS.KIND]['chapter-global-source-scope'][1]+ROUTES[SGSA.KIND]['global-state-admission'][1]))
 ROUTES[CGSA.KIND]={'chapter-global-state-admission':(CGSA.gate,_cgsa_code)}
-for _kind,_key in ((GMUX.ADMISSION,'global-av-mux-admission'),(GMUX.OUTPUT,'global-av-mux-output'),(GMUX.DECODED,'global-av-mux-decoded')):
-    _fn,_files=ROUTES[_kind][_key];ROUTES[_kind][_key]=(_fn,list(dict.fromkeys(_files+_cgsa_code)))
+for _kind,_mux_gate in ((GMUX.ADMISSION,'global-av-mux-admission'),(GMUX.OUTPUT,'global-av-mux-output'),(GMUX.DECODED,'global-av-mux-decoded')):
+    _fn,_files=ROUTES[_kind][_mux_gate];ROUTES[_kind][_mux_gate]=(_fn,list(dict.fromkeys(_files+_cgsa_code)))
 def routed(kind,gate): return ROUTES.get(kind,{}).get(gate)
 def run_gates(m,i,policy,ctx):
     """answer every routed gate the policy requires of this file. Every gate is run every time: a verdict already on record is never taken

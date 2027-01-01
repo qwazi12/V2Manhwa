@@ -107,11 +107,19 @@ def attempt_folder(m,output):
     need(p.is_dir() and not p.is_symlink() and not any(p.iterdir()),'staging attempt must be new and empty')
     return p
 
-def worker(m,root,project,selected,guards,output,*,mode,code_only=True):
+def declaration(mode,o):
+    from studio import role_output as RO
+    need(mode in ('jobs','returns') and isinstance(o,dict) and PC.AD.ident(o.get('id')),'invalid production cel metadata identity')
+    kind,name=(PC.JOB_KIND,JOBS_FILE) if mode=='jobs' else (PC.RETURN_KIND,RETURNS_FILE)
+    need(RO.matches(o,dict(id=o['id'],kind=kind,path=name)),'wrong exact scoped production cel metadata declaration')
+    return o
+
+def worker(m,root,project,selected,guards,output,*,mode,code_only=True,declared=None):
     """Production metadata stage callback. code_only=True returns a *summary*
     only, never production document or new file. False is explicit generation
     of metadata but NOT provider authorization, image production or approval."""
     need(type(code_only) is bool and mode in ('jobs','returns'),'explicit mode/code_only flag required')
+    if declared is not None:declaration(mode,declared)
     if code_only:
         need(output is None,'code-only preview cannot target staging')
         # No source access, no fake computed job count or approval.
@@ -129,6 +137,7 @@ def worker(m,root,project,selected,guards,output,*,mode,code_only=True):
         kind=PC.JOB_KIND;count=len(doc['jobs'])
     else:
         doc=prepare_return_metadata(live,root,project,selected,guards);name=RETURNS_FILE;kind=PC.RETURN_KIND;count=len(doc['returns'])
+    if declared is not None:name=declared['path']
     need(count>0,'empty output')
     snapshot_same(live,c,rec,selected,guards)
     attempt_folder(live,p);raw=MW.canon(doc)+b'\n'
@@ -137,11 +146,14 @@ def worker(m,root,project,selected,guards,output,*,mode,code_only=True):
     # re-read additionally refuses stale/changed approval before returning.
     try:
         snapshot_same(live,c,rec,selected,guards)
-        need(p.is_dir() and not p.is_symlink() and [x.name for x in p.iterdir()]==[name] and (p/name).is_file() and not (p/name).is_symlink() and MW.sha((p/name).read_bytes())==MW.sha(raw),'staged metadata changed')
+        f=p/name
+        expected={f,*f.parents}-set(p.parents)-{p}
+        need(p.is_dir() and p.resolve()==p and f.resolve()==f and f.is_file() and
+             set(p.rglob('*'))==expected and MW.sha(f.read_bytes())==MW.sha(raw),'staged metadata changed')
     except Exception:
         # Remove only this exact staged file, never a changed/foreign path.
         f=p/name
-        if p.resolve()==p and f.is_file() and not f.is_symlink() and MW.sha(f.read_bytes())==MW.sha(raw):
+        if f.resolve()==f and f.is_file() and MW.sha(f.read_bytes())==MW.sha(raw):
             f.unlink()
         raise
     return dict(format=RULES,mode=mode,output=dict(kind=kind,path=name,sha256=MW.sha(raw),items=count),
@@ -149,7 +161,7 @@ def worker(m,root,project,selected,guards,output,*,mode,code_only=True):
         provider_authorized=False,production_release=False,requires_existing_pc_gate=True,
         authority='NEW_METADATA_ONLY_UNAPPROVED')
 
-def run_jobs(m,root,project,selected,guards=(),output=None,*,code_only=True):
-    return worker(m,root,project,selected,guards,output,mode='jobs',code_only=code_only)
-def run_returns(m,root,project,selected,guards=(),output=None,*,code_only=True):
-    return worker(m,root,project,selected,guards,output,mode='returns',code_only=code_only)
+def run_jobs(m,root,project,selected,guards=(),output=None,*,code_only=True,declared=None):
+    return worker(m,root,project,selected,guards,output,mode='jobs',code_only=code_only,declared=declared)
+def run_returns(m,root,project,selected,guards=(),output=None,*,code_only=True,declared=None):
+    return worker(m,root,project,selected,guards,output,mode='returns',code_only=code_only,declared=declared)

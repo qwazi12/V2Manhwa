@@ -223,6 +223,9 @@ class Tests(unittest.TestCase):
                     if j:self.assertNotIn('plan-0',z['file_ids'])
                     z=S.select(m,P,OB.files_now(m),inputs=follow['inputs'],guards=[],stage_id=follow['id'],witness=lambda i,g:i!='local-audio')
                     self.assertIsNone(z['scope'])
+    def test_canonical_pre_metric_narrator_source_is_not_typed_scene_partition(self):
+        from regress.chapter_narrator_selector import check_pre_metric_narrator
+        check_pre_metric_narrator(self, chapter_scope_fixture)
     def test_current_chapter_global_audio_mux_and_complete_roles(self):
         from finish import chapter_local_audio_intent as CI,scene_local_effects_master as LM,scene_global_audio_production as G,scene_global_audio_mix as AM
         from film import scene_global_visual_admission as V,scene_global_visual_master as VM,scene_global_visual_review as VR,scene_global_mux as M,scene_global_final_review as F
