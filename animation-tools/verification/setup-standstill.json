@@ -27,14 +27,6 @@
     },
     {
      "downstream": 1555,
-     "role": "design-preflight@aactor1"
-    },
-    {
-     "downstream": 1555,
-     "role": "design-preflight@aactor2"
-    },
-    {
-     "downstream": 1555,
      "role": "design-readiness@aactor1"
     },
     {
@@ -107,14 +99,6 @@
     },
     {
      "downstream": 866,
-     "role": "component-preflight@aactor1"
-    },
-    {
-     "downstream": 866,
-     "role": "component-preflight@aactor2"
-    },
-    {
-     "downstream": 866,
      "role": "component-readiness@aactor1"
     },
     {
@@ -179,10 +163,6 @@
     },
     {
      "downstream": 66,
-     "role": "environment-preflight"
-    },
-    {
-     "downstream": 66,
      "role": "environment-readiness"
     },
     {
@@ -192,10 +172,6 @@
     {
      "downstream": 63,
      "role": "art-studio-readiness"
-    },
-    {
-     "downstream": 62,
-     "role": "art-preflight"
     },
     {
      "downstream": 62,
@@ -252,8 +228,8 @@
    ],
    "counts": {
     "held_by_policy": 129,
-    "no_planner": 60,
-    "not_reached": 1561,
+    "no_planner": 54,
+    "not_reached": 1567,
     "outside_stage_1": 2,
     "planner_refused": 1
    },
@@ -438,18 +414,6 @@
       "design-studio-readiness@aactor1",
       "design-studio-readiness@aactor2",
       "environment-studio-readiness"
-     ],
-     "state": "no_planner"
-    },
-    {
-     "reason": "PROVIDER_PREFLIGHT_REQUIRED",
-     "roles": [
-      "art-preflight",
-      "component-preflight@aactor1",
-      "component-preflight@aactor2",
-      "design-preflight@aactor1",
-      "design-preflight@aactor2",
-      "environment-preflight"
      ],
      "state": "no_planner"
     },
@@ -731,6 +695,18 @@
       "design-ledger@aactor1",
       "design-ledger@aactor2",
       "environment-ledger"
+     ],
+     "state": "not_reached"
+    },
+    {
+     "reason": "PROVIDER_PREFLIGHT_REQUIRED",
+     "roles": [
+      "art-preflight",
+      "component-preflight@aactor1",
+      "component-preflight@aactor2",
+      "design-preflight@aactor1",
+      "design-preflight@aactor2",
+      "environment-preflight"
      ],
      "state": "not_reached"
     },
@@ -2197,10 +2173,6 @@
     },
     {
      "downstream": 901,
-     "role": "design-preflight@aactor1"
-    },
-    {
-     "downstream": 901,
      "role": "design-readiness@aactor1"
     },
     {
@@ -2234,10 +2206,6 @@
     {
      "downstream": 867,
      "role": "component-studio-readiness@aactor1"
-    },
-    {
-     "downstream": 866,
-     "role": "component-preflight@aactor1"
     },
     {
      "downstream": 866,
@@ -2277,10 +2245,6 @@
     },
     {
      "downstream": 66,
-     "role": "environment-preflight"
-    },
-    {
-     "downstream": 66,
      "role": "environment-readiness"
     },
     {
@@ -2290,10 +2254,6 @@
     {
      "downstream": 63,
      "role": "art-studio-readiness"
-    },
-    {
-     "downstream": 62,
-     "role": "art-preflight"
     },
     {
      "downstream": 62,
@@ -2350,8 +2310,8 @@
    ],
    "counts": {
     "held_by_policy": 80,
-    "no_planner": 40,
-    "not_reached": 881,
+    "no_planner": 36,
+    "not_reached": 885,
     "outside_stage_1": 2,
     "planner_refused": 0
    },
@@ -2477,16 +2437,6 @@
       "component-studio-readiness@aactor1",
       "design-studio-readiness@aactor1",
       "environment-studio-readiness"
-     ],
-     "state": "no_planner"
-    },
-    {
-     "reason": "PROVIDER_PREFLIGHT_REQUIRED",
-     "roles": [
-      "art-preflight",
-      "component-preflight@aactor1",
-      "design-preflight@aactor1",
-      "environment-preflight"
      ],
      "state": "no_planner"
     },
@@ -2751,6 +2701,16 @@
       "component-ledger@aactor1",
       "design-ledger@aactor1",
       "environment-ledger"
+     ],
+     "state": "not_reached"
+    },
+    {
+     "reason": "PROVIDER_PREFLIGHT_REQUIRED",
+     "roles": [
+      "art-preflight",
+      "component-preflight@aactor1",
+      "design-preflight@aactor1",
+      "environment-preflight"
      ],
      "state": "not_reached"
     },
