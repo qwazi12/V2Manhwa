@@ -177,6 +177,8 @@ ACTOR_SHADOW_WORKER='render/actor_shadow.py'
 ACTOR_SHADOW_MODE='actor-shadow-geometry'
 EFFECT_WORKER='finish/native_effect_work.py'
 EFFECT_WORK_MODE='native-effect-work'
+EFFECT_GEOMETRY_WORKER='finish/native_effect_geometry.py'
+EFFECT_GEOMETRY_MODES=('native-effect-style','native-effect-geometry')
 ENV_RANK_CONSUMER='render/environment_rank_consumer.py'
 ENV_RANK_MEDIA=('environment-rank-raster','environment-rank-ledger')
 C2_PACKAGE_WORKER='assets/c2_package.py'
@@ -204,7 +206,7 @@ PERFORMANCE_MODES=('performance-exposure','performance-work-orders')
 DESIGN_MEDIA=('design-art-return-bytes','design-art-raw')
 DESIGN_METADATA=('design-candidate-batch','design-candidate-pack')
 DESIGN_ADOPTION=('character-sheet-recipe','candidate-design-adoption')
-CODE_GUARD_MODES=POSE_ACQUISITION_MODES+(CHAR_REUSE_MODE,)+NARRATION_MODES+POSE_OBSERVER_MODES+POSE_RASTER_MODES+ARTICULATION_MODES+RIG_SUCCESSOR_MODES+C2_METADATA_MODES+DESIGN_MEDIA+DESIGN_METADATA+DESIGN_ADOPTION+PERFORMANCE_MODES+CONTINUITY_MODES+COMPONENT_META+RANK_MODES+(RANK_PROVIDER_MODE,)+ENVIRONMENT_MODES+(ENV_RANK_MODE,ACTOR_SHADOW_MODE,EFFECT_WORK_MODE)+ENV_RANK_MEDIA+('c2-unsigned-package',)+('component-materialized','design-view-materialized')+('local-stems','local-master')+('original-source','local-sfx-plan','reviewed-sfx-binding','sound-stems','sound-master','design-jobs','design-art-jobs','raster','ledger','candidate','intent','master')
+CODE_GUARD_MODES=POSE_ACQUISITION_MODES+(CHAR_REUSE_MODE,)+NARRATION_MODES+POSE_OBSERVER_MODES+POSE_RASTER_MODES+ARTICULATION_MODES+RIG_SUCCESSOR_MODES+C2_METADATA_MODES+DESIGN_MEDIA+DESIGN_METADATA+DESIGN_ADOPTION+PERFORMANCE_MODES+CONTINUITY_MODES+COMPONENT_META+RANK_MODES+(RANK_PROVIDER_MODE,)+ENVIRONMENT_MODES+(ENV_RANK_MODE,ACTOR_SHADOW_MODE,EFFECT_WORK_MODE)+EFFECT_GEOMETRY_MODES+ENV_RANK_MEDIA+('c2-unsigned-package',)+('component-materialized','design-view-materialized')+('local-stems','local-master')+('original-source','local-sfx-plan','reviewed-sfx-binding','sound-stems','sound-master','design-jobs','design-art-jobs','raster','ledger','candidate','intent','master')
 MEDIA_MODES=POSE_ACQUISITION_MODES+ENV_RANK_MEDIA+POSE_RASTER_MEDIA+DESIGN_MEDIA+('depth-rank-raster',)+('design-view-materialized','component-materialized','local-stems','sound-stems','raster','ledger','candidate','master')
 def design_draws(d):
     role=lambda x:isinstance(x,str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}',x) is not None
@@ -212,7 +214,7 @@ def design_draws(d):
 
 def coordinator_mode(st):
     """Closed in-process workers; no arbitrary Python callback."""
-    cmd=st.get('run');workers={POSE_ACQUISITION_WORKER:POSE_ACQUISITION_MODES,CHAR_REUSE_WORKER:(CHAR_REUSE_MODE,),EFFECT_WORKER:(EFFECT_WORK_MODE,),POSE_OBSERVER_WORKER:POSE_OBSERVER_MODES,ACTOR_SHADOW_WORKER:(ACTOR_SHADOW_MODE,),ENV_RANK_CONSUMER:ENV_RANK_MEDIA,POSE_RASTER_WORKER:POSE_RASTER_MODES,ENV_RANK_WORKER:(ENV_RANK_MODE,),ENVIRONMENT_WORKER:ENVIRONMENT_MODES,ARTICULATION_WORKER:ARTICULATION_MODES,NARRATION_WORKER:NARRATION_MODES,RIG_SUCCESSOR_WORKER:RIG_SUCCESSOR_MODES,C2_METADATA_WORKER:C2_METADATA_MODES,DEPTH_RANK_WORKER:RANK_MODES,C2_PACKAGE_WORKER:('c2-unsigned-package',),DESIGN_VIEW_WORKER:('design-view-materialized',),CONTINUITY_WORKER:CONTINUITY_MODES,REVIEWED_SOUND_WORKER:('build',),COMPONENT_WORKER:COMPONENT_META+('component-materialized',),PERFORMANCE_WORKER:PERFORMANCE_MODES,LOCAL_PACKAGE_WORKER:('local-stems','local-master'),LOCAL_SFX_WORKER:('plan',),ORIGINAL_SOURCE_WORKER:('original-source',),DESIGN_ADOPTION_WORKER:DESIGN_ADOPTION,DESIGN_RETURN_WORKER:DESIGN_MEDIA+DESIGN_METADATA,SOUND_WORKER:('sound-stems','sound-master'),DESIGN_ART_WORKER:('design-art-jobs',),DESIGN_JOB_WORKER:('design-jobs',),CEL_WORKER:('jobs','returns'),RASTER_WORKER:('raster','ledger'),CANDIDATE_WORKER:('candidate',RANK_PROVIDER_MODE),MUX_WORKER:('intent','master')}
+    cmd=st.get('run');workers={EFFECT_GEOMETRY_WORKER:EFFECT_GEOMETRY_MODES,POSE_ACQUISITION_WORKER:POSE_ACQUISITION_MODES,CHAR_REUSE_WORKER:(CHAR_REUSE_MODE,),EFFECT_WORKER:(EFFECT_WORK_MODE,),POSE_OBSERVER_WORKER:POSE_OBSERVER_MODES,ACTOR_SHADOW_WORKER:(ACTOR_SHADOW_MODE,),ENV_RANK_CONSUMER:ENV_RANK_MEDIA,POSE_RASTER_WORKER:POSE_RASTER_MODES,ENV_RANK_WORKER:(ENV_RANK_MODE,),ENVIRONMENT_WORKER:ENVIRONMENT_MODES,ARTICULATION_WORKER:ARTICULATION_MODES,NARRATION_WORKER:NARRATION_MODES,RIG_SUCCESSOR_WORKER:RIG_SUCCESSOR_MODES,C2_METADATA_WORKER:C2_METADATA_MODES,DEPTH_RANK_WORKER:RANK_MODES,C2_PACKAGE_WORKER:('c2-unsigned-package',),DESIGN_VIEW_WORKER:('design-view-materialized',),CONTINUITY_WORKER:CONTINUITY_MODES,REVIEWED_SOUND_WORKER:('build',),COMPONENT_WORKER:COMPONENT_META+('component-materialized',),PERFORMANCE_WORKER:PERFORMANCE_MODES,LOCAL_PACKAGE_WORKER:('local-stems','local-master'),LOCAL_SFX_WORKER:('plan',),ORIGINAL_SOURCE_WORKER:('original-source',),DESIGN_ADOPTION_WORKER:DESIGN_ADOPTION,DESIGN_RETURN_WORKER:DESIGN_MEDIA+DESIGN_METADATA,SOUND_WORKER:('sound-stems','sound-master'),DESIGN_ART_WORKER:('design-art-jobs',),DESIGN_JOB_WORKER:('design-jobs',),CEL_WORKER:('jobs','returns'),RASTER_WORKER:('raster','ledger'),CANDIDATE_WORKER:('candidate',RANK_PROVIDER_MODE),MUX_WORKER:('intent','master')}
     if not isinstance(cmd,list) or len(cmd)<2 or not isinstance(cmd[1],str) or cmd[1] not in workers:return None
     path=cmd[1];modes=workers[path]
     if len(cmd)!=3 or cmd[0]!='{py}' or cmd[2] not in modes:raise ValueError('invalid trusted coordinator mode')
@@ -226,6 +228,10 @@ def coordinator_mode(st):
         from render import environment_rank_consumer as ERC
         if st.get('diagnostic') is not True or st.get('cwd','.')!='.' or not isinstance(st.get('inputs'),list) or not all(isinstance(i,str) for i in st['inputs']) or len(set(st['inputs']))!=len(st['inputs']) or len(st['inputs'])<(2 if mode==ERC.RASTER_MODE else 3) or mode==ERC.RASTER_MODE and len(st['inputs'])!=2 or not isinstance(makes,list) or len(makes)!=1:raise ValueError('environment rank consumer requires distinct exact diagnostic media stage')
         ERC.declaration(mode,makes[0]);return mode
+    if mode in EFFECT_GEOMETRY_MODES:
+        from finish import native_effect_geometry as NEG
+        if st.get('diagnostic') is not True or st.get('cwd','.')!='.' or not isinstance(st.get('inputs'),list) or len(st['inputs'])<3 or not all(isinstance(i,str) for i in st['inputs']) or len(set(st['inputs']))!=len(st['inputs']) or not isinstance(makes,list) or len(makes)!=1:raise ValueError('exact diagnostic signed effect style/geometry metadata required')
+        NEG.declaration(mode,makes[0]);return mode
     if mode==EFFECT_WORK_MODE:
         from finish import native_effect_work as NEW
         if st.get('diagnostic') is not True or st.get('cwd','.')!='.' or not isinstance(st.get('inputs'),list) or len(st['inputs']) not in (6,7) or not all(isinstance(i,str) for i in st['inputs']) or len(set(st['inputs']))!=len(st['inputs']) or not isinstance(makes,list) or len(makes)!=1:raise ValueError('exact diagnostic native effect source roster required')
@@ -358,7 +364,7 @@ def media_stage(st):
 
 def coordinator_execution(mode):
     if mode in POSE_ACQUISITION_MODES:return 'in-process-private-observer-media'
-    return {'native-effect-work':'in-process-environment-metadata','actor-shadow-geometry':'in-process-environment-metadata','environment-rank-raster':'in-process-depth-rank','environment-rank-ledger':'in-process-depth-rank','environment-rank-layer-plan':'in-process-environment-metadata','environment-frame-plan':'in-process-environment-metadata','environment-light-design':'in-process-environment-metadata','rank-provider':'in-process-depth-rank','depth-rank-raster':'in-process-depth-rank','depth-rank-ledger':'in-process-depth-rank','design-view-materialized':'in-process-design-view','component-materialized':'in-process-component-materialization','local-stems':'in-process-sound','local-master':'in-process-sound','design-art-return-bytes':'in-process-design-return','design-art-raw':'in-process-design-return','sound-stems':'in-process-sound','sound-master':'in-process-sound','raster':'in-process-raster','ledger':'in-process-raster','candidate':'in-process-render','master':'in-process-mux'}.get(mode,'in-process-metadata' if mode else 'subprocess')
+    return {'native-effect-style':'in-process-environment-metadata','native-effect-geometry':'in-process-environment-metadata','native-effect-work':'in-process-environment-metadata','actor-shadow-geometry':'in-process-environment-metadata','environment-rank-raster':'in-process-depth-rank','environment-rank-ledger':'in-process-depth-rank','environment-rank-layer-plan':'in-process-environment-metadata','environment-frame-plan':'in-process-environment-metadata','environment-light-design':'in-process-environment-metadata','rank-provider':'in-process-depth-rank','depth-rank-raster':'in-process-depth-rank','depth-rank-ledger':'in-process-depth-rank','design-view-materialized':'in-process-design-view','component-materialized':'in-process-component-materialization','local-stems':'in-process-sound','local-master':'in-process-sound','design-art-return-bytes':'in-process-design-return','design-art-raw':'in-process-design-return','sound-stems':'in-process-sound','sound-master':'in-process-sound','raster':'in-process-raster','ledger':'in-process-raster','candidate':'in-process-render','master':'in-process-mux'}.get(mode,'in-process-metadata' if mode else 'subprocess')
 
 def coordinator_call(mode,m,project,selected,guards,output,*,declared=None,approved_media=False,mux_tools=None,timeout=1800):
     if mode in MEDIA_MODES:
@@ -392,6 +398,9 @@ def _coordinator_call(mode,m,project,selected,guards,output,*,declared=None,appr
     if mode in ENV_RANK_MEDIA:
         from render import environment_rank_consumer as worker
         return (worker.stage_raster if mode==worker.RASTER_MODE else worker.stage_ledger)(m,R,project,selected,guards,output,declared,approved_media=True)
+    if mode in EFFECT_GEOMETRY_MODES:
+        from finish import native_effect_geometry as worker
+        return worker.stage(m,R,project,selected,guards,output,declared,mode=mode,code_only=False)
     if mode==EFFECT_WORK_MODE:
         from finish import native_effect_work as worker
         return worker.stage(m,R,project,selected,guards,output,declared,code_only=False)

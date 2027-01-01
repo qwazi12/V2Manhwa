@@ -16,6 +16,9 @@ from world import background_plan as B,background_gate as G
 RULES='native-effect-geometry-1'
 KIND='native-effect-geometry'
 STYLE='native-effect-style'
+INTENT='native-effect-style-intent'
+STYLE_PATH='native-effect-style.json'
+STYLE_RULE='NES-01';INTENT_RULE='NES-INTENT-01';RULE='NEG-01';HOLD='NEG-02'
 need=PC.need
 EPS=1e-7
 MAX_ROWS=200000
@@ -129,22 +132,48 @@ def recipe(work,styles,cam,size):
     return dict(format=RULES,shot=work['shot'],i=work['i'],rows=rows,source_work_sha256=B.digest(work),unused_style_targets=sorted(set(styles)-used),effect_layer_ids=work['effect_layer_ids'],source_findings=work['source_findings'],
         source_obligations=work['source_obligations'],production_eligible=False,raster_authorized=False,authority='FINITE_EFFECT_RASTER_RECIPE_METADATA_ONLY',holds=work['holds']+['full finite shape occlusion and material/alpha appearance unverified','author orientation/streak dimensions not native physical shape','weather weighted parcel not actual optical drop count','future owner media scope and independent native raster consumer absent'])
 
-def derive(m,root,project,selected,guards):
-    from gateset import Ctx
-    live,c,rec=CW.selected_tree(m,root,project,selected,guards);need(all(rec[i][1]['kind']=='code' for i in guards),'implementation guards only')
-    need(len(selected)>=3 and [rec[i][1]['kind'] for i in selected[:2]]==[NW.KIND,STYLE],'exact effect work then signed style source and source evidence required')
-    wid,sid=selected[:2];wa=rec[wid][1];sa=rec[sid][1];sources=selected[2:]
-    need(wa.get('draft') is True and sa.get('draft') is True and sources==sorted(sources) and set(sources)<=set(live._upstream(wid)) and all(rec[i][1]['kind'] in ('panel','data','world-source-evidence','asset-pack') for i in sources),'foreign/later style evidence')
-    need(PC.selected(sa)==[wid,*sources],'style missing exact selected work and source refs')
-    work=RPV.jd(rec,wid);restore=NW.derive(live,root,project,PC.selected(wa),PC.guarded(wa),work['rate'],work['shot'],work['i'])
+def intent_shape(d):
+    PC.keys(d,'format work sources styles owner reviewer authority','effect style intent')
+    need(d['format']==STYLE+'-1' and d['authority']=='AUTHOR_DECLARED_FINITE_APPEARANCE_CANDIDATE','wrong effect style intent authority')
+    def ref(r):
+        return isinstance(r,dict) and set(r)=={'id','kind','version','fp','sha256'} and isinstance(r['id'],str) and r['id'] and type(r['version']) is int and r['version']>0 and PC.hx(r['fp']) and PC.hx(r['sha256'])
+    need(ref(d['work']) and d['work']['kind']==NW.KIND,'invalid work pin')
+    src=d['sources'];need(isinstance(src,list) and src and all(ref(r) and r['kind'] in ('panel','data','world-source-evidence','asset-pack') for r in src) and [r['id'] for r in src]==sorted({r['id'] for r in src}),'invalid exact source refs')
+    need(isinstance(d['styles'],list) and 0<len(d['styles'])<=MAX_ROWS,'invalid style roster')
+    for r in d['styles']:PC.keys(r,'target kind material_source visual_source shape dimensions_m axis_world rgba_u8 authority','style row')
+    for role in ('owner','reviewer'):
+        PC.wait(isinstance(d[role],dict) and set(d[role])==set(SG.FORM)|{'sig'},'missing independent style signature structure')
+    return d
+
+def work_and_style(live,c,rec,wid,iid,sources):
+    """Independently rederive work and validate original signed intent."""
+    wa=rec[wid][1];ia=rec[iid][1]
+    need(wa['kind']==NW.KIND and wa.get('draft') is True and ia['kind']==INTENT and not ia.get('draft') and sources==sorted(sources) and set(sources)<=set(live._upstream(wid)) and all(rec[i][1]['kind'] in ('panel','data','world-source-evidence','asset-pack') for i in sources),'foreign/later style source or wrong intent kind')
+    work=RPV.jd(rec,wid);restore=NW.derive(live,c.root,c.project,PC.selected(wa),PC.guarded(wa),work['rate'],work['shot'],work['i'])
     need(PC.same(restore,work),'effect work differs from independent source replay')
     rain_material_source=None
     if work['precipitation'] is not None:
         ids=[i for i in PC.selected(wa) if rec[i][1]['kind']==NW.PR.TRACK];need(len(ids)==1,'missing exact precipitation source')
         from gateset import Ctx
-        _,_,rain_raw,_=NW.PR.context(Ctx(root,project,rec[ids[0]][0],m=live,id=ids[0]),NW.PR.TRACK)
+        _,_,rain_raw,_=NW.PR.context(Ctx(c.root,c.project,rec[ids[0]][0],m=live,id=ids[0]),NW.PR.TRACK)
         rain_material_source=NW.PREC.WA.raw_json(rain_raw['spec'])['drop']['material_source']
-    raw=RPV.jd(rec,sid);styles=style_shape(raw,PC.pin(wa),work,[PC.pin(rec[i][1]) for i in sources],rain_material_source=rain_material_source);verify_signatures(live,raw,wa)
+    raw=intent_shape(RPV.jd(rec,iid));styles=style_shape(raw,PC.pin(wa),work,[PC.pin(rec[i][1]) for i in sources],rain_material_source=rain_material_source);verify_signatures(live,raw,wa)
+    return raw,styles,work
+
+def derive_style(m,root,project,selected,guards):
+    live,c,rec=CW.selected_tree(m,root,project,selected,guards);need(all(rec[i][1]['kind']=='code' for i in guards),'implementation guards only')
+    need(len(selected)>=3 and [rec[i][1]['kind'] for i in selected[:2]]==[NW.KIND,INTENT],'exact work, original signed intent, source refs required')
+    wid,iid=selected[:2];raw,_,_=work_and_style(live,c,rec,wid,iid,selected[2:])
+    _,_,now=CW.selected_tree(live,root,project,selected,guards);need(now==rec,'style source changed')
+    return raw
+
+def derive(m,root,project,selected,guards):
+    live,c,rec=CW.selected_tree(m,root,project,selected,guards);need(all(rec[i][1]['kind']=='code' for i in guards),'implementation guards only')
+    need(len(selected)>=3 and [rec[i][1]['kind'] for i in selected[:2]]==[NW.KIND,STYLE],'exact effect work, signed style and source refs required')
+    wid,sid=selected[:2];wa=rec[wid][1];sa=rec[sid][1];sources=selected[2:]
+    prior=PC.selected(sa);need(sa.get('draft') is True and len(prior)==len(sources)+2 and prior[0]==wid and prior[2:]==sources and rec[prior[1]][1]['kind']==INTENT,'style missing exact prior work, intent and selected source refs')
+    raw,styles,work=work_and_style(live,c,rec,wid,prior[1],sources)
+    need(PC.same(raw,RPV.jd(rec,sid)),'style import differs from exact signed author declaration')
     ci=work['native_camera']['id'];need(work['native_camera']==PC.pin(rec[ci][1]),'stale native camera');camera=RPV.jd(rec,ci);rows=[r for r in camera['samples'][work['shot']] if r['i']==work['i']];need(len(rows)==1,'missing native camera')
     size=[camera['width'],camera['height']];cam=CAM.read_projection(rows[0],*size)
     d=recipe(work,styles,cam,size);_,_,now=CW.selected_tree(live,root,project,selected,guards);need(now==rec,'effect style/source changed')
@@ -156,3 +185,75 @@ def future_raster(m,project,declared):
     from studio import media_authority as MA
     MA.active('native-effect-raster');MA.require(m,project,'native-effect-raster',declared)
     PC.wait(False,'complete independent optical geometry/alpha/depth renderer proof unavailable')
+
+def path_for(id,rate,i,kind):
+    import re
+    need(isinstance(id,str) and re.fullmatch('[A-Za-z0-9][A-Za-z0-9._ -]{0,63}',id) and rate in ('24','48','60') and type(i) is int and i>=0 and kind in (KIND,STYLE),'invalid effect geometry/style id/rate/tick')
+    return f'{kind}/{id}-{rate}-{i}.json'
+
+def declaration(mode,o):
+    need(mode in (KIND,STYLE) and isinstance(o,dict) and set(o)=={'id','kind','path','shot','frames','fps'} and o['kind']==mode and type(o['fps']) is int and o['fps'] in (24,48,60) and isinstance(o['frames'],list) and len(o['frames'])==2 and type(o['frames'][0]) is int and o['frames'][0]==o['frames'][1] and isinstance(o['shot'],str) and o['shot'] and o['shot']!='all','exact native effect geometry/style tick required')
+    need(o['path']==path_for(o['id'],str(o['fps']),o['frames'][0],mode),'wrong exact effect geometry/style path');return o
+
+def scoped(doc,mode,o,m):
+    if mode==KIND:
+        need((doc['rate'],doc['shot'],doc['i'])==(str(o['fps']),o['shot'],o['frames'][0]),'geometry from wrong rate/shot/tick')
+    else:
+        w=m.d['artifacts'][doc['work']['id']];need(PC.pin(w)==doc['work'] and w.get('shot')==o['shot'] and w.get('frames')==o['frames'],'style import different native shot/tick')
+        # Rate not carried by Manifest frames; exact work JSON is authoritative.
+        from world.background_plan import read
+        x=read(m.file(w['id']));need(x['rate']==str(o['fps']) and x['shot']==o['shot'] and x['i']==o['frames'][0],'style import from different native rate/tick')
+
+def stage(m,root,project,selected,guards,output,declared,*,mode,code_only=True):
+    from motion import worker as MW
+    from render import native_raster_worker as W,proof_on_record as P
+    need(code_only is False,'code-only preview cannot write style/geometry metadata')
+    o=declaration(mode,declared);p=CW.attempt_folder(m,output);fn=derive_style if mode==STYLE else derive
+    d=fn(m,root,project,selected,guards);scoped(d,mode,o,m);raw=MW.canon(d)+b'\n';f=W.atomic_stage(m,p,o['path'],raw)
+    try:
+        again=fn(m,root,project,selected,guards);need(PC.same(d,again) and f.resolve()==f and f.is_file() and not f.is_symlink() and P.sha(f.read_bytes())==P.sha(raw),'effect geometry/style metadata changed')
+    except Exception:
+        if f.resolve()==f and f.is_file() and not f.is_symlink() and P.sha(f.read_bytes())==P.sha(raw):f.unlink()
+        raise
+    return dict(format=RULES,mode=mode,output=dict(id=o['id'],kind=mode,path=o['path'],sha256=P.sha(raw)),scope=dict(rate=str(o['fps']),shot=o['shot'],frames=o['frames']),selected=[PC.pin(m.d['artifacts'][i]) for i in selected],guards=[PC.pin(m.d['artifacts'][i]) for i in guards],must_register_draft=True,production_eligible=False,authority='PRIVATE_EFFECT_STYLE_OR_GEOMETRY_METADATA_ONLY')
+
+def finding(c,rule,v,msg):
+    a=c.m.d['artifacts'][c.id]
+    return dict(rule=rule,verdict=v,entity=c.id,unit='environment-frame',shot=a.get('shot') or 'all',frames=a.get('frames'),units=[c.id] if v=='PASS' else [],missing=[] if v=='PASS' else [c.id],observed=msg,expected='exact signed candidate style and finite effect recipe; no actual media or optical approval',evidence=dict(kind='measured' if v!='NEEDS REVIEW' else 'declared',source='current registered source and native effect candidate replay',artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],checker='finish/native_effect_geometry.py',checker_version=RULES))
+
+def intent_gate(c):
+    try:
+        m=G.Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=G.closure(m,c.id,G.declared_paths(c));p,a=rec[c.id]
+        need(a['kind']==INTENT and p==Path(c.file).resolve(),'wrong style intent')
+        intent_shape(RPV.jd(rec,c.id));return [finding(c,INTENT_RULE,'PASS','typed signature and source pin structure only; no signature/source approval')]
+    except PC.Hold as e:return [finding(c,INTENT_RULE,'NEEDS REVIEW',str(e))]
+    except (Exception,SystemExit) as e:return [finding(c,INTENT_RULE,'FAIL',str(e)[:300])]
+
+def replay_gate(c,mode):
+    m=G.Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=G.closure(m,c.id,G.declared_paths(c));p,a=rec[c.id]
+    need(a['kind']==mode and a.get('draft') is True and p==Path(c.file).resolve() and all(c.m.d['artifacts'].get(i)==z for i,(_,z) in rec.items()),'wrong or stale draft effect metadata')
+    hits=[o for s in c.project['stages'] if s.get('diagnostic') is True for o in s.get('makes',[]) if o['id']==c.id];need(len(hits)==1,'missing original effect metadata scope')
+    o=declaration(mode,hits[0]);need(a.get('shot')==o['shot'] and a.get('frames')==o['frames'],'registered effect scope differs')
+    d=(derive_style if mode==STYLE else derive)(m,c.root,c.project,PC.selected(a),PC.guarded(a));scoped(d,mode,o,m)
+    need(PC.same(d,RPV.jd(rec,c.id)) and G.closure(G.Manifest(m.path,project=m.project,trust=m.trust),c.id,G.declared_paths(c))==rec,'effect metadata differs from independent replay')
+    return d
+
+def style_gate(c):
+    try:
+        replay_gate(c,STYLE)
+        return [finding(c,STYLE_RULE,'PASS','independently signed exact authored candidate style, not physical/art truth')]
+    except PC.Hold as e:return [finding(c,STYLE_RULE,'NEEDS REVIEW',str(e))]
+    except (Exception,SystemExit) as e:return [finding(c,STYLE_RULE,'FAIL',str(e)[:300])]
+
+def gate(c):
+    try:
+        d=replay_gate(c,KIND)
+        return [finding(c,RULE,'PASS','exact independent finite numeric effect geometry recipe only'),finding(c,HOLD,'FAIL' if any(r.get('verdict')=='FAIL' for r in d['source_findings']) else 'NEEDS REVIEW','; '.join(d['holds'])[:500])]
+    except PC.Hold as e:return [finding(c,HOLD,'NEEDS REVIEW',str(e))]
+    except (Exception,SystemExit) as e:return [finding(c,RULE,'FAIL',str(e)[:300])]
+
+REGISTRY=[
+ dict(id=INTENT_RULE,token='INTENT_RULE',family='world',department='effects',purpose='typed authored style intent structure only',applies_to=['environment','material'],checker='finish/native_effect_geometry.py:intent_gate',inputs=[INTENT],unit='environment-frame',tolerance='exact pin and signature shape only',tolerance_source='typed authored style declaration',severity='blocking',controls=['native_effect_geometry:test_signatures_content_and_role'],faults=['native_effect_geometry:test_wrong_source_and_shape']),
+ dict(id=STYLE_RULE,token='STYLE_RULE',family='world',department='effects',purpose='independent source-bound owner and reviewer style declaration replay',applies_to=['environment','material'],checker='finish/native_effect_geometry.py:style_gate',inputs=[STYLE,INTENT,NW.KIND],unit='environment-frame',tolerance='exact source refs, material and signature content',tolerance_source='registered native effect work and signed authored intent',severity='blocking',controls=['native_effect_geometry:test_signatures_content_and_role'],faults=['native_effect_geometry:test_wrong_source_and_shape','native_effect_geometry:test_registered_refusal']),
+ dict(id=RULE,token='RULE',family='world',department='effects',purpose='exact finite optical candidate geometry and native camera',applies_to=['environment','frame'],checker='finish/native_effect_geometry.py:gate',inputs=[KIND,STYLE,NW.KIND],unit='environment-frame',tolerance='exact source geometry, camera and native scope',tolerance_source='registered native effect work and signed authored style',severity='blocking',controls=['native_effect_geometry:test_two_native_layouts'],faults=['native_effect_geometry:test_explicit_shape_bounds','native_effect_geometry:test_registered_refusal']),
+ dict(id=HOLD,token='HOLD',family='world',department='effects',purpose='unknown optical silhouette, opacity, depth and receiver evidence never approved',applies_to=['environment','frame'],checker='finish/native_effect_geometry.py:gate',inputs=[KIND],unit='environment-frame',tolerance='explicit held uncertain shapes/source and no raster authority',tolerance_source='separate visual observer and finite author candidate',severity='blocking',controls=['native_effect_geometry:test_two_native_layouts'],faults=['native_effect_geometry:test_missing_style_and_foreign_mat','native_effect_geometry:test_future_scope_refusal'])]

@@ -63,6 +63,11 @@ SINGLE={
  'candidate':(RUN.CANDIDATE_WORKER,'render','bloodshot-render-candidate','candidate/render-candidate.json'),
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 def declaration(mode,sid,params):
+    if mode in RUN.EFFECT_GEOMETRY_MODES:
+        from finish import native_effect_geometry as NEG
+        need(set(params)=={'output_id','shot','i','fps'},'exact effect geometry/style rate and native tick required')
+        o=dict(id=params['output_id'],kind=mode,path=NEG.path_for(params['output_id'],str(params['fps']),params['i'],mode),shot=params['shot'],frames=[params['i'],params['i']],fps=params['fps'])
+        NEG.declaration(mode,o);return RUN.EFFECT_GEOMETRY_WORKER,'effects',[o]
     if mode==RUN.EFFECT_WORK_MODE:
         from finish import native_effect_work as NEW
         need(set(params)=={'output_id','shot','i','fps'},'exact native effect rate/tick required')
@@ -196,6 +201,11 @@ def extend(project,requests,home,*,root=ROOT,policy=None):
             else:
                 j=roles.count('environment-rank-layer-plan');k=roles.count('environment-depth-ranked-raster')
                 need(j>0 and k>0 and roles==['renderrequest']+['environment-rank-layer-plan']*j+['environment-depth-ranked-raster']*k,'exact request, all environment plans then all individual rank rasters required')
+        if mode in RUN.EFFECT_GEOMETRY_MODES:
+            from finish import native_effect_geometry as NEG
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};roles=[kinds[i] for i in selected]
+            need(len(roles)>2 and roles[:2]==[NEG.NW.KIND,NEG.INTENT if mode==NEG.STYLE else NEG.STYLE] and all(k in ('panel','data','world-source-evidence','asset-pack') for k in roles[2:]) and selected[2:]==sorted(selected[2:]),'exact effect work, style/intent and ordered source refs required')
+            rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates];need(makes[0]['fps'] in rates,'effect geometry/style rate outside project')
         if mode==RUN.EFFECT_WORK_MODE:
             from finish import native_effect_work as NEW
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need([kinds[i] for i in selected] in (NEW.ROLES,NEW.ROLES+[NEW.PR.TRACK]),'exact native effect source role order required')
@@ -221,7 +231,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None):
             rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates]
             need(makes[0]['fps'] in rates,'requested output rate outside project scope')
         st=dict(id=sid,department=dept,needs=list(q['needs']),inputs=list(selected),guard_inputs=sorted(available-set(selected)),run=['{py}',worker,'plan' if mode=='local-sfx-plan' else 'build' if mode=='reviewed-sfx-binding' else mode],makes=makes,retries=0)
-        if mode in RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.ENV_RANK_MEDIA+(RUN.RANK_PROVIDER_MODE,'environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE):st['diagnostic']=True
+        if mode in RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.ENV_RANK_MEDIA+(RUN.RANK_PROVIDER_MODE,'environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
         need(RUN.coordinator_mode(st)==mode,'declaration does not match actual trusted runner')
         doc['stages'].append(st)
         PC.project_structure(doc,policy,Path(root).resolve(),Path(home).resolve())

@@ -63,9 +63,49 @@ class Test(unittest.TestCase):
             _,_,work,d,_,_=setup();a=m.d['artifacts']['work'];d['work']=PC.pin(a)
             for role in ('owner','reviewer'):
                 k=people[role];f=N.style_facts(m.project,d,a,role);f.update(signer=k.principal,key_id=k.id,event='fixture-'+uuid.uuid4().hex,time='2000-01-01T00:00:00Z');d[role]=dict(f,sig=k.sign(N.SG.canon(f)))
-            N.verify_signatures(m,d,a);d['styles'][0]['rgba_u8'][3]-=1
+            N.verify_signatures(m,d,a)
+            from studio import gateset as G,policy as P
+            f=out/'intent.json';f.write_bytes(N.B.canon(d));m.register('intent',N.INTENT,'intent.json')
+            c=G.Ctx(ROOT,dict(name='original',stages=[]),f,m=m,id='intent')
+            self.assertEqual(G.run_gates(m,'intent',P.POLICY,c)['effect-style-intent'],'PASS') # structure, actual signature checked above only against fixture work
+            d['styles'][0]['rgba_u8'][3]-=1
             with self.assertRaises(PC.Invalid):N.verify_signatures(m,d,a)
     def test_future_scope_refusal(self):
         from studio import media_authority as MA
         with self.assertRaises(MA.Refused):N.future_raster(None,None,{})
+    def test_exact_metadata_routes(self):
+        from studio import run as R,department_graph as D,studio_app as APP,lineage as L,policy as P,gateset as G,registry as REG
+        for mode in (N.STYLE,N.KIND):
+            worker,dept,os=D.declaration(mode,'candidate',dict(output_id='candidate',shot='s',i=8,fps=24))
+            o=os[0];ids=['work','intent' if mode==N.STYLE else 'style','source']
+            st=dict(id='candidate',run=['{py}',worker,mode],inputs=ids,diagnostic=True,makes=os)
+            self.assertEqual(R.coordinator_mode(st),mode);self.assertFalse(R.media_stage(st));self.assertTrue(APP.verify_data_graph({'stages':[st]}))
+            roles=[N.NW.KIND,N.INTENT if mode==N.STYLE else N.STYLE,'panel'];w=dict(format=N.RULES,mode=mode,must_register_draft=True,production_eligible=False,authority='PRIVATE_EFFECT_STYLE_OR_GEOMETRY_METADATA_ONLY',scope=dict(rate='24',shot='s',frames=[8,8]),selected=[dict(id=i,kind=k) for i,k in zip(ids,roles)],output={k:o[k] for k in ('id','kind','path')}|{'sha256':'a'*64})
+            f={o['path']:{'sha256':'a'*64}};self.assertTrue(L.environment_matches(st,w,f));self.assertFalse(L.environment_matches(st,dict(w,scope=dict(rate='48',shot='s',frames=[8,8])),f))
+            with self.assertRaises(ValueError):R.coordinator_mode(dict(st,diagnostic=False))
+            with self.assertRaises(PC.Invalid):N.declaration(mode,dict(o,frames=[8,9]))
+        self.assertIn(N.INTENT,P.POLICY['given']);self.assertNotIn(N.STYLE,P.POLICY['given']);self.assertEqual(P.POLICY['gates'][N.KIND]['rank-consumer'],'not-built')
+        for row in N.REGISTRY:self.assertFalse(REG.checker_problem(row))
+    def test_registered_refusal(self):
+        from manifest import Manifest
+        from gateset import Ctx
+        from studio import gateset as G,policy as P
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp);m=Manifest(p/'manifest.json',project='fixture')
+            for kind,fn,g in [(N.STYLE,N.style_gate,'effect-style'),(N.KIND,N.gate,'effect-geometry')]:
+                f=p/(kind+'.json');f.write_text('{}');m.register(kind,kind,f.name,draft=True,shot='s',frames=[0,0])
+                c=Ctx(ROOT,dict(name='fixture',stages=[]),f,m=m,id=kind)
+                self.assertEqual(fn(c)[0]['verdict'],'FAIL');self.assertEqual(G.run_gates(m,kind,P.POLICY,c)[g],'FAIL')
+    def test_intent_structure_only(self):
+        w,s,work,d,c,size=setup()
+        with self.assertRaises(PC.Hold):N.intent_shape(d)
+        d['owner']={k:None for k in N.SG.FORM}|{'sig':None};d['reviewer']=copy.deepcopy(d['owner'])
+        self.assertEqual(N.intent_shape(d),d) # does not grant signature credit
+        with self.assertRaises(PC.Invalid):N.style_shape(dict(d,sources=[pin('other','panel')]),w,work,s)
+    def test_camera_scope(self):
+        w,s,work,d,c,size=setup();r=N.recipe(work,N.style_shape(d,w,work,s),c,size)
+        r.update(rate='24')
+        o=dict(id='g',kind=N.KIND,path=N.path_for('g','24',work['i'],N.KIND),shot=work['shot'],frames=[work['i'],work['i']],fps=24)
+        N.scoped(r,N.KIND,o,None)
+        with self.assertRaises(PC.Invalid):N.scoped(r,N.KIND,dict(o,fps=48),None)
 if __name__=='__main__':unittest.main()
