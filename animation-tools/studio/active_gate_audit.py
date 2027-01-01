@@ -53,6 +53,7 @@ LOCALIZED={
     'typed-scene-runtime-actor-view-work/actor-view-work':('assets/scene_actor_view_work.py',('TSAV-01','TSAV-02')),
     'typed-scene-runtime-actor-drawing-work/actor-drawing-work':('assets/scene_actor_drawing_work.py',('TSAW-01','TSAW-02')),
     'typed-scene-runtime-department-join/runtime-department-join':('studio/scene_department_join.py',('TSDJ-01','TSDJ-02')),
+    'typed-scene-runtime-physical-calibration-candidate/runtime-physical-calibration':('motion/scene_runtime_physical_intake.py',('TSRC-01','TSRC-02')),
     'typed-scene-runtime-physical-work-order/runtime-physical-work':('motion/scene_runtime_physical_work.py',('TSRP-01','TSRP-02')),
     'typed-scene-runtime-motion-candidate/runtime-motion-candidate':('motion/scene_runtime_motion.py','TSRM-01'),
     'typed-scene-runtime-plan-review/runtime-plan-review-data':('motion/scene_runtime.py','TSRT-01'),

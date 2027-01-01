@@ -11,7 +11,7 @@ def need(ok,msg):
     if not ok:raise ValueError(msg)
 
 def applies(project):
-    kinds={'typed-scene-runtime-acoustic-work','typed-scene-runtime-department-join','typed-scene-runtime-sound-roster','typed-scene-local-environment-input','typed-scene-local-environment-view-work','typed-scene-runtime-physical-work-order','typed-scene-runtime-sound-work','typed-story-scene-asset-binding','typed-story-native-candidate','typed-scene-asset-source-authority','typed-scene-design-work-orders','typed-scene-prop-geometry-review','approved-typed-scene-prop-intrinsic-binding','approved-typed-scene-intrinsic-asset-binding','typed-scene-local-metric-work-orders','typed-scene-local-metric-review','approved-typed-scene-local-metric-return','typed-scene-runtime-plan-review','approved-typed-scene-runtime-plan','approved-typed-scene-runtime-stage','typed-scene-runtime-motion-candidate','typed-scene-runtime-camera-world-candidate'}
+    kinds={'typed-scene-runtime-physical-calibration-candidate','typed-scene-runtime-acoustic-work','typed-scene-runtime-department-join','typed-scene-runtime-sound-roster','typed-scene-local-environment-input','typed-scene-local-environment-view-work','typed-scene-runtime-physical-work-order','typed-scene-runtime-sound-work','typed-story-scene-asset-binding','typed-story-native-candidate','typed-scene-asset-source-authority','typed-scene-design-work-orders','typed-scene-prop-geometry-review','approved-typed-scene-prop-intrinsic-binding','approved-typed-scene-intrinsic-asset-binding','typed-scene-local-metric-work-orders','typed-scene-local-metric-review','approved-typed-scene-local-metric-return','typed-scene-runtime-plan-review','approved-typed-scene-runtime-plan','approved-typed-scene-runtime-stage','typed-scene-runtime-motion-candidate','typed-scene-runtime-camera-world-candidate'}
     return any((s.get('run') or [])[-1:] in ([k] for k in kinds) or any(o.get('kind') in kinds for o in s.get('makes',[])) for s in project.get('stages',[]))
 
 def validate(project,home,root,*,outputs=None,selected=None,guards=None):
@@ -20,7 +20,7 @@ def validate(project,home,root,*,outputs=None,selected=None,guards=None):
     from series import scene_asset_source as SAS
     from world import scene_prop_intrinsic as SPI,scene_environment_input as EI,scene_environment_views as EV
     from plan import scene_intrinsic_binding as CB,scene_metric_work as MW
-    from motion import scene_local_metric as MR,scene_runtime as RT,scene_runtime_motion as NM,scene_runtime_camera as CW,scene_runtime_physical_work as FP
+    from motion import scene_local_metric as MR,scene_runtime as RT,scene_runtime_motion as NM,scene_runtime_camera as CW,scene_runtime_physical_work as FP,scene_runtime_physical_intake as FC
     from finish import scene_runtime_sound as RS,scene_runtime_sound_roster as RSR,scene_runtime_acoustic_work as RAW
     from narration import scene_local_timing as L
     from assets import scene_actor_intrinsic as A
@@ -84,6 +84,11 @@ def validate(project,home,root,*,outputs=None,selected=None,guards=None):
     currents=set()
     for i,s in stages.items():
         os_=outputs[i];kinds={o['kind'] for o in os_}
+        if FC.KIND in kinds or s.get('run')==['{py}',FC.WORKER,FC.MODE]:
+            need(len(os_)==1 and os_[0]['kind']==FC.KIND and s.get('run')==['{py}',FC.WORKER,FC.MODE] and s.get('makes')==[FC.declaration(os_[0]['id'])] and s.get('diagnostic') is True,'exact trusted diagnostic local physical calibration producer required')
+            rr=typed_inputs(i);need(not guards[i] and FC.roles(o['kind'] for o in rr.values()),'exact current local physical work plus independent raw calibration required')
+            wi=next(j for j,o in rr.items() if o['kind']==FP.KIND);ci=next(j for j,o in rr.items() if o['kind']=='data');exact_producer(wi,FP)
+            need(rr[ci].get('source') is True,'exact separately registered raw calibration source root required')
         if FP.KIND in kinds or s.get('run')==['{py}',FP.WORKER,FP.MODE]:
             need(len(os_)==1 and os_[0]['kind']==FP.KIND and s.get('run')==['{py}',FP.WORKER,FP.MODE] and s.get('makes')==[FP.declaration(os_[0]['id'])] and s.get('diagnostic') is True,'exact trusted diagnostic local physical work producer required')
             rr=typed_inputs(i);need(not guards[i] and FP.roles(o['kind'] for o in rr.values()),'exact sole current local native motion candidate required for physical work')

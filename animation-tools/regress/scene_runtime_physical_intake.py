@@ -3,6 +3,7 @@ import copy,sys,tempfile,unittest
 from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import patch
+from contextlib import nullcontext
 R=Path(__file__).resolve().parents[1];sys.path[:0]=[str(R),str(R/'studio'),str(R/'regress')]
 from regress.scene_runtime_motion import source_case,A,B,pin
 from regress.f6_native_loaded_turn import body_model
@@ -51,4 +52,18 @@ class Tests(unittest.TestCase):
             with self.assertRaises(ValueError):C.stage_metadata(None,None,None,[],[],None,{},approved_media=True)
             read.assert_not_called();tree.assert_not_called()
         self.assertTrue(C.roles([Q.KIND,'data']));self.assertFalse(C.roles([Q.KIND]));self.assertFalse(C.roles([N.KIND,'data']))
+        from studio import run as RUN,department_graph as DG,studio_app as APP,media_authority as MA,policy as POL
+        import gateset as GS
+        st=dict(id='calibration',run=['{py}',C.WORKER,C.MODE],inputs=['physical-work','raw-calibration'],makes=[C.declaration('o')],diagnostic=True)
+        self.assertEqual(RUN.coordinator_mode(st),C.MODE);self.assertTrue(RUN.media_stage(st));self.assertIn(C.MODE,RUN.PRIVATE_GATE_READ_MODES);self.assertEqual(DG.declaration(C.MODE,'s',{'output_id':'o'})[2],st['makes']);self.assertEqual(POL.POLICY['gates'][C.KIND]['runtime-physical-calibration'],C.RULES);self.assertIs(GS.ROUTES[C.KIND]['runtime-physical-calibration'][0],C.gate)
+        self.assertEqual(MA.roster({'stages':[st]},['calibration'],RUN.coordinator_mode,RUN.MEDIA_MODES)[0]['mode'],C.MODE)
+        with self.assertRaisesRegex(ValueError,'exact signed private source read scope'):APP.verify_data_graph({'stages':[st]})
+        for bad in (dict(st,diagnostic=False),dict(st,guard_inputs=['extra']),dict(st,inputs=[]),dict(st,inputs=['physical-work','physical-work']),dict(st,inputs=['foreign'])):
+            self.assertRaises(ValueError,RUN.coordinator_mode,bad);self.assertRaises(ValueError,MA.roster,{'stages':[bad]},['calibration'],RUN.coordinator_mode,RUN.MEDIA_MODES)
+        # Inert mock only: do not accept a prior work with its physical HOLD
+        # omitted, relabelled PASS or failed. No source data was read.
+        wo=Q.declaration('work');pr={'stages':[dict(id='w',run=['{py}',Q.WORKER,Q.MODE],makes=[wo])]};c=NS(root=R,project=pr);m=NS(source_ok=lambda:True);rec={'work':(R/'not-read.json',dict(kind=Q.KIND,draft=True)),'raw':(R/'not-read-raw.json',dict(kind='data',draft=False,parents=[]))}
+        for rows in ([dict(rule='TSRP-01',verdict='PASS')],[dict(rule='TSRP-01',verdict='PASS'),dict(rule='TSRP-02',verdict='PASS')],[dict(rule='TSRP-01',verdict='FAIL'),dict(rule='TSRP-02',verdict='NEEDS REVIEW')]):
+            with patch.object(C.MA,'active'),patch.object(C.MA,'stage_scope',return_value=nullcontext()),patch.object(Q,'gate',return_value=rows),patch.object(C,'read') as read:
+                self.assertRaises(ValueError,C.derive,m,c,rec,['work','raw'],[]);read.assert_not_called()
 if __name__=='__main__':unittest.main(verbosity=2)

@@ -192,6 +192,7 @@ SUITES = {
     'scene_actor_view_work':'regress/scene_actor_view_work.py',
     'scene_actor_drawing_work':'regress/scene_actor_drawing_work.py',
     'scene_department_join':'regress/scene_department_join.py',
+    'scene_runtime_physical_intake':'regress/scene_runtime_physical_intake.py',
     'scene_runtime_physical_work':'regress/scene_runtime_physical_work.py',
     'scene_runtime_motion':'regress/scene_runtime_motion.py',
     'scene_runtime':'regress/scene_runtime.py',

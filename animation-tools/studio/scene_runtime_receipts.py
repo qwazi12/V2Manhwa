@@ -25,6 +25,7 @@ SPECS={
  ENV:('world/scene_environment_input.py',True,()),
  VIEW:('world/scene_environment_views.py',True,(ENV,CAMERA)),
  PHYSICAL:('motion/scene_runtime_physical_work.py',True,(MOTION,)),
+ 'typed-scene-runtime-physical-calibration-candidate':('motion/scene_runtime_physical_intake.py',True,(PHYSICAL,)),
 }
 PIN=('id','kind','version','fp','sha256')
 HEX=re.compile(r'[a-f0-9]{64}\Z')

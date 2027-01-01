@@ -121,7 +121,7 @@ def scope(Pdoc,pp,Sdoc,sp,candidate,cp,work,wp,metric,mp,rigs,model,cal,calpin):
 def derive(m,c,rec,s,g):
     MA.active(MODE);ids=[i for i in s if rec[i][1]['kind']!='code'];need(roles(rec[i][1]['kind'] for i in ids) and not [i for i in g if rec[i][1]['kind']!='code'],'exact current physical work plus calibration source root only')
     wi=next(i for i in ids if rec[i][1]['kind']==Q.KIND);ci=next(i for i in ids if rec[i][1]['kind']=='data');wa=rec[wi][1];ca=rec[ci][1]
-    need(wa['draft'] is True and not ca['parents'] and not ca.get('guard_parents') and m.source_ok(),'current exact draft work and independent raw calibration source root required')
+    need(wa['draft'] is True and ca['draft'] is False and not ca['parents'] and not ca.get('guard_parents') and m.source_ok(),'current exact draft work and independent raw calibration source root required')
     from gateset import Ctx
     qo=Q.declaration(wi);need(any(st.get('makes')==[qo] and st.get('run')==['{py}',Q.WORKER,Q.MODE] for st in c.project['stages']),'exact previous local physical work producer required')
     with MA.stage_scope(m,c.project,Q.MODE,qo):
@@ -146,7 +146,8 @@ def stage_metadata(m,root,project,selected,guards,output,declared,*,approved_med
     except Exception:
         if f.is_file() and not f.is_symlink() and f.read_bytes()==b:f.unlink()
         raise
-    return dict(mode=MODE,diagnostic=True,output={**declared,'sha256':W.sha(b)},production_release=False)
+    from studio import scene_runtime_receipts as RR
+    return RR.build(MODE,True,declared,b,rec,selected,guards)
 def gate(c):
     a=c.m.d['artifacts'][c.id]
     def row(rule,v,msg):return dict(rule=rule,verdict=v,entity=c.id,shot='all',unit='artifact',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=str(msg)[:300],expected='exact calibrated local numerical support model and unsigned human review work packet; no source physical approval',evidence=dict(kind='declared' if v=='NEEDS REVIEW' else 'measured',source='current native body parcel/finite support model and exact current source calibration input',checker=WORKER,checker_version=RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))
