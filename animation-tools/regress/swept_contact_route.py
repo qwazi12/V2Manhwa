@@ -21,7 +21,7 @@ class Tests(unittest.TestCase):
                 ctx=stage(N,N.STAGE,'stage',['plan','layout'],[]);self.assertEqual(NG.stage(ctx)[0]['verdict'],'PASS',NG.stage(ctx))
                 who=next(iter(case['actors']));raw=dict(format=C.PARCEL_SOURCE,capture_class='SYNTHETIC_NUMERIC',actor=who)
                 put('bearing-parcel','data',raw);ref=C.PC.pin(m.d['artifacts']['bearing-parcel'])
-                d=dict(format=C.PACKET,capture_class='SYNTHETIC_NUMERIC',project_identity=m.source_scope()['identity'],plan=C.PC.pin(m.d['artifacts']['plan']),stage=C.PC.pin(m.d['artifacts']['stage']),motion_commitment='a'*64,world_review_sha256='b'*64,body_review_sha256='c'*64,instrument='disposable fixture only',method='INDEPENDENT_CONTINUOUS_CONTACT_FORCE_PRESSURE_INTERVAL_BOUNDS',contacts={'fixture':dict(kind='sole',actor=who)},body_parcels={who:ref},author='fixture-reviewer',author_statement=None,approval=None)
+                d=dict(format=C.PACKET,capture_class='SYNTHETIC_NUMERIC',project_identity=m.source_scope()['identity'],plan=SI.target('plan','plan-2',m.d['artifacts']['plan']['version'],A.CEL.read(m.file('plan'))),stage=SI.target('stage','stage',m.d['artifacts']['stage']['version'],A.CEL.read(m.file('stage'))),motion_commitment='a'*64,world_review_sha256='b'*64,body_review_sha256='c'*64,instrument='disposable fixture only',method='INDEPENDENT_CONTINUOUS_CONTACT_FORCE_PRESSURE_INTERVAL_BOUNDS',contacts={'fixture':dict(kind='sole',actor=who)},body_parcels={who:ref},author='fixture-reviewer',author_statement=None,approval=None)
                 put('bearing-packet','data',d)
                 # Renew only the disposable fixture's source grant after the
                 # raw roots are registered. Never use actual trust or keys.
@@ -60,7 +60,14 @@ class Tests(unittest.TestCase):
                 want=copy.deepcopy(C.PC.selected(m.d['artifacts']['review']))
                 # Current v2 packet needs the complete stage pin. It is a
                 # new source root, so the exact old owner grant cannot stand.
-                intent=dict(format='fixture-stable-semantic-source-intent',project_identity=m.source_scope()['identity'],plan=SI.target('plan','plan-2',m.d['artifacts']['plan']['version'],A.CEL.read(m.file('plan'))),stage=SI.target('stage','stage',prev['version']+1,A.CEL.read(old.file)),obsolete_full_pin=prev)
+                from character.common import signed
+                import uuid
+                author=SG.Signer(m.root.parent/'keys-temp'/'keys'/'fixture-author','fixture-author')
+                review_signer=SG.Signer(m.root.parent/'keys-temp'/'keys'/'fixture-reviewer','fixture-reviewer')
+                intent=dict(format=C.PACKET,capture_class='SYNTHETIC_NUMERIC',project_identity=m.source_scope()['identity'],plan=SI.target('plan','plan-2',m.d['artifacts']['plan']['version'],A.CEL.read(m.file('plan'))),stage=SI.target('stage','stage',prev['version']+1,A.CEL.read(old.file)),motion_commitment='a'*64,world_review_sha256='b'*64,body_review_sha256=None,instrument='disposable structural fixture',method='INDEPENDENT_CONTINUOUS_CONTACT_FORCE_PRESSURE_INTERVAL_BOUNDS',contacts={'fixture':dict(kind='static-prop-base')},body_parcels={},author='fixture-author',author_statement=None,approval=None)
+                intent['author_statement']=signed(C.facts(intent,m.project,None,False),author,'2026-12-31T00:00:00Z',uuid.uuid4().hex)
+                intent['approval']=signed(C.facts(intent,m.project,None,True),review_signer,'2026-12-31T00:00:00Z',uuid.uuid4().hex)
+                put('legacy-bearing-root','data',dict(format='legacy-full-pin-cycle-fixture',stage=prev))
                 put('late-bearing-root','data',intent)
                 self.assertFalse(m.source_ok())
                 owner=SG.Signer(m.root.parent/'keys-temp'/'keys'/'fixture-owner','fixture-owner')
@@ -85,6 +92,14 @@ class Tests(unittest.TestCase):
                 live,c,records=N.TREE.selected_tree(m,ROOT,project,direct,guards)
                 bound=SI.bind(live,c,records,direct,guards,'late-bearing-root',expected_format=intent['format'])
                 self.assertEqual(bound['actual_stage'],curr);self.assertEqual(bound['semantic_stage_sha256'],intent['stage']['semantic_sha256']);self.assertFalse(bound['production_release'])
+                # The separate disposable signatures were made BEFORE
+                # the new source grant, and remain bound to the intended
+                # content/identity, while the full graph fingerprint differs.
+                C.verify_signers(intent,live,m.d['artifacts']['stage'])
+                for rid in rigs:
+                    ri=m.d['artifacts'][rid];intent_rig=SI.rig_target(rid,ri['version'],m.file(rid).read_bytes())
+                    self.assertEqual(SI.current_rig(live,records,direct,intent_rig)[2],C.PC.pin(ri))
+                    with self.assertRaises(ValueError):SI.current_rig(live,records,[x for x in direct if x!=rid],intent_rig)
                 # Source signatures can be bound to stable expected stage
                 # identity and semantic sha, never a fabricated prior fp.
                 self.assertNotEqual(SI.signing_target(intent['stage'])['fp'],curr['fp'])

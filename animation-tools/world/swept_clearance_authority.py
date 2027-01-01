@@ -15,7 +15,7 @@ from motion import worker as W
 from finish import production_cels as PC
 
 WORKER='world/swept_clearance_authority.py'
-BODY_RULES='swept-world-support-4';WORLD_RULES='swept-world-solids-4'
+BODY_RULES='swept-world-support-5';WORLD_RULES='swept-world-solids-5'
 RULES='swept-calibrated-clearance-1'
 need=PC.need;wait=PC.wait
 
@@ -108,16 +108,16 @@ def adjudicate(c,data,base,rows,world,body):
     from world import swept_contact_authority as SCA
     result=SCA.apply(c,data,base,result,bounds,world,body)
     again=SWA.live_review(c)
-    need(again is not None and again['packet_sha256']==world['packet_sha256'] and again['record_scope']==world['record_scope'],'current world source changed during numeric proof')
+    need(again is not None and again['packet_sha256']==world['packet_sha256'] and again['record_scope']==world['record_scope'] and again['actual_target']==world['actual_target'],'current world source changed during numeric proof')
     if body is not None:
         latest=SBA.live_review(c)
-        need(latest is not None and latest['packet_sha256']==body['packet_sha256'] and latest['record_scope']==body['record_scope'],'current body source changed during numeric proof')
+        need(latest is not None and latest['packet_sha256']==body['packet_sha256'] and latest['record_scope']==body['record_scope'] and latest['actual_target']==body['actual_target'] and latest['actual_rig_pins']==body['actual_rig_pins'],'current body source changed during numeric proof')
     rule='SWW-02' if body is not None else 'SWO-02'
     prior=[r for r in rows if r['rule']==rule];need(len(prior)==1 and prior[0]['verdict']=='NEEDS REVIEW' and prior[0]['evidence']['kind']=='declared','unexpected original clearance scope')
-    r=copy.deepcopy(prior[0]);r.update(calibrated_scope_sha256=W.sha(W.canon(result)),calibrated_world_review_sha256=bounds.source_review_sha256,
+    r=copy.deepcopy(prior[0]);r.update(calibrated_scope_sha256=W.sha(W.canon(result)),calibrated_world_review_sha256=bounds.source_review_sha256,calibrated_world_target_sha256=W.sha(W.canon(world['actual_target'])),
         calibrated_pair_count=len(result['pairs']),calibrated_categories=result['categories'],calibrated_held_pair_count=sum(not p['full_clear'] for p in result['pairs']))
-    if body is not None:r['calibrated_body_review_sha256']=body['packet_sha256']
-    if 'bearing_source_review_sha256' in result:r.update(bearing_source_review_sha256=result['bearing_source_review_sha256'],bearing_numeric_scope_sha256=result['bearing_numeric_scope_sha256'])
+    if body is not None:r.update(calibrated_body_review_sha256=body['packet_sha256'],calibrated_body_target_sha256=W.sha(W.canon(body['actual_target'])),calibrated_body_rig_pins_sha256=W.sha(W.canon(body['actual_rig_pins'])))
+    if 'bearing_source_review_sha256' in result:r.update(bearing_source_review_sha256=result['bearing_source_review_sha256'],bearing_numeric_scope_sha256=result['bearing_numeric_scope_sha256'],bearing_actual_target_sha256=result['bearing_actual_target_sha256'])
     if result['full_clear'] and all(x['verdict']=='PASS' for x in rows if x is not prior[0]):
         r.update(verdict='PASS',units=list(prior[0]['missing_units']),missing_units=[],observed='complete independently calibrated continuous disjoint envelopes and exact limited bearing regions if any; no general contact, dynamics or visual approval implied')
         r['evidence'].update(kind='measured',source='independently replayed signed current conservative continuous material clearance and strictly scoped bearing evidence where applicable')

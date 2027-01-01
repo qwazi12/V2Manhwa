@@ -24,7 +24,7 @@ def signing_target(intent):
     """Explicit stable signature subject. NOT a registered artifact pin.
     Caller's rule/version and source packet signed facts must state semantic
     intent; no old artifact-signed packet is silently migrated."""
-    need(type(intent) is dict and set(intent)=={'id','kind','version','semantic_sha256'} and intent['kind']=='stage' and PC.hx(intent['semantic_sha256']),'invalid exact semantic signing subject')
+    need(type(intent) is dict and set(intent)=={'id','kind','version','semantic_sha256'} and intent['kind']=='stage' and isinstance(intent['id'],str) and bool(intent['id']) and type(intent['version']) is int and intent['version']>=1 and PC.hx(intent['semantic_sha256']),'invalid exact semantic signing subject')
     return dict(id=intent['id'],version=intent['version'],sha256=intent['semantic_sha256'],fp=sha(intent))
 
 def current_target(m,rec,direct,intent,kind):
@@ -34,6 +34,20 @@ def current_target(m,rec,direct,intent,kind):
     raw=path.read_bytes();need(W.sha(raw)==a['sha256'],'registered semantic target bytes changed')
     d=W.exact_json(raw,'current semantic target '+i);need(target(i,kind,a['version'],d)==intent,'actual current semantic native target differs')
     return i,d,PC.pin(a)
+
+def rig_target(i,version,raw):
+    """Stable expected rig role and exact immutable skeleton BYTES. Unlike
+    graph fingerprints, this raw content can be source-calibrated before
+    the owner source event creates final adopted rig lineage."""
+    need(isinstance(i,str) and bool(i) and type(version) is int and version>=1 and type(raw) is bytes,'invalid exact intended rig identity')
+    return dict(id=i,kind='skeleton',version=version,sha256=W.sha(raw))
+
+def current_rig(m,rec,direct,intent):
+    need(type(intent) is dict and set(intent)=={'id','kind','version','sha256'} and intent['kind']=='skeleton' and isinstance(intent['id'],str) and bool(intent['id']) and type(intent['version']) is int and intent['version']>=1 and PC.hx(intent['sha256']),'malformed exact intended rig identity')
+    i=intent['id'];need(i in direct and i in rec,'intended rig not exact direct selected current role')
+    path,a=rec[i];need(m.d['artifacts'].get(i)==a and a['id']==i and a['kind']=='skeleton' and a['draft'] is False and a['version']==intent['version'],'foreign/stale expected rig identity/version')
+    raw=path.read_bytes();need(rig_target(i,a['version'],raw)==intent and W.sha(raw)==a['sha256'],'actual exact selected source rig bytes changed')
+    return i,raw,PC.pin(a)
 
 def bind(m,c,rec,direct,guards,packet_id,*,expected_format,result_id=None):
     """Re-bind exact selected actual current stage full pins, never source
@@ -50,7 +64,7 @@ def bind(m,c,rec,direct,guards,packet_id,*,expected_format,result_id=None):
     path,a=rec[packet_id];need(m.d['artifacts'].get(packet_id)==a,'current semantic intent packet record changed')
     raw=path.read_bytes();need(W.sha(raw)==a['sha256'],'current semantic intent packet bytes changed')
     d=W.exact_json(raw,'original semantic source intent')
-    need(d.get('format')==expected_format and d.get('project_identity')==m.source_scope()['identity'],'foreign semantic source intent type/project')
+    need(d.get('format')==expected_format and W.canon(d.get('project_identity'))==W.canon(m.source_scope()['identity']),'foreign semantic source intent type/project')
     p,P,pp=current_target(m,rec,direct,d['plan'], 'plan-2')
     s,S,sp=current_target(m,rec,direct,d['stage'], 'stage')
     stage=rec[s][1];selected=PC.selected(stage)

@@ -4,7 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import numpy as np
 ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT),str(ROOT/'regress'),str(ROOT/'studio')]
-from world import swept_contact_authority as C
+from world import swept_contact_authority as C,swept_source_intent as SI
 from gates import swept_world_support as SWW,swept_world_solids as SWO
 from regress.swept_world_support import rect,box,obj
 
@@ -132,14 +132,16 @@ class Tests(unittest.TestCase):
             def put(i,k,d,parents=()):
                 f=h/(i+'.json');f.write_bytes(C.W.canon(d));m.register(i,k,f.name,parents=parents);return C.PC.pin(m.d['artifacts'][i])
             p=put('plan','plan-2',{'fixture':'plan'});s=put('stage','stage',{'fixture':'stage'},['plan'])
-            d=dict(format=C.PACKET,capture_class='SYNTHETIC_NUMERIC',project_identity=m.source_scope()['identity'],plan=p,stage=s,motion_commitment='a'*64,world_review_sha256='b'*64,body_review_sha256=None,instrument='disposable synthetic fixture',method='INDEPENDENT_CONTINUOUS_CONTACT_FORCE_PRESSURE_INTERVAL_BOUNDS',contacts={'fixture':{'kind':'static-prop-base'}},body_parcels={},author='author',author_statement=None,approval=None)
+            d=dict(format=C.PACKET,capture_class='SYNTHETIC_NUMERIC',project_identity=m.source_scope()['identity'],plan=SI.target('plan','plan-2',p['version'],{'fixture':'plan'}),stage=SI.target('stage','stage',s['version'],{'fixture':'stage'}),motion_commitment='a'*64,world_review_sha256='b'*64,body_review_sha256=None,instrument='disposable synthetic fixture',method='INDEPENDENT_CONTINUOUS_CONTACT_FORCE_PRESSURE_INTERVAL_BOUNDS',contacts={'fixture':{'kind':'static-prop-base'}},body_parcels={},author='author',author_statement=None,approval=None)
             def sign(f,who):return signed(f,people[who],'2026-12-31T00:00:00Z',uuid.uuid4().hex)
             d['author_statement']=sign(C.facts(d,m.project,s,False),'author');d['approval']=sign(C.facts(d,m.project,s,True),'reviewer')
             put('packet','data',d);m.source('DISPOSABLE numeric bearing source only',True,people['owner'])
             C.verify_signers(d,m,s)
-            for fault in ('stale','same','owner'):
+            for fault in ('stale','same','owner','foreign-stage','semantic'):
                 x=copy.deepcopy(d)
                 if fault=='stale':x['motion_commitment']='0'*64
+                elif fault=='foreign-stage':x['stage']['id']='foreign'
+                elif fault=='semantic':x['stage']['semantic_sha256']='f'*64
                 else:x['approval']=sign(C.facts(x,m.project,s,True),'author' if fault=='same' else 'owner')
                 with self.assertRaises(ValueError):C.verify_signers(x,m,s)
             rec={i:(m.file(i),v) for i,v in m.d['artifacts'].items()};self.assertEqual(C.guard_roster(rec,['packet']),{'packet'})

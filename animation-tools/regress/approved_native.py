@@ -17,7 +17,7 @@ import keys
 class Tests(unittest.TestCase):
     def fixture(self,case,wait=False,respiration=None):
         t=tempfile.TemporaryDirectory();self.addCleanup(t.cleanup);base=Path(t.name).resolve();h=base/'project';h.mkdir()
-        trust,sign=keys.make(base/'keys-temp',{'fixture-owner':'owner','fixture-reviewer':'reviewer'})
+        trust,sign=keys.make(base/'keys-temp',{'fixture-owner':'owner','fixture-reviewer':'reviewer','fixture-author':'reviewer'})
         project={'name':'fixture-approved-native','size':[160,120],'stages':[dict(id='model-source',files=[str(W.MODEL.resolve())])]}
         m=Manifest(h/'manifest.json',project=project['name'],trust=trust);p=authored(case['text'])
         def put(i,k,d,parents=(),guards=(),draft=False):

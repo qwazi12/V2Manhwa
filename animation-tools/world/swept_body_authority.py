@@ -20,8 +20,8 @@ from character import skeleton as SK
 from finish import production_cels as PC,cel_on_record as CEL
 from grey3d.motion3_clock import MotionClock
 from plan import schema as X
-PACKET='swept-body-source-review-1';MATERIAL='swept-body-material-source-1';PATH_SOURCE='swept-body-path-source-1';RULES='swept-body-calibration-1';WORKER='world/swept_body_authority.py'
-GATE_RULES='swept-body-collision-2';NUMERIC='swept-body-calibrated-model-1';INTERPOLANT='SHORTEST_LOCAL_QUATERNION_LINEAR_ROOT_DEFINED_MODEL_ONLY'
+PACKET='swept-body-source-review-2';MATERIAL='swept-body-material-source-1';PATH_SOURCE='swept-body-path-source-1';RULES='swept-body-calibration-2';WORKER='world/swept_body_authority.py'
+GATE_RULES='swept-body-collision-3';NUMERIC='swept-body-calibrated-model-1';INTERPOLANT='SHORTEST_LOCAL_QUATERNION_LINEAR_ROOT_DEFINED_MODEL_ONLY'
 need=PC.need;wait=PC.wait;EPS=SWB.EPS
 def same(a,b):return W.canon(a)==W.canon(b)
 def sha(x):return W.sha(W.canon(x))
@@ -198,13 +198,21 @@ def numeric(P,S,data,base,materials,path,*,capture):
     pairs=[pair_proof(A,p,B,q,materials,path,rigs) for (A,p),(B,q) in combinations(allparts,2)]
     return dict(format=NUMERIC,work=w,capture_class=capture,pairs=pairs,full_clear=all(r['full_clear'] for r in pairs),native_samples=M.n,source_material_geometric_bound_only=True,physical_force_approved=False,visual_approved=False,production_release=False)
 
-def author_facts(d,project,stage):
+def semantic_signature_subject(d,stage=None):
+    from world import swept_source_intent as SI
+    subject=SI.signing_target(d['stage'])
+    if stage is not None:need(stage['id']==subject['id'] and stage['version']==subject['version'],'foreign signed expected stage identity/version')
+    return subject
+
+def author_facts(d,project,stage=None):
     from studio import signer as SG
-    return SG.facts(action='author-swept-body-material-and-path-calibration',project=project,artifact=stage['id'],version=stage['version'],fingerprint=stage['fp'],sha256=stage['sha256'],gate='swept-body',rule_version=RULES,unit='actor',units=sorted(d['materials']),decision='authored-exact-independent-material-and-continuous-measurement-roster',evidence=sha({k:v for k,v in d.items() if k not in ('author_statement','approval')}))
-def reviewer_facts(d,project,stage):
+    stage=semantic_signature_subject(d,stage)
+    return SG.facts(action='author-swept-body-material-and-path-semantic-intent',project=project,artifact=stage['id'],version=stage['version'],fingerprint=stage['fp'],sha256=stage['sha256'],gate='swept-body',rule_version=RULES,unit='actor',units=sorted(d['materials']),decision='authored-exact-material-continuous-measurement-and-expected-native-intent',evidence=sha({k:v for k,v in d.items() if k not in ('author_statement','approval')}))
+def reviewer_facts(d,project,stage=None):
     from studio import signer as SG
-    return SG.facts(action='review-swept-body-material-and-path-calibration',project=project,artifact=stage['id'],version=stage['version'],fingerprint=stage['fp'],sha256=stage['sha256'],gate='swept-body',rule_version=RULES,unit='actor',units=sorted(d['materials']),decision='independently-reviewed-exact-material-and-continuous-measurement-roster',evidence=sha({k:v for k,v in d.items() if k!='approval'}))
-def verify_signers(d,project,stage,trust,ledger):
+    stage=semantic_signature_subject(d,stage)
+    return SG.facts(action='review-swept-body-material-and-path-semantic-intent',project=project,artifact=stage['id'],version=stage['version'],fingerprint=stage['fp'],sha256=stage['sha256'],gate='swept-body',rule_version=RULES,unit='actor',units=sorted(d['materials']),decision='independently-reviewed-exact-material-continuous-measurement-and-expected-native-intent',evidence=sha({k:v for k,v in d.items() if k!='approval'}))
+def verify_signers(d,project,stage,trust,ledger,source_owner_key=None):
     from studio import signer as SG
     from character.common import signature_problem
     author=d.get('author_statement');review=d.get('approval')
@@ -215,6 +223,9 @@ def verify_signers(d,project,stage,trust,ledger):
         role=SG.verify({k:v for k,v in x.items() if k!='sig'},x['sig'],trust,'reviewer');need(role in ('owner','reviewer') if label=='author' else role=='reviewer','separate enrolled source reviewer required')
     check(author,author_facts(d,project,stage),'author');check(review,reviewer_facts(d,project,stage),'reviewer')
     need(text(d['author']) and d['author']==author['signer'] and author['signer']!=review['signer'] and author['key_id']!=review['key_id'] and author['event']!=review['event'],'self-reviewed, owner substitute, or shared source author key')
+    if source_owner_key is not None:
+        from studio import source_review_identity as SRI
+        SRI.apart(review['key_id'],author['key_id'],source_owner_key)
     return True
 
 def guard_roster(rec,guards):
@@ -246,9 +257,12 @@ def review_scope(m,c,rec,direct,guards,*,result_id=None):
     ids=[i for i in roster if data(rec,i).get('format')==PACKET];need(len(ids)==1,'exact one source calibration review packet')
     i=ids[0];d=data(rec,i);keys(d,'format capture_class project_identity plan stage rigs materials path motion_commitment author author_statement approval','source review packet')
     wait(d['capture_class']=='INDEPENDENT_MEASURED','synthetic numeric fixture is not production source authority')
+    from studio import signer as SG
+    wait(m.trust.resolve()==SG.PINNED.resolve(),'disposable fixture trust cannot authorize actual body source calibration')
     wait(m.source_ok(),'current exact owner source grant absent')
-    need(same(d['project_identity'],m.source_scope()['identity']),'foreign exact source project identity')
-    p=current_id(rec,d['plan'],'plan-2',direct);s=current_id(rec,d['stage'],'stage',direct);P,S=data(rec,p),data(rec,s)
+    from world import swept_source_intent as SI
+    bound=SI.bind(m,c,rec,direct,guards,i,expected_format=PACKET,result_id=result_id)
+    p=bound['actual_plan']['id'];s=bound['actual_stage']['id'];P,S=data(rec,p),data(rec,s)
     a=rec[s][1];need(p in PC.selected(a),'source stage lacks exact selected current source plan')
     cast={v['id']:v for v in S['people']};need(set(d['rigs'])==set(cast)==set(d['materials']),'packet exact complete source actor census')
     # Independently verify the exact approved source layout actor->rig
@@ -261,11 +275,12 @@ def review_scope(m,c,rec,direct,guards,*,result_id=None):
     need(len(cs)==1 and not rec[cs[0]][1]['draft'],'exact approved source adaptive constraints required')
     identity=data(rec,cs[0])['actors']
     need(set(identity)==set(cast),'actual approved metric actor identity roster differs')
-    rig_ids={current_id(rec,q,'skeleton',direct) for q in d['rigs'].values()}
+    rig_full={who:SI.current_rig(m,rec,direct,q) for who,q in d['rigs'].items()}
+    rig_ids={x[0] for x in rig_full.values()}
     need(rig_ids=={j for j in direct if rec[j][1]['kind']=='skeleton'},'foreign, absent or guard-only source rig')
     rigs={}
     for who,pin0 in d['rigs'].items():
-        j=pin0['id'];q=rec[j][0];raw=q.read_bytes();need(W.sha(raw)==pin0['sha256'],'stale source rig bytes')
+        j,raw,_=rig_full[who]
         sk=SK.Skeleton(W.exact_json(raw,'exact pre-motion source rig'))
         wait(sk.data.get('fixture') is not True,'synthetic fixture rig cannot supply production collision authority')
         role=identity[who]
@@ -280,9 +295,9 @@ def review_scope(m,c,rec,direct,guards,*,result_id=None):
         j=current_id(rec,q,'data',roster);materials[who]=data(rec,j)
     j=current_id(rec,d['path'],'data',roster);path=data(rec,j)
     validate(P,S,rigs,materials,path,d['motion_commitment'],capture=d['capture_class'])
-    verify_signers(d,m.project,a,m.trust,m.ledger())
+    verify_signers(d,m.project,a,m.trust,m.ledger(),m.d['source']['key_id'])
     PC.approved(c,m,[p,l,s,*sorted(rig_ids),*sorted(roster)])
-    return dict(plan=P,stage=S,materials=materials,path=path,expected_motion=d['motion_commitment'],rigs={a:x[0] for a,x in rigs.items()},packet_sha256=rec[i][1]['sha256'],guard_ids=sorted(roster),record_scope=rec)
+    return dict(plan=P,stage=S,materials=materials,path=path,expected_motion=d['motion_commitment'],rigs={a:x[0] for a,x in rigs.items()},packet_sha256=rec[i][1]['sha256'],guard_ids=sorted(roster),record_scope=rec,actual_target=bound,actual_rig_pins={who:q[2] for who,q in rig_full.items()})
 
 def live_review(c):
     from manifest import Manifest
@@ -304,13 +319,13 @@ def adjudicate(c,data,base,rows,authority):
     """Replace only the exact SWB02 held material/path scope after actual
     full independently calibrated proof. Original numerical FAIL remains."""
     if any(r['verdict']=='FAIL' for r in rows):return rows
-    now=live_review(c);wait(now is not None and now['packet_sha256']==authority['packet_sha256'] and now['record_scope']==authority['record_scope'],'current independent swept source authority changed')
+    now=live_review(c);wait(now is not None and now['packet_sha256']==authority['packet_sha256'] and now['record_scope']==authority['record_scope'] and now['actual_target']==authority['actual_target'] and now['actual_rig_pins']==authority['actual_rig_pins'],'current independent swept source authority changed')
     need(commitment(data)==now['expected_motion'] and {a:r['sha256'] for a,r in data['skeletons'].items()}==now['rigs'],'actual native movement/rig not the independently reviewed continuous source path')
     result=numeric(now['plan'],now['stage'],data,base,now['materials'],now['path'],capture='INDEPENDENT_MEASURED')
-    latest=live_review(c);need(latest is not None and latest['packet_sha256']==now['packet_sha256'] and latest['record_scope']==now['record_scope'],'source or actual movement changed during calibrated proof')
+    latest=live_review(c);need(latest is not None and latest['packet_sha256']==now['packet_sha256'] and latest['record_scope']==now['record_scope'] and latest['actual_target']==now['actual_target'] and latest['actual_rig_pins']==now['actual_rig_pins'],'source or actual movement changed during calibrated proof')
     held=[q for q in result['pairs'] if not q['full_clear']]
     prior=[q for q in rows if q['rule']=='SWB-02'];need(len(prior)==1 and prior[0]['verdict']=='NEEDS REVIEW' and prior[0]['evidence']['kind']=='declared' and set(prior[0]['missing_units'])=={'actual-continuous-path','calibrated-material-contact'},'unexpected prior SWB02 scope')
-    r=copy.deepcopy(prior[0]);r.update(calibrated_scope_sha256=sha(result),calibrated_source_review_sha256=now['packet_sha256'],calibrated_pair_count=len(result['pairs']),held_pair_count=len(held))
+    r=copy.deepcopy(prior[0]);r.update(calibrated_scope_sha256=sha(result),calibrated_source_review_sha256=now['packet_sha256'],calibrated_actual_target_sha256=sha(now['actual_target']),calibrated_actual_rig_pins_sha256=sha(now['actual_rig_pins']),calibrated_pair_count=len(result['pairs']),held_pair_count=len(held))
     if held:
         r['observed']='independently calibrated expanded material/path envelope still unresolved: '+str([(q['parts'],q['held_intervals'][:2]) for q in held[:4]])
     else:

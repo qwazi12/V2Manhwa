@@ -15,7 +15,7 @@ from studio import signer as SG,source_review_identity as SRI
 from finish import production_cels as PC
 from motion import worker as W
 
-PACKET='swept-bearing-contact-source-2';PARCEL_SOURCE='bearing-body-parcel-source-1';RULES='swept-bearing-contact-2';WORKER='world/swept_contact_authority.py'
+PACKET='swept-bearing-contact-source-3';PARCEL_SOURCE='bearing-body-parcel-source-1';RULES='swept-bearing-contact-3';WORKER='world/swept_contact_authority.py'
 need=PC.need;wait=PC.wait
 def sha(x):return W.sha(W.canon(x))
 def num(x):return type(x) in (float,int) and math.isfinite(x) and x>=0
@@ -134,7 +134,10 @@ def sole_interval(M,actor,part,O,G,region,trace,limits,bounds,claim,patch_points
     return pressure(trace,limits,world,G.n@R.T,C)
 
 def facts(d,project,stage,review):
-    return SG.facts(action=('review' if review else 'author')+'-independent-swept-bearing-contact',project=project,artifact=stage['id'],version=stage['version'],fingerprint=stage['fp'],sha256=stage['sha256'],gate='swept-bearing-contact',rule_version=RULES,unit='contact',units=sorted(d['contacts']),decision=('independently-reviewed' if review else 'authored')+'-exact-continuous-bearing-pressure-traces',evidence=sha({k:v for k,v in d.items() if k not in (('approval',) if review else ('approval','author_statement'))}))
+    from world import swept_source_intent as SI
+    subject=SI.signing_target(d['stage'])
+    if stage is not None:need(stage['id']==subject['id'] and stage['version']==subject['version'],'foreign signed expected bearing stage identity/version')
+    return SG.facts(action=('review' if review else 'author')+'-independent-swept-bearing-contact-semantic-intent',project=project,artifact=subject['id'],version=subject['version'],fingerprint=subject['fp'],sha256=subject['sha256'],gate='swept-bearing-contact',rule_version=RULES,unit='contact',units=sorted(d['contacts']),decision=('independently-reviewed' if review else 'authored')+'-exact-continuous-bearing-pressure-traces-and-expected-native-intent',evidence=sha({k:v for k,v in d.items() if k not in (('approval',) if review else ('approval','author_statement'))}))
 def verify_signers(d,m,stage):
     for v,review in ((d['author_statement'],False),(d['approval'],True)):
         f=facts(d,m.project,stage,review);need(type(v) is dict and all(SWA.same(v[k],z) for k,z in f.items() if k not in ('signer','key_id','event','time')),'foreign independent bearing signature facts')
@@ -180,7 +183,12 @@ def review_scope(m,c,rec,direct,guards,world,*,body=None,result_id=None,check_bo
     keys(d,'format capture_class project_identity plan stage motion_commitment world_review_sha256 body_review_sha256 instrument method contacts body_parcels author author_statement approval','independent bearing source')
     wait(d['capture_class']=='INDEPENDENT_MEASURED' and d['method']=='INDEPENDENT_CONTINUOUS_CONTACT_FORCE_PRESSURE_INTERVAL_BOUNDS' and m.trust.resolve()==SG.PINNED.resolve() and m.source_ok(),'actual independent current bearing source not authorized')
     need(SWA.same(d['project_identity'],m.source_scope()['identity']) and d['motion_commitment']==world['expected_motion'] and d['world_review_sha256']==world['packet_sha256'] and isinstance(d['instrument'],str) and bool(d['instrument'].strip()),'foreign independent bearing measurement context')
-    p=SBA.current_id(rec,d['plan'],'plan-2',direct);s=SBA.current_id(rec,d['stage'],'stage',direct)
+    from world import swept_source_intent as SI
+    bound=SI.bind(m,c,rec,direct,guards,j,expected_format=PACKET,result_id=result_id)
+    p=bound['actual_plan']['id'];s=bound['actual_stage']['id']
+    need(world.get('actual_target') is not None and all(bound[k]==world['actual_target'][k] for k in ('actual_plan','actual_stage','actual_layout','source_event')),'foreign current world/contact full target binding')
+    if check_body and body is not None:
+        need(all(bound[k]==body['actual_target'][k] for k in ('actual_plan','actual_stage','actual_layout','source_event')),'foreign current body/contact full target binding')
     need(SWA.same(SBA.data(rec,p),world['plan']) and SWA.same(SBA.data(rec,s),world['stage']),'foreign bearing plan/stage')
     need(type(d['contacts']) is dict and d['contacts'] and all(type(v) is dict and v.get('kind') in ('sole','static-prop-base') for v in d['contacts'].values()),'foreign or empty bearing contact classes')
     need(type(d['body_parcels']) is dict and set(d['body_parcels'])=={v.get('actor') for v in d['contacts'].values() if v['kind']=='sole'},'foreign/incomplete independent body mass parcel source map')
@@ -202,12 +210,12 @@ def review_scope(m,c,rec,direct,guards,world,*,body=None,result_id=None,check_bo
         rig_raw=rec[hits[0]][0].read_bytes();need(W.sha(rig_raw)==rig_sha,'stale parcel skeleton bytes')
         from character import skeleton as SK
         sk=SK.Skeleton(W.exact_json(rig_raw,'actual parcel skeleton'))
-        if check_body:need(body['rigs'].get(who)==rig_sha,'foreign body calibration actor/rig identity')
+        if check_body:need(body['rigs'].get(who)==rig_sha and body['actual_rig_pins'].get(who)==PC.pin(rec[hits[0]][1]),'foreign exact current body calibration actor/rig identity')
         parcel_calibrations[who]=parcel_source(raw,capture=d['capture_class'],actor=who,rig_sha=rig_sha,sk=sk,plan=world['plan'],stage=world['stage'],motion=world['expected_motion'])
     for i in roster:
         SBA.approved_source_root(m,rec,i);need(result_id is None or result_id not in m._all_upstream(i),'cyclic self-certified contact proof')
     verify_signers(d,m,rec[s][1]);PC.approved(c,m,[p,s,*sorted(roster)])
-    return dict(doc=d,packet_sha256=rec[j][1]['sha256'],record_scope=rec,parcel_calibrations=parcel_calibrations)
+    return dict(doc=d,packet_sha256=rec[j][1]['sha256'],record_scope=rec,parcel_calibrations=parcel_calibrations,actual_target=bound)
 
 def live_review(c,world):
     from manifest import Manifest
@@ -359,7 +367,7 @@ def apply(c,data,base,result,bounds,world,body):
         rows=bodies.g_support(c)
     else:rows=[]
     proof=prove(data,base,bounds,world,body,d,rows,parcel_calibrations=cal)
-    latest=live_review(c,world);need(latest is not None and latest['packet_sha256']==authority['packet_sha256'] and latest['record_scope']==authority['record_scope'] and latest.get('parcel_calibrations',{})==authority.get('parcel_calibrations',{}),'bearing source changed during contact proof')
+    latest=live_review(c,world);need(latest is not None and latest['packet_sha256']==authority['packet_sha256'] and latest['record_scope']==authority['record_scope'] and latest.get('parcel_calibrations',{})==authority.get('parcel_calibrations',{}) and latest.get('actual_target')==authority.get('actual_target'),'bearing source changed during contact proof')
     for s in proof['scope']:
         by=[]
         for p in result['pairs']:
@@ -379,5 +387,5 @@ def apply(c,data,base,result,bounds,world,body):
     counts={}
     for p in result['pairs']:
         for k,sp in p['intervals'].items():counts[k]=counts.get(k,0)+sum(h-l+1 for l,h in sp)
-    result.update(categories=counts,full_clear=all(p['full_clear'] for p in result['pairs']),bearing_source_review_sha256=authority['packet_sha256'],bearing_numeric_scope_sha256=sha(proof))
+    result.update(categories=counts,full_clear=all(p['full_clear'] for p in result['pairs']),bearing_source_review_sha256=authority['packet_sha256'],bearing_numeric_scope_sha256=sha(proof),bearing_actual_target_sha256=sha(authority.get('actual_target')))
     return result

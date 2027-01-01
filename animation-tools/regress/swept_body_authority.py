@@ -101,12 +101,12 @@ class Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             root=Path(t).resolve();trust,people=keys.make(root/'keys',{'author':'reviewer','reviewer':'reviewer','owner':'owner'})
             stage=dict(id='stage',version=1,fp='b'*64,sha256='c'*64)
-            d=dict(format=A.PACKET,capture_class='SYNTHETIC_NUMERIC',project_identity={'scope_id':'fixture-only'},author='author',materials={'fixture-actor':{'id':'fixture-material'}},path={'id':'fixture-path'},motion_commitment='a'*64,author_statement=None,approval=None)
+            d=dict(format=A.PACKET,capture_class='SYNTHETIC_NUMERIC',project_identity={'scope_id':'fixture-only'},plan=dict(id='plan',kind='plan-2',version=1,semantic_sha256='d'*64),stage=dict(id='stage',kind='stage',version=1,semantic_sha256='c'*64),author='author',materials={'fixture-actor':{'id':'fixture-material'}},path={'id':'fixture-path'},motion_commitment='a'*64,author_statement=None,approval=None)
             def sign(f,who):return signed(f,people[who],'2026-12-31T00:00:00Z',uuid.uuid4().hex)
             d['author_statement']=sign(A.author_facts(d,'fixture',stage),'author');d['approval']=sign(A.reviewer_facts(d,'fixture',stage),'reviewer')
             self.assertTrue(A.verify_signers(d,'fixture',stage,trust,{}))
             with self.assertRaises(Exception):A.verify_signers(d,'fixture',stage,trust,{d['author_statement']['event']:'0'*64})
-            for change in (lambda q:q.update(motion_commitment='0'*64),lambda q:q['materials'].update(other={'id':'foreign'}),lambda q:q['path'].update(id='foreign')):
+            for change in (lambda q:q.update(motion_commitment='0'*64),lambda q:q['materials'].update(other={'id':'foreign'}),lambda q:q['path'].update(id='foreign'),lambda q:q['stage'].update(id='foreign'),lambda q:q['stage'].update(semantic_sha256='f'*64)):
                 bad=copy.deepcopy(d);change(bad)
                 with self.assertRaises(Exception):A.verify_signers(bad,'fixture',stage,trust,{})
             bad=copy.deepcopy(d);bad['approval']=sign(A.reviewer_facts(bad,'fixture',stage),'owner')
@@ -132,6 +132,10 @@ class Tests(unittest.TestCase):
             put('packet',packet);mf.source('disposable synthetic source packet',True,by=people['owner'])
             mf.register('motion','motion',f.name,parents=['rig'],guard_parents=['packet','material','path'],draft=True)
             got=A.authority_gate(Ctx(ROOT,{},f,m=mf,id='motion'));self.assertEqual([r['verdict'] for r in got],['PASS','NEEDS REVIEW'],got);self.assertIn('synthetic numeric fixture',got[1]['observed']);self.assertFalse(got[1]['units'])
+            packet['capture_class']='INDEPENDENT_MEASURED';put('packet',packet);mf.source('disposable fixture relabel',True,by=people['owner'])
+            mf.register('motion','motion',f.name,parents=['rig'],guard_parents=['packet','material','path'],draft=True)
+            got=A.authority_gate(Ctx(ROOT,{},f,m=mf,id='motion'))
+            self.assertEqual([r['verdict'] for r in got],['PASS','NEEDS REVIEW']);self.assertIn('disposable fixture trust',got[1]['observed'])
     def test_guard_only_roster_and_source_root(self):
         from manifest import Manifest
         import keys
