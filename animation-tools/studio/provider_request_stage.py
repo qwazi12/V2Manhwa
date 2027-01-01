@@ -339,7 +339,8 @@ def _snapshot(m,project,selected,guards,o,*,published):
         _subject(o['role'],project,doc,body['jobs'])
     raw = G.canon(body['request'])
     need(0<len(raw)<=PSR.MAX_BILLING_BYTES,'request exceeds structural record limit')
-    proof = _receipt(o,G.sha(raw),G.digest(body),[V._pin(records[i]) for i in selected],
+    from studio import provider_quote_input as Q
+    proof = _receipt(o,G.sha(raw),Q.input_digest(live,body),[V._pin(records[i]) for i in selected],
                      [V._pin(records[i]) for i in guards])
     if published:
         i = o['id']

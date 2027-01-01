@@ -28611,6 +28611,14 @@
       "stage": 4,
       "state": "open"
     },
+    "signoff/provider-quote-input": {
+      "kinds": [],
+      "owner": "Review",
+      "required_role": "reviewer",
+      "role": "reviewer",
+      "stage": 4,
+      "state": "open"
+    },
     "signoff/provider-request-input": {
       "kinds": [],
       "owner": "Review",
