@@ -19,7 +19,7 @@ class Fixture:
 
     def source(self, i, kind):
         self.project['stages'].append(dict(id=i, department='world', needs=[],
-            run=['{py}', 'fixture.py'], makes=[dict(id=i, kind=kind, path=i+'.json')]))
+            run=['{py}', 'plan/schema.py'], makes=[dict(id=i, kind=kind, path=i+'.json')]))
         return i
 
     def scene(self, scene):

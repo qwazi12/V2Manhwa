@@ -110,6 +110,10 @@ SINGLE={
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 NATIVE_TRACK_MODES={'actor-visibility':('world/visibility_worker.py',None,'actor-visibility.json'),'actor-state-tracks':('world/track_worker.py','actors','actor-state-tracks.json'),'air-tracks':('world/track_worker.py','air','air-tracks.json')}
 def declaration(mode,sid,params):
+    from finish import native_picture_record as NP
+    if mode in NP.MODES:
+        need(set(params)=={'output_id'} or set(params)=={'output_id','scoped'} and params['scoped'] is True,'exact native exposure/picture output scope')
+        return NP.WORKER,'animation' if mode==NP.MODES[0] else 'compositing',[NP.declaration(mode,params['output_id'],params.get('scoped',False))]
     if mode=='shot-plan':
         from studio import role_output as RO
         need(set(params)=={'output_id'} or set(params)=={'output_id','scoped'} and params['scoped'] is True,'exact native shot plan output identity or deterministic scope required')
@@ -611,8 +615,9 @@ def declaration(mode,sid,params):
         return RUN.PRECIP_WORKER,'world',[PP.declaration(mode,params['output_id'],params.get('scoped',False))]
     if mode==RUN.FIXED_BACKEND_MODE:
         from render import backend_qualification as BQ
-        need(set(params)=={'output_id'},'exact fixed isolated backend output')
-        o=dict(id=params['output_id'],kind=mode,path=BQ.OUT);BQ.declaration(o);return RUN.FIXED_BACKEND_WORKER,'render',[o]
+        from studio import role_output as RO
+        need(set(params)=={'output_id'} or set(params)=={'output_id','scoped'} and params['scoped'] is True,'exact fixed isolated backend output')
+        o=dict(id=params['output_id'],kind=mode,path=RO.scoped(params['output_id'],BQ.OUT) if params.get('scoped') else BQ.OUT);BQ.declaration(o);return RUN.FIXED_BACKEND_WORKER,'render',[o]
     if mode==RUN.SOURCE_SHADOW_MODE:
         from render import source_shadow_proof as S
         need(set(params)=={"output_id","fps","shot","i"},"exact independent full-shadow scope")
@@ -885,12 +890,12 @@ def declaration(mode,sid,params):
         EF.declaration(out)
         return RUN.ENVIRONMENT_WORKER,'background',[out]
     if mode in SINGLE:
-        scopable=mode in ('environment-light-design',*RUN.PRECIP_MODEL_MODES,RUN.PRECIP_RETENTION_MODE,RUN.QUAL_PRECIP_MODE,*RUN.AIR_MODEL_MODES,*RUN.APPROVED_WIND_MODES,*RUN.CONTINUITY_APPROVED_MODES,*RUN.APPROVED_WORLD_MODES,RUN.NATIVE_WSP_MODE,RUN.APPROVED_DIRECTIVES_MODE,RUN.STATE_JOIN_MODE,RUN.CHAR_REUSE_MODE,*RUN.NATIVE_GUIDE_MODES) or mode in RUN.ARTICULATION_MODES+RUN.RIG_SUCCESSOR_MODES+RUN.C2_METADATA_MODES+RUN.COMPONENT_META+RUN.DESIGN_METADATA+RUN.DESIGN_ADOPTION+('c2-unsigned-package','design-jobs','design-art-jobs')
+        scopable=mode in ('environment-light-design',*RUN.PRECIP_MODEL_MODES,RUN.PRECIP_RETENTION_MODE,RUN.QUAL_PRECIP_MODE,*RUN.AIR_MODEL_MODES,*RUN.APPROVED_WIND_MODES,*RUN.CONTINUITY_APPROVED_MODES,*RUN.APPROVED_WORLD_MODES,RUN.NATIVE_WSP_MODE,RUN.APPROVED_DIRECTIVES_MODE,RUN.STATE_JOIN_MODE,RUN.CHAR_REUSE_MODE,*RUN.NATIVE_GUIDE_MODES,'approved-render-request','ledger','candidate','jobs','returns') or mode in RUN.ARTICULATION_MODES+RUN.RIG_SUCCESSOR_MODES+RUN.C2_METADATA_MODES+RUN.COMPONENT_META+RUN.DESIGN_METADATA+RUN.DESIGN_ADOPTION+('c2-unsigned-package','design-jobs','design-art-jobs')
         need(set(params)=={'output_id'} or scopable and set(params)=={'output_id','scoped'} and params['scoped'] is True,'exact metadata output identity or explicit artifact scope required')
         worker,dept,kind,path=SINGLE[mode]
         if params.get('scoped') is True:
             from studio import role_output as RO
-            path=RO.scoped(params['output_id'],path)
+            path=RO.scoped(params['output_id'],Path(path).name if mode=='candidate' else path)
         return worker,dept,[dict(id=params['output_id'],kind=kind,path=path)]
     if mode=='environment-rank-raster':
         from render import environment_rank_consumer as ERC
@@ -1794,6 +1799,11 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
             need(sorted(kinds[i] for i in selected)==sorted(['story-source','story-reading','plan-2','motion','air-spec','air-tracks','wind-source','wind-contract','wind-pin','data']),'exact selected source/native wind/ambient request roles')
             st['run']=['{py}',worker,'--inputs','{inputs}','--output','{stage}','--diagnostic'];st['diagnostic']=True
+        from finish import native_picture_record as NP
+        if mode in NP.MODES:
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};g=[kinds[i] for i in available-set(selected)]
+            need(NP.roles(mode,[kinds[i] for i in selected]) and (not g if mode==NP.MODES[0] else bool(g) and set(g)=={'articulation'} and len(g)==sum(kinds[i]=='skeleton' for i in selected)),'exact native exposure or picture/skeleton selected and articulation guard scope')
+            st['run']=['{py}',worker,'--mode',mode,'--inputs','{inputs}','--output','{stage}']+(['--output-id',makes[0]['id']] if q['params'].get('scoped') else [])
         if mode=='shot-plan':
             from collections import Counter
             from finish import local_audio_scope as LA
@@ -1833,8 +1843,12 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             need(roles==['film'],'exact selected film for independent review roster');st['diagnostic']=True
         if mode in (RUN.SOURCE_WEATHER_WORK_MODE,RUN.CHAPTER_LOCAL_AUDIO_WORK_MODE,RUN.CHAPTER_GLOBAL_AUDIO_WORK_MODE,RUN.CHAPTER_COVERAGE_MODE,RUN.CHAPTER_ENVIRONMENT_MODE,RUN.CHAPTER_LOCAL_SCOPE_MODE,RUN.SCENE_FINISHING_WORK_MODE,RUN.SCENE_GLOBAL_DEPARTMENT_JOIN_MODE,RUN.SCENE_ENVIRONMENT_ROSTER_MODE,RUN.SCENE_GLOBAL_PHYSICAL_WORK_MODE,RUN.SCENE_GLOBAL_ACTOR_WORK_MODE,RUN.SCENE_RUNTIME_CALIBRATION_MODE,RUN.SCENE_RUNTIME_ACOUSTIC_WORK_MODE,RUN.SCENE_DEPARTMENT_JOIN_MODE,RUN.SCENE_ACTOR_VIEW_WORK_MODE,RUN.SCENE_RUNTIME_PHYSICAL_MODE,RUN.SCENE_ACTOR_DRAWING_WORK_MODE,RUN.SCENE_ENVIRONMENT_VIEW_MODE,RUN.SCENE_GLOBAL_AUDIO_ASSEMBLY_MODE,RUN.SCENE_RUNTIME_SOUND_ROSTER_MODE,RUN.SCENE_RUNTIME_SOUND_MODE,RUN.SCENE_ENVIRONMENT_MODE,RUN.SCENE_RUNTIME_CAMERA_MODE,RUN.SCENE_RUNTIME_MOTION_MODE,RUN.POPULATION_MODE,RUN.RENDERER_ADVICE_MODE,RUN.DEPARTMENT_ROSTER_MODE,RUN.WORLD_GEOMETRY_ROLE_MODE,RUN.FINITE_OCCLUSION_MODE,RUN.TYPED_STORY_JOBS_MODE,RUN.TYPED_STORY_JOIN_MODE,RUN.TYPED_STORY_SOUND_MODE,RUN.SCENE_NARRATION_MODE,RUN.SCENE_NARRATION_PRE_NATIVE_MODE,RUN.SCENE_NARRATION_REVIEW_MODE,RUN.SCENE_LOCAL_NARRATION_MODE,RUN.TYPED_STORY_NATIVE_MODE,RUN.TYPED_STORY_ASSET_MODE,RUN.BACKGROUND_SEED_MODE,RUN.FINITE_FRACTURE_MODE,getattr(RUN,'TYPED_STORY_SCENE_MODE','typed-story-scene-assembly')):st['diagnostic']=True
         if mode not in RUN.CONTINUITY_APPROVED_MODES and mode in (RUN.GROUND_JUMP_DIAG_MODE,RUN.GROUND_JUMP_FORCE_MODES[2])+RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','sound-delivery-credit-work',RUN.DUCK_MODE,RUN.QUAL_PRECIP_MODE,RUN.PRECIP_RETENTION_MODE,RUN.SOURCE_INTEGRITY_MODE,RUN.APERTURE_MODE,RUN.APERTURE_ADAPTER_MODE,RUN.COUPLED_APERTURE_MODE,'environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
-        legacy=mode in ('shot-plan','prop-continuity-production','source-ambient-response','precipitation-contact-budget','terminal-diagnostic-stage','terminal-route-proposal','terminal-route-proof','grounded-turn-proof','head-action-proof','hand-wave-proof','standing-bow-proof','hand-point-proof','passive-support-proof','elevated-step-proof','seat-cycle-proof','seat-diagnostic-stage','seat-diagnostic-motion')
-        if legacy:
+        legacy=mode in (*NP.MODES,'shot-plan','prop-continuity-production','source-ambient-response','precipitation-contact-budget','terminal-diagnostic-stage','terminal-route-proposal','terminal-route-proof','grounded-turn-proof','head-action-proof','hand-wave-proof','standing-bow-proof','hand-point-proof','passive-support-proof','elevated-step-proof','seat-cycle-proof','seat-diagnostic-stage','seat-diagnostic-motion')
+        if mode==NP.MODES[0]:
+            # The exposure command consumes all three direct inputs with no
+            # omitted siblings. No selective input privileges are necessary.
+            st.pop('inputs')
+        if legacy and mode!=NP.MODES[1]:
             # These exact CLI workers use selected inputs plus naturally
             # checked omitted siblings; explicit coordinator guard declarations
             # are not a privilege of legacy commands.

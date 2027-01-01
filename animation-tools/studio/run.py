@@ -180,6 +180,14 @@ def articulation_guard_worker(st):
     elif worker==APPROVED_LAYOUT_WORKER and args and tuple(args)==(args[0],) and coordinator_mode(st) in APPROVED_LAYOUT_MODES:mode=args[0]
     elif worker=='motion/layout.py' and snapshot and '--diagnostic' in args and st.get('diagnostic') is True:mode='layout'
     elif worker=='world/visibility_worker.py' and snapshot:mode='visibility'
+    elif worker=='finish/native_picture_record.py' and len(kinds)==1:
+        from finish import native_picture_record as NP
+        o=st['makes'][0]
+        i=o.get('id')
+        prefix=['--mode',NP.MODES[1],'--inputs','{inputs}','--output','{stage}']
+        scoped=args==prefix+['--output-id',i]
+        if (args==prefix or scoped) and o==NP.declaration(NP.MODES[1],i,scoped) and st['guard_inputs']:
+            mode='picture'
     elif worker=='finish/layerplan.py' and args[:1]==['build'] and fileout(4):mode='picture'
     elif worker==NATIVE_GUIDE_WORKER and args in ([NATIVE_GUIDE_MODE],[NATIVE_GUIDE_NUMERICAL]) and coordinator_mode(st) in NATIVE_GUIDE_MODES:mode='guides-numerical' if args==[NATIVE_GUIDE_NUMERICAL] else 'guides'
     elif worker=='finish/native_guides.py' and snapshot and '--diagnostic' in args and st.get('diagnostic') is True:mode='guides'
@@ -2183,7 +2191,8 @@ def coordinator_mode(st):
     o=makes[0];kind=o.get('kind');name=o.get('path');id=o.get('id')
     if mode in ('jobs','returns'):
         expected=('production-cel-job-set','production-cel-jobs.json') if mode=='jobs' else ('production-cel-return-set','production-cel-returns.json')
-        if (kind,name)!=expected:raise ValueError('wrong exact cel coordinator output')
+        from finish import production_cel_worker as PCW
+        PCW.declaration(mode,o)
     else:
         if not isinstance(st.get('inputs'),list) or not st['inputs']:raise ValueError('coordinator needs explicit selected source roles')
         if mode in DESIGN_MEDIA:
@@ -2252,8 +2261,12 @@ def coordinator_mode(st):
             k='design-job-set' if mode=='design-jobs' else 'design-art-job-set'
             if not RO.matches(o,dict(id=id,kind=k,path=mode+'.json')):raise ValueError('wrong exact scoped design work-order declaration')
         if mode=='raster' and (kind!='bloodshot-raster' or not isinstance(id,str) or re.fullmatch(r'native-raster-[a-f0-9]{64}',id) is None or name!='rasters/'+id+'.png'):raise ValueError('wrong exact native raster declaration')
-        if mode=='ledger' and (kind,name)!=('bloodshotlayers','native-layer-ledger.json'):raise ValueError('wrong exact native ledger declaration')
-        if mode=='candidate' and (kind,name)!=('bloodshot-render-candidate','candidate/render-candidate.json'):raise ValueError('wrong exact Bloodshot candidate declaration')
+        if mode=='ledger':
+            from studio import role_output as RO
+            if not RO.matches(o,dict(id=id,kind='bloodshotlayers',path='native-layer-ledger.json')):raise ValueError('wrong exact native ledger declaration')
+        if mode=='candidate':
+            from render import candidate_coordinator as CC
+            CC.declaration(o)
         if mode in ('intent','master'):
             rate=o.get('fps');expected=('final-mux-intent',f'mux-intents/{rate}/final-mux-intent.json') if mode=='intent' else ('film',f'masters/{rate}/master.mov')
             if type(rate) is not int or rate not in (24,48,60) or (kind,name)!=expected or set(o)!={'id','kind','path','fps'}:raise ValueError('wrong exact multirate mux declaration')
@@ -2401,7 +2414,7 @@ def _coordinator_call(mode,m,project,selected,guards,output,*,declared=None,appr
         return worker.stage(m,R,project,selected,guards,output,declared,mode=mode,approved_media=approved_media)
     if mode in ('jobs','returns'):
         from finish import production_cel_worker as worker
-        return (worker.run_jobs if mode=='jobs' else worker.run_returns)(m,R,project,selected,guards,output,code_only=False)
+        return (worker.run_jobs if mode=='jobs' else worker.run_returns)(m,R,project,selected,guards,output,code_only=False,declared=declared)
     if mode in MEDIA_MODES:
         if approved_media is not True:raise ValueError('code-only: real media worker execution not authorized')
         from studio import media_authority as MA
