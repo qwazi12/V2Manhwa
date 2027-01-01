@@ -17,7 +17,8 @@ class Controls(unittest.TestCase):
                         logical={'h.hand':dict(kind='part',actor='h',side='L',part='hand',raster=dict(id='raster',version=1,fingerprint='f'*64,sha256='a'*64))},
                         layers=[dict(id='raster',version=1,fingerprint='f'*64,sha256='a'*64)],
                         candidate_image=dict(path=cp.name,sha256=sha(cp),width=32,height=18))
-        self.mask=self.put('mask',NA.VISIBLE,b'dummy non-media mask sentinel',['candidate'],draws=NA.expected_draws(self.scope,NA.VISIBLE,'h.hand'),shot='s',frames=[5,6])
+        self.acq=self.put('acq','native-render-visible-acquisition',b'dummy independent acquisition metadata',['candidate'])
+        self.mask=self.put('mask',NA.VISIBLE,b'dummy non-media mask sentinel',['candidate','acq'],draws=NA.expected_draws(self.scope,NA.VISIBLE,'h.hand'),shot='s',frames=[5,6])
         self.f=dict(shot='s',frame=1,i=5,fps=[48,1],image=dict(self.scope['candidate_image']),bound_to=dict(layers=self.scope['layers']),observed=dict(source='observer',parts=[dict(id='h.hand',visible=dict(path=self.mask.name,sha256=sha(self.mask)))]))
         self.bundle=dict(format='rendered-2',path_scope=NA.SCOPE,rates={'48':dict(frames=[self.f])})
     def put(self,i,k,b,parents=(),**kw):
@@ -50,7 +51,7 @@ class Controls(unittest.TestCase):
     def test_no_production_media_authority_or_generic_raw(self):
         for k in NA.KINDS:
             self.assertIn(k,policy.POLICY['internal']);self.assertNotIn(k,policy.POLICY['raw']);self.assertNotIn(k,policy.POLICY['given'])
-            self.assertTrue(all(str(v).startswith('not-') for v in policy.POLICY['gates'][k].values()))
+            self.assertTrue(all(not str(v).startswith('not-') for v in policy.POLICY['gates'][k].values())) # route built; actual witness absent
             self.assertTrue(run.media_stage({'makes':[dict(kind=k,path='fake.json')]}))
     def test_actual_manifest_unbuilt_mask_gate_holds(self):
         import json

@@ -386,6 +386,19 @@ class Judge:
         a,b=(space(steady(s.path(r,'native plate/picture'))) for r in(z,f.d['image']))
         if a is None or b is None: ask.append('its colour space cannot be read')
         elif a!=b: bad.append('it has another size, depth or colour space than the picture')
+        if s.native_layers is not None:
+            # Native typed plate provenance is independently replayed by
+            # NA.live against exact candidate, ledger, approved source
+            # background/catalog and camera/tick. Do not invent legacy
+            # scene/light/effects/settings records absent from native request.
+            native=(s.native_assets or {}).get('plates',{}).get((f.r,f.n))
+            if native is None:ask.append('current independent typed native empty-plate replay missing')
+            elif type(native) not in (tuple,list) or len(native)!=2 or native[1]!=z:bad.append('native empty plate differs from independently registered source descriptor')
+            if bad:f.say('RND-11','FAIL','plate','film','; '.join(bad));f.no_plate='native empty plate source differs';return
+            if ask:f.say('RND-11','NEEDS REVIEW','plate-unproven','film','; '.join(ask),'declared');f.no_plate='native independent empty plate unknown';return
+            # The same palette false-match check below remains necessary;
+            # exact signed source does not prove no actor-colored paint.
+            f.plate=im; s.check_plate_paint(f,z,im);return
         if not isinstance(m,dict): ask.append('it does not say what it was made from'); m={}
         else:
             for k,want in (('shot',f.shot),('frame',f.n),('i',f.i)):
@@ -417,7 +430,10 @@ class Judge:
                 if q and any(l.get(k)!=q.get(k) for k in('version','fingerprint','sha256') if q.get(k) is not None): bad.append(f"its layer {l.get('id')} is another version than the frame's")
         if bad: f.say('RND-11','FAIL','plate','film','the empty plate is not the one of this frame: '+'; '.join(dict.fromkeys(bad))); f.no_plate='the empty plate is not the one of this frame'; return
         if ask: f.say('RND-11','NEEDS REVIEW','plate-unproven','film','the empty plate counts for nothing: '+'; '.join(dict.fromkeys(ask)),'declared'); f.no_plate='the empty plate is not shown to be the one of this frame'; return
-        f.plate=im; h=z['sha256']
+        f.plate=im; s.check_plate_paint(f,z,im)
+    def check_plate_paint(s,f,z,im):
+        P=s.P
+        h=z['sha256']
         if h not in s.paint:                                        # somebody left in the plate would hide himself: his colours in it are looked for
             K={i:q['colours'] for i,q in P.parts.items() if P.actor[i]!='set' and q.get('colours')}; C=[c for v in K.values() for c in v]; s.paint[h]=None
             if C:
