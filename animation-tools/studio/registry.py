@@ -156,7 +156,7 @@ SUITES = {
     'grounded_turn_downstream_contract':'regress/grounded_turn_downstream_contract.py','grounded_turn_force_routes':'regress/grounded_turn_force_routes.py','f6_seat_cycle_force_work':'regress/f6_seat_cycle_force_work.py','f6_elevated_step_force_work':'regress/f6_elevated_step_force_work.py','f6_elevated_step_force':'regress/f6_elevated_step_force.py','f6_seat_cycle_force':'regress/f6_seat_cycle_force.py','f6_grounded_turn_force':'regress/f6_grounded_turn_force.py','f6_grounded_turn_trajectory':'regress/f6_grounded_turn_trajectory.py','f6_grounded_turn_record':'regress/f6_grounded_turn_record.py',
     'f6_grounded_turn_runner':'regress/f6_grounded_turn_runner.py',
     'f6_grounded_turn':'regress/f6_grounded_turn.py',
-    'swept_body_authority':'regress/swept_body_authority.py',
+    'swept_body_authority':'regress/swept_body_authority.py','swept_source_local_geometry':'regress/swept_source_local_geometry.py',
     'swept_body':'regress/swept_body.py',
     'f_ordinary_prop_actor_semantics':'regress/f_ordinary_prop_actor_semantics.py',
     'f_ordinary_prop_scene_media':'regress/f_ordinary_prop_scene_media.py',

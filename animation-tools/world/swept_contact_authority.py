@@ -186,9 +186,9 @@ def review_scope(m,c,rec,direct,guards,world,*,body=None,result_id=None,check_bo
     from world import swept_source_intent as SI
     bound=SI.bind(m,c,rec,direct,guards,j,expected_format=PACKET,result_id=result_id)
     p=bound['actual_plan']['id'];s=bound['actual_stage']['id']
-    need(world.get('actual_target') is not None and all(bound[k]==world['actual_target'][k] for k in ('actual_plan','actual_stage','actual_layout','source_event')),'foreign current world/contact full target binding')
+    need(world.get('actual_target') is not None and SI.same_target(bound,world['actual_target']),'foreign current world/contact full target binding')
     if check_body and body is not None:
-        need(all(bound[k]==body['actual_target'][k] for k in ('actual_plan','actual_stage','actual_layout','source_event')),'foreign current body/contact full target binding')
+        need(SI.same_target(bound,body['actual_target']),'foreign current body/contact full target binding')
     need(SWA.same(SBA.data(rec,p),world['plan']) and SWA.same(SBA.data(rec,s),world['stage']),'foreign bearing plan/stage')
     need(type(d['contacts']) is dict and d['contacts'] and all(type(v) is dict and v.get('kind') in ('sole','static-prop-base') for v in d['contacts'].values()),'foreign or empty bearing contact classes')
     need(type(d['body_parcels']) is dict and set(d['body_parcels'])=={v.get('actor') for v in d['contacts'].values() if v['kind']=='sole'},'foreign/incomplete independent body mass parcel source map')
@@ -207,6 +207,9 @@ def review_scope(m,c,rec,direct,guards,world,*,body=None,result_id=None,check_bo
         source=W.exact_json(raw,'bearing parcel source');rig_sha=source['rig_sha256']
         hits=[r for r in direct if rec[r][1]['kind']=='skeleton' and rec[r][1]['sha256']==rig_sha and not rec[r][1]['draft']]
         need(len(hits)==1,'missing, aliased or guard-only exact current parcel skeleton')
+        if 'local_geometry' in bound:
+            require=bound['local_geometry']['actors'].get(who)
+            need(require is not None and require['rig']==PC.pin(rec[hits[0]][1]),'foreign local actor-to-parcel skeleton identity')
         rig_raw=rec[hits[0]][0].read_bytes();need(W.sha(rig_raw)==rig_sha,'stale parcel skeleton bytes')
         from character import skeleton as SK
         sk=SK.Skeleton(W.exact_json(rig_raw,'actual parcel skeleton'))

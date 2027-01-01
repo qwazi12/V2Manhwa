@@ -271,9 +271,14 @@ def review_scope(m,c,rec,direct,guards,*,result_id=None):
     layout=[j for j in direct if rec[j][1]['kind']=='metric-layout']
     need(len(layout)==1 and layout[0] in PC.selected(a),'actual stage selected source metric layout absent')
     l=layout[0];li=rec[l][1];need(not li['draft'] and p in PC.selected(li),'foreign source layout plan')
-    cs=[j for j in PC.selected(li) if rec[j][1]['kind']==AAG.CONSTRAINT]
-    need(len(cs)==1 and not rec[cs[0]][1]['draft'],'exact approved source adaptive constraints required')
-    identity=data(rec,cs[0])['actors']
+    local=bound.get('local_geometry')
+    if local is None:
+        cs=[j for j in PC.selected(li) if rec[j][1]['kind']==AAG.CONSTRAINT]
+        need(len(cs)==1 and not rec[cs[0]][1]['draft'],'exact approved source adaptive constraints required')
+        identity=data(rec,cs[0])['actors']
+    else:
+        need(local['profile']=='SOURCE_LOCAL_ORDINARY_GEOMETRY','foreign local physical source profile')
+        identity=local['actors']
     need(set(identity)==set(cast),'actual approved metric actor identity roster differs')
     rig_full={who:SI.current_rig(m,rec,direct,q) for who,q in d['rigs'].items()}
     rig_ids={x[0] for x in rig_full.values()}
@@ -285,7 +290,8 @@ def review_scope(m,c,rec,direct,guards,*,result_id=None):
         wait(sk.data.get('fixture') is not True,'synthetic fixture rig cannot supply production collision authority')
         role=identity[who]
         need(role['skeleton']==cast[who]['skeleton'] and role['skeleton_sha256']==pin0['sha256'] and role['character_id']==sk.character,'source stage actor identity/rig mapping not established')
-        need(j in PC.selected(li),'source layout did not select exact same rig artifact identity')
+        if local is None:need(j in PC.selected(li),'source layout did not select exact same rig artifact identity')
+        else:need(role['rig']==rig_full[who][2],'source-local metric review and ordinary actor binding did not select exact same rig artifact identity')
         rigs[who]=(pin0['sha256'],sk)
     # No root packet/observation can depend on the movement being authorized.
     for j in roster:
