@@ -22,9 +22,6 @@ LOCALIZED={
     'design-art-raw/raw-provenance':('assets/design_returns.py','DAR-01'),
     'design-art-candidate-pack/design-candidate-pack':('assets/design_returns.py','DCP-01'),
     'design-art-candidate-set/design-candidate':('assets/design_dispatch.py','DAC-01'),
-    'recurring-source-state-work/recurring-source-state-work':('studio/recurring_state_work_record.py','RECURRING-STATE-WORK-01'),
-    'chapter-panel-state-work/chapter-panel-state-work':('studio/panel_state_work_record.py','PANEL-STATE-WORK-01'),
-    'source-population-work-order/source-population-work-order':('studio/population_work_record.py','POPULATION-WORK-01'),
     'supplied-background-projection-request/supplied-projection-request':('world/supplied_background_projection.py','SBP-REQUEST-01'),
     'supplied-background-projection-candidate/supplied-projection-candidate':('world/supplied_background_projection.py','SBP-CANDIDATE-01'),
     'supplied-background-projection-observation/supplied-projection-observation':('world/supplied_background_projection.py','SBP-OBS-01'),
@@ -39,51 +36,21 @@ LOCALIZED={
     'grounded-turn-force-source-review/grounded-turn-force-review':('motion/grounded_turn_force_authority.py','GTRF-REVIEW-01'),
     'grounded-turn-force-authority/grounded-turn-force-authority':('motion/grounded_turn_force_authority.py','GTRF-AUTH-01'),
     'renderer-profile-recommendation/renderer-advice':('studio/renderer_profile_advice.py',('RENDERER-ADVICE-01','RENDERER-ADVICE-02')),
-    'department-work-roster/department-roster':('studio/department_work_roster_record.py',('DWR-01','DWR-02')),
     'ordinary-prop-playback-jobs/playback-jobs':('film/ordinary_prop_playback.py','OPAV-01'),
     'ordinary-prop-playback-review/playback-review':('film/ordinary_prop_playback.py','OPAV-02'),
     'ordinary-prop-owner-review-work-order/owner-review-preparation':('film/ordinary_prop_playback.py','OPAV-03'),
     'grounded-turn-proof/grounded-turn':('motion/grounded_turn_record.py','GTRN-01'),
     'hand-wave-proof/hand-wave':('motion/hand_wave_record.py','WAVE-01'),
     'standing-bow-proof/standing-bow':('motion/standing_bow_record.py','BOW-01'),
-    'typed-scene-runtime-camera-world-candidate/runtime-camera-world-candidate':('motion/scene_runtime_camera.py','TSCW-01'),
-    'typed-scene-runtime-acoustic-work/runtime-acoustic-work':('finish/scene_runtime_acoustic_work.py','TSRAW-01'),
-    'typed-scene-runtime-sound-roster/runtime-sound-roster':('finish/scene_runtime_sound_roster.py','TSRSR-01'),
-    'typed-scene-runtime-sound-work/runtime-sound-work':('finish/scene_runtime_sound.py','TSRS-01'),
-    'typed-scene-global-actor-work-roster/global-actor-work':('assets/scene_actor_global_work.py',('TSAG-01','TSAG-02')),
-    'typed-scene-runtime-actor-view-work/actor-view-work':('assets/scene_actor_view_work.py',('TSAV-01','TSAV-02')),
-    'typed-scene-runtime-actor-drawing-work/actor-drawing-work':('assets/scene_actor_drawing_work.py',('TSAW-01','TSAW-02')),
-    'typed-scene-runtime-department-join/runtime-department-join':('studio/scene_department_join.py',('TSDJ-01','TSDJ-02')),
-    'typed-scene-runtime-physical-calibration-candidate/runtime-physical-calibration':('motion/scene_runtime_physical_intake.py',('TSRC-01','TSRC-02')),
-    'typed-scene-runtime-physical-work-order/runtime-physical-work':('motion/scene_runtime_physical_work.py',('TSRP-01','TSRP-02')),
-    'typed-scene-runtime-motion-candidate/runtime-motion-candidate':('motion/scene_runtime_motion.py','TSRM-01'),
-    'typed-scene-runtime-plan-review/runtime-plan-review-data':('motion/scene_runtime.py','TSRT-01'),
-    'approved-typed-scene-runtime-plan/runtime-plan':('motion/scene_runtime.py','TSRT-02'),
-    'approved-typed-scene-runtime-stage/runtime-stage':('motion/scene_runtime.py','TSRT-03'),
-    'typed-scene-local-metric-review/local-metric-review-data':('motion/scene_local_metric.py','TSLR-01'),
-    'approved-typed-scene-local-metric-return/local-metric-return':('motion/scene_local_metric.py','TSLR-02'),
     'performance-reference-request/reference-request':('assets/performance_reference_assets.py','PRA-01'),
     'performance-reference-observation/reference-observation':('assets/performance_reference_assets.py','PRA-02'),
     'approved-performance-reference/approved-reference':('assets/performance_reference_assets.py','PRA-03'),
     'performance-reference-reuse/reference-reuse':('assets/performance_reference_assets.py','PRA-04'),
-    'typed-scene-performance-asset-work-orders/performance-asset-work':('assets/scene_performance_work.py','TSPA-01'),
-    'typed-scene-local-metric-work-orders/local-metric-work':('plan/scene_metric_work.py','TSLM-01'),
-    'approved-typed-scene-intrinsic-asset-binding/intrinsic-asset-binding':('plan/scene_intrinsic_binding.py','TSAI-COMBINED-01'),
-    'typed-scene-prop-geometry-review/intrinsic-source-data':('world/scene_prop_intrinsic.py','TSPI-01'),
-    'approved-typed-scene-actor-intrinsic-binding/actor-intrinsic-binding':('assets/scene_actor_intrinsic.py','TSAI-01'),
-    'approved-typed-scene-prop-intrinsic-binding/intrinsic-source-binding':('world/scene_prop_intrinsic.py','TSPI-02'),
-    'typed-scene-asset-source-authority/source-context':('series/scene_asset_source.py','TSAS-01'),
-    'typed-scene-design-work-orders/source-design-work':('series/scene_asset_source.py','TSDW-01'),
     'typed-story-scene-asset-binding/typed-story-scene-asset-binding':('plan/story_scene_asset_binding.py',('TSAB-01','TSAB-02')),
     'typed-story-native-candidate/typed-story-native-candidate':('plan/story_scene_native_candidate.py',('TSN-01','TSN-02')),
     'hand-point-proof/hand-point':('motion/hand_point_record.py','POINT-01'),
     'passive-support-proof/passive-support':('motion/passive_support_record.py','PAS-SUP-01'),
     'typed-story-scene-jobs/typed-story-scene-jobs':('plan/story_scene_jobs_record.py',('TSJ-01','TSJ-02')),
-    'scene-narration-alignment-metadata/scene-narration-alignment-metadata':('narration/scene_narration_record.py',('SNR-01','SNR-02')),
-    'scene-local-narration-timing/scene-local-narration-timing':('narration/scene_local_timing.py',('SNL-01','SNL-02')),
-    'scene-narration-reviewed-global/scene-narration-reviewed-global':('narration/scene_narration_review.py',('SNRG-01','SNRG-02')),
-    'scene-narration-pre-native-requirements/scene-narration-pre-native-requirements':('narration/scene_narration_pre_native.py',('SNP-01','SNP-02')),
-    'scene-narration-review-requirements/scene-narration-review-requirements':('narration/scene_narration_record.py',('SNR-03','SNR-04')),
     'typed-story-scene-sound-work/typed-story-scene-sound-work':('finish/source_scene_sound_record.py',('TSSW-01','TSSW-02')),
     'typed-story-scene-join/typed-story-scene-join':('plan/story_scene_join_record.py',('TSC-01','TSC-02')),
     'environment-light-design/physical-light':('render/environment_light_calibration.py','ELC-01'),
@@ -218,6 +185,8 @@ LOCALIZED={
     'production-optical-part-observation/optical-rnd':('gates/rendered.py',tuple(f'RND-{i:02d}' for i in range(1,16))+('BND-06',)),
 
 }
+# Exact role-scoped runtime/source mapping also used by registry qualification.
+LOCALIZED.update(REG.SCENE_SOURCE_EMITTERS)
 def verified_delegate(f,checker,rule,pair,files):
     # Some real gates are intentionally lazy imports; AST wiring only sees
     # module-level aliases. Validate the exact import and call before mapping
@@ -317,7 +286,7 @@ def rule_meta(r,receipts,now,approved,ci,index):
     tests={}
     for field in ('controls','faults'):
         refs=refs_of(r,field)
-        tests[field]=[check_ref(x,r,receipts,now,approved,ci,index) for x in refs] if refs else [dict(ref='',status='MISSING_TEST',why='no '+field+' named')]
+        tests[field]=[check_ref(x,r,receipts,now,approved,ci,index) for x in refs] if refs else [dict(ref='',status='MISSING_TEST',why='no '+field+' named'+('; '+str(r.get('no_control_reason')) if field=='controls' and r.get('no_control_reason') else ''))]
     checker=REG.checker_file(r)
     return dict(rule=r['id'],checker=r.get('checker'),checker_problem=REG.checker_problem(r),
                 checker_closure_sha256=now[checker] if checker else '',legacy=bool(r.get('legacy')),

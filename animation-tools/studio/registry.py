@@ -41,11 +41,54 @@ KINDS = {
 }
 ALL_KINDS = {k for group in KINDS.values() for k in group}
 STUDIO = 'studio'                                       # applies_to for a rule about the studio's own records, not about anything in a film
+# Exact current source-runtime emitters. Multiple gate roles may share one
+# checker file/function, but a finding of one role cannot qualify another.
+# Rule coverage still requires genuine current regression receipt evidence.
+SCENE_SOURCE_EMITTERS={
+    'typed-scene-global-actor-work-roster/global-actor-work':('assets/scene_actor_global_work.py',('TSAG-01','TSAG-02')),
+    'typed-scene-local-environment-roster/scene-environment-roster':('world/scene_environment_roster.py',('TSER-01','TSER-02')),
+    'typed-scene-runtime-camera-world-candidate/runtime-camera-world-candidate':('motion/scene_runtime_camera.py',('TSCW-01','TSCW-02')),
+    'typed-scene-runtime-acoustic-work/runtime-acoustic-work':('finish/scene_runtime_acoustic_work.py',('TSRAW-01','TSRAW-02')),
+    'typed-scene-runtime-sound-roster/runtime-sound-roster':('finish/scene_runtime_sound_roster.py',('TSRSR-01','TSRSR-02')),
+    'typed-scene-runtime-sound-work/runtime-sound-work':('finish/scene_runtime_sound.py',('TSRS-01','TSRS-02')),
+    'typed-scene-runtime-actor-view-work/actor-view-work':('assets/scene_actor_view_work.py',('TSAV-01','TSAV-02')),
+    'typed-scene-runtime-actor-drawing-work/actor-drawing-work':('assets/scene_actor_drawing_work.py',('TSAW-01','TSAW-02')),
+    'typed-scene-runtime-department-join/runtime-department-join':('studio/scene_department_join.py',('TSDJ-01','TSDJ-02')),
+    'typed-scene-runtime-physical-calibration-candidate/runtime-physical-calibration':('motion/scene_runtime_physical_intake.py',('TSRC-01','TSRC-02')),
+    'typed-scene-runtime-physical-work-order/runtime-physical-work':('motion/scene_runtime_physical_work.py',('TSRP-01','TSRP-02')),
+    'typed-scene-runtime-motion-candidate/runtime-motion-candidate':('motion/scene_runtime_motion.py',('TSRM-01','TSRM-02')),
+    'typed-scene-runtime-plan-review/runtime-plan-review-data':('motion/scene_runtime.py',('TSRT-01',)),
+    'approved-typed-scene-runtime-plan/runtime-plan':('motion/scene_runtime.py',('TSRT-02',)),
+    'approved-typed-scene-runtime-stage/runtime-stage':('motion/scene_runtime.py',('TSRT-03',)),
+    'typed-scene-local-environment-view-work/scene-environment-view-work':('world/scene_environment_views.py',('TSVE-01','TSVE-02')),
+    'typed-scene-local-environment-input/scene-environment-input':('world/scene_environment_input.py',('TSLE-01','TSLE-02')),
+    'typed-scene-local-metric-review/local-metric-review-data':('motion/scene_local_metric.py',('TSLR-01',)),
+    'approved-typed-scene-local-metric-return/local-metric-return':('motion/scene_local_metric.py',('TSLR-02',)),
+    'typed-scene-performance-asset-work-orders/performance-asset-work':('assets/scene_performance_work.py',('TSPA-01',)),
+    'typed-scene-local-metric-work-orders/local-metric-work':('plan/scene_metric_work.py',('TSLM-01',)),
+    'approved-typed-scene-intrinsic-asset-binding/intrinsic-asset-binding':('plan/scene_intrinsic_binding.py',('TSAI-COMBINED-01',)),
+    'typed-scene-prop-geometry-review/intrinsic-source-data':('world/scene_prop_intrinsic.py',('TSPI-01',)),
+    'approved-typed-scene-prop-intrinsic-binding/intrinsic-source-binding':('world/scene_prop_intrinsic.py',('TSPI-02',)),
+    'approved-typed-scene-actor-intrinsic-binding/actor-intrinsic-binding':('assets/scene_actor_intrinsic.py',('TSAI-01',)),
+    'typed-scene-asset-source-authority/source-context':('series/scene_asset_source.py',('TSAS-01',)),
+    'typed-scene-design-work-orders/source-design-work':('series/scene_asset_source.py',('TSDW-01',)),
+    'scene-narration-alignment-metadata/scene-narration-alignment-metadata':('narration/scene_narration_record.py',('SNR-01','SNR-02')),
+    'scene-narration-review-requirements/scene-narration-review-requirements':('narration/scene_narration_record.py',('SNR-03','SNR-04')),
+    'scene-local-narration-timing/scene-local-narration-timing':('narration/scene_local_timing.py',('SNL-01','SNL-02')),
+    'scene-narration-reviewed-global/scene-narration-reviewed-global':('narration/scene_narration_review.py',('SNRG-01','SNRG-02')),
+    'scene-narration-pre-native-requirements/scene-narration-pre-native-requirements':('narration/scene_narration_pre_native.py',('SNP-01','SNP-02')),
+    'department-work-roster/department-roster':('studio/department_work_roster_record.py',('DWR-01','DWR-02')),
+    'recurring-source-state-work/recurring-source-state-work':('studio/recurring_state_work_record.py',('RECURRING-STATE-WORK-01',)),
+    'chapter-panel-state-work/chapter-panel-state-work':('studio/panel_state_work_record.py',('PANEL-STATE-WORK-01',)),
+    'source-population-work-order/source-population-work-order':('studio/population_work_record.py',('POPULATION-WORK-01',)),
+}
+SCENE_RULE_GATES={(file,rule):pair.split('/',1)[1] for pair,(file,ids) in SCENE_SOURCE_EMITTERS.items() for rule in ids}
 
 # Which file holds the tests a `controls` or `faults` entry names, written suite:TEST-ID.
 SUITES = {
     'receipt_binding':'regress/receipt_binding.py',
     'scene_runtime_receipt_binding':'regress/scene_runtime_receipt_binding.py',
+    'scene_source_registry_scope':'regress/scene_source_registry_scope.py',
     'finishing_department_chain':'regress/finishing_department_chain.py',
     'finishing_department_light_field':'regress/finishing_department_light_field.py',
     'next_metadata':'regress/next_metadata.py',
@@ -1486,6 +1529,8 @@ class Registry:
         if gate:
             def emitters(r):
                 f=checker_file(r)
+                exact=SCENE_RULE_GATES.get((f,r.get('id')))
+                if exact is not None:return {exact}
                 # Rendered findings are emitted by the trusted native visual
                 # and optical part wrappers, not every helper that imports
                 # rendered.finding/stamp_all (soundtrack, camera, narration).
