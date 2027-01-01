@@ -25,7 +25,7 @@ for d in ('studio', 'gates', 'character'):
 import temporal, support, grasp, timeline, observe, rendered as RD
 from manifest import sha
 
-VERSION = RULES = 'bnd-4'
+VERSION = RULES = 'bnd-5'
 WANT = {'BND-01': 'made from the character sheet on record', 'BND-02': 'stands on a skeleton on record as an input of this movement', 'BND-03': 'the articulation of this skeleton passed in this run',
         'BND-04': 'motion-3, right-handed, y up, metres', 'BND-05': 'every actor of the movement is drawn, or shown to be hidden, on every drawn frame',
         'BND-06': 'the layer on record for this actor, side and part, in the version now in force'}
@@ -281,11 +281,47 @@ def layer_lines(c, frames):
     return [f for who, L in rows.items() for f in folded('BND-06', who, L)] or [finding('BND-06', 'FAIL', c.id, 'the pictures have no drawn part', [], ['every frame'], 'frame')]
 
 
+def native_layer_lines(c,bundle,native):
+    # Per-rate units must never collide with an equal frame number at another rate.
+    from render.native_layer_provenance import binding
+    rows={};seen=set()
+    for rate,data in (bundle.get('rates') or {}).items():
+        for ev in data.get('frames') or []:
+            n=ev.get('frame');key=(str(rate),n);scope=native.get(key)
+            if scope is None:
+                rows.setdefault((str(rate),'foreign-frame'),[]).append(((ev.get('shot'),n if whole(n) else -1),'FAIL','no exact native raster scope','measured'));continue
+            at=(scope['shot'],scope['n'])
+            duplicate=key in seen;seen.add(key)
+            try:binding(scope,ev);why='duplicate observed frame' if duplicate else ''
+            except (ValueError,TypeError,KeyError) as e:why=str(e)
+            for lid,info in scope['logical'].items():
+                if info['kind']!='part':continue
+                rows.setdefault((str(rate),lid),[]).append((at,'FAIL' if why else 'PASS',why or 'exact native raster and typed returned art provenance', 'measured'))
+    for key,scope in native.items():
+        if key in seen:continue
+        for lid,info in scope['logical'].items():
+            if info['kind']=='part':rows.setdefault((key[0],lid),[]).append(((scope['shot'],scope['n']),'FAIL','required native frame absent','measured'))
+    out=[]
+    for (rate,lid),L in rows.items():
+        for f in folded('BND-06',lid,L):f['rate']=rate;out.append(f)
+    return out or [finding('BND-06','FAIL',c.id,'no native frame provenance rows',[],['every frame'],'frame')]
+
+
 def pictures(c):
     """the rendered-2 file: gates/rendered.py with the plan, movement, camera and layers on record, and with observers only as far as studio/observer.py trusts them"""
     me = RD.on_record(c.m, c.id, c.file); d = json.loads(c.file.read_text())
     try: P, M, C = (RD.parent(c, x) for x in ('picture-plan-2', 'motion-3', 'camera-1'))
     except RD.Bad as x: return [RD.finding('RND-13', 'FAIL', str(x), 'plan, movement and camera are inputs on record', entity='film', unit='film', artifact=me, fault='input')]
+    native=None
+    # Native LP format has an exact exposure parent and per-rate expected
+    # geometry. It may not fall back to legacy static layer IDs.
+    if 'xsheet' in P[1] or 'expected' in P[1]:
+        from render import native_layer_provenance as NL
+        try:native=NL.live(c,P[0],M[0],C[0])
+        except NL.Hold as x:
+            return [RD.finding('RND-13','NEEDS REVIEW',str(x),'exact approved native raster provenance',entity='film',unit='film',artifact=me,kind='declared',fault='unbound'),finding('BND-06','NEEDS REVIEW',c.id,str(x),[],['every frame'],'frame','declared')]
+        except (ValueError,TypeError,KeyError,OSError,RuntimeError) as x:
+            return [RD.finding('RND-13','FAIL',str(x),'exact native raster provenance',entity='film',unit='film',artifact=me,fault='binding'),finding('BND-06','FAIL',c.id,str(x),[],['every frame'],'frame')]
     every = []
     for r in (d.get('rates') or {}).values():
         every += r.get('frames') or []
@@ -303,7 +339,13 @@ def pictures(c):
                 shot=plan.shot(i)['id']
                 if f.get('shot')!=shot:continue
                 owed=[j for j in plan.parts if plan.actor[j]=='set' or not plan.absent(plan.actor[j],i)]
-                ids={plan.parts[j].get('layer') for j in owed}
+                if native is not None:
+                    row=native.get((str(rate),n))
+                    if row is None:continue
+                    try:NL.binding(row,f)
+                    except (ValueError,TypeError,KeyError):continue
+                    ids={x['id'] for x in row['layers']}
+                else:ids={plan.parts[j].get('layer') for j in owed}
                 if None in ids or any(j not in A for j in ids):continue
                 bound={'motion':sha(M[0]),'camera':sha(C[0]),'plan':sha(P[0]),
                        'skeleton':{a:x['sha256'] for a,x in M[1].get('skeletons',{}).items()}}
@@ -311,12 +353,12 @@ def pictures(c):
                 if not isinstance(declared,list) or any(not isinstance(x,dict) or set(x)!={'id','version','fingerprint','sha256'} for x in declared):continue
                 if len(declared)!=len(ids) or {x['id'] for x in declared}!=ids:continue
                 if any((x['version'],x['fingerprint'],x['sha256'])!=(A[x['id']]['version'],A[x['id']]['fp'],A[x['id']]['sha256']) for x in declared):continue
-                bound['layers']=declared
+                bound['layers']=row['layers'] if native is not None else declared
                 if actual!=bound:continue
                 observe.settle(c.m,f,c.file.parent,c.id,bound=bound,units=owed,clock=dict(shot=shot,frame=n,i=i,fps=[fps.numerator,fps.denominator]))
     except (RD.Bad,ValueError,TypeError,KeyError,AttributeError):
         pass  # no witness; RD.check keeps independent findings blocked/review
-    return RD.check(d, P[1], M[1], C[1], Path(c.file).resolve().parent, hashes=dict(plan=sha(P[0]), motion=sha(M[0]), camera=sha(C[0])), layers={i: dict(version=a['version'], fingerprint=a['fp'], sha256=a['sha256']) for i, a in upstream(c).items()}, artifact=me, reviews=RD.reviews_of(c), trust=c.m.trust, project=c.m.project) + layer_lines(c, every)
+    return RD.check(d, P[1], M[1], C[1], Path(c.file).resolve().parent, hashes=dict(plan=sha(P[0]), motion=sha(M[0]), camera=sha(C[0])), layers={i: dict(version=a['version'], fingerprint=a['fp'], sha256=a['sha256']) for i, a in upstream(c).items()}, artifact=me, reviews=RD.reviews_of(c), trust=c.m.trust, project=c.m.project,native_layers=native) + (native_layer_lines(c,d,native) if native is not None else layer_lines(c, every))
 
 
 def drawings(c):
@@ -383,3 +425,7 @@ REGISTRY = [_r('BND-01', ['character'], 'item', 'character', ['test_sheet_exact_
             _r('BND-04', ['studio'], 'item', 'animation', ['test_native_motion_exact_rig_and_basis'], ['test_foreign_guard_rig_and_left_handed']),
             _r('BND-05', ['character'], 'frame', 'drawing', [], ['test_missing_actual_drawings_unwaivable']),
             _r('BND-06', ['layer'], 'frame', 'compositing', ['test_exact_layer_metadata_and_foreign_layer_scope'], ['test_exact_layer_metadata_and_foreign_layer_scope'])]
+for _r in REGISTRY:
+    if _r['id']=='BND-06':
+        _r['controls'].append('native_layer_provenance:test_exact_native_held_exposure_and_rate')
+        _r['faults']+=['native_layer_provenance:test_foreign_native_use_wrong_side_and_stale_raster','native_layer_provenance:test_observed_raster_and_roster_exact_not_logical_alias','native_layer_provenance:test_native_actual_gate_missing_ledger_never_falls_back']

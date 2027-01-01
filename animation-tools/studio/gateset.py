@@ -274,7 +274,7 @@ ROUTES={
  'world':{'world':(g_world,['world/qa.py','world/engine.py'])},
  'design':{'sheetdata':(g_sheetdata,['gates/rigcontract.py'])},
  'rig':{'rig':(g_rig,['gates/rigcontract.py'])},
- 'rendered':{'rendered':(bodies.pictures,['gates/rendered.py','finish/exposure.py','gates/bodies.py','studio/observe.py','studio/observer.py'])},
+ 'rendered':{'rendered':(bodies.pictures,['gates/rendered.py','render/native_layer_provenance.py','render/raster_provenance.py','render/proof_on_record.py','render/bloodshot_layers.py','finish/xsheet.py','finish/layerplan.py','finish/exposure.py','gates/bodies.py','studio/observe.py','studio/observer.py'])},
  'character-sheet':{'character-sheet':(bodies.character_sheet,['character/sheet.py']+CHAR+ORIG)},
  'skeleton':{'skeleton':(bodies.skeleton,CHAR)},
  'articulation':{'articulation':(bodies.articulation,['character/articulation.py','character/assembly.py','character/sheet.py']+CHAR+ORIG+ARTPOSE+PACK+CSRCODE)},

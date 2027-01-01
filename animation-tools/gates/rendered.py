@@ -53,7 +53,7 @@ from exposure import CADENCE
 import observer as OB
 if Path(OB.__file__).resolve()!=ROOT/'studio'/'observer.py': raise ImportError('another module called observer was loaded first (qa/observer.py has the same name): trust in observers cannot be judged')
 
-VERSION=RULES='rnd-2.2'
+VERSION=RULES='rnd-2.3'
 TOL=dict(
  min_px=12,                   # pixels: a part (or what is left of it) smaller than this cannot be judged
  background=8,                # levels: a pixel this near the empty plate shows the background
@@ -258,8 +258,8 @@ class Frame:
     def __init__(s,**k): s.__dict__.update(k)
 
 class Judge:
-    def __init__(s,bundle,plan,motion,camera,base,bound,layers,artifact):
-        s.b=bundle; s.P=Plan(plan,motion,camera); s.base=Path(base); s.bound=bound; s.layers=layers; s.artifact=artifact; s.raw=[]; s.done=defaultdict(set); s.need=defaultdict(set); s.cache={}; s.images={}; s.paint={}; s.none=defaultdict(list)
+    def __init__(s,bundle,plan,motion,camera,base,bound,layers,artifact,native_layers=None):
+        s.b=bundle; s.P=Plan(plan,motion,camera); s.base=Path(base); s.bound=bound; s.layers=layers; s.artifact=artifact; s.native_layers=native_layers; s.raw=[]; s.done=defaultdict(set); s.need=defaultdict(set); s.cache={}; s.images={}; s.paint={}; s.none=defaultdict(list)
     # ---- keeping score
     def tick(s,rule,rate,ent,n,judged=True):
         s.need[rule,rate,ent].add(n)
@@ -320,6 +320,10 @@ class Judge:
         """the rules that need to see a part have nothing to look at: said, with a typed reason (absent, out, hidden, sliver, not-drawn, unknown), never left out"""
         for rule in ('RND-02','RND-04','RND-05','RND-07','RND-09','RND-10') if why!='absent' else ('RND-02','RND-03','RND-04','RND-05','RND-07','RND-09','RND-10'): s.none[rule,f.r,i,f.shot,why].append(f.n)
     # ---- RND-13
+    def layer_id(s,f,logical):
+        if s.native_layers is None:return logical
+        scope=s.native_layers.get((f.r,f.n)) or {}
+        return ((scope.get('logical') or {}).get(logical) or {}).get('raster',{}).get('id')
     def bindings(s,f):
         d=f.d; B=d.get('bound_to') or {}; e,o=d.get('expected') or {},d.get('observed') or {}; bad=[]; f.tick('RND-13','film')
         for k,want in s.bound.items():
@@ -331,9 +335,16 @@ class Judge:
         if s.layers is None: ask.append('no list of layers on record was given to hold its layers against')
         else:
             for l in L: x,y=s.on_file(l); bad+=x; ask+=y
+        if s.native_layers is not None:
+            native=s.native_layers.get((f.r,f.n))
+            if native is None:ask.append('no exact independently reconstructed native raster roster')
+            else:
+                from render.native_layer_provenance import binding
+                try:binding(native,d)
+                except (ValueError,TypeError,KeyError) as x:bad.append(str(x))
         ids=[l.get('id') for l in L]; bad+=[f'the layer {i} is listed twice' for i in {i for i in ids if ids.count(i)>1}]
         for p in o.get('parts',[]):                                 # which layer a part is drawn on is said by the plan, never by the observation
-            i=p.get('id'); want=(s.P.parts.get(i) or {}).get('layer'); have=p.get('layer')
+            i=p.get('id'); want=s.layer_id(f,(s.P.parts.get(i) or {}).get('layer',i if s.native_layers is not None else None)); have=p.get('layer')
             if i not in s.P.parts or not(p.get('visible') or p.get('amodal')): continue
             if want is None: ask.append('the plan does not say which layer its parts are drawn on')
             elif want not in ids: bad.append(f'{i} is drawn on the layer {want}, which is not among its layers')
@@ -382,7 +393,12 @@ class Judge:
                 elif r.get('sha256')!=mine: bad.append(f'it was made with another {k} than the frame')
                 if s.layers is None: ask.append('no record was given to hold it against')
                 else: x,y=s.on_file(r); bad+=x; ask+=y
-        P=s.P; drawn={q.get('layer') for i,q in P.parts.items() if P.actor[i]!='set'}; rest={q.get('layer') for i,q in P.parts.items() if P.actor[i]=='set'}; L={l.get('id'):l for l in B.get('layers') or []}
+        P=s.P; drawn={s.layer_id(f,q.get('layer',i if s.native_layers is not None else None)) for i,q in P.parts.items() if P.actor[i]!='set'}; rest={s.layer_id(f,q.get('layer',i if s.native_layers is not None else None)) for i,q in P.parts.items() if P.actor[i]=='set'}; L={l.get('id'):l for l in B.get('layers') or []}
+        if s.native_layers is not None:
+            scope=s.native_layers.get((f.r,f.n))
+            if scope is None:ask.append('empty plate has no independent native layer roster')
+            else:
+                drawn|={x['raster']['id'] for x in scope['logical'].values() if x['kind']=='shadow' and x.get('actor')}
         if None in drawn|rest: ask.append('the plan does not say which layer every part is drawn on')
         if drawn&rest-{None}: bad.append('somebody and the background are on one layer, so it cannot be left out')
         out,kept=z.get('removed'),m.get('layers')
@@ -430,7 +446,13 @@ class Judge:
                 s.skip(f,i,'absent')
                 if f.obs.get(i) and (i in f.vis or i in f.whole): f.tick('RND-03',i); f.say('RND-03','FAIL','extra-part',i,'it is drawn while the movement says that its actor is absent')
                 continue
-            if a!='set' and a not in J: f.drawn[a]=P.drawn_for(a,f.i); J[a]=((P.S[f.drawn[a]]['actors'].get(a) or {}).get('joints'))
+            if a!='set' and a not in J:
+                if s.native_layers is not None:
+                    d=s.native_layers.get((f.r,f.n),{}).get('drawn',{}).get(a)
+                    if not whole(d) or not 0<=d<=f.i:raise Bad('native held exposure for present actor is missing or invalid')
+                    f.drawn[a]=d
+                else:f.drawn[a]=P.drawn_for(a,f.i)
+                J[a]=((P.S[f.drawn[a]]['actors'].get(a) or {}).get('joints'))
             f.G[i]=P.geometry(i,f.M,J.get(a))
             if not f.G[i].get('out') and not f.G[i].get('unknown'): f.F[i]=stamp(f.own.shape,f.G[i])
         box={i:cv2.boundingRect(m.astype(np.uint8)) for i,m in f.F.items()}; f.meet=[]
@@ -710,13 +732,14 @@ class Judge:
             if not any(x['rule']==r for x in out): out.append(finding(r,'NEEDS REVIEW','nothing in this film called for this rule, or it could not be applied',what[r],entity='film',unit='film',kind='declared',fault='not-applied',**common))
         return out
 
-def check(bundle,plan,motion,camera,base,*,hashes=None,layers=None,artifact=None,reviews=(),trust=None,project=''):
+def check(bundle,plan,motion,camera,base,*,hashes=None,layers=None,artifact=None,reviews=(),trust=None,project='',native_layers=None):
     """The four files as read; base: the folder the bundle's paths start from. hashes: sha256 of the plan, motion and camera files really given.
     layers: what is on record as an input of this picture, {id: {version, fingerprint, sha256}}. A plain set of hashes is accepted and settles less. artifact: (id, sha256) of the file judged.
     reviews: signed reviews (studio/observer.py review_of, sign_review); each settles only the units and pictures it names, and never a FAIL."""
     artifact=artifact or ('rendered',digest(bundle)); bad=lambda t:finding('RND-01','FAIL',t,'readable evidence, plan, movement and camera',entity='film',unit='film',artifact=artifact,fault='input')
     for k,x,want in (('evidence',bundle,'rendered-2'),('plan',plan,'picture-plan-2'),('movement',motion,'motion-3'),('camera',camera,'camera-1')):
         if not isinstance(x,dict) or x.get('format')!=want: return [bad(f'the {k} is not in the format {want}')]
+    if ('expected' in plan or 'xsheet' in plan) and native_layers is None:return [finding('RND-13','NEEDS REVIEW','native picture plan requires the actual studio-verified per-frame raster provenance; direct legacy layer claims do not establish it',entity='film',unit='film',kind='declared',artifact=artifact,fault='unbound')]
     if not motion.get('samples') or not plan.get('actors') or not plan.get('shots'): return [bad('the plan or the movement is empty')]
     F=[]; h=hashes or {}
     for k in('motion','camera'):
@@ -725,7 +748,7 @@ def check(bundle,plan,motion,camera,base,*,hashes=None,layers=None,artifact=None
         elif want!=h[k]: F.append(finding('RND-13','FAIL',f'the picture plan was made for another {k} file',entity='film',unit='plan',artifact=artifact,at=f'plan:{k}',fault='plan-binding'))
     bound=dict(motion=h.get('motion'),camera=h.get('camera'),plan=h.get('plan'),skeleton={a:x['sha256'] for a,x in motion.get('skeletons',{}).items()})
     try:
-        J=Judge(bundle,plan,motion,camera,base,bound,layers,artifact); J.declared()
+        J=Judge(bundle,plan,motion,camera,base,bound,layers,artifact,native_layers); J.declared()
         for r in plan.get('fps',[]): J.rate(str(rate_of(r)))
         return OB.attest(stamp_all(F+J.report(),artifact),reviews,trust,project)
     except (Bad,KeyError,TypeError,IndexError,AttributeError,OSError) as x: return F+[bad(f'the check could not be carried out: {type(x).__name__}: {x}')]
