@@ -444,13 +444,18 @@ def discover(m,project,home,*,root=CP.ROOT):
                     records[scene]=evidence
                 inputs['scene_records']=records
 
+            from studio import provider_tool_inputs as PTI
+            scoped=PTI.chapter_tools(by,owners,pins,home,current=current)
             plan=CP.continuation(project,home,inputs,pins,root=root)
             from studio import department_stage_bindings as DB
             plan=DB.registered(plan,home,work,pins,json_roots,R,envelope,unique_source)
             from studio import chapter_light_requests as LR
             plan=LR.registered(m,project,plan,work,pins,envelope)
             from studio import chapter_environment_returns as CER
-            plan=CER.registered(m,project,plan,home,pins,envelope,unique_source)
+            def environment_source(kind):
+                if scoped is None:return None
+                return PTI.environment_tools(scoped)[kind]
+            plan=CER.registered(m,project,plan,home,pins,envelope,environment_source)
             from studio import chapter_prop_requests as PRQ
             plan=PRQ.registered(m,project,plan,home,pins,envelope)
             from studio import chapter_frame_requests as FR
