@@ -150,6 +150,7 @@ def selected(m,root,project,ids):
 def gate(c):
     from finish import performance_record as PR
     from world import state_gate as WG
+    from finish.production_cels import Hold as NativeHold
     def row(v,msg,kind='measured'):
         r=PR.row(c,'MOUTH-WORK-01',v,msg,kind);r['evidence'].update(checker='finish/speech_mouth_work.py',checker_version=RULES);return r
     try:
@@ -160,5 +161,6 @@ def gate(c):
         need(d==WG.read(c.file) and d['production_eligible'] is False and d['provider_authorized'] is False,'mouth work differs from independent replay or claims authority')
         need(WG.snapshot(c)[1]==S,'mouth work lineage changed')
         return [row('PASS','exact measured phone/exposure work replay; no narrator lip sync'),row('NEEDS REVIEW','native mouth visibility/art and exact independent C2 mouth roles not approved; no dispatch','declared')]
+    except NativeHold as e:return [row('NEEDS REVIEW',e,'declared')]
     except (Exception,SystemExit) as e:return [row('FAIL',e)]
 REGISTRY=[dict(id='MOUTH-WORK-01',family='mouth-work',purpose='exact source-phone and existing head-work exposure replay, no artist/audio approval',applies_to=['studio'],inputs=[SP.KIND,'performance-exposure','native-guides',KIND],unit='item',tolerance='exact immutable role and sample/exposure scope',tolerance_source='independent supplied speaker and current registered native pose',department='finishing',severity='blocking',checker='finish/speech_mouth_work.py:gate',controls=['speech_mouth_work:test_signed_source_clock_into_explicit_mock_head_geometry'],faults=['speech_mouth_work:test_wrong_source_phone_head_and_camera','mouth_calibration:test_actual_missing_artwork_gate'])]

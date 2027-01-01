@@ -3,6 +3,7 @@ No pixel production, provider authority or artistic approval follows from this.
 """
 from pathlib import Path
 from world import state_gate as WG
+from finish.production_cels import Hold as NativeHold
 from studio import source_normalization as SN
 RULES='performance-record-2'
 EXPOSURE='performance-exposure';WORK='performance-native-work-orders'
@@ -52,6 +53,7 @@ def exposure(c):
         need(d.get('production_blocking') is True and d.get('art_approved') is False and d.get('provider_authorized') is False,'performance candidate cannot claim approval')
         need(WG.snapshot(c)[1]==S,'registered performance inputs changed during replay')
         return [row(c,'PER-REC-01','PASS','exact native face, eye, hand and expression obligation data replayed'),row(c,'PER-REC-03','NEEDS REVIEW','actual independent expression/eye/hand paint and visual evidence missing','declared')]
+    except NativeHold as e:return [row(c,'PER-REC-01','NEEDS REVIEW',e,'declared')]
     except (Exception,SystemExit) as e:return [row(c,'PER-REC-01','FAIL',e)]
 def work(c):
     from finish import performance_exposure as PE,performance_work_orders as PO
@@ -68,6 +70,7 @@ def work(c):
         need(d.get('provider_authorized') is False and d.get('art_approved') is False and d.get('production_eligible') is False,'work-order candidate cannot claim approval')
         need(WG.snapshot(c)[1]==S,'registered performance inputs changed during replay')
         return [row(c,'PER-REC-02','PASS','exact distinct performance destination roster and native guide replayed'),row(c,'PER-REC-03','NEEDS REVIEW','actual independently reviewed performance-specific paint missing','declared')]
+    except NativeHold as e:return [row(c,'PER-REC-02','NEEDS REVIEW',e,'declared')]
     except (Exception,SystemExit) as e:return [row(c,'PER-REC-02','FAIL',e)]
 REGISTRY=[dict(id=i,family='performance-record',purpose=p,applies_to=['studio'],inputs=['performance-exposure-1','performance-native-work-orders-1'],unit='item',tolerance='exact selected immutable role and deterministic replay',tolerance_source='source, native movement, guide and current registered pack',department='finishing',severity='blocking',checker='finish/performance_record.py:'+fn,controls=['performance_record:test_actual_numeric_replay'],faults=['performance_record:test_guard_and_tamper']) for i,p,fn in [('PER-REC-01','exact independent source-performance obligation replay','exposure'),('PER-REC-02','exact independent work-order destination replay','work'),('PER-REC-03','actual performance paint is missing; metadata is not approval','exposure')]]
 
