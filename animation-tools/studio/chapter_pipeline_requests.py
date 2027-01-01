@@ -1,5 +1,5 @@
 """Static canonical chapter continuation through ordinary source, metric,
-runtime and native motion/camera, without reading original media or executing.
+runtime and ordinary scene and chapter pictures, without opening media or executing.
 
 Only caller-supplied exact current registered metadata envelopes and source
 pins (not authority) are consumed. Every proposed stage is materialized by
@@ -24,7 +24,7 @@ from studio import chapter_scene_ordinary as CRO,chapter_global_source_scope as 
 from world import chapter_global_state_admission as GST
 from finish import chapter_global_audio_work as GAW,chapter_local_audio_intent as LAI
 FORMAT='chapter-pipeline-continuation-1'
-FIELDS={'source_work','audio_intent','narration_metadata','narration_audio','approved_narration','actor_binding','prop_binding','environment_binding','environment_documents','metric_work','metric_returns','metric_documents','segment_model','design_selection','world_evidence','environment_evidence'}
+FIELDS={'source_work','audio_intent','narration_metadata','narration_audio','approved_narration','actor_binding','prop_binding','environment_binding','environment_documents','metric_work','metric_returns','metric_documents','segment_model','design_selection','world_evidence','environment_evidence','visual_evidence'}
 need=SP.need
 
 def _reuse_lookup(project,home,root,selected,guards):
@@ -66,7 +66,9 @@ def continuation(project,home,inputs,current_pins,*,root=ROOT):
     def role(p,k=None,source=False):
         SP.pin_shape(p,k);i=SP.exact_pin(current_pins,p)
         if i not in owners:raise SP.Missing('exact artifact lacks project declaration '+i)
-        sid,o=owners[i];st=by[sid]
+        sid,o=owners[i]
+        need(sid in by,'pending chapter request cannot supply evidence '+i)
+        st=by[sid]
         need(o['kind']==p['kind'] and not st.get('diagnostic') and (not source or o.get('source') is True),'wrong exact current non-draft role '+i)
         if source:need(o.get('hash')==p['sha256'],'source root has no exact declared current hash '+i)
         return i
@@ -196,8 +198,11 @@ def continuation(project,home,inputs,current_pins,*,root=ROOT):
         if modelid:need(Path(owners[modelid][1]['path']).resolve()==W.MODEL.resolve(),'foreign anatomical segment model')
         else:hold('motion','exact given anatomical segment model not registered')
         world_evidence=inputs.get('world_evidence') or {};environment_evidence=inputs.get('environment_evidence') or {}
-        scope_ids={x['scene'] for x in metric['scenes']}
-        need(type(world_evidence) is dict and type(environment_evidence) is dict and set(world_evidence)|set(environment_evidence)<=scope_ids,'foreign local evidence scene scope')
+        visual_evidence=inputs.get('visual_evidence',{})
+        scene_ids=[x['scene'] for x in metric['scenes']]
+        need(all(type(rows) is dict and set(rows)<=set(scene_ids) for rows in
+                 (world_evidence,environment_evidence,visual_evidence)),'foreign local evidence scene scope')
+        environment_roles={}
         for j in metric['scenes']:
             scene=j['scene'];rig=[];art=[];sheets=[];all_actor=[]
             for row in j['actor_intrinsics']:
@@ -240,19 +245,39 @@ def continuation(project,home,inputs,current_pins,*,root=ROOT):
                 need(all(z.get(t) in owners and owners[z[t]][0] in have for t in expected),'foreign current source-local environment evidence '+k)
                 need(k not in evidence or evidence[k]==i,'current approved environment role differs from canonical continuation')
                 evidence[k]=i
-            e=ER.extend_local_requests(add,scene,work['normalized']['id'],work['source_authority']['id'],z,evidence)
-            z.update(e['roles'])
-            for msg in e['holds']:hold(scene,msg)
+            environment_roles[scene]=evidence
             bindings.append(z)
         if len(bindings)==len(metric['scenes']):
             cg=add('global','source-scope',CG.MODE,[mwi,*[i for x in bindings for i in (x['runtime_plan'],x['plan'])]]);global_roles['source_scope']=cg
             if not spoken:global_roles['audio_work']=add('global','audio-work',GAW.MODE,[cg,ai])
+            from studio import chapter_visual_requests as VR
             for z in bindings:
+                scene=z['scene']
                 z['audio_intent']=add(z['scene'],'audio-intent',LAI.MODE,[cg,z['plan'],ai,*([nid] if nid else [])])
                 if 'motion' in z:
                     turn=world_evidence.get(z['scene'],{}).get('grounded_turn_authority')
                     z['shot_plan']=add(z['scene'],'shot-plan','shot-plan',[z['plan'],z['stage'],z['motion'],z['audio_intent']],[role(turn,'grounded-turn-force-authority')] if turn else [],dict(scoped=True))
                 else:hold(z['scene'],'native motion and canonical audio intent required for shot plan')
+                # Resolve current evidence against the *original* project.
+                # Pending requests can feed declarations, never approvals.
+                supplied=visual_evidence.get(scene,{})
+                need(type(supplied) is dict,'exact visual evidence map required')
+                env_roles=environment_roles[scene]
+                if 'picture-plan' in env_roles:
+                    picture=current_pins[env_roles['picture-plan']]
+                    need(supplied.get('picture',picture)==picture,'conflicting environment and visual picture plans')
+                    supplied=dict(supplied,picture=picture)
+                visual=VR.continue_scene(add,cg,z,supplied,role,by,owners,selected,guards,current_pins)
+                z.update(visual['roles'])
+                z['current_visual']=visual['current_visual']
+                for msg in visual['holds']:hold(scene,msg)
+                if 'picture' in z:env_roles['picture-plan']=z['picture']
+                e=ER.extend_local_requests(add,scene,work['normalized']['id'],work['source_authority']['id'],z,env_roles)
+                z.update(e['roles'])
+                for msg in e['holds']:hold(scene,msg)
+            whole=VR.extend_global_requests(add,cg,bindings,scene_ids)
+            global_roles.update(whole['roles'])
+            for msg in whole['holds']:hold('global-visual',msg)
             if all('state_join' in z for z in bindings):global_roles['state_admission']=add('global','state-admission',GST.MODE,[cg,*[z['state_join'] for z in bindings]])
             else:hold('global-state','every local independent world/state/prop/AIR result must be complete before chapter state admission')
 

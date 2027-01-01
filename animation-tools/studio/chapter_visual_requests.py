@@ -24,6 +24,16 @@ EVIDENCE_ROLES={
 }
 MANY_ROLES={'preview_accepts':PVT.ACCEPT,'cels':PC.CEL_KIND,'rasters':'bloodshot-raster',
  'frame_observations':'native-render-frame-observation','visible_masks':'native-render-visible-mask','amodal_masks':'native-render-amodal-mask','empty_plates':'native-render-empty-plate'}
+SOURCE_ROLES={'painter_model','renderer_executable','renderer_runtime'}
+INPUT_ROLES={**EVIDENCE_ROLES,**MANY_ROLES,'sound_plan':'sound-plan'}
+PRODUCERS={
+    'cel_jobs':('jobs',),'cel_returns':('returns',),
+    'cels':('production-cel-painted','production-cel-transparent'),
+    'background_observation':('native-background-observation',),
+    'render_request':('approved-render-request',),'ledger':('ledger',),
+    'candidate':('candidate',),'rasters':('raster',),'rendered':('observed-render',),
+    **{'video_'+str(r):('visual-video',) for r in RATES},
+}
 
 def need(ok,msg):
     if not ok:raise ValueError(msg)
@@ -39,7 +49,130 @@ def evidence_id(role,i):
         ident(i.split(':',1)[1]);return i
     return ident(i)
 
-def extend_local_requests(add,scene,chapter_scope_id,local,evidence_ids):
+def continue_scene(add, chapter_scope_id, local, supplied, role, by, owners, selected, guards, current):
+    """Bind only current registered inputs to one canonical scene.
+
+    The chapter scope itself includes every plan. A shared ancestor or an
+    omitted guard must never qualify a different scene's picture. Trace only
+    selected inputs back to the local motion, camera and shot boundaries.
+    Approval receipts remain the registered caller's responsibility.
+    """
+    from studio import run as RUN
+    need(type(supplied) is dict and set(supplied)<=set(INPUT_ROLES),'unknown chapter visual evidence role')
+    scene=local['scene']
+    def parents(i, mapping=selected):
+        return [p for p,(_,o) in mapping[owners[i][0]].items() if o['kind']!='code']
+    # The project validator has already established an acyclic graph.
+    # Reuse common ancestry across the many all-rate observer records.
+    from functools import lru_cache
+    @lru_cache(None)
+    def lineage(i):
+        anchors=set()
+        for p in parents(i):
+            sid,o=owners[p]
+            need(p in current and current[p]['kind']==o['kind'] and not by[sid].get('diagnostic'),
+                 'pending, draft or stale visual ancestor '+p)
+            if o['kind'] in ('motion','camera','shot-plan'):anchors.add(p)
+            elif o['kind'] not in ('plan-2','stage') and p!=chapter_scope_id:anchors.update(lineage(p))
+        return anchors
+    def resolve(key, pin):
+        i=role(pin,INPUT_ROLES[key],source=key in SOURCE_ROLES)
+        if key in SOURCE_ROLES:return i
+        sid,o=owners[i];st=by[sid]
+        need(len(st.get('makes',[]))==1 and not st.get('diagnostic'),'single current visual output required')
+        if key in ('xsheet','picture'):
+            mode=NP.MODES[0 if key=='xsheet' else 1]
+            need(st['run']==['{py}',NP.WORKER,'--mode',mode,'--inputs','{inputs}','--output','{stage}','--output-id',i]
+                 and st['makes']==[NP.declaration(mode,i,True)],'foreign chapter exposure or picture producer')
+        elif key=='sound_plan':
+            need(RUN.articulation_guard_worker(st)=='sound-plan' and
+                 set(parents(i,guards))==set(local['articulations']) and
+                 {p for p in parents(i) if owners[p][1]['kind']=='skeleton'}==set(local['rigs']),
+                 'wrong chapter sound plan producer or rig scope')
+        else:
+            need(RUN.coordinator_mode(st) in PRODUCERS.get(key,(INPUT_ROLES[key],)),
+                 'untrusted chapter visual producer '+key)
+        if key.startswith('video_'):
+            need(o.get('fps')==int(key[6:]),'wrong chapter visual clip rate')
+        required={'motion','shot_plan'} if key in ('xsheet','sound_plan') else {'motion','camera'}
+        allowed={local.get(k) for k in ('motion','camera','shot_plan')}
+        need(None not in allowed and {local[k] for k in required}<=lineage(i)<=allowed,
+             'foreign or guard-only visual source for '+scene+' '+key)
+        return i
+    evidence={}
+    for key,p in supplied.items():
+        if key in MANY_ROLES:
+            need(type(p) is list and p,'expected a nonempty exact visual roster '+key)
+            evidence[key]=[resolve(key,x) for x in p]
+        else:evidence[key]=resolve(key,p)
+    if 'preview_accepts' in evidence:
+        rates=[owners[i][1]['fps'] for i in evidence['preview_accepts']]
+        need(all(r in RATES and rates.count(r)<=2 for r in rates),'duplicate or foreign chapter preview rate')
+    if 'sound_plan' in evidence:
+        sound=evidence.pop('sound_plan')
+        need(local.get('sound_plan',sound)==sound,'different current chapter sound plan')
+        local=dict(local,sound_plan=sound)
+
+    # Reconstruct fixed declarations even for a declared current result.
+    # add() replays the exact DG producer and rejects ambiguous duplicates.
+    result=extend_local_requests(add,scene,chapter_scope_id,local,evidence,replay_existing=True)
+    roles=result['roles']
+    if local.get('sound_plan'):roles['sound_plan']=local['sound_plan']
+    # A previously approved aggregate can stand without resupplying every
+    # component, but cannot replace a different currently supplied component.
+    edges={
+        'cel_jobs':('xsheet','picture','painter_model'),
+        'cels':('cel_jobs',),
+        'cel_sequence':('cel_jobs','cels'),
+        'cel_returns':('cel_jobs','cels','cel_sequence'),
+        'background_observation':('picture',),
+        'rasters':('render_request',),
+        'ledger':('render_request','rasters'),
+        'backend':('render_request','ledger','renderer_executable','renderer_runtime'),
+        'face_hand_coverage':('candidate',),
+        'mouth_coverage':('candidate',),
+        'frame_observations':('candidate','picture','ledger'),
+        'empty_plates':('candidate','picture','ledger'),
+        'visible_masks':('candidate',),
+        'amodal_masks':('candidate',),
+        'rendered':('candidate','picture','ledger',
+                    'frame_observations','empty_plates','visible_masks','amodal_masks'),
+    }
+    for key,required in edges.items():
+        if key not in evidence:continue
+        for item in evidence[key] if key in MANY_ROLES else [evidence[key]]:
+            actual=parents(item)
+            for name in required:
+                value=roles.get(name,evidence.get(name))
+                if not value:continue
+                want=value if name in MANY_ROLES else [value]
+                need({i for i in actual if owners[i][1]['kind']==INPUT_ROLES[name]}==set(want),
+                     'wrong current '+key+' selected '+name)
+    if 'cel_jobs' in evidence:
+        job=evidence['cel_jobs']
+        need(set(parents(job))=={local['motion'],local['camera'],local['shot_plan'],
+             roles['xsheet'],roles['picture'],*local['packs'],
+             *[i for i in parents(job) if owners[i][1]['kind']=='data']},
+             'foreign current drawing job geometry or actor pack')
+        previews=parents(job,guards)
+        need(len(previews)==len(RATES)*2 and all(i in current and owners[i][1]['kind']==PVT.ACCEPT for i in previews)
+             and set(evidence.get('preview_accepts',previews))==set(previews),
+             'wrong current independently reviewed preview roster')
+    if 'rendered' in evidence:
+        direct=parents(evidence['rendered'])
+        clips=[i for i in direct if owners[i][1]['kind']=='video']
+        need(len(clips)==len(RATES) and set(clips)=={roles.get('video_'+str(r)) for r in RATES},
+             'observed render does not select every current scene clip')
+        covered=parents(evidence['rendered'],guards)
+        need({local['motion'],local['camera']}<=set(direct) and
+             {INPUT_ROLES[k] for k in ('frame_observations','empty_plates')}<={owners[i][1]['kind'] for i in direct}
+             and all(i in current for i in covered) and any(owners[i][1]['kind']==FH.KIND for i in covered) and
+             all(evidence[k] in covered for k in ('face_hand_coverage','mouth_coverage') if k in evidence),
+             'missing same-scene independent observation coverage')
+    return result
+
+
+def extend_local_requests(add,scene,chapter_scope_id,local,evidence_ids,*,replay_existing=False):
     need(callable(add) and type(local) is dict and local.get('scene')==scene and type(evidence_ids) is dict and set(evidence_ids)<=set(EVIDENCE_ROLES)|set(MANY_ROLES),'exact same-scene local visual request roles required')
     ident(scene);ident(chapter_scope_id);e={}
     for k,v in evidence_ids.items():
@@ -52,11 +185,12 @@ def extend_local_requests(add,scene,chapter_scope_id,local,evidence_ids):
     roles={};holds=[]
     def hold(reason):holds.append(reason)
     def stage(key,suffix,mode,ids,guard=(),scoped=True,params=None):
-        if key in e:roles[key]=e[key];return e[key]
+        if key in e and not replay_existing:roles[key]=e[key];return e[key]
         need(len(set([*ids,*guard]))==len([*ids,*guard]),'aliased exact selected/guard visual role '+key)
         extra=dict(params or {});extra.update({'scoped':True} if scoped else {})
         i=ident(add(scene,suffix,mode,list(ids),list(guard),params=extra))
-        need(i not in vals and i not in roles.values(),'visual output aliases an existing role '+key)
+        if key in e:need(i==e[key],'registered visual output differs from current scene declaration '+key)
+        else:need(i not in vals and i not in roles.values(),'visual output aliases an existing role '+key)
         roles[key]=i;return i
     def result():
         # This is a current tuple supplied by the independently validated
