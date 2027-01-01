@@ -103,6 +103,7 @@ SUITES = {
     'optical_world_source':'regress/optical_world_source.py',
     'native_sound_coverage':'regress/native_sound_coverage.py',
     'optical_light_request':'regress/optical_light_request.py',
+    'optical_frame_attestation_request':'regress/optical_frame_attestation_request.py',
     'optical_metric_request':'regress/optical_metric_request.py',
     'native_light_authoring':'regress/native_light_authoring.py',
     'render_request_pack_authority':'regress/render_request_pack_authority.py',

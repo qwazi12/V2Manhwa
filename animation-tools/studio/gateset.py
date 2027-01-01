@@ -225,7 +225,7 @@ from render import optical_auxiliary as AUX
 from render import optical_metric_worker as OMW
 from render import optical_metric_proof as OMP
 from render import optical_calibrated_acquisition as OCA
-from render import optical_physical_light as OPL,optical_light_request as OLR,optical_metric_request as OMR
+from render import optical_physical_light as OPL,optical_light_request as OLR,optical_metric_request as OMR,optical_frame_attestation_request as FR
 from render import source_shadow_proof as SSV
 OSPCODE=list(dict.fromkeys(['render/optical_successor.py','render/ranked_candidate.py','render/bloodshot_scene.py','studio/lineage.py','studio/observer.py']+NCRCODE))
 ERCCODE=['render/environment_rank_consumer.py','studio/media_authority.py']+ERLCODE
@@ -502,7 +502,7 @@ ROUTES={
  OP.INTENT:{'optical-input':(OP.input_gate,['render/optical_production.py']+OSPCODE)},
  OP.BACKEND:{'optical-input':(OP.input_gate,['render/optical_production.py']+OSPCODE)},
  OP.RAW:{'optical-raw-copy':(OP.raw_gate,['render/optical_production.py','world/source_proof.py','world/approved_native_state_join.py']+OSPCODE)},
- OP.SOURCE:{'independent-optical-production-source':(OP.source_gate,['studio/source_review_identity.py','render/optical_production.py','world/source_proof.py','world/approved_native_state_join.py','render/optical_qualification.py']+OSPCODE)},
+ OP.SOURCE:{'independent-optical-production-source':(OP.source_gate,[FR.WORKER,'studio/source_review_identity.py','render/optical_production.py','world/source_proof.py','world/approved_native_state_join.py','render/optical_qualification.py']+OSPCODE)},
  OP.EXECUTION:{'independent-optical-production-execution':(OP.execution_gate,['studio/source_review_identity.py','render/optical_production.py','render/optical_qualification.py']+OSPCODE)},
  OQ.KIND:{'optical-qualification':(OQ.gate,['render/optical_qualification.py','film/semantic_on_record.py','film/semantic_manual_review.py','studio/signer.py','studio/manifest.py','studio/policy.py','plan/continuity_obligations.py','film/semantic_frame_scope.py']+OSPCODE)},
  OC.BACKEND:{'optical-backend-intent':(OC.backend_gate,['render/optical_candidate.py']+OSPCODE)},
@@ -525,6 +525,7 @@ ROUTES={
  EV.OBS_KIND:{'independent-depth':(OMP.environment_depth,['studio/source_review_identity.py','render/optical_production.py',OMP.WORKER,OMW.WORKER,OMR.WORKER,'assets/historical_character_archive.py','studio/media_authority.py','render/optical_review.py','studio/observer.py','render/prop_raster_requests.py','render/prop_render_work.py','render/prop_layer_scope.py','render/environment_visual.py','render/native_occlusion_record.py']),'optical-metric-writer':(OMW.gate,[OMW.WORKER,OMR.WORKER,'render/prop_raster_requests.py','render/prop_render_work.py','render/prop_layer_scope.py','render/environment_visual.py','render/environment_recipe.py','render/native_occlusion_record.py'])},
  SSV.INTENT:{'source-shadow-input':(SSV.input_gate,[SSV.WORKER])},
  SSV.KIND:{'independent-shadow-visibility':(SSV.gate,['studio/source_review_identity.py','render/optical_production.py',SSV.WORKER,OPL.WORKER,OMP.WORKER,'render/ordinary_auxiliary.py'])},
+ FR.KIND:{'frame-attestation-request':(FR.gate,[FR.WORKER,'render/optical_production.py','render/optical_qualification.py','render/optical_physical_light.py','render/depth_rank_consumer.py','render/native_raster_worker.py','world/source_proof.py','world/approved_native_state_join.py','world/native_layout_authoring.py','studio/art_terminal_verifier.py','studio/role_output.py','studio/manifest.py','studio/signer.py','finish/production_cels.py','finish/production_cel_worker.py','studio/source_review_identity.py']+OSPCODE)},
  OMR.KIND:{'metric-request':(OMR.gate,[OMR.WORKER,OMW.WORKER,'render/native_environment_package.py','render/environment_visual.py','render/native_occlusion_record.py','world/native_layout_authoring.py','studio/art_terminal_verifier.py','studio/role_output.py','studio/manifest.py','studio/signer.py','finish/production_cels.py'])},
  OLR.KIND:{'physical-light-request':(OLR.gate,[OLR.WORKER,OPL.WORKER,'render/native_light_authoring.py','render/environment_frame_plan.py','world/native_layout_authoring.py','studio/art_terminal_verifier.py','studio/manifest.py','studio/signer.py',OCA.WORKER,OMP.WORKER])},
  OPL.INTENT:{'physical-light-input':(OPL.input_gate,[OPL.WORKER])},

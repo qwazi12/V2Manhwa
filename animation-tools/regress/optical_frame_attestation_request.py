@@ -69,10 +69,19 @@ class Tests(unittest.TestCase):
                     live,c,rec=CW.selected_tree(m,R,project,ids,[]);d=FR.context(live,c,rec,ids,[],o);self.assertEqual(d['clock'],clock);self.assertFalse(d['independent_observer_verified'])
                     oldgrant=copy.deepcopy(m.d['source']);attempt=home/'.staging'/('fixture-'+str(os.getpid()))/'request-1';attempt.mkdir(parents=True)
                     self.assertFalse(FR.stage_metadata(None,None,None,None,None,None,None)['production_release'])
-                    receipt=FR.stage_metadata(m,R,project,ids,[],attempt,o,code_only=False)
+                    from studio import run as RUN,department_graph as DG,lineage as LIN,studio_app as APP,policy as PL
+                    import gateset as GS
+                    actual=project['stages'][2]
+                    worker,dept,declared=DG.declaration(FR.KIND,actual['id'],dict(output_id=o['id'],fps=24,shot=shot,i=0))
+                    self.assertEqual((worker,declared),(FR.WORKER,[o]));self.assertEqual(RUN.coordinator_mode(actual),FR.KIND);self.assertFalse(RUN.media_stage(actual));self.assertTrue(APP.verify_data_graph({'stages':[actual]}))
+                    with self.assertRaises(ValueError):RUN.coordinator_mode(dict(actual,diagnostic=True))
+                    receipt=RUN.coordinator_call(FR.KIND,m,project,ids,[],attempt,declared=o)
+                    files={o['path']:dict(sha256=receipt['output']['sha256'])}
+                    self.assertTrue(LIN.optical_frame_request_matches(actual,receipt,files,[pin(i) for i in ids],[]));badreceipt=copy.deepcopy(receipt);badreceipt['selected'][5]['id']='foreign'
+                    self.assertFalse(LIN.optical_frame_request_matches(actual,badreceipt,files,[pin(i) for i in ids],[]))
                     self.assertFalse(receipt['production_release']);self.assertEqual(receipt['source_grant'],d['source_grant'])
                     f=home/o['path'];f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes((attempt/o['path']).read_bytes());m.register('attestation',FR.KIND,o['path'],parents=ids,shot=shot,frames=[0,0]);ctx=Ctx(R,project,f,m=m,id='attestation')
-                    self.assertTrue(m.source_ok());self.assertEqual(m.d['source'],oldgrant);self.assertEqual(FR.gate(ctx)[0]['verdict'],'PASS')
+                    self.assertTrue(m.source_ok());self.assertEqual(m.d['source'],oldgrant);self.assertEqual(FR.gate(ctx)[0]['verdict'],'PASS');self.assertEqual(GS.run_gates(m,'attestation',PL.POLICY,ctx)['frame-attestation-request'],'PASS')
                     project['stages'][-1]['inputs'][7]='foreign'
                     self.assertEqual(FR.gate(ctx)[0]['verdict'],'FAIL')
                     project['stages'][-1]['inputs'][7]='raw'

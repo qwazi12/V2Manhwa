@@ -88,6 +88,43 @@ class Tests(unittest.TestCase):
         for rule in MR.REGISTRY:self.assertFalse(REG.checker_problem(rule))
         legacy=C.requirements('typed-text','wordless',['actor'],[24,48,60],character_mode='supplied',render_mode='optical')
         for before,after,_,_,_ in pairs:self.assertEqual(legacy[before].mode,'supplied');self.assertEqual(dict(legacy[before].kinds),{M.INTENT:1})
+    def test_native_optical_frame_attestation_exact_aggregate_scope(self):
+        import copy
+        from studio import optical_profile as OPT,department_graph as DG,run as RUN,policy as PL,gateset as GS,registry as REG
+        FR=OPT.FR;OP=OPT.OP
+        for src,mode in [('typed-text','native-generated'),('chapter-package','native-generated'),('chapter-package','native-reuse')]:
+            roles=C.requirements(src,'wordless',['actor'],[24,48,60],character_mode=mode,render_mode='optical')
+            r=roles['optical-frame-attestation'];self.assertEqual(dict(r.kinds),{FR.KIND:1});self.assertEqual(r.mode,'production');self.assertFalse(r.optional);self.assertIn('world-directive-evidence',r.direct);self.assertEqual(dict(r.exact_parent_kinds),dict.fromkeys(FR.ROLES,1))
+            anc=C.closure(roles,{i:set(v.direct+v.guard_direct+v.ancestors+v.any_direct+v.any_ancestors) for i,v in roles.items()})
+            self.assertIn('optical-frame-attestation',anc['optical-source-proof']);self.assertNotIn('optical-source-proof',anc['optical-frame-attestation'])
+            self.assertIn('optical-source-frame',anc['optical-frame-attestation']);self.assertIn('optical-physical-light-proof',anc['optical-frame-attestation'])
+            self.assertEqual(C.expected_coordinator('optical-frame-attestation',character_mode=mode,source_mode=src,render_mode='optical'),FR.KIND)
+            self.assertTrue(OPT.exact_roles('optical-frame-attestation',FR.ROLES,native=True))
+            self.assertTrue(OPT.exact_roles('optical-source-proof',FR.ROLES+[FR.KIND],native=True));self.assertFalse(OPT.exact_roles('optical-source-proof',FR.ROLES+[OP.INTENT],native=True))
+            self.assertTrue(OPT.exact_roles('optical-source-proof',FR.ROLES+[OP.INTENT],native=False));self.assertFalse(OPT.exact_roles('optical-source-proof',FR.ROLES+[FR.KIND],native=False))
+            self.assertIn(FR.KIND,OPT.SCOPED)
+        old=C.requirements('typed-text','wordless',['actor'],[24,48,60],character_mode='supplied',render_mode='optical')['optical-frame-attestation'];self.assertEqual(old.mode,'supplied');self.assertEqual(dict(old.kinds),{OP.INTENT:1})
+        for mode in ('bloodshot','ordinary-prop'):
+            self.assertIn(FR.KIND,OPT.forbidden(mode))
+        by={};selected={};bound={'optical-frame-attestation':[],'optical-source-proof':['proof-stage']}
+        pre={f'source-{n}':(f'source-{n}',dict(id=f'source-{n}',kind=k)) for n,k in enumerate(FR.ROLES[:5])};columns=[[],[],[],[]]
+        for j,(rate,shot) in enumerate(((24,'corridor'),(60,'station'))):
+            local={}
+            for n,k in enumerate(FR.ROLES[5:]):
+                i=f'local-{j}-{n}';o=dict(id=i,kind=k,fps=rate,shot=shot,frames=[0,0]);by[i]={'makes':[o]};p=(i,o);local[i]=p;columns[n].append((i,p))
+            si=f'attestation-stage-{j}';aid=f'attestation-{j}';w,d,a=DG.declaration(FR.KIND,si,dict(output_id=aid,fps=rate,shot=shot,i=0))
+            selected[si]={**pre,**local};by[si]=dict(id=si,run=['{py}',w,FR.KIND],inputs=list(selected[si]),makes=a);bound['optical-frame-attestation'].append(si)
+            self.assertEqual(RUN.coordinator_mode(by[si]),FR.KIND);self.assertFalse(RUN.media_stage(by[si]));columns[3].append((aid,(si,a[0])))
+        selected['proof-stage']={**pre,**dict(columns[0]+columns[1]+columns[2]+columns[3])}
+        self.assertEqual(C.native_frame_attestation_links(by,selected,bound),[])
+        bad=copy.deepcopy(selected);bad['attestation-stage-1']['local-0-2']=bad['attestation-stage-1'].pop('local-1-2')
+        self.assertTrue(C.native_frame_attestation_links(by,bad,bound))
+        bad=copy.deepcopy(by);bad['attestation-stage-1']['makes'][0]['fps']=48
+        self.assertTrue(C.native_frame_attestation_links(bad,selected,bound))
+        bad=copy.deepcopy(selected);a=bad['proof-stage'];a.pop('attestation-1');self.assertTrue(C.native_frame_attestation_links(by,bad,bound))
+        self.assertEqual(PL.POLICY['gates'][FR.KIND],OPT.GATES[FR.KIND]);self.assertEqual(PL.POLICY['human'][FR.OWNER],'owner');self.assertEqual(PL.POLICY['human'][FR.REVIEW],'reviewer')
+        self.assertEqual(GS.ROUTES[FR.KIND]['frame-attestation-request'][0],FR.gate)
+        for rule in FR.REGISTRY:self.assertFalse(REG.checker_problem(rule))
     def test_reuse_requires_real_chapter_profile(self):
         with self.assertRaises(ValueError):C.requirements('typed-text','spoken',['guard'],[24,48,60],character_mode='native-reuse')
 if __name__=='__main__':unittest.main(verbosity=2)

@@ -939,6 +939,30 @@ def native_metric_request_links(by,selected,bound):
                 issue('NATIVE_METRIC_REQUEST_CONSUMER',downstream,'exact corresponding canonical native metric request selected, not legacy or guard-only',j)
     return faults
 
+def native_frame_attestation_links(by,selected,bound):
+    """Exact selected current eight-parent request and unique aggregate slot."""
+    faults=[];up=set(bound.get('optical-frame-attestation',[]));down=set(bound.get('optical-source-proof',[]))
+    def issue(role,stage,why):faults.append(dict(code='NATIVE_FRAME_ATTESTATION_SCOPE',role=role,stage=stage,detail=why))
+    if not up and not down:return faults
+    for j in down:
+        chosen=list(selected[j]);kinds=[x['kind'] for _,x in selected[j].values()]
+        try:n=OPT.OP.source_roles(kinds)
+        except (ValueError,KeyError,TypeError):issue('optical-source-proof',j,'exact ordered native optical source proof roles');continue
+        if kinds[-1]!=OPT.FR.KIND:
+            issue('optical-source-proof',j,'native source proof requires derived current frame attestation requests');continue
+        for slot,aid in enumerate(chosen[5+3*n:]):
+            i,rawdecl=selected[j][aid]
+            ordered=chosen[:5]+[chosen[5+slot],chosen[5+n+slot],chosen[5+2*n+slot]]
+            own=by.get(i,{}).get('makes',[{}])[0]
+            rawdep,raw=selected[j][chosen[5+2*n+slot]];rawd=next((x for x in by.get(rawdep,{}).get('makes',[]) if x['id']==raw['id']),{})
+            if i not in up or own.get('id')!=aid or own.get('kind')!=OPT.FR.KIND or list(selected[i])!=ordered or any(own.get(k)!=rawd.get(k) for k in ('fps','shot','frames')):
+                issue('optical-frame-attestation',i,'exact current native source frame request/aggregate slot and selected source identities')
+    for i in up:
+        own=by[i].get('makes',[{}])[0];aid=own.get('id')
+        if sum(aid in selected[j] for j in down)!=1:
+            issue('optical-frame-attestation',i,'each current native frame request must be selected by exactly one aggregate')
+    return faults
+
 def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,current_manifest=None):
     """Pure static assertion. Actual project loader should also validate path
     rules/command lineage before running. Returns candidate preflight contract
@@ -1300,21 +1324,22 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
             if len(views)<2 or len({v.get('view') for v in views})!=len(views) or any(any(v.get(k)!=own.get(k) for k in ('fps','shot','frames','logical')) for v in views):
                 issue('OPTICAL_CALIBRATED_VIEW_SCOPE','optical-actor-reference','reference requires distinct actual calibrated views of the exact same held pose/time and logical part',i)
         for role,kinds in (
-            ('optical-source-frame',(OPT.N.KIND,)),('optical-physical-light-intent',(OPT.N.KIND,OPT.EV.KIND,OPT.CA.REF)),('optical-physical-light-proof',(OPT.N.KIND,OPT.EV.KIND,OPT.CA.REF,'optical-physical-light-request')),('optical-environment-measurement',(OPT.EV.RAW_KIND,)),
+            ('optical-source-frame',(OPT.N.KIND,)),('optical-frame-attestation',(OPT.N.KIND,OPT.L.KIND,OPT.OP.RAW)),('optical-physical-light-intent',(OPT.N.KIND,OPT.EV.KIND,OPT.CA.REF)),('optical-physical-light-proof',(OPT.N.KIND,OPT.EV.KIND,OPT.CA.REF,'optical-physical-light-request')),('optical-environment-measurement',(OPT.EV.RAW_KIND,)),
             ('optical-environment-observation',(OPT.EV.RAW_KIND,OPT.EV.OBS_KIND)),
             ('optical-actor-depth',(OPT.N.COVER,)),('optical-occlusion',(OPT.EV.KIND,OPT.N.COVER,OPT.N.DEPTH))):
             for i in ids(role):
-                if role=='optical-physical-light-intent' and character_mode=='supplied':continue
+                if role in ('optical-physical-light-intent','optical-frame-attestation') and character_mode=='supplied':continue
                 own=tick(by[i]['makes'][0]) if by[i].get('makes') else None
                 if own is None or any(x!=own for k in kinds for x in scoped_selected(i,k)):
                     issue('OPTICAL_FRAME_PARENT_SCOPE',role,'selected optical source/measurement belongs to another exact rate/shot/native tick',i)
         for i in ids('optical-source-proof'):
             raw=scoped_selected(i,OPT.OP.RAW);noc=scoped_selected(i,OPT.N.KIND);light=scoped_selected(i,OPT.L.KIND)
+            if character_mode!='supplied' and raw!=scoped_selected(i,OPT.FR.KIND):issue('OPTICAL_FRAME_ROSTER_SCOPE','optical-source-proof','exact ordered request for every native source frame',i)
             if None in raw or raw!=noc or raw!=light or len({(x[0],x[2]) for x in raw if x})!=len(raw) or {x[0] for x in raw if x}!=set(s['rates']) or raw!=sorted(raw,key=lambda x:(x[0],x[2])):
                 issue('OPTICAL_FRAME_ROSTER_SCOPE','optical-source-proof','one ordered occlusion per unique declared native frame, every requested rate',i)
             # Every declared raw/source and NOC must actually be selected,
             # not only present as an omitted sibling or another attempt.
-            for k in ('optical-source-frame','optical-occlusion','optical-physical-light-proof'):
+            for k in ('optical-source-frame','optical-occlusion','optical-physical-light-proof',*(('optical-frame-attestation',) if character_mode!='supplied' else ())):
                 owed={x['id'] for j in ids(k) for x in outs[j] if x['kind'] in dict(req[k].kinds)}
                 if not owed<=set(selected[i]):issue('OPTICAL_FRAME_ROSTER_SCOPE','optical-source-proof','unselected declared per-frame source evidence',i)
         for i in ids('optical-parts'):
@@ -1325,6 +1350,8 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
             if sorted(clip_rates)!=s['rates']:issue('OPTICAL_CLIP_ROSTER_SCOPE','optical-parts','one exact visual-only clip per requested rate',i)
     if character_mode!='supplied':
         for q in native_metric_request_links(by,selected,bound):issue(q['code'],q['role'],q['detail'],q['stage'])
+        if render_mode=='optical':
+            for q in native_frame_attestation_links(by,selected,bound):issue(q['code'],q['role'],q['detail'],q['stage'])
     # Scoped attempts may be parallel and each exact return uses only its own
     # evidence. But no declared raw/evidence branch may silently disappear.
     for upstream,downstream in (
