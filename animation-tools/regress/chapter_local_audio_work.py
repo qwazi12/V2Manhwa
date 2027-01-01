@@ -53,6 +53,53 @@ class Tests(unittest.TestCase):
                             if nr:
                                 nr['timing']['timing_sha256']=G.X.sha({k:v for k,v in nr['timing'].items() if k!='timing_sha256'});z[-1]=document_pin('reviewed',A.N.NARRATOR,nr)
                             with self.subTest(source=label,fault=f,mode=mode):self.assertRaises(ValueError,A.scope,*z)
+    def test_registered_local_route_and_raw_guards(self):
+        from studio import run as RUN,department_graph as DG,production_contract as PC,policy as PL,scene_runtime_receipts as RR,studio_app as APP
+        import gateset as GS
+        with tempfile.TemporaryDirectory() as t:
+            h=Path(t).resolve()
+            for count,spoken in ((1,False),(2,True)):
+                intent=h/f'intent-{count}.json';intent.write_bytes(W.canon(dict(format='audio-intent-1',narration='spoken' if spoken else 'wordless',reason='static source control',effects=True)))
+                metadata=h/f'alignment-{count}.json';metadata.write_bytes(b'{}')
+                raw=[dict(id='original-intent',department='sound',kind='audio-intent',files=[str(intent)]),dict(id='alignment',department='sound',kind=A.N.R.SOURCE,files=[str(metadata)])]
+                # Declaration only. There are NO original audio bytes.
+                if spoken:raw.append(dict(id='original-audio',department='sound',kind=A.N.AUDIO,files=[str(h/'no-audio-file.wav')]))
+                original=RUN.stage_artifact_ids(raw[0],h)[0];align=RUN.stage_artifact_ids(raw[1],h)[0]
+                stages=list(raw);owners={i:r['id'] for r in raw for i in RUN.stage_artifact_ids(r,h)}
+                def pre(o,worker,mode,ids):
+                    i=o['id'];stages.append(dict(id=i,department='source',run=['{py}',worker,mode],makes=[o],inputs=ids,needs=list(dict.fromkeys(owners[j] for j in ids))));owners[i]=i;return i
+                def stub(i,kind):return pre(dict(id=i,kind=kind,path=i+'.json'),'regress/chapter_local_audio_work.py','fixture',[])
+                authority=stub('authority','data');src=pre(A.N.C.declaration(A.N.C.WORK,'design-source'),A.N.C.WORKER,A.N.C.WORK,[authority])
+                actor=stub('actor','data');env=stub('environment','data');metric=pre(G.M.declaration('metric'),G.M.WORKER,G.M.MODE,[src,actor,env])
+                locals=[];ids=[metric]
+                for j in range(count):
+                    rev=stub('review'+str(j),'data')
+                    rt=pre(G.RT.declaration(G.RT.PLAN,'runtime'+str(j)),G.RT.WORKER,G.RT.PLAN,[rev]);p=pre(G.OP.declaration(G.OP.PLAN,'plan'+str(j)),G.OP.WORKER,G.OP.PLAN,[rt])
+                    locals.append(p);ids.extend([rt,p])
+                cg=pre(G.declaration('chapter'),G.WORKER,G.MODE,ids)
+                if spoken:
+                    request=pre(A.N.declaration(A.N.REQUEST,'narrator-request'),A.N.WORKER,A.N.REQUEST,[src,original,align])
+                    narrator=pre(A.N.declaration(A.N.NARRATOR,'narrator'),A.N.WORKER,A.N.NARRATOR,[request,RUN.stage_artifact_ids(raw[-1],h)[0]])
+                project=dict(name='chapter-local-'+str(count),stages=stages)
+                q=lambda i,p:dict(id=i,mode=A.MODE,needs=[owners[j] for j in [cg,p,original]+([narrator] if spoken else [])],inputs=[cg,p,original]+([narrator] if spoken else []),params={'output_id':i})
+                d=DG.extend(project,[q('audio'+str(j),p) for j,p in enumerate(locals)],h)['project']
+                _,_,_,_,S,H=PC.project_structure(d,PL.POLICY,ROOT,h)
+                for j,p in enumerate(locals):
+                    st=d['stages'][-count+j];o=st['makes'][0];self.assertTrue(st['diagnostic']);self.assertEqual(RUN.coordinator_mode(st),A.MODE);self.assertTrue(RUN.chapter_local_audio_inputs(st,d['stages'],st['inputs'],h))
+                    self.assertTrue(A.roles(v[1]['kind'] for v in S[st['id']].values()));self.assertFalse(H[st['id']]);self.assertIs(GS.routed(A.KIND,'chapter-local-audio-work')[0],A.gate)
+                    self.assertEqual(A.MA.roster(d,[st['id']],RUN.coordinator_mode,RUN.MEDIA_MODES)[0]['mode'],A.MODE)
+                    self.assertRaises(ValueError,RUN.coordinator_mode,dict(st,diagnostic=False))
+                    guards=['src:'+A.WORKER,'src:studio/scene_runtime_receipts.py'];kinds={i:v[1]['kind'] for i,v in S[st['id']].items()};pins=[pin(i,k) for i,k in [*kinds.items(),*[(i,'code') for i in guards]]]
+                    rec={z['id']:(None,dict(z,draft=False)) for z in pins};b=b'inert metadata only';r=RR.build(A.MODE,True,o,b,rec,st['inputs'],guards);files={o['path']:dict(sha256=W.sha(b),bytes=len(b))}
+                    self.assertTrue(RR.matches(st,r,files,r['selected'],r['guards'],{i:v[1] for i,v in rec.items()}))
+                    wrong=copy.deepcopy(project);next(x for x in wrong['stages'] if x['id']==cg)['inputs'].remove(p)
+                    self.assertRaises(ValueError,DG.extend,wrong,[q('foreign',p)],h)
+                self.assertRaises(APP.Held,APP.verify_data_graph,d);self.assertRaises(APP.Held,APP.verify_data_graph,{'stages':[st]})
+                for current in (st,dict(st,run=['{py}','foreign.py'])):
+                    f=h/'graph.json';f.write_bytes(W.canon(dict(name='inert',stages=[current])))
+                    with patch.object(RUN,'load',side_effect=AssertionError('private source read')) as read:
+                        for opts in ({},{'approved_media':True},{'approved_media':True,'media_authorization':{}}):
+                            result,status=RUN.run(f,quiet=True,**opts);self.assertEqual(status,3);read.assert_not_called()
     def test_no_scope(self):
         c=NS(m=NS(d={'artifacts':{'x':dict(kind=A.KIND,draft=True,version=1,sha256='a'*64,fp='b'*64)}}),id='x')
         with patch.object(A.MA,'active',side_effect=A.MA.Refused('no independently signed private scope')),patch.object(A,'preflight',side_effect=AssertionError('private preflight')) as pre,patch.object(A.TREE,'selected_tree',side_effect=AssertionError('private source access')) as tree:

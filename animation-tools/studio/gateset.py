@@ -918,6 +918,8 @@ _rqfn,_rqfiles=ROUTES['renderrequest']['request']
 ROUTES['renderrequest']['request']=(_rqfn,list(dict.fromkeys(_rqfiles+_cgss_code+['finish/scene_ordinary_visual_scope.py','assets/chapter_scene_ordinary_actor_binding.py','motion/scene_ordinary_motion.py'])))
 from finish import chapter_global_audio_work as CGAW
 ROUTES[CGAW.KIND]={'chapter-global-audio-work':(CGAW.gate,list(dict.fromkeys(_cgss_code+[CGAW.WORKER,'finish/speech_performance.py','gates/voice.py'])))}
+from finish import chapter_local_audio_work as CLAW
+ROUTES[CLAW.KIND]={'chapter-local-audio-work':(CLAW.gate,list(dict.fromkeys(ROUTES[CGAW.KIND]['chapter-global-audio-work'][1]+[CLAW.WORKER,'narration/chapter_scene_narration_record.py','narration/chapter_scene_timing.py','narration/scene_narration_record.py','narration/scene_narration_review.py','narration/source_review.py'])))}
 _tsgva_code=list(dict.fromkeys(_tsgva_code+_cgss_code+['assets/chapter_scene_ordinary_actor_binding.py']))
 ROUTES[TSGVA.KIND]={'global-visual-admission':(TSGVA.gate,_tsgva_code)}
 for _kind,_gate_key in (('plan-2','plan'),('metric-layout','layout'),('stage','stage')):
