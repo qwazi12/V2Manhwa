@@ -94,7 +94,8 @@ def gate(c):
         from world import background_contracts as BC
         lp,la=rec[lid];ids,data=BC.geometry(rec,la);L,_=BC.layout_data(rec,la,lp,ids,data)
         states=E.checked_light(c,m,rec,lid,c.id,L);d=RPV.jd(rec,c.id)
-        wait(d.get('format')==E.LIGHT+'-2' and 'physical' in d,'author light direction alone is not independently calibrated physical light')
+        from render import native_light_authoring as NL
+        wait(d.get('format') in (E.LIGHT+'-2',NL.FORMAT) and isinstance(d.get('physical'),dict),'author light direction alone is not independently calibrated physical light')
         summary=replay(L,states,d['physical'],E.pin(la));verify_instrument(m,d,summary)
         need(G.closure(G.Manifest(m.path,project=m.project,trust=m.trust),c.id,G.declared_paths(c))==rec,'source/calibration evidence changed during replay')
         return finding(c,'PASS',f"{summary['samples']} independent source state/geometry calibrations, {summary['receiver_samples']} receiver probes; actor/full frame separate")

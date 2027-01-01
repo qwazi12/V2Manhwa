@@ -27,12 +27,20 @@ pin=PC.pin
 
 def light_shape(d,lref,sref,layout):
     """Explicit source-backed author design, never infer light from RGB/weather."""
-    if d.get('format')==LIGHT+'-2':
+    from render import native_light_authoring as NL
+    if d.get('format')==NL.FORMAT:
+        keys(d,'format layout sources states authority owner reviewer physical source_request','current native light design')
+        for role in ('owner','reviewer'):
+            keys(d[role],'signer key_id event evidence_sha256','current signed response reference')
+        if d['physical'] is not None:
+            from render import environment_light_calibration as C
+            C.packet_shape(d['physical'])
+    elif d.get('format')==LIGHT+'-2':
         from render import environment_light_calibration as C
         keys(d,'format layout sources states authority owner reviewer physical','environment light design')
         C.packet_shape(d['physical'])
     else:keys(d,'format layout sources states authority owner reviewer','environment light design')
-    need(d['format'] in (LIGHT+'-1',LIGHT+'-2') and d['layout']==lref and d['sources']==sref and d['authority']=='AUTHOR_DECLARED_DIRECTIONAL_CANDIDATE','foreign light design or authority')
+    need(d['format'] in (LIGHT+'-1',LIGHT+'-2',NL.FORMAT) and d['layout']==lref and d['sources']==sref and d['authority']=='AUTHOR_DECLARED_DIRECTIONAL_CANDIDATE','foreign light design or authority')
     states=d['states'];need(isinstance(states,list) and 0<len(states)<=10000,'invalid directional state roster')
     result={}
     for row in states:
@@ -93,6 +101,12 @@ def verify_light_signatures(m,d,layout):
     need(signers[0][0]!=signers[1][0] and signers[0][1]!=signers[1][1],'light owner/design review must be independent')
 
 def selected_light(c,m,rec,selected,layout):
+    from render import native_light_authoring as NL
+    lids=[i for i in selected if rec[i][1]['kind']=='background-layout']
+    need(len(lids)==1,'exact selected light layout required')
+    if NL.native_layout(rec,lids[0]):
+        return NL.result(m,c,rec,selected,layout)
+    need(not any(rec[i][1]['kind']==NL.REQUEST for i in selected),'legacy light intent cannot imitate native derived request')
     by={k:[i for i in selected if rec[i][1]['kind']==k] for k in ('background-layout',INTENT,'panel','data','world-source-evidence')}
     need(len(by['background-layout'])==len(by[INTENT])==1 and len(selected)==sum(map(len,by.values())),'exact selected light layout, signed intent and source refs required')
     lid,iid=by['background-layout'][0],by[INTENT][0];src=sorted(by['panel']+by['data']+by['world-source-evidence'])
