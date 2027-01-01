@@ -45,15 +45,15 @@ class Tests(unittest.TestCase):
             def put(i,k,d,parents=()):
                 p=o/(i+'.json');p.write_bytes(A.W.canon(d));m.register(i,k,p.name,parents=parents)
             put('original','local-sfx-source',{'dummy':True});put('rights','data',{'claim':'fixture'})
-            d,e,_,_=self.fixture();d['parents']={i:dict(kind=m.d['artifacts'][i]['kind']) for i in ('original','rights')};put('binding',A.KIND,d,['original','rights'])
+            d,e,_,_=self.fixture();d['catalog'][0].update(material='stone',supplied_by='fixture',original_locator='fixture',acquired_on='2026-01-01',duration_samples=5);d['parents']={i:dict(kind=m.d['artifacts'][i]['kind']) for i in ('original','rights')};put('binding',A.KIND,d,['original','rights'])
             m.source('inert local fixture only',True,by=people['owner'])
             def make(kind,principal):
                 S=people[principal];r=dict(format=L.REVIEW,kind=kind,payload=L.review_payload(m,'binding',d,kind),by=S.principal,key_id=S.id,event=kind+'-unique',time='fixture-test-time')
                 F=L.review_facts(m,'binding',d,kind,r);r['sig']=S.sign(L.SG.canon(F));put(kind+'-review','data',r,['binding'])
             make('rights','owner');make('listening','reviewer');reviews=dict(rights='rights-review',listening='listening-review')
-            L.authorization(m,'binding',d,reviews)
+            with patch.object(A,'verify_source_reviews',return_value=True):L.authorization(m,'binding',d,reviews)
             bad=copy.deepcopy(d);bad['bindings'][0]['asset_samples']=[0,3]
-            with self.assertRaisesRegex(ValueError,'stale'):L.authorization(m,'binding',bad,reviews)
+            with patch.object(A,'verify_source_reviews',return_value=True),self.assertRaisesRegex(ValueError,'stale'):L.authorization(m,'binding',bad,reviews)
             make('listening','owner')
-            with self.assertRaisesRegex(ValueError,'separately enrolled'):L.authorization(m,'binding',d,reviews)
+            with patch.object(A,'verify_source_reviews',return_value=True),self.assertRaisesRegex(ValueError,'separately enrolled'):L.authorization(m,'binding',d,reviews)
 if __name__=='__main__':unittest.main()

@@ -47,6 +47,12 @@ def authorization(m,bid,D,reviews):
     need(m.source_ok(),'current exact owner source permission missing')
     known={r['id'] for r in m.d['source']['scope']['inputs']};required={i for i,x in D['parents'].items() if x['kind'] in ('local-sfx-source','data')}
     need(required<=known,'local source/rights/request absent from signed source scope')
+    # A descendant assignment signature cannot approve its source ancestor.
+    # Each catalog asset must have current exact prior documentary and
+    # independent source listening signatures on the original source itself.
+    asset_fields='id blob rights class material supplied_by original_locator acquired_on duration_samples onset_sample'.split()
+    for a in D['catalog']:
+        A.verify_source_reviews(m,{k:a[k] for k in asset_fields})
     need(set(reviews)=={'rights','listening'} and len(set(reviews.values()))==2,'two distinct typed review records required')
     used=set();principals={};keys={}
     for k,i in reviews.items():

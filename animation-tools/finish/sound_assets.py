@@ -5,7 +5,7 @@ or automatic media acceptance. Exact local bytes and explicit documentary rights
 claims may be indexed; only simple PCM WAV structure is measured without a
 codec. Independent source permission, rights and listening remain mandatory.
 """
-import argparse,datetime,sys,struct
+import argparse,datetime,sys,struct,json
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 for d in (ROOT,ROOT/'studio'):
@@ -157,20 +157,75 @@ def gate(c):
         F.append(row('SA-02','NEEDS REVIEW','exact owner source scope present, documentary rights and independent listening still unverified' if authorized else 'exact owner-signed local source scope missing; no rights/listening approval'))
         return F
     except (Exception,SystemExit) as e:return [row('SA-01','FAIL',e)]
-SOURCE_RULES='local-sfx-source-1'
+SOURCE_RULES='local-sfx-source-2'
+SOURCE_RIGHTS='local-sfx-owner-rights-1';SOURCE_LISTEN='local-sfx-independent-listening-1';SOURCE_REVIEW='local-sfx-source-review-1'
 def source_gate(c):
     """Initial typed source input only; never a produced audio exemption."""
-    def row(v,msg):return dict(rule='SAS-01',verdict=v,shot='all',frames=None,observed=str(msg)[:500],expected='exact local source bytes and declared supported PCM structure; independent rights and listening')
+    def row(v,msg):return dict(rule='SAS-01',verdict=v,shot='all',frames=None,observed=str(msg)[:500],expected='exact local source bytes and declared supported PCM structure; independent rights and listening',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],evidence=dict(kind='measured' if v=='PASS' else 'declared',source='registered exact local source structure'))
     try:
         m,S=WG.snapshot(c);a,path=S[c.id]
         need(a['kind']=='local-sfx-source' and not a['parents'] and not a.get('guard_parents'),'local SFX is an exact original source, not generated media')
         p=Path(path);need(p.stat().st_size<=MAX_BYTES,'source exceeds bounded byte size')
         h,b=W.regular(path,c.id,capture=True);need(h==a['sha256'],'changed exact local source')
         M=pcm_header(b);need(WG.snapshot(c)[1]==S,'source changed during inspection')
-        return [row('NEEDS REVIEW','unsupported or unmeasured local audio bytes; no use') if M is None else row('NEEDS REVIEW',f"{M['samples_per_channel']} structurally verified PCM samples/channel; rights and listening still unverified")]
+        return [row('NEEDS REVIEW','unsupported or unmeasured local audio bytes; no use') if M is None else row('PASS',f"{M['samples_per_channel']} structurally verified PCM samples/channel; separate rights/listening gates required")]
     except (Exception,SystemExit) as e:return [row('FAIL',e)]
+def _entries(m,ids):
+    return {i:dict(path=str(m.file(i)),kind=a['kind'],version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],parents=a['parents'],draws=a.get('draws'),draft=bool(a.get('draft'))) for i in ids for a in [m.d['artifacts'][i]]}
+def source_review_row(m,aid,asset,kind):
+    """Exact human decision evidence template, NOT a verdict or a signature.
+    An enrolled owner/reviewer must actually inspect source rights/listen and
+    independently sign the corresponding gate on this exact artifact version.
+    No automated classifier establishes nonmusic or acoustic identity."""
+    import signer as SG
+    need(kind in ('rights','listening') and m.source_ok(),'current source scope is not owner authorized')
+    need(asset['blob']['id']==aid and m.d['artifacts'][aid]['kind']=='local-sfx-source','foreign exact source asset')
+    refs=[aid,asset['rights']['id']]
+    rb=raw(_entries(m,refs),asset['rights'],'data');rights=W.exact_json(rb,'source rights');refs.append(rights['proof']['id'])
+    rows,used=catalog(_entries(m,refs),[asset]);a=rows[asset['id']]
+    need(not a['issues'] and a['measured_pcm'],'source rights claim or PCM structure remains unresolved')
+    known={r['id'] for r in m.d['source']['scope']['inputs']};need(used<=known,'actual source and rights evidence not included in exact signed source scope')
+    evidence=dict(source_scope_sha256=SG.digest(m.d['source']['scope']),scope_id=m.d['scope_id'],asset=asset,pcm=a['measured_pcm'],rights_record=a['rights_record'],source_sample_scope=[0,a['duration_samples']])
+    rule='SAS-RIGHTS' if kind=='rights' else 'SAS-LISTEN'
+    observed='I confirm the exact documentary rights permit this local source in worldwide commercial audiovisual synchronization and distribution, subject to its recorded attribution.' if kind=='rights' else 'I independently listened to the entire exact local source and confirm its declared nonmusical, nonvoice sound-effect class, material and onset sample.'
+    # Returned evidence is a statement template to actually sign, never an
+    # automatically asserted fact; downstream machine verifies actual signer.
+    return dict(rule=rule,verdict='PASS',observed=observed,source_review=evidence)
+def source_review_gate(c):
+    """Machine crosscheck of two separate current human verdicts. A naked PASS,
+    typed name, generic listening waiver or owner substituting reviewer fails."""
+    import signer as SG
+    from manifest import Manifest
+    def row(v,msg):return dict(rule='SAS-02',verdict=v,shot='all',frames=None,observed=str(msg)[:500],expected='exact separately signed owner documentary rights and independent full local source listening',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],evidence=dict(kind='measured' if v=='PASS' else 'declared',source='current signed source decisions and exact documentary scope'))
+    try:
+        m,S=WG.snapshot(c);aid=c.id;need(m.source_ok(),'current owner source permission absent')
+        recs={};assets=[]
+        for k,g,rv,role in [('rights','source-rights',SOURCE_RIGHTS,'owner'),('listening','source-listening',SOURCE_LISTEN,'reviewer')]:
+            r=m.verdict(aid,g,rv)
+            if not r:return [row('NEEDS REVIEW','missing exact human '+k+' verdict')]
+            need(r['verdict']=='PASS' and len(r['evidence'])==1,'human source decision not a full affirmative review')
+            e=r['evidence'][0];asset=e['source_review']['asset'];expected=source_review_row(m,aid,asset,k)
+            need(W.canon(e)==W.canon(expected),'source '+k+' evidence differs from exact current documentary/PCM scope')
+            need(m._signed(r,role,action='verdict',i=aid,gate=g,rule_version=rv,finding='',decision='PASS',evidence=r['evidence'])=='','source '+k+' signature is not valid for this exact version')
+            roles=json.loads((m.trust/'roles.json').read_text());need(roles.get(r['by'])==role,'source listening requires separately enrolled reviewer; owner cannot substitute')
+            recs[k]=r;assets.append(asset)
+        need(assets[0]==assets[1] and recs['rights']['by']!=recs['listening']['by'] and recs['rights']['key_id']!=recs['listening']['key_id'],'source rights/listening asset or independent identities differ')
+        fresh=Manifest(m.path,project=m.project,trust=m.trust);need(fresh.source_ok() and fresh.d['source']==m.d['source'] and fresh.d['verdicts']==m.d['verdicts'] and WG.snapshot(c)[1]==S,'source authority changed during review')
+        return [row('PASS','exact current owner documentary permission and independently signed full-source nonmusical listening; no film mix or release approval')]
+    except (Exception,SystemExit) as e:return [row('FAIL',e)]
+def verify_source_reviews(m,asset):
+    """Always rederive current source approvals before local assignment use.
+    Does not trust a cached machine verdict when a documentary input or
+    signed source scope changes without changing the original PCM file."""
+    from types import SimpleNamespace
+    aid=asset['blob']['id'];c=SimpleNamespace(m=m,id=aid,file=m.file(aid))
+    a=source_gate(c);b=source_review_gate(c);need(all(r['verdict']=='PASS' for r in a+b),'local source actual structural/rights/listening approval absent or stale')
+    for g,rv in [('source-rights',SOURCE_RIGHTS),('source-listening',SOURCE_LISTEN)]:
+        r=m.verdict(aid,g,rv);need(r['evidence'][0]['source_review']['asset']==asset,'local source approval belongs to another asset declaration')
+    return True
 REGISTRY=[dict(id=i,family='sound-assets',department='sound',purpose=p,applies_to=['studio','sound-cue'],checker='finish/sound_assets.py:gate',inputs=['sound-editorial-1','local-sfx-request-1','local-sfx-rights-1','local-sfx-source'],unit='sound-cue',tolerance='exact bytes, declared provenance, native 48k clock; rights/listening independent',tolerance_source='registered source identity and editorial cue',severity='blocking',controls=['sound_assets:test_exact_registered_metadata'],faults=['sound_assets:test_faults']) for i,p in [('SA-01','complete exact local asset and causal cue binding metadata'),('SA-02','source rights, sound identity and independent listening remain review')]]
 REGISTRY.append(dict(id='SAS-01',family='sound-assets',department='sound',purpose='exact original local SFX byte structure; no rights or acoustic approval',applies_to=['studio','sound-cue'],checker='finish/sound_assets.py:source_gate',inputs=['local-sfx-source'],unit='source-asset',tolerance='exact bytes and bounded RIFF PCM structural metadata',tolerance_source='local registered original source',severity='blocking',controls=['sound_assets:test_source_gate'],faults=['sound_assets:test_source_gate']))
+REGISTRY.append(dict(id='SAS-02',family='sound-assets',department='sound',purpose='exact owner documentary rights and separately enrolled full local source listening',applies_to=['studio','sound-cue'],checker='finish/sound_assets.py:source_review_gate',inputs=['local-sfx-source','local-sfx-rights-1','local documentary rights evidence'],unit='source-asset',tolerance='exact source version, current owner scope, documentary and full PCM sample clock, two signed decisions',tolerance_source='registered source bytes and actual independent human signatures',severity='blocking',controls=['sound_assets:test_source_signed_review'],faults=['sound_assets:test_source_signed_review']))
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--inputs',required=True);p.add_argument('--output',required=True);p.add_argument('--diagnostic',action='store_true');a=p.parse_args()
     try:

@@ -6,6 +6,7 @@ R=Path(__file__).resolve().parents[1];sys.path[:0]=[str(R/'studio'),str(R)]
 from finish import sound_assets as A
 from manifest import Manifest
 import gateset as GS
+import keys
 class Tests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.h=Path(self.tmp.name).resolve();self.m=Manifest(self.h/'manifest.json',project='original metadata fixture');self.put('proof','data',None,raw=b'Original fixture rights declaration; dummy bytes, no actual asset clearance.')
@@ -63,6 +64,31 @@ class Tests(unittest.TestCase):
         self.assertEqual(A.source_gate(c)[0]['verdict'],'NEEDS REVIEW')
         self.m.file('blob').write_bytes(b'changed local dummy')
         self.assertEqual(A.source_gate(c)[0]['verdict'],'FAIL')
+    def test_source_signed_review(self):
+        # Reuse inert test metadata with a separate disposable trust registry.
+        # PCM structure is mocked only, no audio generated, no real approval.
+        o=self.h/'separate-project';o.mkdir();trust,people=keys.make(self.h/'throwaway',{'owner':'owner','reviewer':'reviewer'})
+        m=Manifest(o/'manifest.json','original source review fixture',trust=trust)
+        for i in ('blob','proof','rights'):
+            b=self.m.d['artifacts'][i];p=o/self.m.file(i).name;p.write_bytes(self.m.file(i).read_bytes());m.register(i,b['kind'],p.name)
+        m.source('inert fixture source scope',True,by=people['owner'])
+        asset=self.Q['assets'][0];C=GS.Ctx(R,{},m.file('blob'),m=m,id='blob')
+        meta=dict(rate=48000,channels=1,samples_per_channel=9600,encoding='PCM16LE_RIFF_WAVE')
+        with patch.object(A,'pcm_header',return_value=meta):
+            self.assertEqual(A.source_gate(C)[0]['verdict'],'PASS')
+            self.assertEqual(A.source_review_gate(C)[0]['verdict'],'NEEDS REVIEW')
+            for k,g,rv,who in [('rights','source-rights',A.SOURCE_RIGHTS,'owner'),('listening','source-listening',A.SOURCE_LISTEN,'reviewer')]:
+                e=A.source_review_row(m,'blob',asset,k);m.record('blob',g,'PASS',[e],rv,by=people[who])
+            self.assertEqual(A.source_review_gate(C)[0]['verdict'],'PASS',A.source_review_gate(C));self.assertTrue(A.verify_source_reviews(m,asset))
+            bad=dict(asset,material='metal')
+            with self.assertRaisesRegex(ValueError,'another asset'):A.verify_source_reviews(m,bad)
+            e=A.source_review_row(m,'blob',asset,'listening');m.record('blob','source-listening','PASS',[e],A.SOURCE_LISTEN,by=people['owner'])
+            self.assertEqual(A.source_review_gate(C)[0]['verdict'],'FAIL')
+            # Restore independently signed listening but change/re-register
+            # source rights evidence; old source scope cannot authorize.
+            m.record('blob','source-listening','PASS',[e],A.SOURCE_LISTEN,by=people['reviewer'])
+            m.file('proof').write_text('changed documentary claim');m.register('proof','data',m.file('proof').name)
+            self.assertEqual(A.source_review_gate(C)[0]['verdict'],'FAIL')
     def test_unassigned_and_no_generic_sound(self):
         self.Q['assignments']=[];self.put('request','data',self.Q);D=A.selected(self.entries());self.assertEqual(D['bindings'][0]['status'],'HOLD');self.assertIsNone(D['bindings'][0]['asset'])
         self.Q['assets']=[];self.Q['assignments']=[];self.assertIsNone(A.pcm_header(b'not wave'))
