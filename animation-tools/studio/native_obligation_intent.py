@@ -9,6 +9,7 @@ from fractions import Fraction
 from bisect import bisect_right
 from finish import production_cels as PC,production_cel_worker as CW
 from motion import worker as W
+from studio import role_output as RO
 from grey3d.motion3_clock import MotionClock
 KIND='native-obligation-intent';RULES=KIND+'-1';WORKER='studio/native_obligation_intent.py';PATH=KIND+'.json'
 ROLES={'plan':'plan-2','motion':'motion','exposure':'xsheet','picture':'picture-plan','sound':'sound-plan'}
@@ -62,22 +63,24 @@ def derive_numeric(P,M,X,L,S,pins,rates):
     # absent) throughout the actual film. This is not a rendered-pixel claim.
     extras=dict(exposures=exposures,layers=[dict(id=k,i=[0,last-1]) for k in layers],sound=sound,export=dict(id='export',fps=min(rates),frames=rate_rows[str(min(rates))]['frames']))
     return dict(format=RULES,roles=pins,rates=rate_rows,coverage=extras,authority='NATIVE_EXPECTED_OBLIGATIONS_ONLY_NOT_MEASURED_OUTPUT',production_release=False)
-def declaration(i):return dict(id=i,kind=KIND,path=PATH)
+def declaration(i,scoped=False):return dict(id=i,kind=KIND,path=RO.scoped(i,PATH) if scoped else PATH)
 def derive(m,c,rec,selected,guards):
-    ids={k:[i for i in selected if rec[i][1]['kind']==v] for k,v in ROLES.items()};need(all(len(x)==1 for x in ids.values()) and len(selected)==len(ids) and not guards,'exact current native department intent parents')
-    ids={k:x[0] for k,x in ids.items()};PC.approved(c,m,selected)
+    ids={k:[i for i in selected if rec[i][1]['kind']==v] for k,v in ROLES.items()};need(all(len(x)==1 for x in ids.values()) and len(selected)==len(ids) and all(rec[i][1]['kind']=='code' for i in guards),'exact current native department intent parents and implementation-only guards')
+    ids={k:x[0] for k,x in ids.items()};PC.approved(c,m,[*selected,*guards])
     pins={k:PC.pin(rec[i][1]) for k,i in ids.items()};docs={k:PC.CEL.read(rec[i][0]) for k,i in ids.items()}
     need(ids['plan'] in m._upstream(ids['motion']) and all(ids['motion'] in m._upstream(ids[k]) for k in ('exposure','picture','sound')) and ids['exposure'] in m._upstream(ids['picture']),'missing actual selected input lineage')
     rates=c.project.get('fps',24);rates=rates if isinstance(rates,list) else [rates]
     return derive_numeric(*(docs[k] for k in ROLES),pins,rates)
 def exact_declared(project,id,selected):
-    o=declaration(id);hit=[q for q in project['stages'] if q.get('makes')==[o] and q.get('run')==['{py}',WORKER,KIND] and not q.get('diagnostic')]
-    need(len(hit)==1 and hit[0].get('inputs')==selected and not hit[0].get('guard_inputs'),'native obligation intent must be built by exact declared coordinator')
+    try:o=RO.declared_output(project,id,KIND)
+    except ValueError as e:raise ValueError('native obligation intent must be built by exact declared coordinator') from e
+    hit=[q for q in project['stages'] if q.get('makes')==[o] and q.get('run')==['{py}',WORKER,KIND] and not q.get('diagnostic')]
+    need(RO.matches(o,declaration(id)) and len(hit)==1 and hit[0].get('inputs')==selected and not hit[0].get('guard_inputs'),'native obligation intent must be built by exact declared coordinator');return o
 def stage_metadata(m,root,project,selected,guards,output,declared,*,code_only=True):
     if code_only:need(output is None,'code-only cannot publish native obligation intent');return dict(format=RULES,production_release=False)
-    need(declared==declaration(declared['id']),'wrong native obligation intent declaration');exact_declared(project,declared['id'],selected)
+    need(declared==exact_declared(project,declared['id'],selected),'wrong native obligation intent declaration')
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards);d=derive(live,c,rec,selected,guards);CW.snapshot_same(live,c,rec,selected,guards)
-    raw=W.canon(d)+b'\n';W.atomic_output(p,{PATH:raw});f=p/PATH
+    raw=W.canon(d)+b'\n';W.atomic_output(p,{declared['path']:raw});f=p/declared['path']
     try:CW.snapshot_same(live,c,rec,selected,guards);need(f.read_bytes()==raw,'changed native intent publication')
     except Exception:
         if f.is_file() and not f.is_symlink() and f.read_bytes()==raw:f.unlink()

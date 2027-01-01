@@ -1828,7 +1828,7 @@ def coordinator_mode(st):
     if mode==NATIVE_OBLIGATION_MODE:
         from studio import native_obligation_intent as NOI
         n=st.get('inputs');o=makes[0] if isinstance(makes,list) and len(makes)==1 else None
-        if st.get('diagnostic') or st.get('guard_inputs') or st.get('cwd','.')!='.' or not isinstance(n,list) or len(n)!=5 or len(set(n))!=5 or not isinstance(o,dict) or o!=NOI.declaration(o.get('id')):raise ValueError('exact non-draft native obligation intent required')
+        if st.get('diagnostic') or st.get('guard_inputs') or st.get('cwd','.')!='.' or not isinstance(n,list) or len(n)!=5 or len(set(n))!=5 or not isinstance(o,dict) or not RO.matches(o,NOI.declaration(o.get('id'))):raise ValueError('exact non-draft native obligation intent required')
         return mode
     if mode==NATIVE_PROP_FORCE_MODE:
         from world import native_prop_contact_force as NF

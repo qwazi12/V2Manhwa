@@ -6,7 +6,7 @@ Other delivery rates remain an explicit separate required roster.
 """
 from pathlib import Path
 import re
-from studio import production_contract as PC
+from studio import production_contract as PC,role_output as RO
 PLAN_WORKERS=(('{py}','studio/source_normalization.py','compile-plan'),('{py}','narration/reviewed_coordinator.py','reviewed-narration-plan'))
 FILM_WORKER={'bloodshot':('{py}','film/mux_coordinator.py','master'),'optical':('{py}','film/optical_master.py','optical-master')}
 VIDEO_WORKER=('{py}','film/visual_video.py','visual-video')
@@ -219,7 +219,8 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
             if i not in files:out['pending_roles'].append('native-obligation-intent')
             else:
                 try:
-                    need(noi_decls[i][1]['path']=='native-obligation-intent.json','foreign exact native intent path');declared_current(m,files,i,noi_decls[i],require_lineage=require_lineage);d=data(m,i);need(wit(i,'native-obligations') and d['format']=='native-obligation-intent-1' and d['authority']=='NATIVE_EXPECTED_OBLIGATIONS_ONLY_NOT_MEASURED_OUTPUT' and d['production_release'] is False,'expected delivery intent not independently witnessed')
+                    from studio import native_obligation_intent as NOI
+                    need(RO.matches(noi_decls[i][1],NOI.declaration(i)),'foreign exact native intent path');declared_current(m,files,i,noi_decls[i],require_lineage=require_lineage);d=data(m,i);need(wit(i,'native-obligations') and d['format']=='native-obligation-intent-1' and d['authority']=='NATIVE_EXPECTED_OBLIGATIONS_ONLY_NOT_MEASURED_OUTPUT' and d['production_release'] is False,'expected delivery intent not independently witnessed')
                     need(out['roles'].get('plan')==d['roles']['plan']['id'] and d['roles']['plan']==exact_pin(m,fi,files),'NOI final source plan differs')
                     need(set(d['roles'])=={'plan','motion','exposure','picture','sound'},'wrong exact native intent role roster')
                     for role,q in d['roles'].items():need(q==exact_pin(m,q['id'],files) and q['id'] in parents(m,i),'foreign/stale exact NOI role '+role)

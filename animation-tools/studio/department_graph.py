@@ -456,8 +456,8 @@ def declaration(mode,sid,params):
         return RUN.SOURCE_PERFORMANCE_WORKER,'planning' if mode==SF.KIND else 'motion',[SF.declaration(mode,params['output_id'])]
     if mode==RUN.NATIVE_OBLIGATION_MODE:
         from studio import native_obligation_intent as NOI
-        need(set(params)=={'output_id'},'exact native obligation intent output ID')
-        return RUN.NATIVE_OBLIGATION_WORKER,'quality',[NOI.declaration(params['output_id'])]
+        need(set(params) in ({'output_id'},{'output_id','scoped'}) and type(params.get('scoped',False)) is bool,'exact native obligation intent output ID')
+        return RUN.NATIVE_OBLIGATION_WORKER,'quality',[NOI.declaration(params['output_id'],scoped=params.get('scoped',False))]
     if mode==RUN.NATIVE_PROP_FORCE_MODE:
         from world import native_prop_contact_force as NF
         need(set(params)=={'output_id'},'exact private native prop force output ID')

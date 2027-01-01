@@ -31,18 +31,28 @@ class Tests(unittest.TestCase):
             docs=self.cases[0];parents={'motion':['plan'],'exposure':['motion'],'picture':['motion','exposure'],'sound':['motion']}
             for (role,kind),doc in zip(N.ROLES.items(),docs):
                 f=base/(role+'.json');f.write_bytes(W.canon(doc));m.register(role,kind,f.name,parents=parents.get(role,[]))
+            # Exact automatic implementation guard shape, not a semantic source.
+            code=base/'native-obligation-implementation.py';code.write_bytes((R/N.WORKER).read_bytes());gi='src:'+N.WORKER;m.register(gi,'code',code.name)
             m.source('disposable approved native numeric fixture',True,by=people['owner']);self.assertTrue(m.source_ok())
-            selected=list(N.ROLES);project={'name':m.project,'fps':[24,48,60],'stages':[dict(run=['{py}',N.WORKER,N.KIND],inputs=selected,makes=[N.declaration('intent')])]}
+            selected=list(N.ROLES);project={'name':m.project,'fps':[24,48,60],'stages':[dict(run=['{py}',N.WORKER,N.KIND],inputs=selected,makes=[N.declaration('intent',scoped=True)])]}
+            legacy=copy.deepcopy(project);legacy['stages'][0]['makes']=[N.declaration('intent')];self.assertEqual(N.exact_declared(legacy,'intent',selected),N.declaration('intent'))
             with patch.object(N.PC,'approved'):
-                out=base/'.staging'/('test-'+str(os.getpid()))/'intent-1';out.mkdir(parents=True);r=N.stage_metadata(m,R,project,selected,[],out,N.declaration('intent'),code_only=False)
-                m.register('intent',N.KIND,str((out/N.PATH).relative_to(base)),parents=selected)
+                out=base/'.staging'/('test-'+str(os.getpid()))/'intent-1';out.mkdir(parents=True);r=N.stage_metadata(m,R,project,selected,[gi],out,N.declaration('intent',scoped=True),code_only=False)
+                m.register('intent',N.KIND,str((out/N.declaration('intent',scoped=True)['path']).relative_to(base)),parents=selected,guard_parents=[gi])
                 c=Ctx(R,project,m.file('intent'),m=m,id='intent');self.assertEqual(N.gate(c)[0]['verdict'],'PASS')
                 self.assertFalse(r['production_release'])
+                self.assertEqual(r['output']['path'],N.declaration('intent',scoped=True)['path'])
+                from finish import production_cel_worker as CW
+                live,ctx,rec=CW.selected_tree(m,R,project,selected,[gi]);self.assertRaises(ValueError,N.derive,live,ctx,rec,selected,['plan'])
                 with self.assertRaisesRegex(ValueError,'exact declared coordinator'):N.exact_declared(dict(project,stages=[]),'intent',selected)
                 with self.assertRaisesRegex(ValueError,'exact declared coordinator'):N.exact_declared(project,'intent',selected[:-1])
                 with patch.object(GS,'witness_rows',return_value=[{'verdict':'PASS'}]):
-                    z=OB.pack_from_run(m,project,R);self.assertIn('export',z);self.assertTrue(z['exposures']);self.assertNotIn('intent',{x['id'] for x in z['assets']})
-                    y=OB.pack_from_run(m,dict(project,coverage='manual.json'),R);self.assertEqual(y['export'],z['export']);self.assertTrue(any('manual coverage' in f['detail'] for f in y['found']))
+                    # Since native-role selection was tightened, this intentionally
+                    # incomplete unit fixture (no canonical plan declaration)
+                    # must not publish a whole-film obligation roster merely
+                    # from a mocked NOI witness. Manual coverage cannot rescue it.
+                    z=OB.pack_from_run(m,project,R);self.assertFalse('export' in z);self.assertTrue(any('ambiguous canonical source-plan declarations' in f['detail'] for f in z['found']));self.assertNotIn('intent',{x['id'] for x in z['assets']})
+                    y=OB.pack_from_run(m,dict(project,coverage='manual.json'),R);self.assertFalse('export' in y);self.assertTrue(any('ambiguous canonical source-plan declarations' in f['detail'] for f in y['found']))
                 with patch.object(GS,'witness_rows',return_value=[]):self.assertNotIn('export',OB.pack_from_run(m,project,R))
             self.assertNotEqual(N.gate(Ctx(R,project,m.file('intent'),m=m,id='intent'))[0]['verdict'],'PASS')
     def test_scope_mutations(self):
