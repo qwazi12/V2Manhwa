@@ -105,7 +105,7 @@ from finish import sound_worker as SW, sound_master as SM
 import motion_camera as MCAM
 from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR, background_observation as BGO, background_projection_preflight as BPP, production_cels as PCR, art_execution as AEX
 from motion import blender_preview_worker as BP, preview_proof as PRV, camera_intent_worker as CAMI
-from studio import legacy_on_record as LEG,provider_source_record as PSR
+from studio import legacy_on_record as LEG,provider_source_record as PSR,provider_doc_record as PDR
 from render import worker as RW, proof_on_record as RPO, raster_provenance as RPV
 sys.path.insert(0,str(R/'film')); import final_on_record as FIN, mux_worker as MUX, semantic_on_record as SEM; sys.path.remove(str(R/'film'))
 NATIVE=['studio/native_gates.py','gates/rendered.py']
@@ -118,7 +118,10 @@ PREVIEW=['motion/preview_proof.py','motion/blender_preview_worker.py','finish/na
 CELCODE=['finish/cel_on_record.py','assets/pack_gate.py','assets/pack.py','finish/xsheet.py','finish/layerplan.py','gates/rendered.py']
 PRODUCTIONCEL=['finish/production_cels.py']+CELCODE+['finish/cel_visual_review.py','finish/cel_geometry_qc.py','finish/cel_join_qc.py','finish/art_dispatch.py','finish/art_execution.py','finish/art_dispatch_store.py','studio/art_executor_runtime.py','studio/art_terminal_verifier.py','studio/provider_guard.py','studio/manifest.py']
 BLOOD=['render/bloodshot_layers.py','render/bloodshot_scene.py','render/request.py','gates/rendered.py']
+PDRCODE=['studio/provider_doc_record.py','studio/provider_source_record.py','studio/provider_guard.py','studio/manifest.py','studio/signer.py','assets/pack_gate.py','finish/art_dispatch.py']
 ROUTES={
+ **{k:{'source-record':(PDR.source,PDRCODE)} for k in PDR.TOOL+PDR.EVIDENCE},
+ **{k:{'document':(PDR.docs,PDRCODE)} for k in PDR.DOC},
  'world-source-evidence':{'source-evidence':(WSP.ledger_gate,WSPCODE)},
  'world-directives':{'source-proof':(WSP.gate,WSPCODE)},
  'plan':{'coverage':(LEG.coverage,LEGCODE),'frames':(LEG.frames,LEGCODE)},
