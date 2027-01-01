@@ -66,3 +66,65 @@ def work(c):
         return [row(c,'PER-REC-02','PASS','exact distinct performance destination roster and native guide replayed'),row(c,'PER-REC-03','NEEDS REVIEW','actual independently reviewed performance-specific paint missing','declared')]
     except (Exception,SystemExit) as e:return [row(c,'PER-REC-02','FAIL',e)]
 REGISTRY=[dict(id=i,family='performance-record',purpose=p,applies_to=['studio'],inputs=['performance-exposure-1','performance-native-work-orders-1'],unit='item',tolerance='exact selected immutable role and deterministic replay',tolerance_source='source, native movement, guide and current registered pack',department='finishing',severity='blocking',checker='finish/performance_record.py:'+fn,controls=['performance_record:test_actual_numeric_replay'],faults=['performance_record:test_guard_and_tamper']) for i,p,fn in [('PER-REC-01','exact independent source-performance obligation replay','exposure'),('PER-REC-02','exact independent work-order destination replay','work'),('PER-REC-03','actual performance paint is missing; metadata is not approval','exposure')]]
+
+COMMAND='finish/performance_record.py'
+MODES={'performance-exposure':(EXPOSURE,'performance-exposure.json'),'performance-work-orders':(WORK,'performance-work-orders.json')}
+def derive_selected(m,root,project,ids,mode):
+    """Derive from unique registered typed roles and actual pack actor IDs.
+    No caller-supplied mapping, provider, or artistic approval.
+    """
+    from finish import performance_exposure as PE,performance_work_orders as PO
+    from assets import design_jobs as DJ
+    A=m.d['artifacts'];inputs=[i for i in ids if A[i]['kind']!='code']
+    def one(types,optional=False):
+        q=[i for i in inputs if A[i]['kind'] in types]
+        need(len(q)==1 or optional and not q,'missing/ambiguous selected '+str(types));return q[0] if q else None
+    if mode=='performance-exposure':
+        r={k:one((kind,)) for k,kind in [('plan','plan-2'),('stage','stage'),('motion','motion'),('camera','camera'),('shots','shot-plan'),('xsheet','xsheet')]}
+        source=one((SN.SOURCE,'data'));r['source']=source;reading=one((SN.READING,),True)
+        if reading:r['reading_id']=reading
+        raw=DJ.pin(m,source)[1]
+        if A[source]['kind']==SN.SOURCE:
+            z=[q['id'] for q in A[source]['parents'] if A[q['id']]['kind']=='data'];need(len(z)==1,'normalized story has no exact original');raw=DJ.pin(m,z[0])[1]
+        r['source_mode']=SN.source_mode(raw);r['packs']={}
+        for i in inputs:
+            if A[i]['kind']!='asset-pack':continue
+            d=WG.read(m.file(i));actor=d['actor'];need(actor not in r['packs'],'multiple selected packs for same actor');r['packs'][actor]=i
+        d=PE.compile_registered(m,**r);_,expected=roles(m,d)
+        need(set(inputs)==expected,'unused or missing exact selected performance role')
+        return d
+    need(mode=='performance-work-orders','invalid performance mode')
+    p=one((EXPOSURE,));g=one(('native-guides',));n=one(('cel-job-set','production-cel-job-set'),True)
+    need(set(inputs)=={p,g,*([n] if n else [])},'unused or missing exact selected performance work role')
+    pd=WG.read(m.file(p));r,want=roles(m,pd)
+    need({x['id'] for x in A[p]['parents'] if A[x['id']]['kind']!='code'}==want,'performance parent record lacks exact selected roles')
+    return PO.prepare(m,p,g,root,project,roles=r,numeric_id=n)
+def stage_metadata(m,root,project,selected_ids,guards,output,declared,*,mode,code_only=True):
+    """Trusted diagnostic-only coordinator: exact native numeric metadata.
+    Pinned actual selected/guard bytes re-read before and after staging;
+    no approval requirement is silently waived because output is always draft.
+    """
+    from finish import production_cel_worker as CW,art_dispatch as AD,production_cels as PC
+    from motion import worker as W
+    need(type(code_only) is bool and mode in MODES,'invalid performance metadata mode')
+    kind,name=MODES[mode]
+    if code_only:
+        need(output is None,'code-only preview cannot target output')
+        return dict(format=RULES,mode=mode,authority='CODE_ONLY_NO_OUTPUT',production_eligible=False,provider_authorized=False)
+    need(type(declared) is dict and set(declared)=={'id','kind','path'} and declared['kind']==kind and declared['path']==name and AD.ident(declared['id']),'wrong performance metadata declaration')
+    hits=[s for s in project['stages'] if declared['id'] in [o['id'] for o in s.get('makes',[])]]
+    need(len(hits)==1 and hits[0].get('run')==['{py}',COMMAND,mode] and hits[0].get('diagnostic') is True and hits[0].get('makes')==[declared],'performance metadata stage must remain diagnostic')
+    p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected_ids,guards)
+    data={i for i in selected_ids if rec[i][1]['kind']!='code'}
+    need(data==set(hits[0]['inputs']),'performance stage input roster differs')
+    d=derive_selected(live,root,project,selected_ids,mode)
+    def fresh():
+        again,ctx,rows=CW.selected_tree(live,root,project,selected_ids,guards)
+        need(rows==rec,'performance selected/guard ancestry changed')
+    fresh();raw=W.canon(d)+b'\n';W.atomic_output(p,{name:raw});f=p/name
+    try:
+        fresh();need(f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw),'performance metadata changed')
+    except Exception:
+        if p.resolve()==p and f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw):f.unlink()
+        raise
+    return dict(format=RULES,mode=mode,output=dict(id=declared['id'],kind=kind,path=name,sha256=W.sha(raw)),selected=[PC.pin(rec[i][1]) for i in selected_ids],guards=[PC.pin(rec[i][1]) for i in guards],provider_authorized=False,production_release=False,authority='DIAGNOSTIC_PERFORMANCE_METADATA_ONLY')

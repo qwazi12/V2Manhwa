@@ -1,5 +1,5 @@
 """Actual registered native numeric replays; no raster, media, provider."""
-import copy,sys,unittest
+import copy,sys,unittest,os
 from pathlib import Path
 R=Path(__file__).resolve().parents[1];sys.path[:0]=[str(R/'regress'),str(R),str(R/'studio')]
 import f5_performance_work_orders as Numeric
@@ -20,6 +20,19 @@ class Tests(unittest.TestCase):
             d=PO.prepare(m,'performance','guide',R,{},roles=roles)
             c=self.put(m,'work','performance-native-work-orders',d,['performance','guide'])
             self.assertEqual([x['verdict'] for x in PR.work(c)],['PASS','NEEDS REVIEW'])
+    def test_registered_diagnostic_worker(self):
+        m,r,perf,g,*_=Numeric.Tests.controls[0]
+        ids=[r[k] for k in ('source','plan','stage','motion','camera','shots','xsheet')]
+        self.assertEqual(PR.derive_selected(m,R,{'name':m.project},ids,'performance-exposure'),perf)
+        args=dict(mode='performance-exposure',code_only=True)
+        self.assertFalse(PR.stage_metadata(m,R,{},ids,[],None,{},**args)['production_eligible'])
+        declared=dict(id='new-performance',kind=PR.EXPOSURE,path='performance-exposure.json')
+        project=dict(name=m.project,stages=[dict(id='exposure',run=['{py}',PR.COMMAND,'performance-exposure'],diagnostic=True,inputs=ids,makes=[declared])])
+        folder=m.root/('.staging/run-'+str(os.getpid())+'/perf-1');folder.mkdir(parents=True)
+        receipt=PR.stage_metadata(m,R,project,ids,[],folder,declared,mode='performance-exposure',code_only=False)
+        self.assertEqual(PE.canon(perf),PE.canon(PR.WG.read(folder/declared['path'])))
+        self.assertFalse(receipt['provider_authorized'])
+        with self.assertRaises(ValueError):PR.stage_metadata(m,R,project,ids,[],folder,declared,mode='performance-exposure',code_only=False)
     def test_guard_and_tamper(self):
         m,roles,perf,g,*_=Numeric.Tests.controls[0];ids=[roles[k] for k in ('source','plan','stage','motion','camera','shots','xsheet')]
         c=self.put(m,'guarded','performance-exposure',perf,ids[1:],ids[:1])
