@@ -161,6 +161,7 @@ def chapter_ordinary_delegate(pair,fn,files):
 SUITES = {
     'registered_stage_setup':'regress/registered_stage_setup.py',
     'reader_stage_requests':'regress/reader_stage_requests.py',
+    'character_pose_requests':'regress/character_pose_requests.py',
     'department_stage_requests':'regress/department_stage_requests.py',
     'stage_one_coverage':'regress/stage_one_coverage.py',
     'chapter_scene_record_checks':'regress/chapter_scene_record_checks.py',

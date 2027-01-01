@@ -257,7 +257,7 @@ def _canonical(project, home, work, bound, by, out, ancestors, selected, guards)
     return ready
 
 
-def enrich(project, scope, home, rows, *, work=None):
+def enrich(project, scope, home, rows, *, work=None, manifest=None):
     """Called after next_metadata.propose validates the exact frozen project."""
     binding = project.get('character_order_scope')
     if work is not None:
@@ -272,4 +272,5 @@ def enrich(project, scope, home, rows, *, work=None):
     result = [replacements.get(row['role'], row) for row in rows]
     if work['source_mode']=='typed-text' and any(o['kind']==SAS.WORK for v in out.values() for o in v):
         result = _typed(project, Path(home), work, by, out, selected, guards) + result
-    return result
+    from studio import character_pose_requests as poses
+    return poses.enrich(project,scope,home,result,work=work,manifest=manifest)

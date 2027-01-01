@@ -62,7 +62,7 @@ def prepared_scope(project_raw, work, home):
     raw=PC.canon(scope)
     return PC.scope_data(raw,PC.sha(raw),project_raw,project)
 
-def propose(project_raw,scope_raw,scope_sha,home):
+def propose(project_raw,scope_raw,scope_sha,home,*,manifest=None):
     p=PC.strict(project_raw);s=PC.scope_data(scope_raw,scope_sha,project_raw,p)
     home=Path(home).resolve();by,out,edges,anc,_,_=PC.project_structure(p,PL.POLICY,ROOT,home)
     ctx=(s['source_mode'],s['audio_mode'],s['cast'],s['rates'],s.get('sound_mode','procedural'),s.get('character_mode','supplied'),s.get('render_mode','bloodshot'))
@@ -126,10 +126,10 @@ def propose(project_raw,scope_raw,scope_sha,home):
                     except (ValueError,KeyError,TypeError,OSError,RUN.Invalid) as e:row.update(status='EXACT_DECLARATION_HELD',detail=str(e)[:180])
         rows.append(row)
     from studio import character_stage_requests as CSR
-    rows=CSR.enrich(p,s,home,rows)
+    rows=CSR.enrich(p,s,home,rows,manifest=manifest)
     return dict(format=RULES,project_sha256=PC.sha(project_raw),scope_sha256=scope_sha,roles=rows,authority='DECLARATION_ONLY_REPIN_AND_USE_CURRENT_RUNNER_GATES',media_authorized=False,execution_authorized=False,release_authorized=False)
 
-def compose_ready(project_raw,scope_raw,scope_sha,home,*,limit=32):
+def compose_ready(project_raw,scope_raw,scope_sha,home,*,limit=32,manifest=None):
     """Compose the declaration closure of all currently bound metadata roles.
     No supplied role is synthesized, no provider is called, and a subsequent
     independently pinned project/scope is mandatory. Runtime gates still own
@@ -144,22 +144,33 @@ def compose_ready(project_raw,scope_raw,scope_sha,home,*,limit=32):
     project_raw=PC.canon(project);scope['project_sha256']=PC.sha(project_raw)
     scope_raw=PC.canon(scope);scope_sha=PC.sha(scope_raw)
     added=[]
+    ready_status={'DECLARATION_READY_NOT_APPROVED','DECLARATION_SET_READY_NOT_APPROVED'}
     for _ in range(limit):
-        report=propose(project_raw,scope_raw,scope_sha,home)
-        ready=next((r for r in report['roles'] if r['status']=='DECLARATION_READY_NOT_APPROVED'),None)
+        report=propose(project_raw,scope_raw,scope_sha,home,manifest=manifest)
+        ready=next((r for r in report['roles'] if r['status'] in ready_status),None)
         if ready is None:break
-        role=ready['role'];q=ready['proposal']
-        need(role not in scope['bindings'] and q['id'] not in {s['id'] for s in project['stages']},'unexpected role or stage collision')
-        project=DG.extend(project,[q],home,render_mode=scope.get('render_mode','bloodshot'))['project']
+        role=ready['role']
+        batch=ready['proposals'] if ready['status']=='DECLARATION_SET_READY_NOT_APPROVED' else [ready['proposal']]
+        ids=[q['id'] for q in batch]
+        need(ids and role not in scope['bindings'] and len(ids)==len(set(ids)) and
+             set(ids).isdisjoint(s['id'] for s in project['stages']),'unexpected role or stage collision')
+        successor=DG.extend(project,batch,home,render_mode=scope.get('render_mode','bloodshot'))['project']
+        appended=successor['stages'][len(project['stages']):]
+        need([st['id'] for st in appended]==ids and all(not RUN.media_stage(st) for st in appended),
+             'incomplete or private stage group cannot enter metadata composition')
+        project=successor
         if ready.get('auxiliary'):
-            scope['auxiliary'].append(q['id'])
+            scope['auxiliary'].extend(ids)
         else:
-            scope['bindings'][role]=[q['id']]
+            scope['bindings'][role]=ids
         project_raw=PC.canon(project);scope['project_sha256']=PC.sha(project_raw)
         scope_raw=PC.canon(scope);scope_sha=PC.sha(scope_raw)
-        added.append(dict(role=role,stage=q['id'],mode=q['mode']))
-    remaining=propose(project_raw,scope_raw,scope_sha,home)['roles']
-    return dict(format='metadata-declaration-closure-1',prior_project_sha256=prior_project,prior_scope_sha256=prior_scope,project=project,scope=scope,project_sha256=PC.sha(project_raw),scope_sha256=scope_sha,added=added,remaining=remaining,limit_reached=len(added)==limit and any(x['status']=='DECLARATION_READY_NOT_APPROVED' for x in remaining),authority='DECLARATION_ONLY_REPIN_AND_USE_CURRENT_RUNNER_GATES',media_authorized=False,execution_authorized=False,release_authorized=False)
+        added.extend(dict(role=role,stage=q['id'],mode=q['mode']) for q in batch)
+        # A live manifest authorizes only the exact incoming graph. Fresh
+        # witnesses are required before any later batch can use the successor.
+        if manifest is not None:break
+    remaining=propose(project_raw,scope_raw,scope_sha,home,manifest=None if added else manifest)['roles']
+    return dict(format='metadata-declaration-closure-1',prior_project_sha256=prior_project,prior_scope_sha256=prior_scope,project=project,scope=scope,project_sha256=PC.sha(project_raw),scope_sha256=scope_sha,added=added,remaining=remaining,limit_reached=len({x['role'] for x in added})==limit and any(x['status'] in ready_status for x in remaining),authority='DECLARATION_ONLY_REPIN_AND_USE_CURRENT_RUNNER_GATES',media_authorized=False,execution_authorized=False,release_authorized=False)
 
 def main(argv=None):
     import argparse,json,sys
