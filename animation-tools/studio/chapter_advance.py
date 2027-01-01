@@ -68,6 +68,7 @@ def after_run(m,P,home,project_path,base_sha,stages):
                     production_ready=False,release_authorized=False,executed_next_graph=False)
         from studio import character_orders as CO
         result['department_orders']=out.get('department_orders',{})
+        result['preview_stage_setup']=out.get('preview_stage_setup',{})
         if result['department_orders']:
             from studio import department_stage_requests as DS
             result['department_stage_setup']=DS.registered(P,home,out)

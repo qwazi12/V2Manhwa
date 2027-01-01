@@ -110,6 +110,13 @@ class Tests(unittest.TestCase):
         ref = report['outputs']['department-orders.json']
         self.assertEqual(ref['sha256'],current['department_orders_sha256'])
         orders = F.load(ref)
+        fs=F.load(report['outputs']['factory-spec.json'])
+        expected=DB.preview_roster(orders['scenes'][0],orders['profile'])
+        self.assertEqual([F.load(r) for r in fs['preview_requests']],list(expected['source_requests'].values()))
+        self.assertEqual(len(fs['preview_requests']),6)
+        for entry in report['department_stage_setup']['scenes']:
+            self.assertEqual(len(entry['preview']['instances']),66)
+            self.assertFalse(entry['preview']['execution_authorized'])
         text = (home/'source.txt').read_text(encoding='utf-8')
         pair = spec['reader_pair']
         raw = [Path(pair[k]['path']).read_bytes() for k in ('first','second')]

@@ -288,6 +288,7 @@ def registered(continuation, home, work, pins, json_roots, records, envelope, un
     in visual_evidence: only actual later independently approved pins qualify.
     """
     from manifest import record_fingerprint
+    from finish import production_cels as CEL
     need(continuation['can_execute'] is False and continuation['production_release'] is False,
          'static chapter continuation required')
     orders = continuation.get('department_orders')
@@ -341,7 +342,7 @@ def registered(continuation, home, work, pins, json_roots, records, envelope, un
             pending.extend(batch['requests'])
             report.update(status='DECLARED_NOT_APPROVED', **{k:batch[k] for k in
                           ('bindings','acceptance_guard_ids','declaration_count','repeated_roles')})
-        except (ValueError,TypeError,KeyError,AttributeError,OSError) as e:
+        except (ValueError,TypeError,KeyError,AttributeError,OSError,CEL.Hold) as e:
             report['reason'] = str(e)[:200]
             holds.append(dict(scope=key,reason='native preview declarations held: '+report['reason']))
     return dict(continuation, project=doc, requests=continuation['requests']+pending,

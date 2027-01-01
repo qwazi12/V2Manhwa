@@ -820,7 +820,7 @@ def declaration(mode,sid,params):
         from studio import role_output as RO
         need(set(params)=={'output_id','fps'},'exact preview technical rate role required')
         o=dict(id=params['output_id'],kind=mode,path=RO.scoped(params['output_id'],PVT.PATHS[mode]),fps=params['fps']);PVT.output_declaration(mode,o)
-        return RUN.PREVIEW_TECH_WORKER,'layout',[o]
+        return RUN.PREVIEW_TECH_WORKER,('layout' if mode==PVT.MODE else 'visual-qc'),[o]
     if mode in RUN.EFFECT_GEOMETRY_MODES:
         from finish import native_effect_geometry as NEG
         need(set(params)=={'output_id','shot','i','fps'},'exact effect geometry/style rate and native tick required')
