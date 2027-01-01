@@ -44,6 +44,7 @@ STUDIO = 'studio'                                       # applies_to for a rule 
 # Which file holds the tests a `controls` or `faults` entry names, written suite:TEST-ID.
 SUITES = {
     'next_metadata':'regress/next_metadata.py',
+    'world_identity':'regress/world_identity.py',
     'continuity_authority':'regress/continuity_authority.py',
     'approved_symbolic_continuity':'regress/approved_symbolic_continuity.py',
     'approved_continuity_compile':'regress/approved_continuity_compile.py',
@@ -538,7 +539,7 @@ def world_rule(name, purpose, applies_to, tests):
 
 WORLD = family('world', 'world/qa.py', 'check', ['environment'], ['world file'], 'layout', gate='world', rules=[
     world_rule('missing fact', 'every place and thing states its facts and source', ['environment', 'prop', 'material'], ['fact left out']),
-    world_rule('identity', 'every thing is one thing with one id', ['prop', 'character'], []),
+    rule('WORLD-identity','every thing is one thing with one id','see checker','in checker','world_identity:test_two_unique_actor_worlds_and_event_targets','world_identity:test_duplicate_and_unknown_event_target_fail_exact_identity',token='identity',applies_to=['prop','character']),
     world_rule('world law', 'magic has a law', ['effect', 'force'], ['magic with no law']),
     world_rule('scale', 'people and things are a believable size', ['character', 'prop', 'environment'], ['giant in a normal street', 'door too low for them', 'drawn too big']),
     world_rule('collision', 'nobody walks through things', ['collision'], ['walks through a wall']),
