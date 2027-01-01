@@ -37,10 +37,10 @@ def compile_semantics(src,R,project,chapter=None):
 def derive(c,m,E,*,diagnostic):
     from series import research_record as SR,source_text
     from gateset import Ctx
-    need(E and all(x['kind'] in ('data','code',SN.SOURCE,SN.READING,'chapter-source-record','series-research','reader-work-orders') for x in E.values()),'foreign plan input: no raw plan candidate allowed')
+    need(E and all(x['kind'] in ('data','code',SN.SOURCE,SN.READING,'chapter-source-record','series-research','reader-work-orders','series-research-continuity') for x in E.values()),'foreign plan input: no raw plan candidate allowed')
     by=lambda k:[i for i,x in E.items() if x['kind']==k]
-    ns,rs,csr,research=by(SN.SOURCE),by(SN.READING),by('chapter-source-record'),by('series-research')
-    need(len(ns)==len(rs)==1 and len(csr)==len(research)<=1,'exact normalized source + reading and paired chapter context roles required')
+    ns,rs,csr,research,history=by(SN.SOURCE),by(SN.READING),by('chapter-source-record'),by('series-research'),by('series-research-continuity')
+    need(len(ns)==len(rs)==1 and len(csr)==len(research)<=1 and len(history)<=1,'exact normalized source + reading and paired chapter context roles required')
     if not diagnostic:need(all(not E[i]['draft'] for i in E),'non-draft plan cannot descend from draft source evidence')
     # Every reader input selected for this plan must be the precise current
     # direct roster used by the normalized comparison (not an equivalent copy).
@@ -55,6 +55,12 @@ def derive(c,m,E,*,diagnostic):
         need(set(source_ids)=={pid,csr[0]} and set(SN._direct(m,research[0]))=={pid,csr[0]},'chapter source and research roles are not exact same current package/record')
         F=SR.gate(Ctx(c.root,c.project,m.file(research[0]),m=m,id=research[0]));need(F and all(f['verdict']=='PASS' for f in F),'current independent series research failed')
         _,q=source_text.source_text(SN.read(E,pid),mode)
+        need(diagnostic or len(history)==1,'production chapter plan requires exact current series history continuity; first chapter bootstrap or immediate predecessor')
+        if history:
+            from series import research_continuity as SH
+            h=history[0];prior=W.exact_json(SN.read(E,h),'series source continuity');need(prior['current_research']['id']==research[0] and research[0] in SN._direct(m,h),'history record is not exact selected current series research')
+            H=SH.gate(Ctx(c.root,c.project,m.file(h),m=m,id=h));need(H and all(x['verdict']=='PASS' for x in H),'current or prior episode source continuity is blocked or unresolved')
+    else:need(not history,'typed story cannot claim unrelated prior chapter history')
     return compile_semantics(src,R,c.project,q)
 
 def gate(c):

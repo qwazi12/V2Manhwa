@@ -98,6 +98,7 @@ def stage_metadata(m,root,project,selected_ids,guards,output,declared,*,mode,cod
     from finish import production_cel_worker as CW,production_cels as PC
     need(mode in MODES,'unknown scene coordinator mode');k,name=MODES[mode]
     if code_only:need(output is None,'code-only preview cannot write');return dict(format=RULES,production_eligible=False)
+    if mode==REPLAY and isinstance(declared,dict) and declared.get('id')=='prior-chapter-source-record':name='prior-chapter-source-record.json'
     need(type(declared) is dict and set(declared)=={'id','kind','path'} and (declared['kind'],declared['path'])==(k,name),'wrong exact scene output')
     hits=[s for s in project['stages'] if declared in s.get('makes',[])];need(len(hits)==1 and (mode==REPLAY or hits[0].get('diagnostic') is True) and hits[0].get('run')==['{py}','plan/chapter_scene_record.py',mode] and hits[0]['makes']==[declared],'scene coordinator must remain exact draft except approved source replay')
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected_ids,guards);ids=[i for i in selected_ids if rec[i][1]['kind']!='code'];need(ids==hits[0]['inputs'],'selected scene input order/scope differs')

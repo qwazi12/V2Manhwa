@@ -47,7 +47,14 @@ def row(c,v,why):
 def gate(c):
     try:
         from world import state_gate as WG
-        m,S,a,E=SN.entries(c);need(a['kind']==KIND,'wrong reader work-order kind');d=W.exact_json(c.file.read_bytes(),'reader work orders');want=derive(c,m,E,diagnostic=a['draft']);need(d==want and all(payload(d,j['id'])==payload(d,d['jobs'][0]['id']) for j in d['jobs']),'changed job roster or shared request scope');need(WG.snapshot(c)[1]==S,'source or roster changed during readback');SN._merge_ledger(c,m)
+        m,S,a,E=SN.entries(c);need(a['kind']==KIND,'wrong reader work-order kind');d=W.exact_json(c.file.read_bytes(),'reader work orders');want=derive(c,m,E,diagnostic=a['draft']);need(d==want and all(payload(d,j['id'])==payload(d,d['jobs'][0]['id']) for j in d['jobs']),'changed job roster or shared request scope')
+        if d['source_mode']=='chapter-package' and not a['draft']:
+            from series import research_continuity as SH
+            from gateset import Ctx
+            hist=[r['id'] for r in a.get('guard_parents',[]) if S[r['id']][0]['kind']==SH.KIND];need(len(hist)==1,'exact current chapter source history guard required before approved reader jobs')
+            rec=WG.read(S[hist[0]][1]);rid=rec['current_research']['id'];rr=WG.read(S[rid][1]);need(rr['package']['id']==d['source']['id'] and rr['package']['sha256']==d['source']['sha256'],'source history guard belongs to a different chapter')
+            F=SH.gate(Ctx(c.root,c.project,m.file(hist[0]),m=m,id=hist[0]));need(F and all(x['verdict']=='PASS' for x in F),'current chapter historical source continuity review is unresolved')
+        need(WG.snapshot(c)[1]==S,'source or roster changed during readback');SN._merge_ledger(c,m)
         return [row(c,'PASS','exact current original source and two separately addressed identical request jobs; no dispatch, reader signature or semantic approval')]
     except (Exception,SystemExit) as e:return [row(c,'FAIL',e)]
 

@@ -123,7 +123,7 @@ def adopt(inputs,source_id,sha256,kind,output,*,bound=(),source_mode=None,story_
 
 def create(spec_bytes,spec_sha256,home):
     s=pin(spec_bytes,spec_sha256);home=Path(home).resolve();need(home.is_dir(),'explicit project directory required')
-    fields={'format','name','source','plan','derive_plan','scene_plan','scene_native_plan','scene_native_metrics','scene_native_world','scene_native_transition','chapter_coverage','reader_pair','reading_review','reader_attestations','reader_roster','chapter_source','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
+    fields={'format','name','source','plan','derive_plan','scene_plan','scene_native_plan','scene_native_metrics','scene_native_world','scene_native_transition','chapter_coverage','reader_pair','reading_review','reader_attestations','reader_roster','chapter_source','prior_chapter','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
     need(type(s) is dict and set(s)<=fields and s.get('format')==FORMAT and isinstance(s.get('name'),str) and ID.fullmatch(s['name']),'invalid factory spec/name')
     fps=s.get('fps');need(type(fps) is list and bool(fps) and len(set(fps))==len(fps) and all(type(x) is int and x in (24,48,60) for x in fps),'explicit export rates required')
     holds=[];stages=[];inputs={};raws={};ids={};st_ids=set()
@@ -165,21 +165,44 @@ def create(spec_bytes,spec_sha256,home):
         for i,r in enumerate(cs['original_refs']):
             kind='panel' if Path(r['path']).suffix.lower() in ('.png','.jpg','.jpeg','.webp') else 'data'
             raws_refs.append(source_stage('chapter-original-'+str(i),r,kind))
-        if s.get('scene_plan') is not None or chapter_cov or scene_native or derive_plan or s.get('reader_roster') is not None:
+        if s.get('scene_plan') is not None or chapter_cov or scene_native or derive_plan or s.get('reader_roster') is not None or s.get('prior_chapter') is not None:
             stage('chapter-source','intake',[sr['stage'],csref['stage'],*[r['stage'] for r in raws_refs]],['plan/chapter_scene_record.py','chapter-current-source-replay'],[output('chapter-source-record','chapter-source-record','chapter-source-record.json')]);stages[-1]['inputs']=[sr['id'],csref['id'],*[r['id'] for r in raws_refs]]
         else:stage('chapter-source','intake',[sr['stage'],csref['stage'],*[r['stage'] for r in raws_refs]],['series/chapter_source_record.py','--inputs','{inputs}','--spec',csref['id'],'--package',sr['id'],'--output','{stage}/chapter-source'],[output('chapter-source-record','chapter-source-record','chapter-source/chapter-source-record.json')])
         source_replay='chapter-source'
-        if chapter_cov or scene_native or derive_plan:
+        if chapter_cov or scene_native or derive_plan or s.get('prior_chapter') is not None or s.get('reader_roster') is not None:
             stage('series-research','intake',[sr['stage'],source_replay],['series/research_record.py','series-research'],[output('series-research','series-research','series-research.json')]);stages[-1]['inputs']=[sr['id'],'chapter-source-record']
     elif src['format']=='chapter-package':hold('chapter-source','no independently registered current source replay spec and original bytes')
+    history_stage=None
+    if q is not None and (derive_plan or s.get('prior_chapter') is not None or s.get('reader_roster') is not None):
+        from series import research_continuity as SH
+        need(source_replay and 'series-research' in st_ids,'episode history requires exact current original source and research')
+        deps=['series-research'];selected=['series-research'];prior=s.get('prior_chapter')
+        if prior is not None:
+            need(type(prior) is dict and set(prior)=={'source','chapter_source'},'exact prior chapter package and original replay references required')
+            pr=source_stage('prior-story',prior['source']);_,pq=source_text(raws[pr['id']],'chapter-package');now=q['chapter_context'];old=pq['chapter_context'];need(old['series_id']==now['series_id'] and old['edition']==now['edition'] and old['chapter']+1==now['chapter'],'foreign, future or nonconsecutive prior chapter')
+            cs=prior['chapter_source'];need(type(cs) is dict and set(cs)=={'spec','original_refs'} and type(cs['original_refs']) is list and cs['original_refs'],'exact prior original source replay specification and inventory required');sp=source_stage('prior-chapter-replay-spec',cs['spec']);rr=[]
+            # Current source replay may already select the exact same historical
+            # raw item. Reuse that registered root strictly by path/hash/kind;
+            # do not manufacture a second role or altered copy of old evidence.
+            for n,z in enumerate(cs['original_refs']):
+                kind='panel' if Path(z['path']).suffix.lower() in ('.png','.jpg','.jpeg','.webp') else 'data';matches=[v for v in inputs.values() if v['path']==z['path']]
+                if matches:
+                    v=matches[0];need(len(matches)==1 and v['sha256']==z['sha256'] and next(st for st in stages if st['id']==v['stage'])['kind']==kind,'shared historical raw source changed hash/kind');rr.append(v)
+                else:rr.append(source_stage('prior-original-'+str(n),z,kind))
+            stage('prior-chapter-source','intake',[pr['stage'],sp['stage'],*[v['stage'] for v in rr]],['plan/chapter_scene_record.py','chapter-current-source-replay'],[output('prior-chapter-source-record','chapter-source-record','prior-chapter-source-record.json')]);stages[-1]['inputs']=[pr['id'],sp['id'],*[v['id'] for v in rr]]
+            stage('prior-series-research','intake',[pr['stage'],'prior-chapter-source'],['series/research_record.py','series-research'],[output('prior-series-research','series-research','prior-series-research.json')]);stages[-1]['inputs']=[pr['id'],'prior-chapter-source-record'];deps.append('prior-series-research');selected.append('prior-series-research')
+        elif q['chapter_context']['chapter']!=1:hold('series-history','later chapter requires exact immediate prior independently replayed source research; no invented predecessor')
+        history_stage=SH.KIND;stage(history_stage,'intake',deps,['series/research_record.py',SH.MODE],[output(SH.KIND,SH.KIND,SH.PATH)]);stages[-1]['inputs']=selected
+    elif s.get('prior_chapter') is not None:raise FactoryError('prior chapter supplied without canonical current chapter')
     sdeps=[sr['stage']]+([source_replay] if source_replay else [])
     stage('source-normalization','intake',sdeps,['studio/source_normalization.py','normalize-source'],[output('story-source','story-source','story-source.json')]);stages[-1]['inputs']=[sr['id']]+(['chapter-source-record'] if source_replay else [])
     work_order_stage=None
     if s.get('reader_roster') is not None:
         from studio import reader_work_orders as RO
         rr=source_stage('reader-roster',s['reader_roster']);RO.roster(W.exact_json(raws[rr['id']],'explicit reader roster'));need(q is None or source_replay,'chapter work orders require current exact original source replay')
-        deps=[sr['stage'],'source-normalization',rr['stage']]+([source_replay] if q is not None else [])
+        deps=[sr['stage'],'source-normalization',rr['stage']]+([source_replay,history_stage] if q is not None else [])
         stage(RO.KIND,'intake',deps,['studio/source_normalization.py',RO.KIND],[output(RO.KIND,RO.KIND,RO.PATH)]);work_order_stage=RO.KIND;stages[-1]['inputs']=[sr['id'],'story-source',rr['id']]+(['chapter-source-record'] if q is not None else [])
+        if q is not None:stages[-1]['guard_inputs']=[history_stage]
         hold('reader-work-orders','current signed source scope and separately accountable reader dispatch/returns/review required; no provider invoked')
     pair=None;pairrefs=[];reviewref=None;attestref=None
     if s.get('reader_pair') is not None:
@@ -219,8 +242,8 @@ def create(spec_bytes,spec_sha256,home):
         # Never register this prediction as a supplied plan candidate.
         raw=W.canon(plan,ascii=False)+b'\n';pr=dict(id='compiled-plan-prediction',sha256=sha(raw));raws[pr['id']]=raw
         pstage='original-plan' if s.get('retime_narration') is True else 'plan';plan_path='{out}/plan.json'
-        deps=[sr['stage'],'source-normalization','reading-normalization',*[r['stage'] for r in pairrefs]]+([reviewref['stage']] if reviewref else [])+([attestref['stage']] if attestref else [])+([work_order_stage] if work_order_stage else [])+([source_replay,'series-research'] if q is not None else [])
-        selected=[sr['id'],'story-source','story-reading',*[r['id'] for r in pairrefs]]+([reviewref['id']] if reviewref else [])+([attestref['id']] if attestref else [])+([work_order_stage] if work_order_stage else [])+(['chapter-source-record','series-research'] if q is not None else [])
+        deps=[sr['stage'],'source-normalization','reading-normalization',*[r['stage'] for r in pairrefs]]+([reviewref['stage']] if reviewref else [])+([attestref['stage']] if attestref else [])+([work_order_stage] if work_order_stage else [])+([source_replay,'series-research'] if q is not None else [])+([history_stage] if history_stage else [])
+        selected=[sr['id'],'story-source','story-reading',*[r['id'] for r in pairrefs]]+([reviewref['id']] if reviewref else [])+([attestref['id']] if attestref else [])+([work_order_stage] if work_order_stage else [])+(['chapter-source-record','series-research'] if q is not None else [])+([history_stage] if history_stage else [])
         stage(pstage,'planning',deps,['studio/source_normalization.py','compile-plan'],[output(pstage,'plan-2','plan.json')]);stages[-1]['inputs']=selected
         hold('plan-review','compiled source plan remains diagnostic; independent source approval and physical/visual checks separate')
     elif s.get('plan') is None:hold('plan','no sealed single-world plan-2; native metric chain remains held')

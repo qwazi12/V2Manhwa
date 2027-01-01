@@ -87,11 +87,23 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         # the same independently replayed source and current research roles.
         NC.add_source(r,source_mode)
         r('series-research','intake','series-research',direct=('source','character-source-context'),anc=('chapter-panels',),workers=('series/research_record.py',),exact_parents={'data':1,'chapter-source-record':1})
+    if native and chapter:
+        # Optional predecessor source roles are needed only after chapter one;
+        # the actual history gate judges the exact chapter horizon and refuses
+        # any missing immediate predecessor. Shared current historical roots can
+        # also be directly selected by the prior source replay's own gate.
+        r('prior-chapter-package','intake','data',mode='source',optional=True)
+        r('prior-chapter-replay-spec','intake','data',mode='source',optional=True)
+        r('prior-chapter-original-data','intake','data',mode='source',many=True,optional=True)
+        r('prior-chapter-panels','intake','panel',mode='source',many=True,optional=True)
+        r('prior-chapter-source-context','intake','chapter-source-record',direct=('prior-chapter-package','prior-chapter-replay-spec'),workers=('plan/chapter_scene_record.py',),optional=True)
+        r('prior-series-research','intake','series-research',direct=('prior-chapter-package','prior-chapter-source-context'),workers=('series/research_record.py',),exact_parents={'data':1,'chapter-source-record':1},optional=True)
+        r('series-research-continuity','intake','series-research-continuity',direct=('series-research',),workers=('series/research_record.py',))
     norm=('source','character-source-context') if chapter else ('source',)
     r('source-normalized','intake','story-source',direct=norm,anc=('chapter-panels',) if chapter else (),workers=('studio/source_normalization.py',),exact_parents={'data':1,**({'chapter-source-record':1} if chapter else {})})
     if native:
         r('reader-roster','intake','data',mode='supplied')
-        r('reader-work-orders','intake','reader-work-orders',direct=('source','source-normalized','reader-roster',*(('character-source-context',) if chapter else ())),workers=('studio/source_normalization.py',),exact_parents={'data':2,'story-source':1,**({'chapter-source-record':1} if chapter else {})})
+        r('reader-work-orders','intake','reader-work-orders',direct=('source','source-normalized','reader-roster',*(('character-source-context',) if chapter else ())),workers=('studio/source_normalization.py',),exact_parents={'data':2,'story-source':1,**({'chapter-source-record':1} if chapter else {})},guards=('series-research-continuity',) if chapter else ())
     # All production profiles use two distinct raw readers, their sealed
     # register and exact independent enrolled review. Diagnostic factory
     # graphs without a review stay useful but never shape a release.
@@ -101,8 +113,8 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     r('reading-comparison','planning','story-reading',direct=('source','source-normalized','reader-first','reader-second','reader-register',*reader_extra),workers=('studio/source_normalization.py',),exact_parents={'data':6,'story-source':1,**({'reader-work-orders':1} if native else {})})
     # Actual approved plan is compiled directly from source/reader evidence.
     # Producer-authored plan candidates remain diagnostic only.
-    source_plan_roles=('source','reader-first','reader-second','reader-register',*reader_extra,'source-normalized','reading-comparison',*(('character-source-context','series-research') if chapter else ()))
-    plan_kinds={'data':6,'story-source':1,'story-reading':1,**({'reader-work-orders':1} if native else {}),**({'chapter-source-record':1,'series-research':1} if chapter else {})}
+    source_plan_roles=('source','reader-first','reader-second','reader-register',*reader_extra,'source-normalized','reading-comparison',*(('character-source-context','series-research') if chapter else ()),*(('series-research-continuity',) if chapter and native else ()))
+    plan_kinds={'data':6,'story-source':1,'story-reading':1,**({'reader-work-orders':1} if native else {}),**({'chapter-source-record':1,'series-research':1} if chapter else {}),**({'series-research-continuity':1} if chapter and native else {})}
     if audio_mode=='spoken':
         r('original-plan','planning','plan-2',direct=source_plan_roles,workers=('studio/source_normalization.py',),exact_parents=plan_kinds)
         r('plan','planning','plan-2',direct=(*source_plan_roles,'reviewed-narration-timing'),workers=('narration/reviewed_coordinator.py',),exact_parents={**plan_kinds,'reviewed-narration-timing':1})
@@ -598,6 +610,9 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
         if role in ('background-requests','background-observation'):return 'native-'+role
     if role=='source-normalized':return 'normalize-source'
     if role=='reader-work-orders':return 'reader-work-orders'
+    if role=='prior-chapter-source-context':return 'chapter-current-source-replay'
+    if role=='prior-series-research':return 'series-research'
+    if role=='series-research-continuity':return role
     if role=='reading-comparison':return 'normalize-reading'
     if role=='original-plan' or role=='plan' and audio_mode=='wordless':return 'compile-plan'
     if role=='series-research' or character_mode!='supplied' and role=='chapter-coverage':return role
@@ -783,6 +798,9 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                 cnt=Counter(o['kind'] for _,o in selected[i].values() if o['kind']!='code')
                 if cnt['renderrequest']!=1 or not cnt['bloodshot-raster'] or set(cnt)!={'renderrequest','bloodshot-raster'}:
                     issue('EXACT_ARTIFACT_PARENT_SCOPE',role,'ledger requires exact request and all individually registered raster artifacts; no sibling source or draft plans',i,hold=True)
+            if role=='series-research-continuity':
+                expect=ids('series-research')|ids('prior-series-research');actual=[(dep,o) for dep,o in selected[i].values() if o['kind']!='code']
+                if len(expect) not in (1,2) or {dep for dep,_ in actual}!=expect or len(actual)!=len(expect) or any(o['kind']!='series-research' for _,o in actual):issue('SERIES_HISTORY_SCOPE',role,'exact current and explicitly declared immediate prior research only; gate verifies actual chapter horizon',i,hold=True)
             if v.exact_parent_kinds is not None:
                 direct_outputs=[x for _,x in selected[i].values()]
                 # Current runner sends all outputs of need stages as parents.

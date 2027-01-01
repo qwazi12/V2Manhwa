@@ -5,7 +5,7 @@ replayed source record. It never fetches external pages, invents missing
 canonical details, certifies art, or authorizes production/release.
 """
 from pathlib import Path
-from series import chapter_source_record as CSR, source_text
+from series import source_text
 from plan import chapter_intent as CI
 from motion import worker as W
 from finish import production_cel_worker as CW,production_cels as PC
@@ -14,9 +14,10 @@ KIND='series-research';MODE=KIND;RULES='series-research-1';PATH='series-research
 def need(ok,msg):
     if not ok:raise ValueError(msg)
 def declaration(o):
-    need(type(o) is dict and set(o)=={'id','kind','path'} and o['kind']==KIND and o['path']==PATH,'exact series research metadata output required')
+    need(type(o) is dict and set(o)=={'id','kind','path'} and o['kind']==KIND and (o['path']==PATH or (o['id'],o['path'])==('prior-series-research','prior-series-research.json')),'exact series research metadata output required')
     return o
 def data(package_raw,src,src_pin,pkg_pin):
+    from series import chapter_source_record as CSR
     _,q=source_text.source_text(package_raw,'chapter-package');ctx=CI.context(q,q['text'])
     need(src['format']==CSR.FORMAT and src['status']=='SOURCE_REPLAY_MATCH' and src['context_sha256']==ctx['context_sha256'] and src['request_sha256']==q['request_sha256'],'current independent chapter source replay differs')
     pkg=src['package'];need(pkg['id']==pkg_pin['id'] and pkg['version']==pkg_pin['version'] and pkg['fingerprint']==pkg_pin['fp'] and pkg['sha256']==pkg_pin['sha256']==W.sha(package_raw),'source record package identity differs')
@@ -33,6 +34,7 @@ def data(package_raw,src,src_pin,pkg_pin):
     noted=[dict(panel=p['panel'],figures=p['figures'],location=p['location'],elements=p['elements']) for p in ctx['panels'] if not p['credit_only']]
     return dict(format=RULES,series_id=ctx['series_id'],chapter=ch,edition=ctx['edition'],context_sha256=ctx['context_sha256'],source=src_pin,package=pkg_pin,known_entities=known,chapter_visual_context=noted,world_reference=ctx['world_reference'],unresolved=ctx['unresolved'],authority='SOURCE_RESEARCH_ONLY_NO_CURRENT_ART_PHYSICS_OR_SEMANTIC_APPROVAL',production_release=False)
 def derive(c,m,rec,a):
+    from series import chapter_source_record as CSR
     ids=PC.selected(a);need(len(ids)==2 and len(set(ids))==2,'exact two direct research source roles')
     rs=[i for i in ids if rec[i][1]['kind']==CSR.KIND];ps=[i for i in ids if rec[i][1]['kind']=='data']
     need(len(rs)==len(ps)==1,'research needs chapter source replay and exact package, not raw invented registry')
@@ -51,8 +53,8 @@ def stage(m,root,project,selected,guards,output,declared,*,diagnostic=True):
         newer,ctx,now=CW.selected_tree(live,root,project,selected,guards)
         need(now==rec and derive(ctx,newer,now,a)==out,'current chapter source grant or selected research lineage changed')
         if not diagnostic:PC.approved(ctx,newer,[*selected,*guards])
-    fresh_check();W.atomic_output(p,{PATH:raw})
-    f=p/PATH
+    fresh_check();name=declared['path'];W.atomic_output(p,{name:raw})
+    f=p/name
     try:fresh_check();need(f.is_file() and not f.is_symlink() and f.read_bytes()==raw,'series research publication changed')
     except Exception:
         if f.is_file() and not f.is_symlink() and f.read_bytes()==raw:f.unlink()
@@ -67,4 +69,4 @@ def gate(c):
         want=derive(c,m,rec,a);need(c.file.read_bytes()==W.canon(want)+b'\n' and WG.snapshot(c)[1]==S,'series research exact current replay differs')
         return [row('PASS','exact current source-linked as-of chapter data; current art/semantic approvals separate')]
     except Exception as e:return [row('FAIL',str(e)[:300])]
-REGISTRY=[dict(id='SER-RESEARCH-01',family='source-research',purpose='chapter-limited exact reusable series context; current asset evidence not approval',applies_to=['studio'],inputs=['chapter-reader-package-1',CSR.KIND,KIND],unit='item',tolerance='exact current replay and immutable chapter range',tolerance_source='current signed source catalog and independent exact replay',department='intake',severity='blocking',checker='series/research_record.py:gate',controls=['series_research_record:test_exact_authorized_research'],faults=['series_research_record:test_future_source_or_forged_context_refused'])]
+REGISTRY=[dict(id='SER-RESEARCH-01',family='source-research',purpose='chapter-limited exact reusable series context; current asset evidence not approval',applies_to=['studio'],inputs=['chapter-reader-package-1','chapter-source-record',KIND],unit='item',tolerance='exact current replay and immutable chapter range',tolerance_source='current signed source catalog and independent exact replay',department='intake',severity='blocking',checker='series/research_record.py:gate',controls=['series_research_record:test_exact_authorized_research'],faults=['series_research_record:test_future_source_or_forged_context_refused'])]
