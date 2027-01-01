@@ -33,6 +33,7 @@ class Tests(unittest.TestCase):
                 f=str(self.base/(i+'.json'));st.update(files=[f],kind=k,assets={f:{'sha256':source if role=='source' else 'a'*64,'is':'fixture metadata'}})
             else:
                 deps=list(dict.fromkeys([ids[x] for x in v.direct+v.ancestors+v.any_direct+v.any_ancestors]))
+                if role=='art-authorization':deps.remove(ids['art-executor-attestation']) # independent attestation is readiness ancestor, not selected seventh role
                 cmd=v.workers[0] if v.workers else 'studio/run.py'
                 out=[]
                 for k,n in v.kinds:
@@ -42,6 +43,10 @@ class Tests(unittest.TestCase):
                         if v.rate is not None and k not in P.RAW:o['fps']=v.rate
                         out.append(o)
                 st.update(needs=deps,run=['{py}',cmd,'{inputs}','{stage}'],makes=out,diagnostic=v.mode=='diagnostic')
+                if role in ('cel-jobs','cel-returns'):
+                    mode='jobs' if role=='cel-jobs' else 'returns'
+                    st['run']=['{py}','finish/production_cel_worker.py',mode]
+                    st['makes'][0]['path']='production-cel-'+mode+'.json'
             stages.append(st)
         project=dict(name='fixture',fps=[24,48,60],stages=stages)
         scope=dict(format=P.FORMAT,project='fixture',project_sha256=P.sha(P.canon(project)),source_mode='typed-text',source_sha256=source,audio_mode='spoken',cast=['hero','friend'],rates=[24,48,60],bindings=bindings,auxiliary=[])
@@ -60,8 +65,32 @@ class Tests(unittest.TestCase):
         self.has(r,'EXACT_ARTIFACT_PARENT_SCOPE','film@24',held=True)
         self.has(r,'EXACT_ARTIFACT_PARENT_SCOPE','mux-intent@60',held=True)
         self.has(r,'LIVE_EXECUTOR_UNPROVEN','art-authorization',held=True)
-        self.has(r,'REQUIRED_GATE_NOT_BUILT','art-authorization',held=True)
+        self.has(r,'NATIVE_RASTER_MATERIALIZATION_UNPROVEN','native-raster-plan',held=True)
         self.assertTrue({'prop-continuity','background-observation','observed-render','film@48'}<=set(x['id'] for x in r['canonical_roles']))
+    def test_exact_provider_guard_inventory(self):
+        a=self.req['art-authorization'];self.assertEqual(dict(a.exact_parent_kinds),{
+            'production-cel-job-set':1,'provider-request':1,'provider-budget':1,'provider-preflight':1,'provider-readiness':1,'provider-ledger':1})
+        self.assertNotIn('art-executor-attestation',a.any_direct);self.assertIn('art-executor-attestation',a.any_ancestors)
+        r=self.report();self.assertTrue(r['shape_complete'],r['structural_faults'])
+        self.assertFalse(any(x['role']=='art-authorization' and x['code']=='EXACT_ARTIFACT_PARENT_SCOPE' for x in r['holds']))
+        self.st('art-authorization')['needs'].append(self.st('art-executor-attestation')['id'])
+        self.has(self.report(),'EXACT_ARTIFACT_PARENT_SCOPE','art-authorization',held=True)
+    def test_provider_scope_and_review_cannot_omit(self):
+        self.st('art-authorization')['needs'].remove(self.st('art-ledger')['id'])
+        self.has(self.report(),'MISSING_DIRECT_SCOPED_INPUT','art-authorization')
+        self.project,self.scope=self.fixture();p=copy.deepcopy(self.policy);p['human'].pop('provider-auth-attestation-review')
+        self.has(self.report(policy=p),'REVIEWER_GATE_BYPASS','art-provider-auth-attestation')
+        self.project,self.scope=self.fixture();p=copy.deepcopy(self.policy);p['gates']['provider-budget'].pop('document')
+        self.has(self.report(policy=p),'KIND_GATE_MISSING','art-budget',held=True)
+    def test_live_callable_not_actual_executor(self):
+        r=self.report();self.has(r,'LIVE_EXECUTOR_UNPROVEN','art-authorization',held=True)
+        self.assertFalse(any(x['role']=='art-authorization' and x['code']=='REQUIRED_GATE_NOT_BUILT' for x in r['holds']))
+    def test_exact_coordinator_workers(self):
+        r=self.report();self.assertFalse(any(x['role'] in ('cel-jobs','cel-returns') and x['code']=='WORKER_ENTRY_NOT_PROVEN' for x in r['holds']))
+        self.st('cel-jobs')['run']=['{py}','finish/production_cel_worker.py','{inputs}','{stage}']
+        r=self.report();self.has(r,'COORDINATOR_MODE_INVALID','cel-jobs')
+        self.project,self.scope=self.fixture();self.st('cel-returns')['run']=['{py}','finish/production_cels.py','{inputs}','{stage}']
+        self.has(self.report(),'COORDINATOR_WORKER_REQUIRED','cel-returns')
     def test_missing_role_actor_rate_and_hidden_output(self):
         for role in ('world-source-evidence','prop-continuity','art-settlement','actor-visibility','sound-master','film@48','character-sheet@friend','reader-second','background-observation'):
             self.project,self.scope=self.fixture();self.scope['auxiliary']+=self.scope['bindings'].pop(role)

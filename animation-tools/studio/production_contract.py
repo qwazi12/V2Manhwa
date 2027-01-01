@@ -20,7 +20,7 @@ ROOT=Path(__file__).resolve().parents[1]
 FORMAT='canonical-production-scope-1'
 CONTRACT='production-readiness-contract-1'
 REPORT='production-contract-report-1'
-RULES='production-contract-1'
+RULES='production-contract-2'
 RATES=(24,48,60)
 RAW={'code','data','report','panel'}
 class ContractError(ValueError):pass
@@ -134,14 +134,29 @@ def requirements(source_mode,audio_mode,cast,rates):
     # Numeric diagnostic cel-job-set/cel-candidate/cel-return-set cannot be
     # production roles. Dispatch/terminal/billing/settlement each has its
     # own immutable current stage; downstream responses never gate upstream.
-    r('cel-jobs','drawing','production-cel-job-set',direct=('motion','camera','exposure','picture','shots','painter-model',*packs),anc=('guides','actor-visibility'),workers=('finish/production_cels.py',))
-    r('art-provider-request','drawing','provider-request',direct=('cel-jobs','painter-model'),many=True)
+    r('cel-jobs','drawing','production-cel-job-set',direct=('motion','camera','exposure','picture','shots','painter-model',*packs),anc=('guides','actor-visibility'),workers=('finish/production_cel_worker.py',))
+    # Typed provider tools are *not* raw painter model metadata. The current
+    # historical record gate checks bounded bytes; there is no actual tool
+    # acquisition or enrollment worker in this structural inventory.
+    tool=tuple(r('art-'+k,'drawing',k) for k in ('provider-executable','provider-config','provider-command','provider-model'))
+    source_roles=('motion','camera','exposure','picture','shots','painter-model',*packs)
+    r('art-provider-request','drawing','provider-request',direct=('cel-jobs',*source_roles,*tool),many=True)
     r('art-executor-attestation','drawing','provider-executor-attestation',any_anc=('art-provider-request',),many=True)
-    r('art-authorization','drawing','art-execution-authorization',direct=('cel-jobs',),any_=('art-provider-request','art-executor-attestation'),many=True,workers=('finish/art_execution.py',))
+    att=tuple(r('art-'+k,'drawing',k,many=True) for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation'))
+    r('art-studio-readiness','drawing','studio-readiness',any_anc=('art-executor-attestation',),many=True)
+    r('art-budget','drawing','provider-budget',any_=('art-provider-request',),many=True,exact_parents={'provider-request':1})
+    r('art-preflight','drawing','provider-preflight',any_=('art-provider-request',*att),many=True,exact_parents={'provider-request':1,'provider-auth-attestation':1,'provider-billing-attestation':1,'provider-quota-attestation':1})
+    r('art-readiness','drawing','provider-readiness',any_=('art-provider-request','art-studio-readiness'),many=True,exact_parents={'provider-request':1,'studio-readiness':1})
+    # Initial immutable guard ledger; historical rows/charge evidence remain
+    # independently validated by the actual signed document gate.
+    r('art-ledger','drawing','provider-ledger',any_=('art-provider-request','art-budget'),many=True)
+    guards=('art-provider-request','art-budget','art-preflight','art-readiness','art-ledger')
+    guard_kinds={k:1 for k in ('production-cel-job-set','provider-request','provider-budget','provider-preflight','provider-readiness','provider-ledger')}
+    r('art-authorization','drawing','art-execution-authorization',direct=('cel-jobs',),any_=guards,any_anc=('art-executor-attestation',),many=True,workers=('finish/art_execution.py',),exact_parents=guard_kinds)
     r('art-started','drawing','provider-process-start-attestation',any_=('art-authorization','art-executor-attestation'),many=True,workers=('studio/art_executor_runtime.py',))
     r('art-terminal-content','drawing','provider-terminal-delivery-evidence',direct=('cel-jobs',),any_=('art-authorization',),any_anc=('art-started',),many=True,exact_parents={'art-execution-authorization':1,'production-cel-job-set':1})
     r('art-terminal','drawing','provider-terminal-attestation',any_=('art-authorization','art-terminal-content'),any_anc=('art-started',),many=True,exact_parents={'art-execution-authorization':1,'provider-terminal-delivery-evidence':1})
-    r('art-billing-record','drawing','provider-billing-record',any_=('art-authorization',),many=True)
+    r('art-billing-record','drawing','provider-billing-record',any_=('art-authorization',),many=True,exact_parents={'art-execution-authorization':1})
     r('art-billing-source','drawing','provider-charge-source',any_=('art-authorization','art-provider-request','art-billing-record'),many=True,exact_parents={'art-execution-authorization':1,'provider-request':1,'provider-billing-record':1})
     r('art-charge','drawing','provider-charge-attestation',any_=('art-authorization','art-terminal','art-billing-source'),many=True,exact_parents={'art-execution-authorization':1,'provider-terminal-attestation':1,'provider-charge-source':1})
     r('art-settlement','drawing','provider-settlement-attestation',any_=('art-authorization','art-terminal','art-charge','art-terminal-content'),many=True,exact_parents={'art-execution-authorization':1,'provider-terminal-attestation':1,'provider-charge-attestation':1,'provider-terminal-delivery-evidence':1})
@@ -153,7 +168,7 @@ def requirements(source_mode,audio_mode,cast,rates):
     # Not every story requires a transparent sentinel. If there are any,
     # actual production return gate demands exact complete derived job roster.
     r('cel-transparent','drawing','production-cel',direct=('cel-jobs',),many=True,optional=True,exact_parents={'production-cel-job-set':1})
-    r('cel-returns','drawing','production-cel-return-set',direct=('cel-jobs','cel-painted','cel-transparent'),workers=('finish/production_cels.py',))
+    r('cel-returns','drawing','production-cel-return-set',direct=('cel-jobs','cel-painted','cel-transparent'),workers=('finish/production_cel_worker.py',))
     r('background-layout','background','background-layout',direct=('motion','camera','picture'),any_=('world-source-evidence',),anc=('world-directives',),workers=('world/background_contracts.py','studio/project_factory.py'))
     # Actual plate catalog includes typed exact approved plate asset parents.
     # Current migration gates on legacy plate artifacts therefore remain held.
@@ -161,6 +176,7 @@ def requirements(source_mode,audio_mode,cast,rates):
     r('background-catalog','background','background-plate-catalog',direct=('background-layout','background-plates','motion','camera','picture'),workers=('world/background_contracts.py',))
     r('background-requests','background','background-requests',direct=('background-layout','background-catalog','motion','camera','picture'),workers=('world/background_gate.py','world/background_plan.py'))
     r('background-observation','visual-qc','background-observation',direct=('background-requests',),anc=('background-plates','background-layout'),workers=('finish/background_observation.py',))
+    r('background-projection','background','background-projection-preflight',direct=('background-requests','background-observation'),mode='diagnostic',workers=('finish/background_projection_preflight.py',))
     r('sound-plan','sound','sound-plan',direct=('motion','shots',*rigs,'wind-source','wind-contract','wind-pin','wind-field'),workers=('finish/soundplan.py',))
     r('sound-worker','sound',{'sound-worker-pcm':3,'sound-worker-report':1,'soundtrack':1},direct=('sound-plan','motion','shots','audio-intent',*narr),workers=('finish/sound_worker.py',))
     r('sound-master','sound','sound-master',direct=('sound-worker','sound-plan','motion','shots','audio-intent',*narr),workers=('finish/sound_master.py',))
@@ -169,9 +185,13 @@ def requirements(source_mode,audio_mode,cast,rates):
     # binding gap is reported separately below. Never pretend ancestry proves
     # that renderer actually consumed the pixels.
     r('render-request','render','renderrequest',direct=('motion','camera','exposure','picture',*packs),anc=('cel-returns','background-observation','actor-tracks','air-tracks'),workers=('render/request.py',))
-    r('actor-raster','compositing','bloodshot-raster',direct=('render-request','cel-returns'),any_=('cel-painted',),many=True,exact_parents={'renderrequest':1,'production-cel':1,'production-cel-return-set':1})
-    r('background-raster','compositing','bloodshot-raster',direct=('render-request','background-catalog'),any_=('background-plates',),many=True,exact_parents={'renderrequest':1,'plate':1,'background-plate-catalog':1})
-    r('transparent-raster','compositing','bloodshot-raster',direct=('render-request','cel-returns'),any_=('cel-transparent',),many=True,optional=True,exact_parents={'renderrequest':1,'production-cel':1,'production-cel-return-set':1})
+    # Current NRP gate exists, but worker/materializer have no ordinary
+    # output-registration route. The roster is diagnostic, never a production
+    # raster ancestor; exact selected RPV source pairs remain the authority.
+    r('native-raster-plan','compositing','native-raster-plan',direct=('render-request','cel-jobs','cel-returns','background-catalog'),mode='diagnostic',workers=('render/native_raster_plan.py',))
+    r('actor-raster','compositing','bloodshot-raster',direct=('render-request','cel-returns'),any_=('cel-painted',),many=True,exact_parents={'renderrequest':1,'production-cel':1,'production-cel-return-set':1},workers=('render/native_raster_materialize.py',))
+    r('background-raster','compositing','bloodshot-raster',direct=('render-request','background-catalog'),any_=('background-plates',),many=True,exact_parents={'renderrequest':1,'plate':1,'background-plate-catalog':1},workers=('render/native_raster_materialize.py',))
+    r('transparent-raster','compositing','bloodshot-raster',direct=('render-request','cel-returns'),any_=('cel-transparent',),many=True,optional=True,exact_parents={'renderrequest':1,'production-cel':1,'production-cel-return-set':1},workers=('render/native_raster_materialize.py',))
     # Shadow/effect proof not built yet; any declared auxiliary raster is
     # held until independently source-bound. Actual native layer gate decides
     # whether optional effect layers are owed, never this static inventory.
@@ -210,6 +230,10 @@ def closure(nodes,edges):
 # Non-negotiable minimum gate inventory, independent of the policy a caller
 # supplies. Removing an entire gate from policy is not a legitimate completion.
 GATE_FLOOR={
+ **{k:{'source-record'} for k in ('provider-executable','provider-config','provider-command','provider-model')},
+ **{k:{'source-record',k+'-review'} for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')},
+ **{k:{'document'} for k in ('provider-budget','provider-preflight','provider-readiness','provider-ledger')},
+ 'background-projection-preflight':{'background-projection-preflight','actual-raster'},'native-raster-plan':{'native-raster-plan','materialization'},
  'plan-2':{'plan'},'character-sheet':{'character-sheet'},'skeleton':{'skeleton'},'articulation':{'articulation'},'asset-catalog':{'catalog'},'asset-pack':{'pack','visual-art'},
  'metric-layout':{'layout','review'},'stage':{'stage'},'motion':{'temporal','support','grasp','export','bound'},'camera':{'camera'},
  'world-source-evidence':{'source-evidence'},'world-directives':{'source-proof'},'world-compile':{'compile','source-proof'},'actor-state-plan':{'plan','source-proof'},'actor-visibility':{'visibility'},'actor-state-tracks':{'actors','actor-art'},
@@ -227,7 +251,7 @@ GATE_FLOOR={
  'coverage':{'coverage-file'},
 }
 OWNER_FLOOR={'playback','render','bloodshot-art','master-mux','preview-render','art-dispatch'}
-REVIEWER_FLOOR={'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement'}
+REVIEWER_FLOOR={*(k+'-review' for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement'}
 def scope_data(raw,pin,project_raw,project):
     need(isinstance(raw,bytes) and hash_ok(pin) and sha(raw)==pin,'independently pinned production scope required')
     s=strict(raw);exact(s,'format project project_sha256 source_mode source_sha256 audio_mode cast rates bindings auxiliary','production scope')
@@ -388,7 +412,14 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                 worker=(root/st.get('cwd','.')/command.replace('{root}',str(root))).resolve()
                 if not worker.is_file() or worker.suffix!='.py' or not (worker==root or root in worker.parents or worker==home or home in worker.parents):
                     issue('WORKER_PATH_UNRESOLVED',role,'no actual existing declared Python stage entrypoint',i,hold=True)
-                if worker.is_file() and worker.suffix=='.py':
+                coordinator=None
+                if role in ('cel-jobs','cel-returns'):
+                    from studio import run as RUN
+                    try:coordinator=RUN.coordinator_mode(st)
+                    except ValueError as e:issue('COORDINATOR_MODE_INVALID',role,str(e),i)
+                    want='jobs' if role=='cel-jobs' else 'returns'
+                    if coordinator!=want:issue('COORDINATOR_WORKER_REQUIRED',role,'exact in-process coordinator mode '+want+' required; subprocess cannot reconstruct witnesses',i)
+                if worker.is_file() and worker.suffix=='.py' and coordinator is None:
                     try:
                         syntax=ast.parse(worker.read_text())
                         entry=any(isinstance(x,ast.If) and any(isinstance(z,ast.Name) and z.id=='__name__' for z in ast.walk(x.test)) and any(isinstance(z,ast.Constant) and z.value=='__main__' for z in ast.walk(x.test)) for x in syntax.body)
@@ -418,7 +449,11 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
             rows.append(dict(role=role,stage=i,department=v.department,mode=v.mode,rate=v.rate,outputs=o,declared_needs=st.get('needs',[]),selected_inputs=list(selected[i])))
     # Scoped attempts may be parallel and each exact return uses only its own
     # evidence. But no declared raw/evidence branch may silently disappear.
-    for upstream,downstream in (('art-provider-request','art-authorization'),('art-executor-attestation','art-started'),('art-authorization','art-terminal-content'),('art-started','art-terminal'),('art-terminal-content','art-settlement'),('art-terminal','art-charge'),('art-billing-record','art-billing-source'),('art-billing-source','art-charge'),('art-charge','art-settlement'),('art-settlement','cel-raw'),('cel-raw','cel-delivery'),('cel-delivery','cel-painted')):
+    for upstream,downstream in (
+        *((('art-'+k,'art-provider-request') for k in ('provider-executable','provider-config','provider-command','provider-model'))),
+        *((('art-'+k,'art-preflight') for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation'))),
+        ('art-studio-readiness','art-readiness'),('art-budget','art-authorization'),('art-preflight','art-authorization'),('art-readiness','art-authorization'),('art-ledger','art-authorization'),
+        ('art-provider-request','art-authorization'),('art-executor-attestation','art-started'),('art-authorization','art-terminal-content'),('art-started','art-terminal'),('art-terminal-content','art-settlement'),('art-terminal','art-charge'),('art-billing-record','art-billing-source'),('art-billing-source','art-charge'),('art-charge','art-settlement'),('art-settlement','cel-raw'),('cel-raw','cel-delivery'),('cel-delivery','cel-painted')):
         for j in ids(upstream):
             if not any(j in anc[i] for i in ids(downstream)):issue('UNCONSUMED_PRODUCTION_EVIDENCE',upstream,'declared production artifact branch never reaches '+downstream,j)
     if ids('cel-transparent') and not ids('transparent-raster'):issue('MISSING_TRANSPARENT_RASTER','transparent-raster','declared transparent native cel requires actual raster provenance')
@@ -426,8 +461,13 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
     # Known architectural seams must not vanish when someone wires only a
     # machine route. Until the typed contracts actually support a predecessor
     # association, they remain explicit independent integration requirements.
-    if str(policy.get('gates',{}).get('art-execution-authorization',{}).get('live-authority','not-built')).startswith('not-'):
-        issue('LIVE_EXECUTOR_UNPROVEN','art-authorization','Actual enrolled isolated art executor, live signed terminal/charge witness and current provider billing evidence remain unproven; diagnostic candidate pipeline never qualifies.',hold=True)
+    # This is a structural examination, not a live Manifest or runtime
+    # witness. A callable/live-authority route (even future enrollment) cannot
+    # establish a real isolated process, immutable settlement or delivered art.
+    from finish import art_execution as AE
+    enrolled=len(AE.EXECUTOR_ENROLLED)
+    issue('LIVE_EXECUTOR_UNPROVEN','art-authorization',f'{enrolled} enrolled executor registry entries; structural contract cannot prove actual isolated launch/terminal/charge/settlement, current signed provider evidence or live source authority.',hold=True)
+    issue('NATIVE_RASTER_MATERIALIZATION_UNPROVEN','native-raster-plan','Numerical roster and guarded memory materializer callable exist, but no verified actual output registration/source-pixel/RPV/visual execution; all missing shadow/set/FX roles remain blocked.',hold=True)
     if bound.get('effect-raster'):
         issue('EFFECT_RASTER_TYPED_PROOF','effect-raster','Actual typed shadow/set/effect provenance execution remains held until independently bound to source layer and pixels; no decorative substitute.',hold=True)
     if not routes.get('bloodshotlayers',{}).get('raster-provenance') or not routes.get('bloodshot-render-candidate',{}).get('render-raster-provenance'):
