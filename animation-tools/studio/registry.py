@@ -301,6 +301,7 @@ SUITES = {
     'sound_contact_owner':'regress/sound_contact_owner.py',
     'f5_passive_placement':'regress/f5_passive_placement.py',
     'f5_source_population':'regress/f5_source_population.py',
+    'f5_population_work':'regress/f5_population_work.py','population_work_routes':'regress/population_work_routes.py',
     'f6_population_preflight':'regress/f6_population_preflight.py',
     'f_observer_legacy_scope':'regress/f_observer_legacy_scope.py',
     'f5_reaction_source':'regress/f5_reaction_source.py',
@@ -835,6 +836,11 @@ def references(fn):
     # Exact lazy approved-chapter wrapper and its actual nested catalog
     # measures. No generic file-level gate claim: this traces the real
     # called functions for regression coverage/wiring.
+    if Path(fn.__code__.co_filename).resolve()==(R/'studio/gateset.py').resolve() and fn.__name__=='population_work_gate':
+        try:
+            loaded=importlib.import_module('studio.population_work_record')
+            if Path(loaded.__file__).resolve()==(R/'studio/population_work_record.py').resolve():found.add(loaded.gate)
+        except (Exception,SystemExit):pass
     if Path(fn.__code__.co_filename).resolve()==(R/'studio/gateset.py').resolve() and fn.__name__=='approved_chapter_coverage_gate':
         try:
             loaded=importlib.import_module('series.approved_chapter_coverage')

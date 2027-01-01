@@ -354,11 +354,15 @@ PREVIEWVISUAL=['motion/preview_visual.py','motion/preview_alignment.py','observe
 def approved_render_request_gate(c):
     from render import request_production as ARQ
     return ARQ.gate(c)
+def population_work_gate(c):
+    from studio import population_work_record as PW
+    return PW.gate(c)
 def department_roster_gate(c):
     from studio import department_work_roster_record as DWR
     return DWR.gate(c)
 
 ROUTES={
+ 'source-population-work-order':{'source-population-work-order':(population_work_gate,SNCODE+['studio/population_work_record.py','plan/source_population_work.py','plan/source_population.py','finish/production_cel_worker.py','finish/production_cels.py','studio/role_output.py'])},
  **{k:{'reader-protocol':(reader_commit_reveal_gate,SNCODE+['studio/reader_commit_reveal.py','studio/reader_attestation.py','studio/reader_work_orders.py','studio/manifest.py','studio/signer.py','plan/readings.py'])} for k in ('reader-commitment-set','reader-reveal-set','reader-reveal-register','reader-reveal-comparison')},
  'approved-chapter-coverage':{'approved-chapter-coverage':(approved_chapter_coverage_gate,['series/approved_chapter_coverage.py','series/chapter_coverage_record.py','series/research_continuity.py','series/research_record.py','series/catalog.py','plan/chapter_intent.py','studio/source_normalization.py','studio/manifest.py','studio/signer.py']+CSRCODE)},
  'chapter-source-integrity':{'source-integrity':(chapter_source_integrity_gate,['series/source_integrity.py','series/chapter_source_record.py','series/catalog.py','series/reader_bridge.py','series/source_text.py','studio/signer.py','studio/manifest.py']+CSRCODE)},
