@@ -99,7 +99,7 @@ SUITES = {
     'native_obligation_intent':'regress/native_obligation_intent.py',
     'typed_story_scene_jobs':'regress/typed_story_scene_jobs.py',
     'typed_story_scene_join':'regress/typed_story_scene_join.py',
-    'department_work_roster':'regress/department_work_roster.py',
+    'department_turn_conditional':'regress/department_turn_conditional.py','department_work_roster':'regress/department_work_roster.py',
     'review_retake':'regress/review_retake.py',
     'ci_source_cache':'regress/ci_source_cache.py',
     'environment_light_calibration':'regress/environment_light_calibration.py',
