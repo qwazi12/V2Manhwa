@@ -196,7 +196,7 @@ def trunk(lean): return {j: dict(flex=lean / 10) for j in ('spine1', 'spine2', '
 
 class Person:
     def __init__(self, W, p, path, n, hz):
-        self.path = Path(path); self.sha = hashlib.sha256(self.path.read_bytes()).hexdigest(); self.sk = sk = SK.load(self.path); self.id = p['id']; self.n = n; self.W = W
+        self.path = Path(path); self.sha = hashlib.sha256(self.path.read_bytes()).hexdigest(); self.sk = sk = SK.load(self.path); self.id = p['id']; self.source_living=p.get('source_living'); self.n = n; self.W = W
         O = sk.offset; L = sk.length; s = 'L'; sole = sk.patches['Lsole']; leg = L('Lknee') + L('Lankle'); arm = L('Lelbow') + L('Lwrist')
         self.mass = float(sk.data['mass_kg']) if ST.number(sk.data.get('mass_kg')) and sk.data['mass_kg'] > 0 else None
         if self.mass is None: W.unknown(f'people.{self.id}.mass', 'the skeleton file states no mass_kg: forces on and from this body are not known')
@@ -352,6 +352,15 @@ class Solver:
             shifts=np.flatnonzero(abs(np.diff(track))>1e-8)
             blocked[shifts]=True;blocked[shifts+1]=True
         blocked |= freeze
+        # Exact source-derived continuity eligibility is separate from the
+        # actual physics and independent performance/condition approval. Raw
+        # legacy fixtures lacking this source contract retain their prior rule.
+        living=np.zeros(n,bool)
+        if P.source_living is not None:
+            for row in P.source_living['spans']:
+                lo,hi=row['i'];living[lo:hi+1]=True
+            blocked |= ~living
+            authored |= living
         spans=np.flatnonzero(np.diff(np.r_[0,(~blocked).astype(int),0]))
         # Relative to actual torso length, not a frame threshold. Standing
         # relaxation is only a few millimetres of vertical COM excursion.
@@ -377,7 +386,10 @@ class Solver:
             used.append([int(a),int(b)])
         if used:
             W.declare(f'people.{P.id}.idle_weight_breathing',dict(spans=used,torso_m=float(torso),crouch_amplitude_m=float(amplitude),period_s=period,phase_rad=phase),
-                      'authored idle/look and compatible stationary continuation: diagnostic rig-scaled relaxed knee/torso and COM proxy; no measured respiratory tissue, consciousness or acting approval')
+                      'source-plan living continuity or authored idle/look within unobstructed stationary interval: diagnostic rig-scaled relaxed knee/torso and COM proxy; no measured respiratory tissue, consciousness or acting approval')
+            if P.source_living is not None:
+                W.declare(f'people.{P.id}.living_continuity_basis',P.source_living,
+                          'exact source-plan/ledger continuity proof mapped to diagnostic motion; independent actor condition, attention, physical and visual review still owed')
         elif np.any(authored):
             W.unknown(f'people.{P.id}.idle_weight_breathing','no unencumbered stationary authored interval long enough; breathing/condition remains review')
 

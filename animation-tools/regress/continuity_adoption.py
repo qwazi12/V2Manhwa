@@ -67,7 +67,7 @@ class Tests(unittest.TestCase):
             self.assertEqual(row(r,'actor-tracks')['gates']['actor-tracks']['actors'],'NEEDS REVIEW')
             world=artifact(o,m,'continuity-compile');self.assertFalse(world['production_eligible']);self.assertEqual(world['holds'],[]);self.assertEqual(world['world']['status'],'BLOCKED') # air not authored
             self.assertIsNone(world['world']['air_spec'])
-            plan=artifact(o,m,'plan');motion=artifact(o,m,'motion');actual=artifact(o,m,'actor-tracks');vis=artifact(o,m,'actor-visibility')
+            plan=artifact(o,m,'plan');stage=artifact(o,m,'metric-stage');motion=artifact(o,m,'motion');actual=artifact(o,m,'actor-tracks');vis=artifact(o,m,'actor-visibility')
             expected={x['id'] for x in plan['characters']};self.assertEqual(set(vis['actors']),expected)
             self.assertEqual({t['id'] for t in actual['tracks']},expected)
             self.assertTrue(all(len(t['samples'])==motion['samples_n'] for t in actual['tracks']))
@@ -79,12 +79,26 @@ class Tests(unittest.TestCase):
             ledger=artifact(o,m,'source-continuity')
             off={who for who,rows in ledger['actors'].items() if any(not r['in_shot_intent'] and r['present'] for r in rows)}
             self.assertTrue(off)
+            for who in off:
+                person=next(q for q in stage['people'] if q['id']==who)
+                proof=person['source_living']
+                self.assertEqual(proof['plan_sha256'],plan['plan_sha256'])
+                self.assertEqual(proof['ledger_sha256'],CO.digest(CO.canon(ledger)))
+                self.assertTrue(proof['spans'])
+                self.assertTrue(any(x['field']==f'people.{who}.living_continuity_basis' and x['value']==proof for x in motion['declared']))
             # Independent pose trajectories: same frame ticks and actor-specific
             # native relative chest positions; no shared copied idle sequence.
             curves={}
             for who in expected:
                 curves[who]=[tuple(round(j['chest'][i]-j['pelvis'][i],6) for i in range(3)) for r in motion['samples'] for j in [r['actors'][who]['joints']]]
                 if who in off:self.assertGreater(len(set(curves[who])),1)
+                poses=[tuple(round(v,6) for j in r['actors'][who]['joints'].values() for v in j) for r in motion['samples']]
+                run=best=1
+                for a,b in zip(poses,poses[1:]):
+                    run=run+1 if a==b else 1;best=max(best,run)
+                # Preserve the independently observed 551-tick static tail
+                # regression, not just whether an earlier pose once changed.
+                self.assertLess((best-1)/motion['hz'][0],.75,(who,best))
             self.assertEqual(len({tuple(v) for v in curves.values()}),len(expected))
     def test_stale_authoring_and_compile_refused(self):
         from studio.manifest import Manifest
@@ -95,8 +109,15 @@ class Tests(unittest.TestCase):
             self.assertEqual(want,m.file('world-directives').read_bytes())
             # Missing selected original cannot be replaced by a guard.
             with self.assertRaises(ValueError):AD.directives_selected(m,R,proj,[x for x in d['inputs'] if x!='motion'])
-            f=m.file('continuity-compile');before=f.read_bytes();z=json.loads(before);z['directives']['actors'][next(iter(z['directives']['actors']))][0]['intent']='forged';f.write_bytes(PW.canon(z))
-            try:
-                with self.assertRaises(ValueError):AD.directives_selected(m,R,proj,d['inputs'])
-            finally:f.write_bytes(before)
+            # Never mutate or chmod the read-only immutable store. A new,
+            # current but dishonest compiled version must fail exact replay
+            # even with otherwise correct fresh direct and guard parents.
+            orig=m.file('continuity-compile');before=orig.read_bytes();z=json.loads(before)
+            z['directives']['actors'][next(iter(z['directives']['actors']))][0]['intent']='forged'
+            fresh=o/'tampered-continuity.json';fresh.write_bytes(PW.canon(z))
+            prior=m.d['artifacts']['continuity-compile']
+            m.register('continuity-compile',prior['kind'],fresh.name,parents=[q['id'] for q in prior['parents']],
+                guard_parents=[q['id'] for q in prior.get('guard_parents',[])],draft=True)
+            with self.assertRaises(ValueError):AD.directives_selected(m,R,proj,d['inputs'])
+            self.assertEqual(orig.read_bytes(),before)
 if __name__=='__main__':unittest.main(verbosity=2)

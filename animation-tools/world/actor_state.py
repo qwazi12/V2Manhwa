@@ -49,10 +49,13 @@ ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 from grey3d.motion3_clock import MotionClock, ClockError, integer
 
-VERSION='actor-state-1.1'
+VERSION='actor-state-1.2'
 INPUT='actor-state-plan-1'; OUTPUT='actor-state-tracks-1'; VIS='actor-visibility-1'
 # Existing WLD engineering thresholds, not universally calibrated anatomy.
-CALM=.06; CALM_SECONDS=3.; BREATH=.004; ATTENTION_ANGLE=45.; ATTENTION_SHARE=.6
+CALM=.06; CALM_SECONDS=3.; BREATH=.004;
+# Native world geometry below this total displacement is effectively static.
+# Per-span test catches frozen tails even when an earlier gesture moved chest.
+FROZEN_SECONDS=.75; FROZEN_RADIUS_M=.00025; ATTENTION_ANGLE=45.; ATTENTION_SHARE=.6
 MAX_ROOT_SPEED=16.; MAX_RELATIVE_JOINT_SPEED=17.; COPY_SECONDS=.25; COPY_TOL=1e-8
 RESPONSE_MOVE=.02; RESPONSE_SPEED=.20; RESPONSE_TURN=20.; ATTACH_TOL=.01
 CONDITIONS={'healthy','injured','exhausted','unconscious','dead'}
@@ -335,10 +338,28 @@ def speed_evidence(motion,M):
     return F,speeds,joint_data
 
 
+def frozen_pose_intervals(q,p,J,clock):
+    # Anchor each consecutive physically near-identical pose; a train of
+    # microscopic jitter cannot stand in for calibrated breath/weight motion.
+    # Compare WORLD joint positions and body root, without visibility or cuts.
+    for lo,hi in runs([bool(r and r['conscious'] and J[k] is not None) for k,r in enumerate(q)]):
+        anchor=lo
+        for k in range(lo+1,hi+2):
+            still=False
+            if k<=hi and set(J[k])==set(J[anchor]):
+                still=norm(sub(p[k],p[anchor]))<=FROZEN_RADIUS_M and all(
+                    norm(sub(add(J[k][j],p[k]),add(J[anchor][j],p[anchor])))<=FROZEN_RADIUS_M for j in J[k])
+            if not still:
+                last=k-1
+                if (last-anchor)/clock.hz>=FROZEN_SECONDS:yield anchor,last
+                anchor=k
+
 def calm_check(motion,M,speeds,joint_data):
     clock=M['clock'];F=[]
     for w in M['cast']:
         q=M['states'][w];speed=speeds[w];J=joint_data[w]
+        for a,b in frozen_pose_intervals(q,M['loc'][w],J,clock):
+            F.append(finding('ACT-02','FAIL',w,'conscious actor has consecutive near-static world pose without measured native respiration/weight proxy; off-camera/intentional stillness is not an exemption',[a,b]))
         for a,b in runs([bool(r and r['conscious'] and r['action'] in ('idle','watch','rest')) for r in q]):
             # A deliberate short hold may not be long enough to measure breathing,
             # but it still requires explicit purpose and a breathing state.

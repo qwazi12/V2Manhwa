@@ -69,6 +69,11 @@ def problems(stage, verbs=()):
     for p in stage['people']:
         if not isinstance(p.get('skeleton'), str): P.append(f"{p['id']}: no skeleton is named")
         if not vec(p.get('at'), 2) or p.get('surface') not in surfaces or not number(p.get('facing')): P.append(f"{p['id']}: a place [x, z] on a surface of the stage and a facing are needed")
+        if 'source_living' in p:
+            from motion import living_continuity as LC
+            try:
+                if not LC.valid(p,stage,last):P.append(f"{p['id']}: malformed source living continuity scope")
+            except (ValueError,TypeError,KeyError,AttributeError):P.append(f"{p['id']}: malformed source living continuity scope")
         if p.get('posture') not in POSTURES: P.append(f"{p['id']}: posture {p.get('posture')!r} is not built")
     if any(p.get('posture')=='sitting' for p in stage['people']) or 'supported_posture' in stage:
         try:
@@ -213,7 +218,12 @@ def from_plan(plan, layout=None):
     people = [dict(id=c['id'], skeleton=take('people', c['id'], 'skeleton', 'a plan names no skeleton file'), at=take('people', c['id'], 'at', 'a plan gives no positions'),
                    surface=take('people', c['id'], 'surface', 'a plan names a surface but no polygon'), facing=take('people', c['id'], 'facing', 'a plan gives no facing in degrees'),
                    posture=((plan.get('opening') or {}).get('people') or {}).get(c['id'], {}).get('posture')) for c in plan['characters']]
+    from motion import living_continuity as LC
+    try:living=LC.derive(plan,per)
+    except (ValueError,TypeError,KeyError,AttributeError) as e:
+        living={};un.append(dict(field='source_living',why='source continuity proof refused: '+str(e)))
     for p in people:
+        if p['id'] in living:p['source_living']=living[p['id']]
         authored=((L.get('people') or {}).get(p['id']) or {}).get('posture')
         if authored is not None and authored!=p['posture']:un.append(dict(field=f"people.{p['id']}.posture",why='layout posture contradicts exact source-plan opening; cannot substitute a supported pose'))
         if p['posture'] not in POSTURES: un.append(dict(field=f"people.{p['id']}.posture",why='no supported initial standing/crouching/seated posture is stated'))
