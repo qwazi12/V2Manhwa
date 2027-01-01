@@ -36,8 +36,9 @@ def reaction_identity(packet,rec,r,join,perf):
     need(rr.get('source-performance-requirements')==PC.pin(rec[perf][1]),'foreign source performance requirements for reaction scope')
     j=W.exact_json(rec[join][0].read_bytes(),'current world state join')
     p=W.exact_json(rec[perf][0].read_bytes(),'current source performance requirements')
-    need(all(rr.get(k)==j['roles'].get(v) for k,v in [('plan-2','plan'),('story-source','source'),('story-reading','reading'),('stage','stage'),('motion','motion'),('actor-state-plan','actor-plan'),('actor-state-tracks','actor-tracks'),('actor-visibility','visibility')]),'source reaction lies outside exact world-join scope')
-    need(all(rr.get(k)==p['inputs'].get(k) for k in ('plan-2','story-source','story-reading','audio-intent')),'source reaction lies outside exact source performance scope')
+    need(packet.get('source_event') and packet['source_event']==j.get('current_source_event'),'source reaction and world join have different source authorization epochs')
+    need(all(k in rr and v in j['roles'] and rr[k]==j['roles'][v] for k,v in [('plan-2','plan'),('story-source','source'),('story-reading','reading'),('stage','stage'),('motion','motion'),('actor-state-plan','actor-plan'),('actor-state-tracks','actor-tracks'),('actor-visibility','visibility')]),'source reaction lies outside exact world-join scope')
+    need(all(k in rr and k in p['inputs'] and rr[k]==p['inputs'][k] for k in ('plan-2','story-source','story-reading','audio-intent')),'source reaction lies outside exact source performance scope')
     need(packet.get('actual_perception_approved') is False and packet.get('actual_visual_audio_approved') is False,'reaction diagnostic cannot assert sensory or visual/audio authority')
 def derive(m,c,rec,selected,guards):
     from policy import POLICY

@@ -47,9 +47,9 @@ class Tests(unittest.TestCase):
             def pin(i):return PC.pin(rec[i][1])
             jr={'plan':'plan','source':'source','reading':'read','stage':'stage','motion':'m','actor-plan':'ap','actor-tracks':'at','visibility':'vis'}
             pr={'plan-2':'plan','story-source':'source','story-reading':'read','audio-intent':'intent'}
-            rec['j'][0].write_bytes(W.canon(dict(roles={k:pin(i) for k,i in jr.items()})));rec['f'][0].write_bytes(W.canon(dict(inputs={k:pin(i) for k,i in pr.items()})))
+            rec['j'][0].write_bytes(W.canon(dict(roles={k:pin(i) for k,i in jr.items()},current_source_event='fixture-source')));rec['f'][0].write_bytes(W.canon(dict(inputs={k:pin(i) for k,i in pr.items()})))
             roles={**pr,'stage':'stage','motion':'m','actor-state-plan':'ap','actor-state-tracks':'at','actor-visibility':'vis','source-performance-requirements':'f'}
-            d=dict(roles={k:pin(i) for k,i in roles.items()},holds=[],actual_perception_approved=False,actual_visual_audio_approved=False,production_release=False)
+            d=dict(roles={k:pin(i) for k,i in roles.items()},source_event='fixture-source',holds=[],actual_perception_approved=False,actual_visual_audio_approved=False,production_release=False)
             r=dict(movement='m');A.reaction_identity(d,rec,r,'j','f')
             self.assertEqual(A.roles(rec,['m','c','x','p','d'],['w','j','f','rs'])[1],'w')
             with self.assertRaises(ValueError):A.roles(rec,['m','c','x','p','d','rs'],['w','j','f'])
@@ -57,7 +57,7 @@ class Tests(unittest.TestCase):
             for field in ('motion','actor-state-tracks','story-reading','audio-intent','source-performance-requirements'):
                 bad=copy.deepcopy(d);bad['roles'][field]['id']='foreign'
                 with self.assertRaises(ValueError):A.reaction_identity(bad,rec,r,'j','f')
-            for patch in ({'holds':[{'id':'unresolved-reaction'}]},{'actual_perception_approved':True},{'actual_visual_audio_approved':True}):
+            for patch in ({'holds':[{'id':'unresolved-reaction'}]},{'source_event':'stale'},{'actual_perception_approved':True},{'actual_visual_audio_approved':True}):
                 with self.assertRaises(ValueError):A.reaction_identity(dict(d,**patch),rec,r,'j','f')
     def test_explicit_profile_legacy_worker_blocked_at_loader_and_gate(self):
         p=dict(name='fixture',render_mode='bloodshot',stages=[dict(id='rq',run=['{py}','render/request.py','build'],makes=[dict(id='rq',kind='renderrequest',path='rq.json')])])
