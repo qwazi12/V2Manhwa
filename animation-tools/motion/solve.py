@@ -32,7 +32,7 @@ import actions as A, stage as ST
 import hand_transition as HT          # noqa: E402
 from actions import G, Refused, bump, ease, heading, left_of          # noqa: E402
 
-VERSION = 'mot-1.4'
+VERSION = 'mot-1.5'
 EXTEND = .985                 # share of a limb's length a target may lie from its root: past it the middle joint has no side      [engineering choice]
 BALANCE = .03                 # m the push of the ground may be asked outside the soles with nobody holding: gates/support.py STATIC
 RAMP = .12                    # s for weight to come onto a foot or leave it                                                     [engineering choice, as the checkers' controls]
@@ -1045,7 +1045,33 @@ class Solver:
                  presence={i: [dict(i=[0, n - 1], state='present', reason='on the stage the whole time, seen or not')] for i in self.people}, samples=rows, contacts=contacts, events=events)
         M['parents'] = dict(stage=self.stage_sha); M['state'] = {i: P.B.states for i, P in self.people.items()}; M['declared'] = W.declared; M['unknown'] = W.unknowns
         M['passed'] = {k: self.stage[k] for k in ('wind', 'tracks') if self.stage.get(k) is not None}          # other tools' records, carried unchanged: nothing here reads them
-        M['things'] = {T.id: dict(events=T.events, mass_kg=T.mass) for T in W.things.values()}
+        M['things'] = {T.id: dict(events=T.events, mass_kg=T.mass, geometry='closed-convex') for T in W.things.values()}
+        # The producer must explicitly name each independently measurable
+        # digital contact, never infer it from the palm claim or duplicate
+        # the object's weight. Unknown/deep/tiny/away-facing contacts remain
+        # unclaimed and are caught by independent native SUP gates.
+        if any(g['thing'] for g in W.grips):
+            sys.path.insert(0,str(HERE.parent/'gates'))
+            import temporal as Tcheck, support as Sup
+            import tempfile
+            with tempfile.TemporaryDirectory(prefix='motion-prop-contact-') as tmp:
+                root=Path(tmp)
+                for P in self.people.values():
+                    dest=root/P.path.name;raw=P.path.read_bytes()
+                    if dest.exists() and dest.read_bytes()!=raw:raise Refused(None,'skeleton basename collision at prop contact validation')
+                    dest.write_bytes(raw)
+                obs=Tcheck.Motion(M,root);K=Sup.Contacts(obs)
+                for g in W.grips:
+                    if not g['thing'] or g['thing'] not in K.solids:continue
+                    who,s,obj=g['actor'],g['side'],g['thing'];first=g['hold'][0];end=n-1 if g['hold'][1] is None else g['hold'][1]
+                    for f in SK.FINGERS:
+                        name=s+f+'_pad';part=obs.patch(who,name)['part']
+                        for face in K.solids[obj].faces:
+                            z=K.rows[who,name,face.id]
+                            mask=z['known'] & (z['on']>=Sup.ON[0]) & (z['normal_dot']< -1e-6)
+                            mask[:first]=False;mask[end+1:]=False
+                            for a,b in Tcheck.runs(mask):
+                                contacts.append(dict(id=f"{g['id']}_{name}_{face.id}_{a}",a=dict(actor=who,part=part,patch=name),b=dict(object=obj,surface=face.id,patch=None),mode='touch',i=dict(approach=None,acquire=int(a),hold=[int(a),int(b)],release=None if b==n-1 else int(b)),load=dict(claim=None,unit='N'),reason='actual independently measurable finger pad on finite prop face; no duplicated load'))
         M['solver'] = dict(version=VERSION, diagnostic_only=True, passthrough_unvalidated=True, measures=self.measures, loads=loads, hand_fit_m={g['id']: round(g.get('fit', 0.), 5) for g in W.grips},
                            shots=self.stage.get('shots') or [])
         return M

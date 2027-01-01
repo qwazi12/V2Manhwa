@@ -32,9 +32,10 @@ for folder in (HERE, HERE.parent / 'world'):
     if str(folder) not in sys.path: sys.path.insert(0, str(folder))
 import articulated_dynamics as AD, contact_wrench as CW
 import grasp, temporal as T
+from convex_solid import Solid
 from temporal import finding, judge, norm, dot, unit, steps, runs, number
 
-RULES = VERSION = 'sup-3'; T.VERSIONS['SUP'] = VERSION
+RULES = VERSION = 'sup-4'; T.VERSIONS['SUP'] = VERSION
 G = 9.81
 TOUCH = .006                     # m: a sole this near counts as down (the 6 mm of the audited sample)                  [engineering choice]
 RESTS = .002                     # m: nearer than this without a claim is an undeclared contact                         [engineering choice]
@@ -116,6 +117,17 @@ class Contacts:
     """what is measured: for every body patch and surface, the heights, the area on the surface, and the outline of the contact"""
     def __init__(self, M):
         self.M = M; objects = {o.get('id'): o for o in M.data.get('objects') or []}; self.surfaces = [Surface(M, s, objects) for s in M.surfaces]; self.good = [s for s in self.surfaces if not s.why]
+        self.solids={};self.solid_problems={}
+        groups={}
+        for f in self.good:groups.setdefault(f.object,[]).append(f)
+        # A prop record or an explicit grip names a required closed solid.
+        # An arbitrary open plane is never silently interpreted as a volume.
+        required={obj for obj,record in (M.data.get('things') or {}).items() if isinstance(record,dict) and record.get('geometry')=='closed-convex'}|{b['object'] for c,a,b in ground_claims(M) if c.get('mode')=='grip' and b['object'] in (M.data.get('things') or {})}
+        for obj in set(groups)|required:
+            fs=groups.get(obj,[])
+            try:self.solids[obj]=Solid(fs)
+            except (ValueError,ArithmeticError) as exc:
+                if obj in required:self.solid_problems[obj]=str(exc)
         self.rows, self._loose = {}, {}
         for w in M.actors:
             for name, p in (M.skeleton[w].patches if w in M.skeleton else {}).items():
@@ -125,6 +137,13 @@ class Contacts:
                     # Surface and body patch normals are both outward, so a
                     # bearing surface must oppose, not point along, the patch.
                     r['normal_dot'] = dot(normal,s.up(M))
+                    if s.object in self.solids:
+                        # Closed material surface: opposite-facing far-side
+                        # patches are not contact on the near face. Deep
+                        # penetrations are evaluated separately by SUP-02.
+                        back=np.flatnonzero(r['normal_dot']>=-1e-6)
+                        for k in back:r['outline'].pop(int(k),None);r['rest'].pop(int(k),None)
+                        r['on'][back]=0.;r['over'][back]=0.
                     self.rows[w,name,s.id] = r
             for name, p in rounded(M, w).items():
                 for s in self.good: self.rows[w, name, s.id] = self._round(M.place(w, p, [np.array(p['axis'][0]) * (1 - t) + np.array(p['axis'][1]) * t for t in (0, .25, .5, .75, 1)]), p['radius'], s)
@@ -141,7 +160,12 @@ class Contacts:
             c = q[k]
             for p, e in zip(s.points, s.edges): c = clip(c, -e, -e @ p) if len(c) else c
             if len(c) < 3: continue
-            over[k] = area_of(c) / full; c = clip(c, s.n, s.points[0] @ s.n + TOUCH)      # over the surface; then the part of it that is down
+            over[k] = area_of(c) / full
+            if s.object in self.solids:
+                # Contact is a finite shallow band, not the entire negative
+                # halfspace of a solid face. SUP-02 still detects deeper overlap.
+                c=clip(c,-s.n,-s.points[0]@s.n+SINK+2*M.q)
+            c = clip(c, s.n, s.points[0] @ s.n + TOUCH)      # over the surface; then the part of it that is down
             if len(c): on[k] = area_of(c) / full; outline[int(k)] = c - np.outer(s.height(c), s.n); near = clip(c, s.n, s.points[0] @ s.n + RESTS); rest[int(k)] = near if len(near) else c
         return dict(points=q, height=h, low=low, over=over, on=on, outline=outline, rest=rest, known=np.isfinite(h).all(1))
 
@@ -161,7 +185,7 @@ class Contacts:
                 if on != sid or other == patch or not p or limb(p['part']) != limb(part): continue
                 m = m & self.down(w, other, sid); same = p['part'] == part
                 if same and (patch.startswith('part ') or nested(M.patch(w, patch), p) == 'inside'): told |= m
-                else: told[[k for k in np.flatnonzero(m & down & ~told) if within(r['rest'][k], self.rows[w, other, sid]['points'][k], next(s for s in self.good if s.id == sid).n, .003 if same else BRIM)]] = True
+                else: told[[k for k in np.flatnonzero(m & down & ~told) if within(r.get('rest',r['outline'])[k], self.rows[w, other, sid]['points'][k], next(s for s in self.good if s.id == sid).n, .003 if same else BRIM)]] = True
             low = r['low'] <= RESTS; new = [(a, b, patch, sid) for a, b in runs(down & low & ~told)] + [(a, b, patch + ' (just above)', sid) for a, b in runs(down & ~low & ~told) if b - a > 2 * pad]; found += new
             for a, b, _, _ in new: mask[a:b + 1] = True
         self._loose[w] = found, mask, seen; return self._loose[w]
@@ -188,7 +212,9 @@ def ground_claims(M): return [(c, c[x], c[y]) for c in M.contacts for x, y in ('
 # ---- rules -------------------------------------------------------------------------------------------------------------------
 def shapes(M, K):
     exp = 'a surface is planar and convex, has area, and sits on an object with a transform'
-    return [finding(M, 'SUP-01', 'FAIL' if s.why else 'PASS', s.id, exp, '; '.join(s.why) or f'{len(s.points)} edges, {s.area:.2f} m2', [s.id], [s.id], 'surface', source='surfaces') for s in K.surfaces] or [finding(M, 'SUP-01', 'NEEDS REVIEW', 'all', exp, 'the movement has no surfaces: nothing can stand on anything', [], ['surfaces'], 'surface')]
+    out=[finding(M, 'SUP-01', 'FAIL' if s.why else 'PASS', s.id, exp, '; '.join(s.why) or f'{len(s.points)} edges, {s.area:.2f} m2', [s.id], [s.id], 'surface', source='surfaces') for s in K.surfaces]
+    out += [finding(M,'SUP-01','FAIL',obj,'a rigid held prop has independently validated closed convex boundary',why,[],[obj],'surface') for obj,why in K.solid_problems.items()]
+    return out or [finding(M, 'SUP-01', 'NEEDS REVIEW', 'all', exp, 'the movement has no surfaces: nothing can stand on anything', [], ['surfaces'], 'surface')]
 
 
 def sinking(M, K):
@@ -199,12 +225,33 @@ def sinking(M, K):
         for name, p in P.items():
             seen &= np.isfinite(p).all((1, 2))
             for s in K.good:
+                if s.object in K.solids:continue # checked as a finite volume below
                 q = s.into(M, p); h = s.height(q) - round_.get(name, {}).get('radius', 0.); i = s.inside(q)
                 for c in range(h.shape[1]):
                     for a, b in runs(h[:, c] < -SINK - 2 * M.q):
                         if i[a, c] > .002 and (a > 0 or h[a, c] > -.3): deep = float(-h[a:b + 1, c][i[a:b + 1, c] > 0].min()); found.append((deep, name, s.id, a, b))
+        # Certified closed solids: measure actual entire body patches,
+        # segment capsules and points against finite geometry. A point beyond
+        # the opposite face is outside, not penetrating an infinite plane.
+        for obj,solid in K.solids.items():
+            face=solid.faces[0];margin=SINK+2*M.q
+            geometry={name:(p,None) for name,p in P.items() if name not in round_}
+            sk=M.skeleton.get(w)
+            if sk:
+                for name,part in sk.parts.items():
+                    p=M.part(w,name)
+                    if p and p.get('radius',0)>0:geometry['capsule '+name]=(M.place(w,p,p['axis']),float(p['radius']))
+            for name,(track,radius) in geometry.items():
+                q=face.into(M,track);finite=np.isfinite(q).all((1,2));seen &= finite
+                r=radius or 0.;possible=finite & (q.max(1)>=solid.lo-r).all(1) & (q.min(1)<=solid.hi+r).all(1)
+                hit=np.zeros(M.n,bool)
+                for k in np.flatnonzero(possible):
+                    if radius is not None:hit[k]=solid.capsule_hits(q[k,0],q[k,-1],radius,margin)
+                    elif len(q[k])==1:hit[k]=bool(np.max(q[k,0]@solid.normals.T-solid.offsets)<-margin)
+                    else:hit[k]=solid.patch_depth(q[k],margin)
+                for a,b in runs(hit):found.append((margin,name,obj,a,b))
         found.sort(reverse=True)
-        R.append(finding(M, 'SUP-02', 'FAIL' if found else 'PASS', w, exp, ', '.join(f'{n} {d * 100:.1f} cm into {s}, samples {a} to {b}' for d, n, s, a, b in found[:4]) + (f' and {len(found) - 4} more' if len(found) > 4 else '') if found else f'{len(P)} joints and patches against {len(K.good)} surfaces', seen if flat and K.good else None, M.need[w], at=(min(f[3] for f in found), max(f[4] for f in found)) if found else None))
+        R.append(finding(M, 'SUP-02', 'FAIL' if found else 'PASS', w, exp, ', '.join(f'{n} at least {d * 100:.1f} cm into {s}, samples {a} to {b}' for d, n, s, a, b in found[:4]) + (f' and {len(found) - 4} more' if len(found) > 4 else '') if found else f'{len(P)} joints and patches against {len(K.good)} surfaces', seen if flat and K.good else None, M.need[w], at=(min(f[3] for f in found), max(f[4] for f in found)) if found else None))
     return R
 
 
@@ -223,7 +270,7 @@ def claims(M, K):
         if row is None: R += [finding(M, r, 'NEEDS REVIEW', e, exp, 'the skeleton file gives no flat patch for this contact', None, need, about=n) for r in ('SUP-03', 'SUP-06' if c['mode'] == 'slide' else 'SUP-05')]; continue
         if b.get('patch') not in (None, 'whole', s.id): R.append(finding(M, 'SUP-03', 'NEEDS REVIEW', e, exp, f"no file describes patch {b['patch']!r} of the surface: judged against the whole surface", None, need, about=n + ' patch'))
         faces = row.get('normal_dot',np.full(M.n,np.nan))
-        reversed_ = i[np.isfinite(faces[i]) & (faces[i]>1e-6)] if c['mode'] in ('plant','rest','slide') else np.array([],int)
+        reversed_ = i[np.isfinite(faces[i]) & (faces[i]>1e-6)] if c['mode'] in ('plant','rest','slide') or s.object in K.solids else np.array([],int)
         if reversed_.size:
             R.append(finding(M,'SUP-03','FAIL',e,'bearing patch and support surface face toward each other',
                              f'{n}: patch outward normal points along support normal at {reversed_.size} samples, first {reversed_[0]}',
@@ -232,6 +279,51 @@ def claims(M, K):
         text = f'{off.size} of {i.size} samples do not touch; at sample {k} the patch is {row["low"][k] * 100:.1f} cm from the plane and {row["over"][k] * 100:.0f} percent over the surface' if off.size else f'down in all {i.size} samples, at least {over * 100:.0f} percent of the patch over the surface and {on * 100:.0f} percent of it touching'
         R.append(finding(M, 'SUP-03', 'FAIL' if off.size or min(on, over) < ON[0] else 'NEEDS REVIEW' if min(on, over) < ON[1] else 'PASS', e, exp + f'; {ON[0]:.0%} of it or more is over the surface, and as much is within {TOUCH * 1000:g} mm of it', text, need & row['known'], need, at=(off[0], off[-1]) if off.size else None, about=n))
         R += (slide if c['mode'] == 'slide' else planted)(M, K, c, w, s, row, i, e, n)
+    return R
+
+
+def solid_grips(M,K):
+    """A declared rigid power grip must contain a real palm and opposing
+    digital contacts owned by the same hand, not a rigid transform alone.
+    Finger pressure, material friction, and muscle strength must be sourced
+    separately; geometry alone never establishes the ability to carry load.
+    Other grip patterns (hook/pinch/tool handles) need a typed model."""
+    R=[]
+    for grip,a,b in ground_claims(M):
+        if grip.get('mode')!='grip' or b['object'] not in K.solids:continue
+        who=a['actor'];obj=b['object'];bad,i=grasp.times(M,grip)
+        side=str(a.get('part',''))[:1];n=str(grip.get('id'));entity=f'{who}|{obj}'
+        if bad or side not in ('L','R') or a.get('part')!=side+'hand' or a.get('patch')!=side+'palm':
+            R.append(finding(M,'SUP-03','FAIL',entity,'one exact anatomical grip hand and palm',bad or 'wrong palm, side or part',[],[n],'contact',about=n+' material grip'));continue
+        masks={}; normals={}
+        for name in ('thumb','index','middle','ring','little'):
+            patch=side+name+'_pad';contacts=[]
+            for c,x,y in ground_claims(M):
+                if c.get('mode')!='touch' or x.get('actor')!=who or x.get('patch')!=patch or y.get('object')!=obj:continue
+                z=K.rows.get((who,patch,y['surface']));p=M.patch(who,patch);face=next((f for f in K.solids[obj].faces if f.id==y['surface']),None)
+                err,ticks=grasp.times(M,c);load=(c.get('load') or {}).get('claim')
+                if err or z is None or p is None or x.get('part')!=p['part'] or face is None or load is not None:continue
+                keep=np.zeros(M.n,bool);keep[ticks]=True
+                keep &= (z['on']>=ON[0]) & (z['normal_dot']< -1e-6) & z['known']
+                contacts.append((keep,face.up(M)))
+            masks[name]=np.any([m for m,_ in contacts] or [np.zeros(M.n,bool)],axis=0)
+            normals[name]=contacts
+        # Thumb and at least two other digits must have geometrically
+        # opposing material normals at the same native tick. A palm-only
+        # transform, same-side duplicated claims, or spare hand cannot pass.
+        opposite=np.zeros(M.n,int)
+        for f in ('index','middle','ring','little'):
+            ok=np.zeros(M.n,bool)
+            for m,nrm in normals['thumb']:
+                for mf,nf in normals[f]:ok|=m&mf&(dot(nrm,nf)<-.25)
+            opposite+=ok
+        miss=i[~masks['thumb'][i] | (opposite[i]<2)]
+        exp='closed rigid grip has a real thumb and at least two opposing other digit pads from the named hand, on exact finite material faces'
+        R.append(finding(M,'SUP-03','FAIL' if miss.size else 'PASS',entity,exp,
+             f'{miss.size} native samples lack measured opposing digital contacts' if miss.size else f'{len(i)} native samples with measured opposing digit contact',
+             grasp.only(M,i),grasp.only(M,i),at=(int(miss[0]),int(miss[-1])) if miss.size else None,about=n+' material grip'))
+        R.append(finding(M,'SUP-11','NEEDS REVIEW',entity,'grip force, friction and pressure calibrated at the actual material contact',
+             'rigid grip geometry cannot establish normal pressure, friction, tissue compliance or force capacity; exact independent calibration not supplied',None,grasp.only(M,i),about=n+' prop wrench',kind='proxy'))
     return R
 
 
@@ -323,12 +415,20 @@ class Units:
     def under(self, g):
         """for every sample the contacts that can carry weight: [(surface, outline in the world)], and whether every patch could be measured"""
         out = [[] for _ in range(self.M.n)]; known = np.ones(self.M.n, bool)
+        # A self-held, otherwise unsupported object cannot serve as the
+        # holder's external ground. A separate verified prop/world support
+        # model would be needed before crediting its upward surfaces.
+        carried={}
+        for c,a,b in ground_claims(self.M):
+            if c.get('mode')=='grip' and a.get('actor') in g and b['object'] in self.K.solids:
+                bad,i=grasp.times(self.M,c)
+                if not bad:carried.setdefault(b['object'],np.zeros(self.M.n,bool))[i]=True
         for w in g:
             mine = [(k, r) for k, r in self.K.rows.items() if k[0] == w]; known &= bool(mine)
             for (_, patch, sid), r in mine:
                 s = next(x for x in self.K.good if x.id == sid); up = s.up(self.M)[:, 1]; known &= r['known']
                 for k, pts in r['outline'].items():
-                    if up[k] > .3: out[k].append((s, pts))
+                    if up[k] > .3 and not (s.object in carried and carried[s.object][k]): out[k].append((s, pts))
         return out, known
 
 
@@ -599,7 +699,7 @@ def check(data, base=None):
     if not [c for c in C if c.get('mode') != 'slide']: none['SUP-05'] = 'nothing is claimed to stay in place on a surface'
     if not [c for c in C if c.get('mode') == 'slide']: none['SUP-06'] = 'no slide is claimed'
     if not [c for c in C if c.get('mode') in ('plant', 'slide')] and not [c for c in grasp.people(M) if c.get('mode') == 'grip']: none['SUP-11'] = 'no plant, slide or hold is claimed'
-    R = T.guarded(M, [('SUP-01', lambda: shapes(M, K)), ('SUP-02', lambda: sinking(M, K)), ('SUP-03', lambda: claims(M, K)), ('SUP-04', lambda: unclaimed(M, K)), ('SUP-07', lambda: forces(M, K, U)), ('SUP-10', lambda: stopping(M, K)), ('SUP-11', lambda: loads(M, K, U))])
+    R = T.guarded(M, [('SUP-01', lambda: shapes(M, K)), ('SUP-02', lambda: sinking(M, K)), ('SUP-03', lambda: claims(M, K)+solid_grips(M,K)), ('SUP-04', lambda: unclaimed(M, K)), ('SUP-07', lambda: forces(M, K, U)), ('SUP-10', lambda: stopping(M, K)), ('SUP-11', lambda: loads(M, K, U))])
     return T.doubted(T.answered(M, R, REGISTRY, none, ('SUP-05', 'SUP-06', 'SUP-11') if any(f['rule'] == 'SUP-03' and f['verdict'] == 'FAIL' for f in R) else ()), asks)
 
 
