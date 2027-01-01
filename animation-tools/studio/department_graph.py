@@ -128,6 +128,13 @@ def declaration(mode,sid,params):
         from motion import seat_cycle_force_work as SFW
         need(set(params)=={'output_id'},'exact seat force procurement work role')
         return SFW.WORKER,'motion',[SFW.declaration(params['output_id'])]
+    if mode in ('seat-diagnostic-stage','seat-diagnostic-motion'):
+        required={'output_id'}|({'rig_bindings'} if mode=='seat-diagnostic-motion' else set())
+        need(set(params)==required,'exact seat native diagnostic output and rig binding scope');i=params['output_id']
+        if mode=='seat-diagnostic-motion':
+            m=params['rig_bindings'];need(type(m) is dict and len(m)==1 and all(identifier(k) and isinstance(v,str) and v for k,v in m.items()),'exact one explicit logical rig binding')
+        k='stage' if mode=='seat-diagnostic-stage' else 'motion'
+        return 'motion/worker.py','layout' if k=='stage' else 'motion',[dict(id=i,kind=k,path=i+'/'+k+'.json'),dict(id=i+'-receipt',kind='report',path=i+'/receipt.json')]
     if mode=='seat-cycle-proof':
         need(set(params)=={'output_id'},'exact seat diagnostic identity');i=params['output_id']
         return 'motion/seat_cycle_record.py','motion',[dict(id=i,kind=mode,path=i+'/proof.json')]
@@ -620,7 +627,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
         need(isinstance(selected,list) and selected and all(isinstance(x,str) for x in selected) and len(selected)==len(set(selected)) and set(selected)<=available,'selected role must be an actual direct dependency artifact')
         worker,dept,makes=declaration(mode,sid,q['params'])
         need(all(identifier(o['id']) or (mode=='raster' and re.fullmatch('native-raster-[a-f0-9]{64}',o['id'])) or (mode=='depth-rank-raster' and re.fullmatch('depth-rank-[a-f0-9]{64}',o['id'])) or (mode=='environment-rank-raster' and re.fullmatch('environment-rank-[a-f0-9]{64}',o['id'])) or (mode==RUN.ORDINARY_PROP_RASTER_MODE and re.fullmatch('prop-[a-f0-9]{64}',o['id'])) for o in makes),'invalid output identity')
-        need(all(o['kind'] in policy['gates'] or (mode=='terminal-diagnostic-stage' and o['kind']=='report') for o in makes),'typed actual gate not registered yet')
+        need(all(o['kind'] in policy['gates'] or (mode in ('terminal-diagnostic-stage','seat-diagnostic-stage','seat-diagnostic-motion') and o['kind']=='report') for o in makes),'typed actual gate not registered yet')
         if profile is not None:
             prior=kinds_present;added={x['kind'] for x in makes}
             forbidden=OPT.forbidden(profile)
@@ -687,6 +694,14 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             elif mode==GTRF.REVIEW:
                 need(counts.pop('data',0)>0 and counts==Counter({GTRF.WORK:1}),'exact work plus owner source calibration observations')
             else:need(counts==Counter({GTRF.WORK:1,GTRF.REVIEW:1,'motion':1}),'exact source force authority review/work/motion')
+        if mode in ('seat-diagnostic-stage','seat-diagnostic-motion'):
+            from collections import Counter
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};counts=Counter(kinds[i] for i in selected)
+            expected=Counter({'plan-2':1,'metric-layout':1})
+            if mode=='seat-diagnostic-motion':
+                expected+=Counter({'stage':1,'skeleton':1,'data':1})
+                need(set(q['params']['rig_bindings'].values())=={i for i in selected if kinds[i]=='skeleton'},'exact explicitly selected current rig binding differs')
+            need(counts==expected and all(kinds[i]=='report' for i in available-set(selected)),'exact selected native seat diagnostic roles; nonsemantic report siblings only')
         if mode in ('seat-cycle-proof',RUN.SEAT_FORCE_MODE):
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};counts=Counter(kinds[i] for i in selected)
@@ -1007,6 +1022,14 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             else:st['run']=['{py}',worker,'--mode','proposal' if mode=='terminal-route-proposal' else 'proof','--inputs','{inputs}','--output',directory,'--diagnostic']
             st['diagnostic']=True
         if mode in (RUN.GROUND_TURN_FORCE_MODES[0],RUN.SEAT_FORCE_MODE):st['diagnostic']=True
+        if mode in ('seat-diagnostic-stage','seat-diagnostic-motion'):
+            k='stage' if mode=='seat-diagnostic-stage' else 'motion';directory='{stage}/'+q['params']['output_id']
+            plan=next(i for i in selected if kinds[i]=='plan-2');layout=next(i for i in selected if kinds[i]=='metric-layout')
+            st['run']=['{py}',worker,'--inputs','{inputs}','--mode',k,'--plan',plan,'--layout',layout,'--output',directory,'--diagnostic']
+            if k=='motion':
+                stage=next(i for i in selected if kinds[i]=='stage');model=next(i for i in selected if kinds[i]=='data');rig=next(iter(q['params']['rig_bindings'].items()))
+                st['run']+=['--stage',stage,'--model',model,'--skeleton',rig[0]+'='+rig[1]]
+            st['diagnostic']=True
         if mode in ('grounded-turn-proof','seat-cycle-proof'):
             st['run']=['{py}',worker,'--inputs','{inputs}','--output','{stage}/'+q['params']['output_id'],'--diagnostic'];st['diagnostic']=True
         if mode=='precipitation-contact-budget':
@@ -1028,7 +1051,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             need(roles==['film'],'exact selected film for independent review roster');st['diagnostic']=True
         if mode in (RUN.RENDERER_ADVICE_MODE,RUN.DEPARTMENT_ROSTER_MODE,RUN.WORLD_GEOMETRY_ROLE_MODE,RUN.FINITE_OCCLUSION_MODE,RUN.TYPED_STORY_JOBS_MODE,RUN.TYPED_STORY_JOIN_MODE,RUN.FINITE_FRACTURE_MODE,getattr(RUN,'TYPED_STORY_SCENE_MODE','typed-story-scene-assembly')):st['diagnostic']=True
         if mode not in RUN.CONTINUITY_APPROVED_MODES and mode in (RUN.GROUND_JUMP_DIAG_MODE,RUN.GROUND_JUMP_FORCE_MODES[2])+RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','sound-delivery-credit-work',RUN.DUCK_MODE,RUN.QUAL_PRECIP_MODE,RUN.PRECIP_RETENTION_MODE,RUN.SOURCE_INTEGRITY_MODE,RUN.APERTURE_MODE,RUN.APERTURE_ADAPTER_MODE,RUN.COUPLED_APERTURE_MODE,'environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
-        legacy=mode in ('prop-continuity-production','source-ambient-response','precipitation-contact-budget','terminal-diagnostic-stage','terminal-route-proposal','terminal-route-proof','grounded-turn-proof','seat-cycle-proof')
+        legacy=mode in ('prop-continuity-production','source-ambient-response','precipitation-contact-budget','terminal-diagnostic-stage','terminal-route-proposal','terminal-route-proof','grounded-turn-proof','seat-cycle-proof','seat-diagnostic-stage','seat-diagnostic-motion')
         if legacy:
             # These exact CLI workers use selected inputs plus naturally
             # checked omitted siblings; explicit coordinator guard declarations
