@@ -133,7 +133,7 @@ class Tests(unittest.TestCase):
                 if ans:print('actual current chapter metadata identities',[(x['artifact'],x['kind']) for x in ans],flush=True)
                 return ans
             with patch.object(CLS,'scope',side_effect=trace),patch.object(CSM,'witnesses',side_effect=trace_meta):
-                r,code=RUN.run(p,out,quiet=True,approved_media=True,media_authorization=doc)
+                r,code=RUN.run(p,out,quiet=True,approved_media=True,media_authorization=doc,**({'chapter_continuation':True,'expected_project_sha':W.sha(raw)} if negative else {}))
             print('actual chapter private status',code,[(x['stage'],x['state'],x.get('why')) for x in r.get('stages',[]) if x['state'] not in ('RAN','CURRENT','REGISTERED') or x['stage'] in ids],flush=True)
             m=Manifest(out/'manifest.json',project=P['name'],trust=f.trust);states={x['stage']:x for x in r['stages']}
             for k in ids:self.assertIn(states[k]['state'],('RAN','CURRENT'),states[k])
@@ -141,6 +141,10 @@ class Tests(unittest.TestCase):
             self.assertEqual(d['scope']['origin'],'canonical-chapter-panels');self.assertEqual([p for s in d['scope']['scenes'] for p in s['panels']],q['chapter_context']['ordered_panels']);self.assertEqual([s['canonical_location'] for s in d['scope']['scenes']],[args[0]+':'+x for n,x in enumerate(args[-2]) if n==0 or x!=args[-2][n-1]])
             self.assertTrue(r['release']['blocked'])
             if negative:
+                # Actual freshly witnessed source-work stage drives the
+                # next setup automatically. Missing later inputs hold; no
+                # unapproved child graph or actual media may execute.
+                advance=r['chapter_continuation'];self.assertFalse(advance['production_ready']);self.assertFalse(advance['release_authorized']);self.assertFalse(advance['executed_next_graph']);self.assertTrue(advance['holds']);self.assertIsNone(r.get('released'))
                 work=NR.read(m,'chapter-design-work');sch=NR.read(m,NR.SCHEDULE);src=NR.read(m,'story-source');read=NR.read(m,'story-reading')
                 bad=copy.deepcopy(sch);bad['scenes'][0]['location']='foreign:orchard'
                 self.assertRaises(ValueError,B.compile_scope,q,src,read,work['scene_scope'],work['jobs'],bad)
