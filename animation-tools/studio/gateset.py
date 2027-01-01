@@ -743,7 +743,8 @@ ROUTES={
  'cel-return-set':{'cel-returns':(CEL.returns_gate,CELCODE),'visual-art':(CVR.return_set,CELCODE+['finish/cel_visual_review.py','finish/cel_geometry_qc.py','finish/cel_join_qc.py'])},
  'cel-candidate':{'visual-art':(CVR.candidate,CELCODE+['finish/cel_visual_review.py','finish/cel_geometry_qc.py','finish/cel_join_qc.py'])},
  'art-execution-authorization':{'live-authority':(AEX.authorization_gate,PRODUCTIONCEL)},
- 'provider-request':{PRQ.GATE:(PRQ.gate,[PRQ.WORKER,'studio/provider_request_input.py',PTV.WORKER,'studio/character_code_guards.py','studio/code_closure.py','studio/role_output.py','studio/run.py','studio/lineage.py','studio/production_contract.py','studio/provider_source_record.py','studio/provider_executor_preflight.py','finish/production_cels.py','finish/production_cel_worker.py','finish/art_dispatch_store.py','finish/art_dispatch.py',*PDRCODE]),
+ 'provider-request':{PRQ.GATE:(PRQ.gate,[PRQ.WORKER,'studio/typed_design_requests.py','studio/typed_single_design.py',
+     'studio/design_work_inputs.py','studio/character_batch_requests.py','studio/provider_request_input.py',PTV.WORKER,'studio/character_code_guards.py','studio/code_closure.py','studio/role_output.py','studio/run.py','studio/lineage.py','studio/production_contract.py','studio/provider_source_record.py','studio/provider_executor_preflight.py','finish/production_cels.py','finish/production_cel_worker.py','finish/art_dispatch_store.py','finish/art_dispatch.py',*PDRCODE]),
                      'source-record':(PSR.request_gate,['studio/provider_source_record.py','studio/provider_guard.py','studio/manifest.py','assets/pack_gate.py','finish/art_dispatch.py'])},
  'provider-billing-record':{'source-record':(PSR.billing_gate,['studio/provider_source_record.py','finish/production_cels.py','studio/provider_guard.py','studio/manifest.py','assets/pack_gate.py','studio/run.py'])},
  'production-cel-job-set':{'cel-jobs':(PCR.jobs_gate,PRODUCTIONCEL)},
@@ -982,7 +983,8 @@ for _group in ROUTES.values():
     for _tag,(_fn,_deps) in list(_group.items()):
         if 'assets/generated_design_observation.py' in _deps or 'assets/design_adoption.py' in _deps:
             _group[_tag]=(_fn,list(dict.fromkeys([*_deps,'studio/typed_actor_requests.py',
-                'studio/typed_return_requests.py','studio/typed_design_requests.py'])))
+                'studio/typed_return_requests.py','studio/typed_design_requests.py',
+                'studio/typed_single_design.py','studio/design_work_inputs.py','studio/character_batch_requests.py'])))
 from studio import provider_readiness_stage as PRD
 for _ready_kind in PRD.KINDS:
     ROUTES.setdefault(_ready_kind,{})[PRD.GATE]=(PRD.gate,list(dict.fromkeys(PRD.CODE+PDRCODE)))

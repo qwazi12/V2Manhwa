@@ -268,7 +268,7 @@ def _live(m,project,graph,*,run=None,packet=False):
             else:
                 receipt(i)
         _approved(m,wanted,packet)
-        TD.require_multiscene(m,project)
+        TD.require_source_cast(m,project)
 
     replay()
     rec = {i:(m.file(i),m.d['artifacts'][i]) for i in pins}

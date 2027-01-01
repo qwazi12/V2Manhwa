@@ -344,7 +344,7 @@ def _snapshot(m,project,selected,guards,o,*,published):
         doc = G.parse(live.file(job).read_bytes(),a['sha256'],'approved job')
         _subject(o['role'],project,doc,body['jobs'])
         from studio import typed_design_requests as TD
-        if o['role']==TD.ROLE:TD.require_multiscene(live,project)
+        if o['role']==TD.ROLE:TD.require_source_cast(live,project)
     raw = G.canon(body['request'])
     need(0<len(raw)<=PSR.MAX_BILLING_BYTES,'request exceeds structural record limit')
     from studio import provider_quote_input as Q

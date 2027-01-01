@@ -1,4 +1,4 @@
-"""One shared, source-first design request for an original multi-scene cast.
+"""One source-first request for a reviewed original cast.
 
 This is an adapter for the ordinary provider request and observation stages.
 Its temporary validation map is never a singleton plan or a production
@@ -103,6 +103,8 @@ def validate_request(st,by,owner,proofs):
     need(ids[0]==JOB and owner[JOB]==(JOB,DD.JOB_KIND) and set(proofs)==set(TOOLS),
          'wrong shared design job or validation family')
     _chain(by)
+    from studio import typed_single_design as TSD
+    TSD.validate_request(by,st)
     roots = [PTI.ROOTS[k] for k in TOOLS]
     originals = ids[-len(TOOLS):]
     proof_stages = [owner[proofs[k]][0] for k in TOOLS]
@@ -173,8 +175,9 @@ def subject(project,doc,jobs):
         PRQ._subject('design-provider-request@'+actor,project,doc,units)
 
 
-def require_multiscene(m,project):
+def require_source_cast(m,project):
     """Runtime only, after normal job, approval, lineage and witness verification."""
+    from studio import typed_single_design as TSD
     records = m.d['artifacts']
     rec = records[SAS.SOURCE]
     need(rec['kind']==SAS.SOURCE and rec['draft'] is False and SAS.SOURCE in m._all_upstream(JOB)
@@ -188,9 +191,9 @@ def require_multiscene(m,project):
     source = PRQ.G.parse(path.read_bytes(),rec['sha256'],'current typed source authority')
     raw = next(s for s in project['stages'] if s['id']==JOB)['inputs'][2]
     need(source['format']==SAS.SOURCE_RULE and source['source_event']==m.d['source']['event']
-         and source['authority']=='ORIGINAL_TYPED_MULTISCENE_SOURCE_IDENTITY_AUTHORITY_ONLY'
+         and TSD.authority(m,project,source)
          and source['source']==DD.PC.pin(records[raw]),
-         'current reviewed multi-scene source authority required')
+         'current reviewed original source authority required')
     cast = _cast(project)
     planned = {j['subject']['source_entity']:j['job_id'] for j in SAS.design_jobs(source['source_scope'])
                if j['subject']['kind']=='character'}
@@ -227,14 +230,17 @@ def context(project,scope,req,graph,home):
     by,out = graph[:2]
     bound = scope['bindings']
     if (scope.get('source_mode')!='typed-text' or scope.get('character_mode')!='native-generated'
-            or 'character_order_scope' not in project or JOB not in by or TS.READING not in bound
-            or not TS._scene_required(project,scope,Path(home).resolve(),graph)):
+            or 'character_order_scope' not in project or JOB not in by or TS.READING not in bound):
+        return req,bound
+    from studio import typed_single_design as TSD
+    multi = TS._scene_required(project,scope,Path(home).resolve(),graph)
+    if not multi and not TSD.ready(project,scope,graph,home):
         return req,bound
     cast = _cast(project)
     _chain(by)
     need(set(cast)==set(scope['cast']) and bound.get('original-design-choices')==[CHOICE]
          and {SAS.SOURCE,SAS.WORK,SI.MODE,DISPATCH,JOB}<=set(scope['auxiliary'])
-         and not {'plan','original-plan',TS.CONTEXT,DWI.WORK,OA.KIND}.intersection(bound)
+         and (not multi or not {'plan','original-plan',TS.CONTEXT,DWI.WORK,OA.KIND}.intersection(bound))
          and not any(k.startswith(('design-art-jobs@','design-provider-request@')) for k in bound),
          'source-first design cannot replace or duplicate a singleton design request')
     intent = DD.validate_intent(PC.strict(DWI._root(by,out,home,DISPATCH)))

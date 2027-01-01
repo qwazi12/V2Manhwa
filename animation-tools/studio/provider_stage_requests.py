@@ -268,6 +268,8 @@ def _requests(item,project,scope,req,graph,home,manifest):
             from finish import production_cels as CEL
             from studio import lineage as LN
             PRQ.I.verified(manifest,project,st['inputs'][0],st['inputs'])
+            from studio import typed_design_requests as TD
+            if role==TD.ROLE:TD.require_source_cast(manifest,project)
             CEL.approved(None,manifest,st['guard_inputs'])
             PC.need(not LN.unproven(manifest,st['guard_inputs'],project['stages']),
                     'unproven provider tool guards')
