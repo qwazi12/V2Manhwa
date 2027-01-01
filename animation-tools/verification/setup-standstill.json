@@ -11,11 +11,36 @@
     }
    ],
    "counts": {
-    "held_by_policy": 129,
+    "held_by_policy": 117,
     "no_planner": 0,
-    "not_reached": 1621,
+    "not_reached": 1611,
     "outside_stage_1": 2,
     "planner_refused": 1
+   },
+   "design_frontier": {
+    "actor_hold": "missing exact adopted source actor packages",
+    "actual_approval_verified": false,
+    "auxiliary_design_roles": [
+     "scene-design-authorization",
+     "scene-design-billing-record",
+     "scene-design-billing-source",
+     "scene-design-budget",
+     "scene-design-charge",
+     "scene-design-executor",
+     "scene-design-ledger",
+     "scene-design-preflight",
+     "scene-design-provider-request",
+     "scene-design-readiness",
+     "scene-design-settlement",
+     "scene-design-started",
+     "scene-design-studio-readiness",
+     "scene-design-terminal",
+     "scene-design-terminal-content",
+     "scene-design-tool-provider-auth-attestation",
+     "scene-design-tool-provider-billing-attestation",
+     "scene-design-tool-provider-quota-attestation"
+    ],
+    "continuation_requests": 0
    },
    "groups": [
     {
@@ -27,25 +52,13 @@
       "adaptive-rig-bindings",
       "air-model-field-reference",
       "air-model-review-packet",
-      "art-provider-command-input",
-      "art-provider-config-input",
-      "art-provider-executable-input",
-      "art-provider-model-input",
       "cel-observer-capability",
-      "component-dispatch-intent@aactor1",
-      "component-dispatch-intent@aactor2",
       "continuity-author-review",
       "continuity-author-source",
       "design-dispatch-intent@aactor1",
       "design-dispatch-intent@aactor2",
       "design-selection",
-      "design-tool-provider-command-input",
-      "design-tool-provider-config-input",
-      "design-tool-provider-executable-input",
-      "design-tool-provider-model-input",
       "design-work-intent",
-      "environment-tool-provider-command-input",
-      "environment-tool-provider-model-input",
       "native-observer-capability",
       "native-segment-model",
       "ordinary-prop-amodal-capability",
@@ -355,22 +368,6 @@
       "design-studio-readiness@aactor1",
       "design-studio-readiness@aactor2",
       "environment-studio-readiness"
-     ],
-     "state": "not_reached"
-    },
-    {
-     "reason": "NO_EXECUTABLE_STAGE",
-     "roles": [
-      "art-provider-command",
-      "art-provider-config",
-      "art-provider-executable",
-      "art-provider-model",
-      "design-tool-provider-command",
-      "design-tool-provider-config",
-      "design-tool-provider-executable",
-      "design-tool-provider-model",
-      "environment-tool-provider-command",
-      "environment-tool-provider-model"
      ],
      "state": "not_reached"
     },
@@ -1893,7 +1890,19 @@
     }
    ],
    "inputs": [
+    "art-provider-command-input",
+    "art-provider-config-input",
+    "art-provider-executable-input",
+    "art-provider-model-input",
     "audio-intent",
+    "component-dispatch-intent@aactor1",
+    "component-dispatch-intent@aactor2",
+    "design-tool-provider-command-input",
+    "design-tool-provider-config-input",
+    "design-tool-provider-executable-input",
+    "design-tool-provider-model-input",
+    "environment-tool-provider-command-input",
+    "environment-tool-provider-model-input",
     "original-design-choices",
     "preview-request@24:drawing",
     "preview-request@24:physical",
@@ -1912,7 +1921,29 @@
    ],
    "missing_orders": 0,
    "offered": [
+    "art-provider-command",
+    "art-provider-command-input",
+    "art-provider-config",
+    "art-provider-config-input",
+    "art-provider-executable",
+    "art-provider-executable-input",
+    "art-provider-model",
+    "art-provider-model-input",
     "audio-intent",
+    "component-dispatch-intent@aactor1",
+    "component-dispatch-intent@aactor2",
+    "design-tool-provider-command",
+    "design-tool-provider-command-input",
+    "design-tool-provider-config",
+    "design-tool-provider-config-input",
+    "design-tool-provider-executable",
+    "design-tool-provider-executable-input",
+    "design-tool-provider-model",
+    "design-tool-provider-model-input",
+    "environment-tool-provider-command",
+    "environment-tool-provider-command-input",
+    "environment-tool-provider-model",
+    "environment-tool-provider-model-input",
     "original-design-choices",
     "preview-request@24:drawing",
     "preview-request@24:physical",
@@ -1942,17 +1973,127 @@
     48,
     60
    ],
-   "rounds": [],
+   "rounds": [
+    [
+     "design-tool-provider-executable"
+    ],
+    [
+     "design-tool-provider-config"
+    ],
+    [
+     "design-tool-provider-command"
+    ],
+    [
+     "design-tool-provider-model"
+    ],
+    [
+     "art-provider-executable"
+    ],
+    [
+     "art-provider-config"
+    ],
+    [
+     "art-provider-command"
+    ],
+    [
+     "art-provider-model"
+    ],
+    [
+     "environment-tool-provider-command"
+    ],
+    [
+     "environment-tool-provider-model"
+    ],
+    [
+     "scene-design-provider-request"
+    ],
+    [
+     "scene-design-tool-provider-auth-attestation"
+    ],
+    [
+     "scene-design-tool-provider-billing-attestation"
+    ],
+    [
+     "scene-design-tool-provider-quota-attestation"
+    ],
+    [
+     "scene-design-budget"
+    ],
+    [
+     "scene-design-ledger"
+    ],
+    [
+     "scene-design-preflight"
+    ],
+    [
+     "scene-design-executor"
+    ],
+    [
+     "scene-design-studio-readiness"
+    ],
+    [
+     "scene-design-readiness"
+    ],
+    [
+     "scene-design-authorization"
+    ],
+    [
+     "scene-design-started"
+    ],
+    [
+     "scene-design-terminal-content"
+    ],
+    [
+     "scene-design-terminal"
+    ],
+    [
+     "scene-design-billing-record"
+    ],
+    [
+     "scene-design-billing-source"
+    ],
+    [
+     "scene-design-charge"
+    ],
+    [
+     "scene-design-settlement"
+    ]
+   ],
    "story": "two"
   },
   {
    "blocking_order": [],
    "counts": {
-    "held_by_policy": 80,
+    "held_by_policy": 69,
     "no_planner": 0,
-    "not_reached": 921,
+    "not_reached": 911,
     "outside_stage_1": 2,
     "planner_refused": 0
+   },
+   "design_frontier": {
+    "actor_hold": "missing exact adopted source actor packages",
+    "actual_approval_verified": false,
+    "auxiliary_design_roles": [
+     "scene-design-authorization",
+     "scene-design-billing-record",
+     "scene-design-billing-source",
+     "scene-design-budget",
+     "scene-design-charge",
+     "scene-design-executor",
+     "scene-design-ledger",
+     "scene-design-preflight",
+     "scene-design-provider-request",
+     "scene-design-readiness",
+     "scene-design-settlement",
+     "scene-design-started",
+     "scene-design-studio-readiness",
+     "scene-design-terminal",
+     "scene-design-terminal-content",
+     "scene-design-tool-provider-auth-attestation",
+     "scene-design-tool-provider-billing-attestation",
+     "scene-design-tool-provider-quota-attestation"
+    ],
+    "continuation_requests": 0
    },
    "groups": [
     {
@@ -1964,21 +2105,10 @@
       "adaptive-rig-bindings",
       "air-model-field-reference",
       "air-model-review-packet",
-      "art-provider-command-input",
-      "art-provider-config-input",
-      "art-provider-executable-input",
-      "art-provider-model-input",
       "cel-observer-capability",
-      "component-dispatch-intent@aactor1",
       "continuity-author-review",
       "continuity-author-source",
       "design-dispatch-intent@aactor1",
-      "design-tool-provider-command-input",
-      "design-tool-provider-config-input",
-      "design-tool-provider-executable-input",
-      "design-tool-provider-model-input",
-      "environment-tool-provider-command-input",
-      "environment-tool-provider-model-input",
       "native-observer-capability",
       "native-segment-model",
       "ordinary-prop-amodal-capability",
@@ -2232,22 +2362,6 @@
       "component-studio-readiness@aactor1",
       "design-studio-readiness@aactor1",
       "environment-studio-readiness"
-     ],
-     "state": "not_reached"
-    },
-    {
-     "reason": "NO_EXECUTABLE_STAGE",
-     "roles": [
-      "art-provider-command",
-      "art-provider-config",
-      "art-provider-executable",
-      "art-provider-model",
-      "design-tool-provider-command",
-      "design-tool-provider-config",
-      "design-tool-provider-executable",
-      "design-tool-provider-model",
-      "environment-tool-provider-command",
-      "environment-tool-provider-model"
      ],
      "state": "not_reached"
     },
@@ -3068,9 +3182,20 @@
     }
    ],
    "inputs": [
+    "art-provider-command-input",
+    "art-provider-config-input",
+    "art-provider-executable-input",
+    "art-provider-model-input",
     "audio-intent",
+    "component-dispatch-intent@aactor1",
     "design-selection",
+    "design-tool-provider-command-input",
+    "design-tool-provider-config-input",
+    "design-tool-provider-executable-input",
+    "design-tool-provider-model-input",
     "design-work-intent",
+    "environment-tool-provider-command-input",
+    "environment-tool-provider-model-input",
     "original-design-choices",
     "preview-request@24:drawing",
     "preview-request@24:physical",
@@ -3090,11 +3215,32 @@
    "missing_orders": 0,
    "offered": [
     "approved-source-continuity",
+    "art-provider-command",
+    "art-provider-command-input",
+    "art-provider-config",
+    "art-provider-config-input",
+    "art-provider-executable",
+    "art-provider-executable-input",
+    "art-provider-model",
+    "art-provider-model-input",
     "audio-intent",
     "character-source-context",
+    "component-dispatch-intent@aactor1",
     "design-selection",
+    "design-tool-provider-command",
+    "design-tool-provider-command-input",
+    "design-tool-provider-config",
+    "design-tool-provider-config-input",
+    "design-tool-provider-executable",
+    "design-tool-provider-executable-input",
+    "design-tool-provider-model",
+    "design-tool-provider-model-input",
     "design-work-intent",
     "design-work-orders",
+    "environment-tool-provider-command",
+    "environment-tool-provider-command-input",
+    "environment-tool-provider-model",
+    "environment-tool-provider-model-input",
     "metric-source-work-order",
     "original-design-choices",
     "original-design-intent",
@@ -3143,6 +3289,18 @@
      "design-work-orders"
     ],
     [
+     "design-tool-provider-executable"
+    ],
+    [
+     "design-tool-provider-config"
+    ],
+    [
+     "design-tool-provider-command"
+    ],
+    [
+     "design-tool-provider-model"
+    ],
+    [
      "metric-source-work-order"
     ],
     [
@@ -3153,6 +3311,78 @@
     ],
     [
      "source-performance-requirements"
+    ],
+    [
+     "art-provider-executable"
+    ],
+    [
+     "art-provider-config"
+    ],
+    [
+     "art-provider-command"
+    ],
+    [
+     "art-provider-model"
+    ],
+    [
+     "environment-tool-provider-command"
+    ],
+    [
+     "environment-tool-provider-model"
+    ],
+    [
+     "scene-design-provider-request"
+    ],
+    [
+     "scene-design-tool-provider-auth-attestation"
+    ],
+    [
+     "scene-design-tool-provider-billing-attestation"
+    ],
+    [
+     "scene-design-tool-provider-quota-attestation"
+    ],
+    [
+     "scene-design-budget"
+    ],
+    [
+     "scene-design-ledger"
+    ],
+    [
+     "scene-design-preflight"
+    ],
+    [
+     "scene-design-executor"
+    ],
+    [
+     "scene-design-studio-readiness"
+    ],
+    [
+     "scene-design-readiness"
+    ],
+    [
+     "scene-design-authorization"
+    ],
+    [
+     "scene-design-started"
+    ],
+    [
+     "scene-design-terminal-content"
+    ],
+    [
+     "scene-design-terminal"
+    ],
+    [
+     "scene-design-billing-record"
+    ],
+    [
+     "scene-design-billing-source"
+    ],
+    [
+     "scene-design-charge"
+    ],
+    [
+     "scene-design-settlement"
     ]
    ],
    "story": "one"
