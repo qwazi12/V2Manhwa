@@ -41,7 +41,7 @@ def current_context(c,sheet_id):
     base=rec[sheet_id][0].parent;dp=(base/S['design_set']['file']).resolve();need(dp.is_relative_to(base.resolve()),'design set path escapes sheet root')
     D=W.exact_json(dp.read_bytes(),'approved design set');assets=D['assets']+S['hands'];authored=[x for x in assets if 'authored' in x]
     if not authored:return None
-    hits=[i for i,(p,b) in rec.items() if p==dp and b['sha256']==S['design_set']['sha256']];need(len(hits)==1,'actual authored sheet design-set unregistered')
+    selected=m._upstream(sheet_id);hits=[i for i,(p,b) in rec.items() if i in selected and p==dp and b['sha256']==S['design_set']['sha256']];need(len(hits)==1,'actual authored sheet design-set unregistered')
     need(len(authored)==len(assets) and not S['uneven'],'mixed chapter/original provenance or unsupported inferred unequal geometry')
     direct={p['id'] for p in a['parents']};ri=[i for i in direct if rec[i][1]['kind']==DA.RECIPE_KIND];need(len(ri)==1 and DA.approved_live(m,ri[0],'design-recipe'),'missing current registered original design recipe')
     PC.approved(c,m,ri)
@@ -49,10 +49,11 @@ def current_context(c,sheet_id):
     need({k:v for k,v in D.items() if k!='approval'}==R['design_set'],'current approved design differs from exact observed recipe')
     want=dict(R['character_sheet'],design_set=S['design_set'],model_sheet=S['model_sheet']);need({k:v for k,v in S.items() if k!='approval'}==want,'current approved sheet differs from original measured recipe')
     # Verify exact model/each materialized view, all must retain raw lineage.
-    mp=(base/S['model_sheet']['file']).resolve();mh=[i for i,(p,b) in rec.items() if p==mp and b['sha256']==S['model_sheet']['sha256']];need(len(mh)==1 and W.exact_json(mp.read_bytes(),'approved model')==R['model_sheet'],'wrong original model bytes/identity')
+    mp=(base/S['model_sheet']['file']).resolve();mh=[i for i,(p,b) in rec.items() if i in selected and p==mp and b['sha256']==S['model_sheet']['sha256']];need(len(mh)==1 and W.exact_json(mp.read_bytes(),'approved model')==R['model_sheet'],'wrong original model bytes/identity')
     result={}
     for z in authored:
-        path=(dp.parent if z in D['assets'] else base)/z['file'];ids=[i for i,(p,b) in rec.items() if p==path.resolve() and b['sha256']==z['sha256']];need(len(ids)==1 and z['authored']['raw']['id'] in m._all_upstream(ids[0]),'original candidate bytes not retained in registered derived view')
+        path=(dp.parent if z in D['assets'] else base)/z['file'];ids=[i for i,(p,b) in rec.items() if i in selected and b['kind']=='design-view-materialized' and p==path.resolve() and b['sha256']==z['sha256']];need(len(ids)==1 and z['authored']['raw']['id'] in m._upstream(ids[0]) and DA.approved_live(m,ids[0],'view-materialized'),'original candidate bytes not retained in registered selected typed derived view with current witness')
+        need(ri[0] in {p['id'] for p in rec[ids[0]][1]['parents']},'derived view belongs to another independently observed recipe')
         ref=z['authored'];need(shape(ref) and all(DJ.pin(m,ref[k]['id'])[0]==ref[k] for k in ('source','source_record','intent')) and OA.authorized(m,ref['intent']['id']) and DA.approved_live(m,ref['source_record']['id'],'source-context'),'authored source/intent stale, unapproved or foreign')
         need(z['id'] not in result,'duplicate authored asset identity');result[z['id']]=ref
     need(PC.exact(Manifest(m.path,project=m.project,trust=m.trust),c,sheet_id)==rec,'original design scope changed during replay')

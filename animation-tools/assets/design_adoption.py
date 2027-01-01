@@ -15,7 +15,7 @@ from finish import production_cels as PC
 from manifest import Manifest
 OBS='character-design-observation-1';OBS_KIND='character-design-observation';OBS_RULES='character-design-observation-2'
 RECIPE='character-sheet-recipe-1';RECIPE_KIND='character-sheet-recipe';RECIPE_RULES='character-sheet-recipe-2'
-ADOPT='candidate-design-adoption-1';ADOPT_KIND='candidate-design-adoption';ADOPT_RULES='candidate-design-adoption-2'
+ADOPT='candidate-design-adoption-1';ADOPT_KIND='candidate-design-adoption';ADOPT_RULES='candidate-design-adoption-3'
 class Invalid(ValueError):pass
 def need(ok,msg):
     if not ok:raise Invalid(msg)
@@ -221,7 +221,7 @@ def adopt_selected(m,c,rec,selected,guards):
     recipe_doc=_read(rec,ri);sheet=_read(rec,si);rig=_read(rec,ki);pack=_read(rec,pi)
     need(recipe_doc['format']==RECIPE and recipe_doc['actor']==sheet['character']==rig['character']==pack['actor'] and not recipe_doc['holds'] and pack['active_state']==recipe_doc['state'],'owner sheet/rig/asset pack scope or inferred source view unresolved')
     def file(ref,base):
-        path=(base/ref['file']).resolve();hits=[(p,b) for p,b in rec.values() if p==path and b['sha256']==ref['sha256']]
+        path=(base/ref['file']).resolve();hits=[(p,b) for p,b in rec.values() if b['id'] in m._upstream(si) and p==path and b['sha256']==ref['sha256']]
         need(len(hits)==1 and path.is_relative_to(base.resolve()) and not path.is_symlink(),'sheet file not exact registered ancestor');return hits[0]
     base=rec[si][0].parent
     dp,da=file(sheet['design_set'],base);mp,ma=file(sheet['model_sheet'],base)
@@ -233,7 +233,7 @@ def adopt_selected(m,c,rec,selected,guards):
     # Every materialized reference must preserve original candidate role bytes.
     for ref in D['assets']+sheet['hands']:
         p,b=file(ref,base);wantref=[x for x in recipe_doc['bindings'] if x['file']==ref['file']]
-        need(len(wantref)==1 and b['sha256']==wantref[0]['raw']['sha256'] and wantref[0]['raw']['id'] in m._all_upstream(b['id']),'materialized design reference not exact original candidate lineage')
+        need(len(wantref)==1 and b['kind']=='design-view-materialized' and b['sha256']==wantref[0]['raw']['sha256'] and wantref[0]['raw']['id'] in m._upstream(b['id']) and ri in {p['id'] for p in b['parents']} and approved_live(m,b['id'],'view-materialized'),'materialized design reference not exact selected typed original candidate lineage')
     # Existing C3 component catalog and owner approval are independently
     # checked by pack/visual gates. Never synthesize layers from turnaround.
     link=_read(rec,mi);need(link['asset_pack']==PC.pin(rec[pi][1]) and link['actor']==sheet['character'] and link['state']==recipe_doc['state'] and link['renderer_multiview_verified'] is False,'wrong actual approved multiview component link')
