@@ -1444,6 +1444,9 @@ def findings_from_run(m, policy, witness=None):
 _REGISTRY = []
 
 
+def native_source_only_construction(construction,inputs,ks):
+    return inputs is not None and construction in ('source-performance-requirements','source-performance-treatment') and {'story-source','story-reading','plan-2','audio-intent'}<=set(ks) and not set(ks)&{'motion','bake','rendered','film','video','soundtrack'}
+
 def typed_current_source_artifact_finding(problem,pack):
     """Legacy reconciliation treats current typed source artifact gate rows
     as nonexistent scene entities. For source-only compilation these rows are
@@ -1494,7 +1497,7 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
     # source-only artifact. Keep them in result (including all failures),
     # and never defer on full-film, motion, picture or release work.
     ks={m.d['artifacts'][i]['kind'] for i in far if i in m.d['artifacts']}
-    source_only=(inputs is not None and construction in ('source-performance-requirements','source-performance-treatment') and {'story-source','story-reading','plan-2','audio-intent'}<=ks and not ks&{'motion','bake','rendered','film','video','soundtrack'})
+    source_only=native_source_only_construction(construction,inputs,ks)
     owing = [o for o in result['obligations'] if o['state'] not in (MET, EXCUSED) and (due(o['role']) or o['artifact'] in far) and not (source_only and o['state']!=FAILED and o.get('role') in ('story','plan','asset'))]
     out = [row(p['code'], p['about'], p['detail']) for p in result['problems'] if due(p['role']) and not bootstrap_reading_obligation(p,pack,construction,inputs) and not (source_only and typed_current_source_artifact_finding(p,pack))]
     groups = {}

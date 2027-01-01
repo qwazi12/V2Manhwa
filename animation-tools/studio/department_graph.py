@@ -108,6 +108,12 @@ SINGLE={
  'sound-procurement':(RUN.SOUND_WORKER,'sound','sound-procurement-draft','sound-procurement.json'),
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 def declaration(mode,sid,params):
+    if mode in RUN.PROP_SCENE_MEDIA_MODES:
+        from render import ordinary_prop_scene_media as PM
+        need(set(params)=={'output_id','draws','shot','fps','frame','logical'},'exact distinct prop scene materialization output scope')
+        r=params['fps'];n=params['frame'];d=params['draws'];need(type(r) is int and r in (24,48,60) and type(n) is int and n>=0 and RUN.design_draws(d),'invalid exact native mask scope')
+        i=n*(240//r);oid=params['output_id'];o=dict(id=oid,kind=mode,path=oid+'/'+mode+'-'+d['item']+('.json' if mode==PM.JOB else '.png'),draws=d,shot=params['shot'],frames=[i,i+1],fps=r,frame=n,logical=params['logical'])
+        return RUN.PROP_SCENE_MEDIA_WORKER,'visual-qc',[o]
     if mode==RUN.FINITE_OCCLUSION_MODE:
         from world import finite_occlusion as FO
         need(set(params)=={'output_id'},'exact finite visibility diagnostic output identity')
@@ -556,6 +562,12 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
             need(Counter(kinds[i] for i in selected)==Counter({'background-layout':1,'motion':1,'camera':1,'picture-plan':1,'environment-art-work-orders':1}) and set(selected)==available,'exact current finite source geometry scope')
+        if mode in RUN.PROP_SCENE_MEDIA_MODES:
+            from render import ordinary_prop_scene_media as PM,ordinary_prop_scene_bridge as SB
+            from collections import Counter
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};c=Counter(kinds[i] for i in selected);base=Counter({SB.ACQ:1,'ordinary-prop-render-candidate':1})
+            ok=(c==base if mode in (PM.VISIBLE,PM.JOB) else c in (base+Counter({PM.JOB:1}),base+Counter({'ordinary-prop-amodal-proof':1})) if mode==PM.AMODAL else c==base+Counter({'plate':1,'background-plate-catalog':1}))
+            need(ok and set(selected)==available,'exact current independent materialization sources')
         if mode in RUN.PROP_SCENE_MODES:
             from render import ordinary_prop_scene_bridge as SB
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};rec={i:(None,{'kind':k}) for i,k in kinds.items()}

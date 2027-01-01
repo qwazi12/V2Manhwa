@@ -17,6 +17,10 @@ import policy as PL
 # evidence of ownership. Scope the specific declared rule to the exact
 # routed callback and declared source closure; no positive receipt invented.
 LOCALIZED={
+    'ordinary-prop-scene-visible-mask/observer-delivery':('render/ordinary_prop_scene_media.py','OPSM-01'),
+    'ordinary-prop-scene-amodal-job/amodal-job':('render/ordinary_prop_scene_media.py','OPSM-02'),
+    'ordinary-prop-scene-amodal-mask/independent-amodal':('render/ordinary_prop_scene_media.py','OPSM-03'),
+    'ordinary-prop-scene-empty-plate/plate-replay':('render/ordinary_prop_scene_media.py','OPSM-04'),
     'finite-world-occlusion-candidate/finite-occlusion':('world/finite_occlusion.py',('FINITE-OCCLUSION-01','FINITE-OCCLUSION-02')),
     'ordinary-prop-scene-frame-acquisition/scene-acquisition':('render/ordinary_prop_scene_bridge.py','OPS-01'),
     'ordinary-prop-scene-frame-proof/scene-frame':('render/ordinary_prop_scene_bridge.py','OPS-02'),
