@@ -107,7 +107,13 @@ class Tests(unittest.TestCase):
                 ans=actual_scope(*args,**kwargs)
                 if ans:print('actual source alias scope',ans.get('construction'),ans.get('authority'),ans.get('reason',''),len(ans.get('panel_aliases',{})),flush=True)
                 return ans
-            with patch.object(CLS,'scope',side_effect=trace):
+            from studio import chapter_scene_source_metadata as CSM
+            actual_meta=CSM.witnesses
+            def trace_meta(*args,**kwargs):
+                ans=actual_meta(*args,**kwargs)
+                if ans:print('actual current chapter metadata identities',[(x['artifact'],x['kind']) for x in ans],flush=True)
+                return ans
+            with patch.object(CLS,'scope',side_effect=trace),patch.object(CSM,'witnesses',side_effect=trace_meta):
                 r,code=RUN.run(p,out,quiet=True,approved_media=True,media_authorization=doc)
             print('actual chapter private status',code,[(x['stage'],x['state'],x.get('why')) for x in r.get('stages',[]) if x['state'] not in ('RAN','CURRENT','REGISTERED') or x['stage'] in ids],flush=True)
             m=Manifest(out/'manifest.json',project=P['name'],trust=f.trust);states={x['stage']:x for x in r['stages']}

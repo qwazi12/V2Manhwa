@@ -1800,6 +1800,9 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
         raw_findings = findings_from_run(m,policy,witness)
         projection = N.project(m,project,root,policy,pack,raw_findings,registry,inputs=inputs,construction=construction,witness=witness,direct_inputs=direct_inputs,direct_guards=direct_guards)
         pack = projection['pack']
+        from studio import chapter_scene_source_metadata as CSM
+        chapter_scene_meta=CSM.witnesses(m,root,project,policy,registry,raw_findings,pack['files'],inputs=inputs)
+        pack,chapter_scene_findings,chapter_scene_meta=CSM.project(pack,projection['findings'],chapter_scene_meta)
         plan = generate({k: v for k, v in pack.items() if k != 'found'}, registry)
         plan['problems'] += pack['found']
         from studio import native_motion_coverage as NM
@@ -1815,7 +1818,7 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
         # An exact independently replayed source wrapper was preserved by the
         # policy filter. Make that same raw row visible to reconciliation once,
         # never a forged per-panel witness; all raw policy rows stay in audit.
-        reconcile_rows=list(projection['findings'])
+        reconcile_rows=list(chapter_scene_findings)
         for f in projection['policy_rows']:
             if f.get('key') in cc and f not in reconcile_rows:
                 reconcile_rows.append(f)
@@ -1827,6 +1830,7 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
         recurring_state_meta=RS.metadata_witnesses(m,root,project,policy,registry,raw_findings)
         reconcile_rows=[f for f in reconcile_rows if not any(f==x['raw'] for x in population_meta+panel_state_meta+recurring_state_meta)]
         result = reconcile(plan, optical_coverage_findings(pack,reconcile_rows), registry, m.trust, m.ledger(), native_sound=native_sound_projection(m,pack,policy),native_motion=(ma,mc),native_semantic=(sa,sc),native_final=(fa,fc),native_chapter=(ca,cc))
+        result['chapter_scene_source_metadata_identity']=chapter_scene_meta
         result['recurring_source_state_work_metadata_identity']=recurring_state_meta
         result['chapter_panel_state_work_metadata_identity']=panel_state_meta
         result['source_population_work_metadata_identity']=population_meta # raw evidence retained, no source obligations replaced
