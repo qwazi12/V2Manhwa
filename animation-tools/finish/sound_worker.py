@@ -141,6 +141,19 @@ def from_inputs(snapshot):
     report.update(input_sha256={i:z['sha256'] for i,z in snapshot.items()},source_voice=voice_ref)
     return stems,report,D[p],D[m]
 
+def prepare_local_mix(m,bindings_id,reviews):
+    """Metadata route for local SFX instead of procedural synthesis. Exact
+    independently signed rights/listening required; no media I/O beyond
+    existing source metadata/provenance. The procedural route stays untouched."""
+    from finish import local_sfx_mix as L
+    return L.derive(m,bindings_id,reviews)
+
+def compute_local(c,m,plan_id,*,approved_media=False):
+    """Future trusted worker route: no implicit procedural fallback. Current
+    ordinary report/mux gates intentionally do not accept unproved local mix."""
+    from finish import local_sfx_mix as L
+    return L.execute_authorized(c,m,plan_id,approved_media=approved_media)
+
 def write(snapshot,out):
     out=Path(out);need(out.is_dir() and not any(out.iterdir()),'runner must supply empty attempt folder')
     stems,R,P,M=from_inputs(snapshot);refs={}
