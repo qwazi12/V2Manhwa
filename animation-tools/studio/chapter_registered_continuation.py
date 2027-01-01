@@ -24,6 +24,14 @@ need=CP.need
 def held(reason):
     return dict(format=FORMAT,status='HELD_CURRENT_SOURCE_OR_METADATA_VERIFICATION',reason=str(reason)[:400],holds=[dict(scope='current-registered-source',reason=str(reason)[:400])],requests=[],project=None,can_execute=False,production_release=False)
 
+def documents(roots,kind):
+    """Filter by packet type before inspecting its fields.
+
+    Other authorized roots include untagged locator maps, field evidence
+    and signed wrappers. Keep those by ID for exact reference checks.
+    """
+    return ((i,d) for i,d in roots.items() if d.get('format')==kind)
+
 def discover(m,project,home,*,root=CP.ROOT):
     """Resolve exact current metadata and source roles inside existing
     independently signed private graph scope; no automatic permission.
@@ -135,9 +143,13 @@ def discover(m,project,home,*,root=CP.ROOT):
                 except (ValueError,OSError,TypeError,KeyError):continue
             if env is None:
                 ds=[]
+                timing_sha=W.exact_json(inputs['approved_narration']['raw'],'current chapter timing')['timing']['timing_sha256'] if timing else None
                 for s in work['scene_scope']['scenes']:
                     for kind in (E.GEOMETRY,E.APPEARANCE):
-                        hits=[i for i,d in json_roots.items() if d['format']==kind and d.get('anchor',{}).get('request_sha256')==work['scene_scope']['request_sha256'] and d['anchor'].get('scene')==s['scene'] and (d['anchor'].get('narration_timing_sha256')==W.exact_json(inputs['approved_narration']['raw'],'current chapter timing')['timing']['timing_sha256'] if timing else d['anchor'].get('narration_timing_sha256') is None)]
+                        hits=[i for i,d in documents(json_roots,kind)
+                              if d.get('anchor',{}).get('request_sha256')==work['scene_scope']['request_sha256']
+                              and d['anchor'].get('scene')==s['scene']
+                              and d['anchor'].get('narration_timing_sha256')==timing_sha]
                         if len(hits)==1:ds.append(pins[hits[0]])
                         else:holds.append('missing/ambiguous current '+kind+' document for '+s['scene'])
                 if len(ds)==2*len(work['scene_scope']['scenes']):inputs['environment_documents']=ds
@@ -152,7 +164,7 @@ def discover(m,project,home,*,root=CP.ROOT):
                         except (ValueError,KeyError,TypeError,OSError) as ex:holds.append('local metric return held: '+str(ex)[:120])
                     need(len(seen)<=1,'ambiguous current exact local metric return: '+j['scene'])
                     if seen:returns[j['scene']]=seen[0];continue
-                    packets=[(i,d) for i,d in json_roots.items() if d['format']==LM.PACKET and d.get('intent')==LM.intent(metric,j)]
+                    packets=[(i,d) for i,d in documents(json_roots,LM.PACKET) if d.get('intent')==LM.intent(metric,j)]
                     if len(packets)!=1:holds.append('missing/ambiguous exact local metric packet '+j['scene']);continue
                     i,d=packets[0];ids=[i,d['kit'],d['binding'],d['claims'],*d['calibrations']]
                     if len(ids)==len(set(ids)) and all(x in pins and x in roots and pins[x]['kind']=='data' for x in ids):docs[j['scene']]=[current(x,'data') for x in ids]
@@ -208,8 +220,8 @@ def discover(m,project,home,*,root=CP.ROOT):
                         # selected support evidence refs, not inferred materials.
                         for rawformat,key in (('world-directives-1','world_directive'),('wind-authoring-1','wind')):
                             hits=[]
-                            for i,d in json_roots.items():
-                                if d.get('format')!=WSP.NATIVE_FORMAT or d.get('context',{}).get('plan')!=plan or d['context'].get('stage')!=st or d['context'].get('motion')!=mov or d['context'].get('story')!=work['normalized'] or d.get('reading')!=work['reading']:continue
+                            for i,d in documents(json_roots,WSP.NATIVE_FORMAT):
+                                if d.get('context',{}).get('plan')!=plan or d['context'].get('stage')!=st or d['context'].get('motion')!=mov or d['context'].get('story')!=work['normalized'] or d.get('reading')!=work['reading']:continue
                                 raw=raw_ref(d['raw'])
                                 if json_roots[raw['id']].get('format')!=rawformat:continue
                                 support={}
@@ -225,8 +237,7 @@ def discover(m,project,home,*,root=CP.ROOT):
                                 i,raw,support=selected_packet
                                 state.update({key+'_authoring_source' if key=='wind' else key+'_source':raw,key+'_review':pins[i],key+'_support':support})
                         airs=[]
-                        for i,d in json_roots.items():
-                            if d.get('format')!=AIR.PACKET:continue
+                        for i,d in documents(json_roots,AIR.PACKET):
                             p=d.get('request')
                             if not isinstance(p,dict) or p.get('id') not in pins or mov['id'] not in m._upstream(p['id']):continue
                             exact_ref(p);refs=[raw_ref(x) for x in d['references']];field=[v for v in refs if json_roots[v['id']].get('format')==AIR.FIELD];materials=[v for v in refs if json_roots[v['id']].get('format')==AIR.REFERENCE]
@@ -236,8 +247,8 @@ def discover(m,project,home,*,root=CP.ROOT):
                         if packet:
                             i,field,materials=packet;state.update(air_review_packet=pins[i],air_field_reference=field,air_material_references=materials)
                         props=[]
-                        for i,d in json_roots.items():
-                            if d.get('format')!=PPP.FORMAT or d.get('roles',{}).get('plan')!=plan or d['roles'].get('stage')!=st or d['roles'].get('motion')!=mov or d['roles'].get('camera')!=cam:continue
+                        for i,d in documents(json_roots,PPP.FORMAT):
+                            if d.get('roles',{}).get('plan')!=plan or d['roles'].get('stage')!=st or d['roles'].get('motion')!=mov or d['roles'].get('camera')!=cam:continue
                             mm={};aa={}
                             for p in d['measurements'].values():
                                 p=raw_ref(p);mm[p['id']]=p
