@@ -110,6 +110,32 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.propose(home, second['project'], supplied)
 
+    def test_source_metric_work_only_on_the_exact_current_plan(self):
+        home,p,s=self.prepare(F.B)
+        graph=self.compose(home,p,s,128)
+        role=RUN.METRIC_SOURCE_MODES[0]
+        sid,=graph['scope']['bindings'][role]
+        doc=graph['project']
+        st=R.stage(doc,sid)
+        self.assertEqual(st['inputs'],['auto-plan','story-source','auto-character-source-context'])
+        self.assertEqual(st['run'],['{py}',RUN.METRIC_SOURCE_WORKER,role])
+        self.assertFalse(st.get('diagnostic') or st.get('guard_inputs') or RUN.media_stage(st))
+        self.assertNotIn(RUN.METRIC_SOURCE_MODES[1],graph['scope']['bindings'])
+        self.assertEqual(self.compose(home,doc,graph['scope'],128)['added'],[])
+        for fault in ('swap','guard','stale','draft','remove','alias'):
+            bad=deepcopy(doc)
+            t=R.stage(bad,sid)
+            if fault=='swap':t['inputs'].reverse()
+            if fault=='guard':t['guard_inputs']=[t['inputs'].pop()]
+            if fault=='stale':t['needs'].reverse()
+            if fault=='draft':R.stage(bad,'auto-plan')['diagnostic']=True
+            if fault=='remove':t['inputs'].pop()
+            if fault=='alias':t['makes'][0]['path']='unscoped.json'
+            with self.assertRaises(F.APP.Held):
+                F.APP.verify_data_graph(bad)
+            with self.assertRaises((ValueError,RUN.Invalid)):
+                self.propose(home,bad,graph['scope'])
+
     def test_multiple_locations_and_incomplete_review_do_not_compile(self):
         for scenes, pending in ((F.A, False), (F.B, True)):
             h, p, s = self.prepare(scenes, pending=pending)

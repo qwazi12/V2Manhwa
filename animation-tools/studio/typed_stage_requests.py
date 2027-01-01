@@ -141,6 +141,59 @@ def _current(m, project, graph, ids):
     need(live.source_ok() and live.d == m.d, 'typed input changed during verification')
 
 
+def metric_request(project,home,requirements,bound,graph):
+    from motion import layout_requirements_record as MR
+    by,out=graph[:2]
+    role=MR.REQUEST
+    if role not in requirements:return None
+    rule=requirements[role]
+    matches=[sid for sid in by if any(o['kind']==role for o in out[sid])]
+    need(matches==bound.get(role,[]) and len(matches)<=1,'hidden or duplicate metric source work')
+    need(rule.direct==('plan','source-normalized',CONTEXT) and not (
+         rule.many or rule.guard_direct or rule.any_direct or rule.any_ancestors or rule.ancestors),
+         'unexpected metric work contract')
+    missing=[k for k in rule.direct if k not in bound]
+    if missing:
+        need(not matches,'missing metric dependencies')
+        return dict(role=role,department=rule.department,proposal=None,status='WAIT_DEPENDENCIES',missing=missing)
+    deps=[s for k in rule.direct for s in bound[k]]
+    inputs=[o['id'] for sid in deps for o in out[sid]]
+    need(len(deps)==len(set(deps))==len(inputs)==3,'ambiguous typed metric work')
+    sid='auto-'+role
+    q=dict(id=sid,mode=role,needs=deps,inputs=inputs,params=dict(output_id=sid))
+    if matches:
+        need(matches==[sid],'foreign metric work declaration')
+        st=by[sid]
+    else:
+        st=DG.extend(project,[q],home,render_mode=project.get('render_mode'))['project']['stages'][-1]
+    _check(st,rule,q)
+    verify_metric(by,st)
+    if not matches:
+        return dict(role=role,department=rule.department,status=READY,proposal=q,missing=[],
+                    production_release=False,media_authorized=False,execution_authorized=False,
+                    provider_authorized=False)
+
+
+def verify_metric(by,st):
+    from motion import layout_requirements_record as MR
+    ids=st.get('needs',[])
+    need(len(ids)==len(set(ids))==3 and all(i in by for i in ids)
+         and not st.get('diagnostic') and not st.get('guard_inputs') and not RUN.media_stage(st)
+         and st['department']=='layout' and st['run']==['{py}',MR.WORKER,MR.REQUEST]
+         and st['makes']==[MR.declaration(MR.REQUEST,st['id'])], 'exact metric work declaration required')
+    plan,source,context=[by[i] for i in ids]
+    need(all(len(by[i].get('makes',[]))==1 and not by[i].get('diagnostic') and
+             not by[i].get('guard_inputs') and not RUN.media_stage(by[i]) for i in ids),
+         'current unique typed metric inputs required')
+    p,s,c=[by[i]['makes'][0] for i in ids]
+    need([p['kind'],s['kind'],c['kind']]==['plan-2','story-source','original-story-source-record']
+         and [RUN.coordinator_mode(by[i]) for i in ids]==['compile-plan','normalize-source','original-source']
+         and st.get('inputs')==[p['id'],s['id'],c['id']] and s['id'] in plan['inputs']
+         and {s['id'],p['id']}<=set(context['inputs']) and source['id'] in plan['needs']
+         and {source['id'],plan['id']}<=set(context['needs']),
+         'metric work requires the same source, original plan and exact authority')
+
+
 def enrich(project, scope, home, rows, requirements, *, manifest=None):
     """Extend only the factory's native typed-story scope, once per story."""
     if (scope['source_mode'] != 'typed-text' or scope.get('character_mode') != 'native-generated'
@@ -198,6 +251,9 @@ def enrich(project, scope, home, rows, requirements, *, manifest=None):
         _check(stage, rule, request)
         row.update(status=READY, proposal=request, detail='Current source, reader and plan approvals remain required.')
         updates[role] = row
+    if base=='plan' and not local:
+        request=metric_request(project,home,requirements,bound,graph)
+        if request is not None:updates[request['role']]=request
     if CONTEXT in bound and not requirements['original-design-intent'].workers:
         intent, = [r for r in rows if r['role']=='original-design-intent']
         need(intent['proposal'] is None, 'unsupported plan-based design offer')
