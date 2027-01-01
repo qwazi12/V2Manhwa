@@ -133,6 +133,16 @@ def problems(stage, verbs=()):
                     P.append(f"request {r['id']}: stale/foreign source-bound grounded crouch contract")
             except (KeyError,TypeError):P.append(f"request {r['id']}: missing exact source-bound grounded crouch contract")
     try:
+        from motion import locomotion_chain as LC
+        claimed=set()
+        for q in stage['requests']:
+            record=(q.get('params') or {}).get(LC.PARAM)
+            if record is None:continue
+            rows,_,_=LC.chain(stage,record);ids={v['id'] for v in rows}
+            if q['id']!=rows[0]['id'] or claimed&ids:raise ValueError('overlapping/foreign locomotion-chain author')
+            claimed|=ids
+    except (ValueError,TypeError,KeyError,StopIteration,ArithmeticError):P.append('locomotion chain: missing exact calibrated source/native route')
+    try:
         from motion import elevated_step as ES
         ES.sequence(stage)
     except (ValueError,KeyError,TypeError,IndexError) as e:P.append('elevated source sequence: '+str(e))
@@ -533,6 +543,12 @@ def from_plan(plan, layout=None, *, narrator_disposition=None):
         engine_phases=extra.get('motion_phases') or {}
         if authored and not engine_phases and not any(w['source_relation'].get('format')=='supported-lift-source-1' and a['id'] in (w['source_relation']['grip'],w['source_relation']['lift'],w['source_relation']['put_down'],w['source_relation']['release']) for w in supported.values()):dec.append(dict(field=f"requests.{a['id']}.phases",value=authored,reason='generic plan phases are retained; solver chooses its own action phases within the exact authored action window; requires phase review'))
         params=dict(extra.get('params') or {})
+        if 'locomotion_chain' in params:
+            try:
+                from motion import locomotion_chain as LC
+                if set(params)!={LC.PARAM}:raise ValueError('continuous gait cannot combine an unrelated action override')
+                LC.source(plan,a,params[LC.PARAM])
+            except (ValueError,TypeError,KeyError,StopIteration,ArithmeticError) as e:un.append(dict(field=f"requests.{a['id']}.locomotion_chain",why=str(e)))
         straight=[w for w in supported.values() if w['source_relation'].get('format')=='supported-lift-source-1' and a['id'] in (w['source_relation']['grip'],w['source_relation']['lift'],w['source_relation']['put_down'],w['source_relation']['release'])]
         if straight:
             try:

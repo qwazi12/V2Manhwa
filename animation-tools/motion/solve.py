@@ -295,7 +295,11 @@ class Solver:
             B = W.bodies[r['actor']]; r = dict(r, params=r.get('params') or {})
             try:
                 if r.get('phases'): A.phases(r)
-                if r['verb'] in ('walk', 'run'):
+                if 'locomotion_chain' in r['params']:
+                    from motion import locomotion_chain as LC
+                    try:rows=LC.author(B,W,self.stage,r['params'][LC.PARAM]);done.update(q['id'] for q in rows)
+                    except (ValueError,TypeError,KeyError,StopIteration,ArithmeticError) as exc:raise Refused(r['id'],'actual continuous gait refused: '+str(exc),actor=B.id)
+                elif r['verb'] in ('walk', 'run'):
                     stop = next((q for q in R if q['verb'] == 'stop' and q['actor'] == r['actor'] and abs(q['i'][0] - r['i'][1]) <= 1), None); A.walk(B, W, r, stop)
                     if stop:
                         if stop.get('phases'): A.phases(stop)
@@ -1505,7 +1509,7 @@ def solve(stage, skeletons):
                     # The auxiliary contact pass has no output without an
                     # actual typed raised-heel request. Do not traverse all
                     # request/contact geometry for unrelated hard actions.
-                    if any(r.get("verb")=="elevated_step" and ((r.get("params") or {}).get("elevated_step") or {}).get("format") in ("elevated-step-3","elevated-step-4") for r in stage["requests"]):
+                    if any('locomotion_chain' in (r.get('params') or {}) or r.get("verb")=="elevated_step" and ((r.get("params") or {}).get("elevated_step") or {}).get("format") in ("elevated-step-3","elevated-step-4") for r in stage["requests"]):
                         from motion import foot_roll as FR
                         FR.attach_transitions(M,stage,root)
                     findings=[]
@@ -1536,6 +1540,11 @@ def solve(stage, skeletons):
                                 actual.append(dict(planned=[a,b],measured=[x,y],vertical_mps2=float(vy),side_mps2=float(side),gate_uncertainty_mps2=float(uncertainty)))
                             witnesses[who]=actual
                         M['solver']['airborne_run_witness']=witnesses
+                        if any('locomotion_chain' in (q.get('params') or {}) for q in stage['requests']):
+                            from motion import locomotion_chain as LC
+                            try:M['solver']['locomotion_chain_witness']=LC.measure(M,stage,root)
+                            except ValueError as e:raise Refused(None,'actual continuous gait witness refused: '+str(e))
+                            raise Refused(None,'continuous gait candidate remains HOLD: independent exact per-tick calibrated toe/sole force and terminal COM solve receipt not yet implemented',witness=M['solver']['locomotion_chain_witness'])
                     if any(r['verb']=='grounded_jump' for r in stage['requests']):
                         from motion import grounded_jump as GJ
                         try:M['solver']['grounded_jump_witness']=GJ.measure(M,stage,root)

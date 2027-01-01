@@ -131,7 +131,7 @@ def solve(spec,rig):
 ROLL_FIELDS={'actor','side','surface','request','start_i','lift_i','pitch_deg','toe_contact'}
 def measured_roll_scope(M,K,r):
     """Independent numerical scope for an exact toe pivot, not source approval."""
-    need(type(r) is dict and set(r) in (ROLL_FIELDS,ROLL_FIELDS|{'previous_request','raise_end_i'},ROLL_FIELDS|{'previous_request','raise_end_i','terminal_hold'}),'malformed heel-roll lifecycle')
+    need(type(r) is dict and set(r) in (ROLL_FIELDS,ROLL_FIELDS|{'previous_request','raise_end_i'},ROLL_FIELDS|{'previous_request','raise_end_i','terminal_hold'},ROLL_FIELDS|{'gait_actions','raise_end_i'}),'malformed heel-roll lifecycle')
     who,side,sid=r['actor'],r['side'],r['surface'];a,b=r['start_i'],r['lift_i'];need(side in ('L','R') and who in M.skeleton and type(a) is type(b) is int and 0<=a<b<M.n and (b-a)/M.hz>=.12 and finite(r['pitch_deg']) and 3<=r['pitch_deg']<=35,'invalid bounded heel-roll lifecycle')
     parent=next((x for x in M.contacts if x['id']==r['toe_contact']),None)
     need(parent is not None and parent.get('mode')=='plant' and parent['a'].get('actor')==who and parent['a'].get('patch')==side+'toe' and parent['b'].get('surface')==sid and parent['i']['hold']==[a+1,b],'exact parent native toe plant absent')
@@ -152,6 +152,9 @@ def measured_roll_scope(M,K,r):
     # Source-supported step action identity is separately bound by exact
     # current stage proof. Here prove native request state and clock exist.
     states=M.data.get('state',{}).get(who,[])
+    if 'gait_actions' in r:
+        end=r['raise_end_i'];need(type(end) is int and a<end<=b and (end-a)/M.hz>=.12 and np.max(np.abs(theta[end-a:]-r['pitch_deg']))<.02,'actual calibrated gait heel rise/hold endpoint differs')
+        ids=r['gait_actions'];need(type(ids) is list and len(ids)>=3 and len(ids)==len(set(ids)) and r['request'] in ids,'invalid exact native gait state roster');rows=[x for id in ids for x in states if x.get('request')==id];need(len(rows)==len(ids) and [x.get('request') for x in rows]==ids and all(x['action'] in ('walk','run','stop') for x in rows) and all(x['i'][1]==y['i'][0] for x,y in zip(rows,rows[1:])) and rows[0]['i'][0]<=a<b<=rows[-1]['i'][1] and any(x.get('request')==r['request'] and x['i'][0]<=b<=x['i'][1] for x in rows),'actual native rolling gait source states differ');return surface,a,b,parent
     terminal=r.get('terminal_hold') is True;own=[x for x in states if x.get('request')==r['request'] and x.get('action')=='elevated_step' and (r.get('raise_end_i',b) if terminal else b)<=x['i'][1]];need(len(own)==1 and (not terminal or a>=own[0]['i'][0] and b==M.n-1),'native heel-off not tied to an actual step request/terminal support')
     if 'previous_request' in r:
         end=r['raise_end_i'];need(type(end) is int and a<end<=b and (end-a)/M.hz>=.12 and np.max(np.abs(theta[end-a:]-r['pitch_deg']))<.02,'actual heel rise/hold endpoint differs')
@@ -187,6 +190,9 @@ def attach_transitions(m,stage,base):
             if r['format']==E.FORMAT4:row.update(previous_request=r['previous_action'],raise_end_i=h['raise_end_i'])
             if terminal:row['terminal_hold']=True
             rr.append(row)
+    if any('locomotion_chain' in (q.get('params') or {}) for q in stage['requests']):
+        from motion import locomotion_chain as LC
+        rr+=LC.roll_profiles(m,stage)
     if not rr:return
     m['heel_roll_transitions']=rr
     M=SP.T.Motion(m,base);K=SP.S.Contacts(M)
