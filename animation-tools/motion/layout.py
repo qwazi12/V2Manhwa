@@ -80,8 +80,13 @@ def world(contract,plan):
         o=keys(o,('id','static','p','q'),(),'world object');oid=text(o['id'],'object id');require(oid not in objects,'duplicate world object '+oid)
         if o['static'] is not True:raise ReviewRequired('moving support geometry not solved by initial placement: '+oid)
         objects[oid]=(vector(o['p'],3,oid+' position'),quat(o['q'],oid+' rotation'))
+    combined=dict(surfaces)
+    for pid,z in obj(contract.get('supported_surfaces',{}),'fixed source supports').items():
+        z=keys(z,('id','object','local','friction','source'),(),'supported plane '+pid)
+        require(z['object']==pid and z['id'] not in combined,'fixed support alias or duplicate surface')
+        combined[z['id']]={k:v for k,v in z.items() if k!='id'}
     out={}
-    for sid,s in surfaces.items():
+    for sid,s in combined.items():
         s=keys(s,('object','local','friction','source'),(),'surface '+sid);text(s['source'],sid+' surface source');require(s['object'] in objects,sid+' unknown world object')
         f=keys(s['friction'],('value','source'),(),sid+' friction');text(f['source'],sid+' friction source');require(num(f['value'],sid+' friction')>=0,sid+' negative friction')
         p,R=objects[s['object']];V=np.array([R@vector(v,3,sid+' vertex')+p for v in s['local']]);require(len(V)>=3,sid+' surface missing geometry')
@@ -114,7 +119,7 @@ def prop_size(shape,id):
     else:raise ReviewRequired(id+' unsupported prop shape')
     require(r>0 and h>0,id+' missing positive prop dimensions');return r,h
 
-def placement(items,relations,surfaces,anchors,gap):
+def placement(items,relations,surfaces,anchors,gap,*,close_support=None):
     """Nearest authored centroid convex LP, then exact conservative clearance."""
     names=sorted(items);index={w:k for k,w in enumerate(names)};n=len(names);N=4*n;A=[];B=[]
     if not n:return {}
@@ -147,7 +152,7 @@ def placement(items,relations,surfaces,anchors,gap):
             eb=items[b];yb=surfaces[anchors[eb['anchor']]['surface']]['y']
             if ya+ea['height']<=yb or yb+eb['height']<=ya:continue
             d=float(np.linalg.norm(pos[a]-pos[b]));minimum=ea['radius']+eb['radius']+gap
-            if d<minimum-EPS:raise ReviewRequired(f'ambiguous/overlapping {a} and {b}: add explicit non-overlap spatial relation or distinct regions (centres {d:.3f} m apart; need {minimum:.3f})')
+            if d<minimum-EPS and not (close_support and close_support(a,b,pos)):raise ReviewRequired(f'ambiguous/overlapping {a} and {b}: add explicit non-overlap spatial relation or distinct regions (centres {d:.3f} m apart; need {minimum:.3f})')
     return pos
 
 def anchor_target(anchor,surface,radius,gap):
@@ -158,12 +163,14 @@ def generate(plan_raw,contract,skeletons,*,narrator_disposition=None):
     """-> metric-layout-1 JSON, or structured refusal/review. No actual motion."""
     require(type(plan_raw) is bytes,'layout generator requires exact plan bytes');plan=W.exact_json(plan_raw,'plan');require(isinstance(plan,dict) and plan.get('format')=='plan-2','layout requires plan-2')
     seal=W.sha(W.canon({k:v for k,v in plan.items() if k!='plan_sha256'},ascii=False));require(plan.get('plan_sha256')==seal,'plan semantic seal stale')
-    c=keys(contract,('format','basis','unit','units','plan_sha256','plan_semantic_sha256','source','placement_policy','clearance_m','objects','surfaces','anchors','actors','props','relations','routes','action_constraints'),(), 'metric scene contract')
+    c=keys(contract,('format','basis','unit','units','plan_sha256','plan_semantic_sha256','source','placement_policy','clearance_m','objects','surfaces','anchors','actors','props','relations','routes','action_constraints'),('supported_surfaces',), 'metric scene contract')
     if c['format']!=CONTRACT or c['basis']!='rh-yup-m' or c['unit']!='m' or c['units']!=W.UNITS:raise ReviewRequired('unknown metric scene schema/units/basis')
     require(c['plan_sha256']==W.sha(plan_raw) and c['plan_semantic_sha256']==seal,'metric scene belongs to another plan artifact');text(c['source'],'metric scene source')
     if c['placement_policy']!='nearest-region-centroid':raise ReviewRequired('unsupported metric placement policy')
     gap=num(c['clearance_m'],'scene clearance');require(gap>=0,'negative scene clearance')
     if plan.get('unresolved'):raise ReviewRequired('frozen plan unresolved; no layout from incomplete story')
+    from motion import adaptive_support as AS
+    supported=c.get('supported_surfaces',{});witness=AS.scope(plan,supported);fixed=set(supported)
     surfaces,anchors=world(c,plan)
     for aid,a in anchors.items():a['id']=aid
     cast={a['id']:a for a in plan['characters']};props={p['id']:p for p in plan['props']};require(not set(cast)&set(props),'character/prop ID collision')
@@ -177,15 +184,37 @@ def generate(plan_raw,contract,skeletons,*,narrator_disposition=None):
         require(state.get('support')==anchors[a['anchor']]['surface'],w+' spawn region surface contradicts plan support')
         items[w]=dict(anchor=a['anchor'],radius=r,height=h);people[w]=dict(skeleton=a['skeleton'],character_id=character,surface=anchors[a['anchor']]['surface'],posture=state['posture'])
     for pid,t in things.items():
+        if pid in fixed:
+            t=keys(t,('fixed_support','source'),(),'fixed source support '+pid);text(t['source'],pid+' fixed support source')
+            require(t['fixed_support']==supported[pid]['id'] and any(q['id']==pid and q['static'] is True for q in c['objects']),'exact source support role lacks finite static object')
+            continue
         t=keys(t,('shape','mass','anchor','source'),('material',),'metric prop '+pid);text(t['source'],pid+' source');r,h=prop_size(t['shape'],pid);mass=keys(t['mass'],('value','source'),(),pid+' mass');text(mass['source'],pid+' mass source');require(num(mass['value'],pid+' mass')>0,pid+' missing positive mass')
         layout_things[pid]=dict(shape=t['shape'],mass=mass)
         if 'material' in t:layout_things[pid]['material']=ST.prop_material(t['material'])
         if pid in held:require(t['anchor'] is None,pid+' initially held prop must not also occupy a floor region')
-        else:require(t['anchor'] in anchors,pid+' no explicit prop placement region');items[pid]=dict(anchor=t['anchor'],radius=r,height=h)
+        else:
+            require(t['anchor'] in anchors,pid+' no explicit prop placement region')
+            if witness is not None and pid==witness['target']:require(anchors[t['anchor']]['surface']==supported[witness['source_support']]['id'],'source movable prop not placed on exact original fixed support')
+            else:require(anchors[t['anchor']]['surface'] not in {q['id'] for q in supported.values()},'unrelated prop on independently scoped source support')
+            items[pid]=dict(anchor=t['anchor'],radius=r,height=h)
     relations=c['relations'];require(isinstance(relations,list),'metric relations must be list')
     for rel in relations:
         keys(rel,('a','b','axis_xz','min_gap_m','source'),('max_gap_m',),'placement relation');text(rel['source'],'relation source')
-    pos=placement(items,relations,surfaces,anchors,gap)
+    contact_proof={}
+    def holder_clearance(coords,*,destination=False):
+        who,obj=witness['actor'],witness['target'];ar=actors[who];face=ar['facing']
+        require(set(face)=={'bearing_deg'},'source supported-hand holder requires exact authored bearing')
+        sk=SK.Skeleton(W.exact_json(skeletons[ar['skeleton']],ar['skeleton']))
+        top=supported[witness['destination_support'] if destination else witness['source_support']]['id'];d=items[obj]
+        return AS.standing_clearance(sk,surfaces[people[who]['surface']]['y'],coords[who],face['bearing_deg'],surfaces[top]['y'],coords[obj],d['radius'],d['height'],gap)
+    def close(a,b,coords):
+        if not witness or {a,b}!={witness['actor'],witness['target']}:return False
+        contact_proof['source']=holder_clearance(coords)
+        return True
+    pos=placement(items,relations,surfaces,anchors,gap,close_support=close if witness else None)
+    if witness:
+        contact_proof['source']=holder_clearance(pos)
+        declared.append(dict(field='things.'+witness['target']+'.source_neutral_holder_clearance',value=contact_proof['source'],reason='exact source-supported pair; independently derived neutral 3D capsule-to-prop clearance only'))
     for w,a in actors.items():
         f=obj(a['facing'],w+' facing');p=pos[w]
         if set(f)=={'bearing_deg'}:yaw=num(f['bearing_deg'],w+' facing bearing')
@@ -195,7 +224,7 @@ def generate(plan_raw,contract,skeletons,*,narrator_disposition=None):
         people[w].update(at=p.tolist(),facing=yaw);declared.append(dict(field='people.'+w+'.at',value=p.tolist(),reason='derived nearest centroid under explicit metric region '+a['anchor']+' and pinned rig footprint; '+a['source']))
         if 'toward' in f:declared.append(dict(field='people.'+w+'.facing',value=yaw,reason='derived bearing towards explicitly named metric anchor '+f['toward']))
     for pid,t in things.items():
-        if pid in held:continue
+        if pid in held or pid in fixed:continue
         p=pos[pid];layout_things[pid]['at']=dict(surface=anchors[t['anchor']]['surface'],p=p.tolist());declared.append(dict(field='things.'+pid+'.at',value=p.tolist(),reason='derived nearest centroid from explicit prop region '+t['anchor']+' and dimensions; '+t['source']))
     speech={}
     if narrator_disposition is not None:
@@ -215,9 +244,15 @@ def generate(plan_raw,contract,skeletons,*,narrator_disposition=None):
         if aid in speech and verb in ('speak','shout'):
             require(not extra,aid+' source narrator performance metadata cannot override actual metric body actions')
             continue
-        if verb not in ST.VERB or w not in cast:raise ReviewRequired('unsupported action/body in metric layout: '+aid+' '+str(verb))
-        if extra:keys(extra,('source',),('goal_anchor','look_anchor','bearing_deg','part','target_part','target_patch','params','motion_phases'),'action constraint '+aid);text(extra['source'],aid+' action source')
-        q={};target=act.get('target');v=ST.VERB[verb]
+        transport_v=({witness['lift']:'prop_lift',witness['put_down']:'prop_place',witness.get('carry'):'prop_carry'}.get(aid) if witness else None)
+        if (verb not in ST.VERB and transport_v is None) or w not in cast:raise ReviewRequired('unsupported action/body in metric layout: '+aid+' '+str(verb))
+        if extra:keys(extra,('source',),('goal_anchor','look_anchor','bearing_deg','part','target_part','target_patch','params','motion_phases','carry_goal_anchor','destination_anchor','first_foot'),'action constraint '+aid);text(extra['source'],aid+' action source')
+        reserved=set(extra)&{'carry_goal_anchor','destination_anchor','first_foot'}
+        if reserved:
+            require(witness is not None and aid in (witness.get('carry'),witness['put_down']),'foreign source support geometry binding')
+            require((aid==witness.get('carry') and reserved=={'carry_goal_anchor','first_foot'}) or (aid==witness['put_down'] and reserved=={'destination_anchor'}),'wrong source-supported route/destination geometry')
+        if witness and aid in (witness.get('carry'),witness['put_down']):require('params' not in extra,'manual source transport coordinates forbidden; exact calibrated regions required')
+        q={};target=act.get('target');v=transport_v or ST.VERB[verb]
         if v in ('walk','run','plant'):
             goal=extra.get('goal_anchor') or (routes.get(target) or {}).get('goal_anchor')
             require(goal in anchors,aid+' movement target missing registered goal region')
@@ -242,11 +277,44 @@ def generate(plan_raw,contract,skeletons,*,narrator_disposition=None):
         elif v in ('look','reach','grab','turn','support','pull'):raise ReviewRequired(aid+' needs explicit target geometry')
         for key in ('part','params','motion_phases'):
             if key in extra:q[key]=extra[key]
+        if witness:
+            WID=witness;holder=WID['actor'];prop_id=WID['target']
+            from grey3d.motion3_clock import rational,exact_index
+            per=exact_index(rational(ST.HZ)/rational(plan['timing']['hz']),'native ticks per plan frame')
+            T=plan['timing']['actions'][aid];a,b=[x*per for x in T['f']];e=T['effect']*per
+            if aid==WID.get('carry'):
+                g=extra.get('carry_goal_anchor');foot=extra.get('first_foot');require(g in anchors and anchors[g]['surface']==people[holder]['surface'] and anchors[g]['role']=='carry goal' and foot in ('L','R'),'exact independently authored carry goal ground region and first foot required')
+                goal=anchor_target(anchors[g],surfaces,items[holder]['radius'],gap);require(np.linalg.norm(goal-pos[holder])>.02,'carry goal is not distinct')
+                q['params']=dict(carry_route=dict(origin_xz=pos[holder].tolist(),goal_xz=goal.tolist(),ground_surface=people[holder]['surface'],first_foot=foot,source=extra['source']))
+                declared.append(dict(field='requests.'+aid+'.derived_carry_route',value=q['params']['carry_route'],reason='actual adaptive initial holder placement and approved finite ground destination region'))
+                hz=float(rational(ST.HZ));ta=min(1.,.35*(b-a)/hz)*hz;require(abs(ta-round(ta))<=EPS,'actual straight carry acceleration boundary is not a native tick');ta=round(ta)
+                phases=dict(start=[a,a+ta],cycle=[a+ta,b-ta],settle=[b-ta,b]);require(a<a+ta<b-ta<b,'carry phases not finite contiguous')
+            elif aid==WID['put_down']:
+                g=extra.get('destination_anchor');top=supported[WID['destination_support']]['id']
+                require(g in anchors and anchors[g]['surface']==top and anchors[g]['role']=='prop destination','exact independently authored destination top region required')
+                dest=anchor_target(anchors[g],surfaces,items[prop_id]['radius'],gap)
+                q['params']=dict(destination_surface=top,destination_xz=dest.tolist())
+                holder_goal=np.asarray(req[WID['carry']]['params']['carry_route']['goal_xz']) if WID.get('carry') else pos[holder]
+                contact_proof['destination']=holder_clearance({holder:holder_goal,prop_id:dest},destination=True)
+                declared.append(dict(field='requests.'+aid+'.derived_support_destination',value=dict(params=q['params'],neutral_clearance=contact_proof['destination']),reason='approved finite destination top region and independently reconstructed neutral holder/prop clearance only'))
+                phases=None
+            elif aid==WID['reach']:
+                require(a<e<b,'source reach effect has no distinct hover phase');phases=dict(extend=[a,e],hover=[e,b])
+            elif aid==WID['placement_action'] and verb=='wait':phases=dict(breathe=[a,b])
+            else:phases=None
+            if phases is not None:
+                require('motion_phases' not in q or q['motion_phases']==phases,'authored phase conflicts with exact source/native timing')
+                q['motion_phases']=phases
+                declared.append(dict(field='requests.'+aid+'.derived_native_phases',value=phases,reason='exact sealed source action window and deterministic native geometry timing'))
         req[aid]=q
     layout=dict(people=people,surfaces={sid:{k:v for k,v in s.items() if k!='source'} for sid,s in c['surfaces'].items()},objects=c['objects'],things=layout_things,requests=req,declared=declared)
+    if supported:layout['supported_surfaces']=supported
     # Independent stage shape check before returning. No production approval.
     if narrator_disposition is not None:layout['narrator_disposition_sha256']=W.sha(narrator_disposition)
     stage=ST.from_plan(plan,layout,narrator_disposition=narrator_disposition);bad=ST.problems(stage)
+    if witness and not bad:
+        from world import source_fixed_support as FS
+        result=FS.derive(plan,stage);require(set(result['fixed'])==fixed,'actual source fixed role independently rederived differs')
     require(not bad,'generated metric layout refuses stage validation: '+'; '.join(bad[:12]))
     return dict(format=W.LAYOUT,basis='rh-yup-m',unit='m',units=W.UNITS,source=c['source']+'; '+VERSION+'; derived engineering placement, not source-confirmed metric geometry; contract_sha256='+W.sha(W.canon(c)),plan_sha256=W.sha(plan_raw),plan_semantic_sha256=seal,layout=layout)
 

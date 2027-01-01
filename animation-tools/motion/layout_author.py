@@ -26,7 +26,9 @@ def compile(plan_raw,kit_raw,*,pins,skeletons,rig_bindings,prop_assets):
     exact(pins,'plan kit','source pins');need(W.sha(plan_raw)==pins['plan'] and W.sha(kit_raw)==pins['kit'],'stale source/layout kit bytes')
     P=W.exact_json(plan_raw,'plan');K=W.exact_json(kit_raw,'kit');need(P['format']=='plan-2' and P['plan_sha256']==X.sha({k:v for k,v in P.items() if k!='plan_sha256'}),'unsealed plan')
     need(P['status']=='COMPLETE' and not P['unresolved'],'unresolved source plan cannot be metric-authored')
-    exact(K,'format source clearance_m objects surfaces anchors routes default_facing action_bindings','set kit')
+    need(type(K) is dict and set(K) in (set('format source clearance_m objects surfaces anchors routes default_facing action_bindings'.split()),set('format source clearance_m objects surfaces anchors routes default_facing action_bindings supported_surfaces'.split())),'bad reusable set kit schema')
+    from motion import adaptive_support as AS
+    supported=K.get('supported_surfaces',{});witness=AS.scope(P,supported);fixed=set(supported)
     need(K['format']==FORMAT and isinstance(K['source'],str) and K['source'].strip(),'missing independent set-kit origin')
     cast={r['id'] for r in P['characters']};props={r['id'] for r in P['props']};need(cast==set(rig_bindings) and props==set(prop_assets),'source cast/prop roster differs from geometry assets')
     need(set(skeletons)==set(rig_bindings.values()),'foreign or missing exact rig bytes');A=K['anchors'];need(type(A) is dict and A,'set has no finite placement regions')
@@ -41,8 +43,14 @@ def compile(plan_raw,kit_raw,*,pins,skeletons,rig_bindings,prop_assets):
         r=[i for i,a in A.items() if a['surface']==state['support'] and a['role'] in ('entry','stand','idle','actor placement')]
         need(r,'no approved named spawn region for '+who);pools[who]=sorted(r)
     for p in sorted(props):
+        if p in fixed:
+            row=prop_assets[p];need(type(row) is dict and set(row)=={'fixed_support','source'} and row['fixed_support']==supported[p]['id'] and isinstance(row['source'],str) and row['source'].strip(),'fixed source support lacks explicit metric surface role '+p)
+            continue
         if p in held:continue
-        r=[i for i,a in A.items() if a['role']=='prop placement'];need(r,'missing reusable prop placement region for '+p);pools[p]=sorted(r)
+        source_top=supported[witness['source_support']]['id'] if witness is not None and witness['target']==p else None
+        tops={x['id'] for x in supported.values()}
+        r=[i for i,a in A.items() if a['role']=='prop placement' and (a['surface']==source_top if source_top else a['surface'] not in tops)]
+        need(r,'missing source-bound reusable prop placement region for '+p);pools[p]=sorted(r)
     count=0;recent=[]
     for vals in itertools.product(*(pools[k] for k in pools)):
         if count>=MAX_CANDIDATES:raise Hold('bounded region assignment exhausted; review set capacity and placements')
@@ -60,16 +68,23 @@ def compile(plan_raw,kit_raw,*,pins,skeletons,rig_bindings,prop_assets):
                 t=act.get('target');v=ST.VERB.get(act['verb'])
                 if v in ('walk','run','plant') and t in K['routes']:focus=K['routes'][t]['goal_anchor'];break
                 if v in ('look','reach','grab','turn') and t in chosen:focus=chosen[t];break
-            if focus is not None and focus!=a:facing={'toward':focus};why='source action target region '+focus
+            if witness is not None and witness['actor']==who:
+                # Calibrated source hand/plane contact requires the actual
+                # reviewed holder bearing, not a guessed look-at-the-cup yaw.
+                if a not in K['default_facing'] or set(K['default_facing'][a])!={'bearing_deg'}:invalid=True;break
+                facing=copy.deepcopy(K['default_facing'][a]);why='explicit reviewed supported-hand holder bearing '+a
+            elif focus is not None and focus!=a:facing={'toward':focus};why='source action target region '+focus
             elif a in K['default_facing']:facing=copy.deepcopy(K['default_facing'][a]);why='declared reusable set facing option '+a
             else:invalid=True;break
             actors[who]=dict(skeleton=sk,skeleton_sha256=W.sha(skeletons[sk]),character_id=S['character'],anchor=a,facing=facing,source='adaptive source role placement, '+why)
         if invalid:continue
         for pid in sorted(props):
+            if pid in fixed:things[pid]=copy.deepcopy(prop_assets[pid]);continue
             x=prop_assets[pid];need(isinstance(x,dict) and set(x) in ({'shape','mass','source'},{'shape','mass','source','material'}),'bad prop geometry schema')
             if 'material' in x:ST.prop_material(x['material'])
             things[pid]=dict(copy.deepcopy(x),anchor=None if pid in held else chosen[pid])
         c=dict(format=ML.CONTRACT,basis='rh-yup-m',unit='m',units=W.UNITS,plan_sha256=pins['plan'],plan_semantic_sha256=P['plan_sha256'],source=K['source']+'; '+RULE+'; exact kit '+pins['kit'],placement_policy='nearest-region-centroid',clearance_m=K['clearance_m'],objects=K['objects'],surfaces=K['surfaces'],anchors=A,actors=actors,props=things,relations=[],routes=K['routes'],action_constraints=K['action_bindings'])
+        if supported:c['supported_surfaces']=copy.deepcopy(supported)
         try:layout=ML.generate(plan_raw,c,skeletons)
         except (ValueError,KeyError,TypeError) as e:recent.append(str(e)[:180]);continue
         receipt=dict(format=RULE,plan_sha256=pins['plan'],kit_sha256=pins['kit'],rig_sha256={k:W.sha(v) for k,v in sorted(skeletons.items())},prop_geometry_sha256=W.sha(W.canon(prop_assets)),selected_regions=chosen,candidates_checked=count,constraints_sha256=W.sha(W.canon(c)),layout_sha256=W.sha(W.canon(layout)),status='DRAFT_LAYOUT',production_eligible=False,source_geometry_approved=False)

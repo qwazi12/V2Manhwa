@@ -125,7 +125,10 @@ def plan_and_layout(entries,plan_id,layout_id,diagnostic):
     require(l['plan_sha256']==entries[plan_id]['sha256'] and l['plan_semantic_sha256']==seal,'metric layout bound to another plan artifact')
     x=l['layout'];require(isinstance(x,dict) and set(x)<={'people','surfaces','objects','things','requests','wind','tracks','declared','seat_support','supported_surfaces','narrator_disposition_sha256'},'unsupported layout data')
     actors={r['id'] for r in plan['characters']};props={r['id'] for r in plan['props']};surfaces={s['id'] for p in plan['places'] for s in p['surfaces']};actions={a['id'] for a in plan['actions']}
-    for k,need in (('people',actors),('things',props),('surfaces',surfaces)):
+    from motion import adaptive_support as AS
+    supported=x.get('supported_surfaces',{});witness=AS.scope(plan,supported) if supported and 'adaptive-layout-author' in l['source'] else None
+    fixed=set(supported) if witness else set()
+    for k,need in (('people',actors),('things',props-fixed if fixed else props),('surfaces',surfaces)):
         have=x.get(k,{})
         require(isinstance(have,dict) and set(have)==need,'metric layout '+k+' inventory differs; no inferred/missing geometry')
     req=x.get('requests',{});require(isinstance(req,dict) and set(req)<=actions,'unknown metric request IDs')

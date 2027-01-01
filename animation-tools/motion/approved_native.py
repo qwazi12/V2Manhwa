@@ -31,20 +31,48 @@ def selected_layout(m,c,rec,p,l):
 def stage_scope(P,L):
     S=ST.from_plan(P,L['layout']);bad=ST.problems(S,AC.VERBS)
     need(not bad and not S.get('unresolved'),'actual native stage unresolved: '+str(bad[:4]))
-    # Only exact declarations already replayed/independently signed as part
-    # of the approved layout are admitted. Eye proxy, inferred source holds,
-    # generic phase defaults, weather, speech and held-object are not.
-    need(W.canon(S.get('declared',[]))==W.canon(L['layout'].get('declared',[])),'stage has new source action/default/physical declaration beyond reviewed geometry')
+    # Only exact reviewed geometry and independently rederived source
+    # support/effect declarations may be retained. No generic phase, gait,
+    # hidden support volume, gaze, weather or physiology waiver.
+    from motion import adaptive_support as AS
+    from world import source_fixed_support as FS
+    supported=L['layout'].get('supported_surfaces',{});w=AS.scope(P,supported) if supported else None
+    layout_rows=L['layout'].get('declared',[]);actual=S.get('declared',[])
+    expected=list(layout_rows)
+    clock=ST.clock(S)
+    if w:
+        proof=FS.derive(P,S);need(set(proof['fixed'])==set(supported),'actual fixed source support role differs')
+        source=supported[w['source_support']]
+        expected.insert(0,dict(field='requests.'+w['grip']+'.supported_contact',value=dict(witness=w,metric_source=source['source'],surface=source['id']),reason='exact source placement relation plus authored finite support; mechanical feasibility remains independent'))
+        from grey3d.motion3_clock import rational,exact_index
+        per=exact_index(clock.hz/rational(P['timing']['hz']),'native ticks per source frame')
+        for aid in (w['grip'],w['lift'],w['put_down'],w['release']):
+            expected.append(dict(field='requests.'+aid+'.source_transport_effect',value=P['timing']['actions'][aid]['effect']*per,reason='exact sealed source effect; no material or source approval'))
+    def by_field(rows):
+        out={q['field']:q for q in rows};need(len(out)==len(rows),'duplicate native stage declaration');return out
+    need(W.canon(by_field(actual))==W.canon(by_field(expected)),'stage has new source action/default/physical declaration beyond reviewed geometry')
     A={a['id']:a for a in P['actions']}
-    # The current solver's flat walk ignores the supplied phase boundaries,
-    # and instead uses an analytically fixed speed profile. Check authored
-    # motion phases against the *actual* native acceleration profile rather
-    # than credit generic literary anticipation/contact phases.
+    exact_support={w['reach']:'reach',w['grip']:'grab',w['lift']:'prop_lift',w['put_down']:'prop_place',w['release']:'release',w['placement_action']:'idle'} if w else {}
+    if w and w.get('carry'):exact_support[w['carry']]='prop_carry'
     for r in S['requests']:
         need(r['id'] in A and A[r['id']]['role']=='told','unreviewed inferred native action')
-        a=A[r['id']];v=r['verb'];need(v in ('walk','idle'),'source action outside exact reviewed walk/idle native route')
+        a=A[r['id']];v=r['verb'];need(v in ('walk','idle') or exact_support.get(r['id'])==v,'source action outside exact reviewed walk/idle or supported straight contact route')
         need(r.get('phases'),'native explicit phase roster is missing')
-        phases=AC.phases(r);i,j=r['i'];h=float(ST.clock(S).hz)
+        phases=AC.phases(r);i,j=r['i'];h=float(clock.hz)
+        if w and r['id'] in exact_support:
+            need(v==exact_support[r['id']],'wrong exact supported-source native action')
+            if v!='idle':need(r.get('part')==w['hand'][0],'source supported action changes exact physical hand')
+            T=P['timing']['actions'][r['id']]
+            if v in ('grab','prop_lift','prop_place','release'):
+                want=ST.straight_prop_phases(v,T,lambda f:f*per,r['phases'])
+                need(phases==want,'actual exact source transport phase/effect differs')
+            elif v=='reach':
+                e=T['effect']*per;need(phases=={'extend':[i,e],'hover':[e,j]},'source reach phase differs')
+            elif v=='prop_carry':
+                ta=min(1.,.35*(j-i)/h)*h;need(abs(ta-round(ta))<1e-8,'loaded acceleration off native clock');ta=round(ta)
+                need(phases=={'start':[i,i+ta],'cycle':[i+ta,j-ta],'settle':[j-ta,j]},'loaded explicit phases differ from actual gait profile')
+            else:need(phases=={'breathe':[i,j]},'source supported wait phase differs')
+            continue
         if v=='walk':
             from motion import moving_respiration as MR
             params=r.get('params') or {}
