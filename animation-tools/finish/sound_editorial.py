@@ -11,9 +11,9 @@ for d in (ROOT,ROOT/'finish',ROOT/'studio'):
     if str(d) not in sys.path:sys.path.insert(0,str(d))
 from motion import worker as W
 from world import record_worker as REC,source_state_effects as SSE,state_gate as WG
-from finish import sound_world_events as SWORLD
+from finish import sound_world_events as SWORLD,sound_spatial_context as SSC
 import soundplan as SP,sound_worker as SW,shot_plan as SH
-RULES='sound-editorial-7';KIND='sound-editorial';FORMAT=KIND+'-1'
+RULES='sound-editorial-8';KIND='sound-editorial';FORMAT=KIND+'-1'
 FILENAME='sound-editorial.json'
 # Conservative semantic questions only, not sound profile assignment.
 FAMILIES={
@@ -150,6 +150,15 @@ def build_ledger(source,plan,reading,stage,motion,shots,intent,sound,motion_sha,
         elif candidates:reason='candidate native action/time relation only; independent source/material/acoustic review required'
         else:reason='missing exact native causal event for source action; no guessed timing'
         srcrows.append(dict(id=eid,action=a['id'],actor=e['actor'],verb=verb,target=e.get('target'),source=a['prov'],family=family,already=bool(e.get('already')),native_window=[lo,hi],sample_window=[sample(lo),sample(hi)],candidate_cues=candidates,**({'controlled_placement':bysource[eid]['id']} if eid in bysource else {}),**({'carry':carry} if carry else {}),status='NO_INTRINSIC_CUE' if family=='no_intrinsic_sound' else 'HOLD',reason=reason))
+    # A native contact is not a generic cue for the lead actor. Preserve
+    # current actor, source event, receiver and exact planned cut context.
+    spatial=SSC.derive(plan,motion,shots,srcrows,cue_rows)
+    for q in cue_rows:
+        if q['id'] not in spatial:continue
+        ctx=spatial[q['id']];q['source_spatial_context']=ctx
+        if ctx['reasons']:
+            q['status']='HOLD';q['reasons'].extend(ctx['reasons'])
+            holds.extend(dict(id=q['id'],reason=r) for r in ctx['reasons'])
     # Native object collision events are not registered contact cues merely
     # because an actor was nearby. Explicit missing foley work order.
     props=[]

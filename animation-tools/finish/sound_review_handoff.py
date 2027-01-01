@@ -10,7 +10,7 @@ from narration import source_review as SR
 from motion import worker as W
 from studio.manifest import Manifest
 import signer as SG
-ASSIGN='local-sfx-assignment-request';SEMANTIC='local-sfx-semantic-review';RULES='local-sfx-late-review-5'
+ASSIGN='local-sfx-assignment-request';SEMANTIC='local-sfx-semantic-review';RULES='local-sfx-late-review-6'
 RIGHTS='local-sfx-assignment-rights';LISTEN='local-sfx-assignment-listening'
 
 def need(ok,msg):

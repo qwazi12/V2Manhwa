@@ -3,11 +3,19 @@ Never substitutes for independent listening or authorizes synthesis. Existing
 source editorial ledger is independently rederived, not promoted from draft.
 """
 from finish import sound_editorial as E
-RULES='procedural-source-sound-1'
+RULES='procedural-source-sound-2'
 KINDS={'story-source','story-reading','plan-2','stage','motion','shot-plan','audio-intent','sound-plan','wind-source','wind-contract','wind-pin','wind-field','skeleton'}
 EXTRA={'story-source','story-reading','plan-2','stage'}
 def need(ok,msg):
     if not ok:raise ValueError(msg)
+def require_focused_contact(q,source_events):
+    # Existing procedural profile applies no independently measured spatial
+    # perspective. A different actor's contact cannot use it by default.
+    ctx=q.get('source_spatial_context')
+    need(ctx and ctx['actor']==q['actor'] and ctx['contact']==q['cause']['id'] and ctx['native_i']==q['native_i'] and ctx['sample']==q['samples'][0] and ctx['source_event_ids']==source_events and len(source_events)==1 and ctx['status']=='SOURCE_AND_PLANNED_SHOT_CONTEXT_ONLY' and not ctx['reasons'],'missing exact procedural contact source localization')
+    cuts=ctx['shot_intersections']
+    need(cuts and all(x['planned_role']=='FOCUS' for x in cuts),'background/off-camera acoustic perspective is not supported by the generic procedural profile')
+
 def preflight(snapshot):
     entries={i:r for i,r in snapshot.items() if r['kind'] in KINDS}
     for kind in KINDS-{'skeleton'}:
@@ -32,6 +40,7 @@ def preflight(snapshot):
         for i in c:links[i].append(x['id'])
     for i,q in cs.items():
         need(q['kind'] in ('footstep','slide') and q['cause']['type']=='contact' and q['status']=='CANDIDATE_EXACT_CAUSE' and not q['reasons'] and len(links[i])==1,'unbound, shared, late, overlapping or unsupported procedural cue '+i)
+        require_focused_contact(q,links[i])
     need(not D['unlinked_native_cues'],'unlinked native effects')
     return dict(format=RULES,source_ledger_sha256=E.W.sha(E.W.canon(D)),parents=D['parents'],cue_source_events=links,
         scope=D['scope'],samples_per_channel=D['samples_per_channel'],authority='SOURCE_CAUSE_PREFLIGHT_ONLY_NO_ACOUSTIC_OR_MEDIA_APPROVAL',production_eligible=False)
