@@ -16,7 +16,7 @@ from motion import worker as W
 from narration import source_review as SR
 
 KIND='speech-mouth-frame-proof'
-RULES=KIND+'-2'
+RULES=KIND+'-3'
 REVIEW='speech-mouth-raw-observation'
 REVIEW_RULE=REVIEW+'-1'
 MARKS=MC.MARKS
@@ -57,6 +57,47 @@ def phone(speech,actor,shot,interval):
     return e,p
 
 
+def held_phone_span(C,speech,event,p,draw,i):
+    """The actual held raster is continuous, not just two equal endpoints.
+    Even a source sub-tick viseme change or silent gap in the hold invalidates
+    reuse; different phones with the same approved viseme may share it.
+    """
+    a=Fraction(draw)*48000/C.hz;b=Fraction(i)*48000/C.hz
+    need(a.denominator==b.denominator==1,'fractional actual drawn PCM clock')
+    cursor=int(a);end=int(b)
+    for q in sorted(event['phones'],key=lambda z:z['samples'][0]):
+        lo,hi=q['samples'];x,y=max(lo,int(a)),min(hi,end)
+        if x>=y:continue
+        hold(x==cursor and q['viseme']==p['viseme'],'held actual mouth crosses changed viseme, overlap, or silent source interval')
+        cursor=y
+    hold(cursor==end,'held actual mouth crosses unmeasured silent/source interval')
+    rr={}
+    for x in speech['tracks'][event['event']]:
+        tick=x['i']
+        if draw<=tick<=i:
+            need(tick not in rr,'duplicate actual held speech tick');rr[tick]=x
+    for tick in range(draw,i+1):
+        x=rr.get(tick);hold(x is not None and x['actor']==event['actor'] and x['viseme']==p['viseme'] and x.get('phone') and x['phone']['viseme']==p['viseme'] and x['sample']==int(Fraction(tick)*48000/C.hz),'actual source phone/viseme tick missing or changed inside held mouth')
+
+
+def actual_drawn(c,m,rec,role,frame,motion,actor):
+    """Replay actual registered native candidate/raster ledger just as face/
+    hand proof does. The physical frame tick is not its held paint tick.
+    """
+    from render import native_layer_provenance as NL
+    A=m.d['artifacts'];parents=PC.selected(A[role['frame']]);need({role['motion'],role['camera']}<=set(parents),'foreign actual source frame')
+    def one(k):
+        z=[i for i in parents if A[i]['kind']==k];need(len(z)==1,'exact selected actual mouth frame source '+k+' required');return z[0]
+    ci,pi,li=one('bloodshot-render-candidate'),one('picture-plan'),one('bloodshotlayers')
+    need(frame['bound_to']['plan']==A[pi]['sha256'],'foreign actual mouth frame picture plan')
+    try:scopes=NL.live_scope(c,m,rec,[ci,role['motion'],role['camera'],pi,li],rec[pi][0],rec[role['motion']][0],rec[role['camera']][0])
+    except NL.Hold as e:raise PC.Hold(str(e)) from e
+    clock(motion,frame);key=(str(Fraction(*frame['fps'])),frame['frame']);sc=scopes.get(key)
+    need(sc is not None and sc['candidate_image']==frame['image'],'foreign actual candidate mouth image/native clock')
+    NL.binding(sc,frame)
+    draw=sc['drawn'].get(actor);need(type(draw) is int and 0<=draw<=frame['i'] and actor in motion['samples'][draw]['actors'],'missing/foreign actual held mouth drawing tick')
+    return draw
+
 def expected(plan,motion,camera,sk,cal,speech,frame,*,drawn_i=None,allow_partial=False,actor=None,identity=None):
     from finish import performance_exposure as PE,cel_on_record as CEL
     identity=identity or {};actor=cal['actor'] if actor is None else actor
@@ -80,14 +121,15 @@ def expected(plan,motion,camera,sk,cal,speech,frame,*,drawn_i=None,allow_partial
     draw=i if drawn_i is None else drawn_i
     need(type(draw) is int and 0<=draw<=i,'foreign actual drawn native exposure')
     if draw!=i:
-        old=[x for x in speech['tracks'][event['event']] if x['i']==draw]
-        hold(len(old)==1 and old[0]['actor']==actor and old[0]['viseme']==p['viseme'],'held artwork comes from another viseme or source speech exposure')
-        old_scene=plan['opening']
-        for aid in V.order:
-            if V.T[aid]['effect']*per>draw:break
-            old_scene=V.after[aid]
-        old_state=PE._sample_state(old_scene['people'][actor],draw,trans)
-        hold(old_state['present'] and old_state['expression_role']==state['expression_role'] and not old_state['transitions'],'held actual mouth artwork comes from a different source expression')
+        held_phone_span(C,speech,event,p,draw,i)
+        # Check intermediate semantic ticks as well; an A->B->A expression
+        # cannot be hidden inside a single reused actual drawing.
+        old_scene=plan['opening'];order=iter(V.order);aid=next(order,None)
+        for tick in range(draw,i+1):
+            while aid is not None and V.T[aid]['effect']*per<=tick:
+                old_scene=V.after[aid];aid=next(order,None)
+            old_state=PE._sample_state(old_scene['people'][actor],tick,trans)
+            hold(old_state['present'] and old_state['expression_role']==state['expression_role'] and not old_state['transitions'],'held actual mouth artwork crosses a different source expression/transition')
     s=motion['samples'][draw];need(s['i']==draw and sk.character==cal['actor'] and actor in s['actors'],'foreign actor/native pose')
     pose=s['actors'][actor];j,axes=sk.fk_local(pose['root'],pose['local'],frames=True)
     need(np.allclose(j['head'],pose['joints']['head'],atol=SK.FK_TOL,rtol=0),'stored head position differs from canonical measured rig')
@@ -171,7 +213,8 @@ def registered(c,m,ids):
     p=cal['inputs']['pack']['id'];pack=W.exact_json(SM.read(m.file(p),A[p]['sha256']),'approved mouth pack')
     need(p in m._upstream(role['frame']),'calibrated mouth is not from actual frame actor pack')
     AP.match_pack(m,rec,actor,identity,p,pack,mdoc,lambda j:W.exact_json(SM.read(m.file(j),A[j]['sha256']),'actual adopted mouth source'))
-    z=expected(doc('plan'),mdoc,doc('camera'),sk,cal,speech,frame,actor=actor,identity=identity)
+    draw=actual_drawn(c,m,rec,role,frame,mdoc,actor)
+    z=expected(doc('plan'),mdoc,doc('camera'),sk,cal,speech,frame,drawn_i=draw,actor=actor,identity=identity)
     return dict(format=RULES,authority='EXACT_ACTUAL_FRAME_MOUTH_REVIEW_SCOPE_ONLY',inputs={k:SR.pin(m,i) for k,i in sorted(role.items())},scope=z,production_release=False)
 
 def visible_head_mask(m,frame_id,scope):
@@ -250,6 +293,6 @@ def stage(m,root,project,selected,guards,output,declared,*,mode,approved_media=F
     return dict(format=RULES,mode=KIND,release=False,provider_authorized=False,selected=NRA.MC.selected_pins(rec,selected),guards=NRA.MC.selected_pins(rec,guards),output=dict(d,sha256=RP.sha(raw),bytes=len(raw)))
 
 REGISTRY=[
- dict(id='MOUTH-FRAME-01',family='mouth-work',department='finishing',purpose='exact current actual frame and independent calibrated source phone/native pose scope',applies_to=['studio'],checker=WORKER+':gate',inputs=list(ROLE),unit='item',tolerance='exact source and native sample identity, projection, conservative view and visibility',tolerance_source='source-aligned phones, calibrated geometry and actual independent rendered frame; engineering bounds',severity='blocking',controls=[],no_control_reason='actual independent rendered mouth/art media not acquired',faults=['f_mouth_frame_proof:test_phone_exact_interval_only','f_mouth_frame_proof:test_selected_current_no_draft','f_mouth_frame_proof:test_no_scope_before_original_or_byte_read']),
+ dict(id='MOUTH-FRAME-01',family='mouth-work',department='finishing',purpose='exact current actual frame and independent calibrated source phone/native pose scope',applies_to=['studio'],checker=WORKER+':gate',inputs=list(ROLE),unit='item',tolerance='exact registered actual held draw tick, all intermediate source phone/viseme/expressions, native sample identity, projection, conservative view and visibility',tolerance_source='source-aligned phones, calibrated geometry and actual independent rendered frame; engineering bounds',severity='blocking',controls=[],no_control_reason='actual independent rendered mouth/art media not acquired',faults=['f_mouth_frame_proof:test_phone_exact_interval_only','f_mouth_frame_proof:test_selected_current_no_draft','f_mouth_frame_proof:test_no_scope_before_original_or_byte_read','f_mouth_frame_proof:test_actual_held_candidate_selection_and_source_span_all_rates']),
  dict(id='MOUTH-FRAME-02',family='mouth-work',department='quality',purpose='exact actual independent per-frame mouth landmark and viseme observation',applies_to=['studio'],checker=WORKER+':gate',inputs=[KIND],unit='item',tolerance='2 px engineering landmark tolerance with visible independent head mask',tolerance_source='engineering threshold not a validated artistic accuracy guarantee',severity='blocking',controls=[],no_control_reason='actual independent rendered mouth/art media not acquired',faults=['f_mouth_frame_proof:test_wrong_phone_actor_frame_and_marks','f_mouth_frame_proof:test_independent_raw_packet_excludes_expected_fields'])
 ]

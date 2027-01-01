@@ -53,8 +53,8 @@ class Tests(unittest.TestCase):
         event=dict(actor='a',shot='s',event='e',phones=[dict(samples=[0,2000],viseme='O'),dict(samples=[2000,4000],viseme='AI')])
         speech=dict(treatment={'mode':'diegetic_dialogue'},events=[event],tracks={'e':[dict(i=0,actor='a',sample=0,phone=event['phones'][0],viseme='O'),dict(i=10,actor='a',sample=2000,phone=event['phones'][1],viseme='AI')]})
         frame=dict(i=10,frame=1,fps=[24,1],shot='s',expected={'parts':[dict(actor='a',name='head',side='C',id='a.head',state='visible')]},observed={'parts':[dict(id='a.head',visible={'path':'fixture','sha256':H})]})
-        with patch.object(MF,'clock',return_value=(object(),[2000,4000])),patch.object(PE,'transitions',return_value=(SimpleNamespace(order=[]),[],1)),patch.object(PE,'_sample_state',return_value={'present':True,'expression_role':'neutral','transitions':[]}):
-            with self.assertRaisesRegex(PC.Hold,'held artwork comes from another viseme'):MF.expected({'opening':{'people':{'a':{}}}},None,None,None,cal,speech,frame,drawn_i=0)
+        with patch.object(MF,'clock',return_value=(SimpleNamespace(hz=240),[2000,4000])),patch.object(PE,'transitions',return_value=(SimpleNamespace(order=[]),[],1)),patch.object(PE,'_sample_state',return_value={'present':True,'expression_role':'neutral','transitions':[]}):
+            with self.assertRaisesRegex(PC.Hold,'held actual mouth crosses changed viseme'):MF.expected({'opening':{'people':{'a':{}}}},None,None,None,cal,speech,frame,drawn_i=0)
     def test_route_native_spoken_only_and_private_read(self):
         for mode,src in (('native-generated','typed-text'),('native-reuse','chapter-package')):
             q=PR.requirements(src,'spoken',['a'],[24,48,60],character_mode=mode,render_mode='optical')

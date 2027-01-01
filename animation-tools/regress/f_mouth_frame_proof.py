@@ -59,6 +59,49 @@ class Tests(unittest.TestCase):
             want=P.expected({'opening':{'people':{'a':{}}}},{'samples':[dict(i=0,actors={'a':pose})]},camera,sk,cal,speech,frame)
             self.assertEqual(want['expected_marks']['left_corner'],[45.,50.])
             with self.assertRaises(PC.Hold):P.expected({'opening':{'people':{'a':{}}}},{'samples':[dict(i=0,actors={'a':pose})]},camera,sk,{**cal,'view_yaw':90},speech,frame)
+    def test_actual_held_candidate_selection_and_source_span_all_rates(self):
+        from render import native_layer_provenance as NL
+        for rate,actor in [(24,'clerk'),(48,'teacher'),(60,'sailor')]:
+            with self.subTest(rate=rate):
+                # Clock step 10/5/4, actual drawing held from tick 0. The
+                # inert NL snapshot represents its existing verified output;
+                # exercise real role/frame binding and source replay, no media.
+                i=240//rate;motion={'format':'motion-3','hz':[240,1],'samples_n':241,'samples':[dict(i=n,actors={actor:{}}) for n in range(241)]}
+                roles={'frame':'f','motion':'m','camera':'c'};A={k:dict(kind=t,sha256=k*64) for k,t in [('m','motion'),('c','camera'),('p','picture-plan'),('l','bloodshotlayers'),('x','bloodshot-render-candidate')]};A['f']={'parents':[dict(id=k) for k in A]}
+                m=SimpleNamespace(d={'artifacts':A});rec={k:(Path(k),a) for k,a in A.items()};im={'sha256':'a'*64}
+                f=dict(frame=1,i=i,shot='s',fps=[rate,1],image=im,bound_to={'plan':'p'*64,'layers':[]},observed={'parts':[]})
+                sc=dict(n=1,i=i,shot='s',rate=str(rate),candidate_image=im,drawn={actor:0},layers=[])
+                with patch.object(NL,'live_scope',return_value={(str(rate),1):sc}):
+                    self.assertEqual(P.actual_drawn(None,m,rec,roles,f,motion,actor),0)
+                    sc['drawn'][actor]=True
+                    with self.assertRaises(ValueError):P.actual_drawn(None,m,rec,roles,f,motion,actor)
+                    sc['drawn'][actor]=0;sc['candidate_image']={'sha256':'b'*64}
+                    with self.assertRaises(ValueError):P.actual_drawn(None,m,rec,roles,f,motion,actor)
+                C,_=P.clock(motion,f);end=i*200
+                p=dict(samples=[0,2*end],viseme='AA');e=dict(actor=actor,shot='s',event='e',phones=[p]);speech={'tracks':{'e':[dict(i=n,actor=actor,viseme='AA',sample=n*200,phone=p) for n in range(i+1)]}}
+                P.held_phone_span(C,speech,e,p,0,i)
+                # Same viseme at both source ticks, but a distinct phone
+                # hidden between sample ticks (50 PCM samples) in held art.
+                e['phones']=[dict(samples=[0,50],viseme='AA'),dict(samples=[50,100],viseme='B'),dict(samples=[100,2*end],viseme='AA')]
+                with self.assertRaises(PC.Hold):P.held_phone_span(C,speech,e,p,0,i)
+                e['phones']=[dict(samples=[0,50],viseme='AA'),dict(samples=[100,2*end],viseme='AA')]
+                with self.assertRaises(PC.Hold):P.held_phone_span(C,speech,e,p,0,i)
+                e['phones']=[p];speech['tracks']['e'][1]['viseme']='B'
+                with self.assertRaises(PC.Hold):P.held_phone_span(C,speech,e,p,0,i)
+
+    def test_hold_intermediate_expression_not_equal_endpoints(self):
+        for rate in (24,48,60):
+            i=240//rate;actor='speaker';cal=dict(actor=actor,viseme='AA',expression='neutral',view='front',view_yaw=0,role='mouth:front:neutral:AA',landmarks={k:{'head_local_m':v} for k,v in zip(P.MARKS,([-.1,0,0],[.1,0,0],[0,.04,0],[0,-.04,0]))})
+            M=[[100,0,50,0],[0,100,50,0],[0,0,1,0]];pose=dict(root={},local={},joints={'head':[0,0,2]});sk=SimpleNamespace(character=actor,fk_local=lambda *_,**kw:({'head':np.array([0.,0.,2.])},{'head':np.eye(3)}))
+            motion={'format':'motion-3','hz':[240,1],'samples_n':241,'samples':[dict(i=n,actors={actor:pose}) for n in range(241)]};camera={'samples':{'s':[dict(i=i,matrix=M,eye_m=[0,0,4])]}}
+            frame=dict(i=i,frame=1,fps=[rate,1],shot='s',projection={'matrix':M},image={'width':100,'height':100,'sha256':'a'*64},expected={'parts':[dict(actor=actor,name='head',side='C',id='head.a',state='visible')]},observed={'parts':[dict(id='head.a',visible={'sha256':'b'*64})]})
+            p=dict(samples=[0,48000],viseme='AA');e=dict(actor=actor,shot='s',event='e',action='act',source={'quote':'hi'},phones=[p]);speech={'treatment':{'mode':'diegetic_dialogue'},'events':[e],'tracks':{'e':[dict(i=n,actor=actor,sample=n*200,phone=p,viseme='AA') for n in range(i+1)]}}
+            def state(_,n,trans):return {'present':True,'expression_role':'fear' if n==1 else 'neutral','transitions':[]}
+            with patch.object(PE,'transitions',return_value=(SimpleNamespace(order=[]),[],1)),patch.object(PE,'_sample_state',side_effect=state):
+                # The physical frame tick alone would pass; current actual
+                # held drawing from tick zero crosses a changed expression.
+                self.assertEqual(P.expected({'opening':{'people':{actor:{}}}},motion,camera,sk,cal,speech,frame)['expression'],'neutral')
+                with self.assertRaisesRegex(PC.Hold,'different source expression'):P.expected({'opening':{'people':{actor:{}}}},motion,camera,sk,cal,speech,frame,drawn_i=0)
     def test_independent_raw_packet_excludes_expected_fields(self):
         s=self.scope();s.update(shot='s',frame=0,i=0,fps=[24,1])
         r=dict(image_sha256='a'*64,head=s['head'],actor='a',shot='s',frame=0,i=0,fps=[24,1],viseme='AA',view='front',expression='neutral',landmarks=copy.deepcopy(s['expected_marks']),method='INDEPENDENT_PICTURE_LANDMARK_MEASUREMENT_WITHOUT_PREDICTED_MARKS',observed='Independent picture-only raw observation fixture.')
