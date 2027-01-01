@@ -273,4 +273,6 @@ def enrich(project, scope, home, rows, *, work=None, manifest=None):
     if work['source_mode']=='typed-text' and any(o['kind']==SAS.WORK for v in out.values() for o in v):
         result = _typed(project, Path(home), work, by, out, selected, guards) + result
     from studio import character_pose_requests as poses
+    from studio import character_batch_requests as batches
+    result = batches.enrich(project,scope,home,result,work=work,manifest=manifest)
     return poses.enrich(project,scope,home,result,work=work,manifest=manifest)
