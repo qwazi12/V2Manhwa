@@ -7,14 +7,25 @@ from fractions import Fraction
 ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT),str(ROOT/'studio'),str(ROOT/'regress')]
 from film import scene_global_mux as M
 from regress.scene_global_audio_production import fixture as audio_fixture,pin
-def fixture(k,spoken,rate):
-    x=audio_fixture(k,spoken);a=M.A.source_scope(*x);src,rd=x[:2];sa=M.A.SA.compile(src,rd);j=M.A.J.compile(src,rd,sa);join=M.A.JOIN.compile(src,rd,sa,j)
+def fixture(k,spoken,rate,recurring=False):
+    # Native canonical original source fixture with independently distinct
+    # actors/locations for both positive contexts. Repeated Nia is a real
+    # required state-transition HOLD, never an invented positive state.
+    if k==0 and not recurring:
+        from unittest.mock import patch
+        from regress import global_narrator_production as GN
+        from regress.source_scene_sound_join import reading,story,entity,event
+        text='In a stone corridor, Nia walks. In a wood hall, Sol walks.'
+        rows=[dict(entity('p1',1,'a stone corridor','place','corridor'),traits=['stone']),entity('a1',1,'Nia','person','Nia'),event('w1',1,'walks','walk','a1',places=[['in','p1']]),dict(entity('p2',2,'a wood hall','place','hall'),traits=['wood']),entity('a2',2,'Sol','person','Sol'),event('w2',2,'walks','walk','a2',places=[['in','p2']])]
+        with patch.object(GN,'source',return_value=(story.text_source(text,'typed story'),reading(text,rows))):x=audio_fixture(k,spoken)
+    else:x=audio_fixture(k,spoken)
+    a=M.A.source_scope(*x);src,rd=x[:2];sa=M.A.SA.compile(src,rd);j=M.A.J.compile(src,rd,sa);join=M.A.JOIN.compile(src,rd,sa,j)
     refs={key:pin(key,kind) for key,kind in M.BASE.items()}
     v={k:a[k] for k in ('source','reading','source_event','join_sha256','global_native_range','global_samples')}
     v.update(format=M.V_ADMISSION+'-1',authority='EXACT_CURRENT_LOCAL_VISUAL_SOURCE_ASSEMBLY_ADMISSION_ONLY',canvas=[1280,720],source_work=pin('work','typed-scene-local-metric-work-orders'),assembly_sha256=sa['assembly_sha256'],actual_video_written=False,whole_video_decoded=False,whole_visual_reviewed=False,audio_verified=False,production_release=False,scenes=[],rates={},cut_review=[])
     for s in a['scenes']:
         lo,hi=s['global_native_range'];step=240//rate;start,stop=lo//step,hi//step;hashes=[M.dsha([k,s['scene'],t]) for t in range(lo,hi,step)]
-        v['scenes'].append({key:s[key] for key in ('scene','location','source_units','source_events','global_native_range','global_samples')}|dict(roles=dict(plan=s['ordinary_plan'],motion=s['native_motion'],rendered=pin('rendered'+s['scene'],'rendered')),rates={str(rate):dict(source_frames=[0,stop-start],destination_frames=[start,stop],native_step=step,global_native_range=[lo,hi],frame_count=stop-start,ordered_bgr_sha256=hashes,frame_roster_sha256=M.dsha(hashes))}))
+        v['scenes'].append({key:s[key] for key in ('scene','location','source_units','source_events','global_native_range','global_samples')}|dict(roles=dict(plan=s['ordinary_plan'],motion=s['native_motion'],camera=pin('camera'+s['scene'],'camera'),rendered=pin('rendered'+s['scene'],'rendered')),rates={str(rate):dict(source_frames=[0,stop-start],destination_frames=[start,stop],native_step=step,global_native_range=[lo,hi],frame_count=stop-start,ordered_bgr_sha256=hashes,frame_roster_sha256=M.dsha(hashes))}))
     for z in join['cuts']:v['cut_review'].append(dict(kind='source-cut',source=z,actual_cross_cut_reviewed=False,per_rate={str(rate):[{'source':z['from_scene']},{'source':z['to_scene']}]},id='cut:'+z['id'],required='INDEPENDENT_VISUAL_BOUNDARY_REVIEW_WITH_EXACT_SOURCE_STATE_NO_INFERRED_TRANSIT'))
     for z in join['recurrences']:v['cut_review'].append(dict(kind='source-recurrence',source=z,actual_cross_cut_reviewed=False,per_rate={str(rate):[]},id='return:'+z['entity'],required='INDEPENDENT_RETURN_IDENTITY_COSTUME_PROP_STATE_AND_GAP_REVIEW'))
     count=a['global_native_range'][1]//(240//rate);N=a['global_samples'][1];duration=Fraction(count,rate)
@@ -26,16 +37,19 @@ def fixture(k,spoken,rate):
     vr.update(format=M.V_REVIEW+'-1',authority='CURRENT_INDEPENDENT_SOURCE_GLOBAL_VISUAL_REVIEW_ONLY',admission=refs['visual_admission'],clip=refs['visual_clip'],visual_master=refs['visual_master'],source_scope_sha256=a['source_scope_sha256'],source_work=v['source_work'],size=v['canvas'],cut_review_sha256=M.dsha(v['cut_review']),rate=[rate,1],frames_n=count,frames_sha256=vm['frames_sha256'],request_sha256='a'*64,review_sha256='b'*64,unit_roster_sha256='c'*64,review_event='fixture',reviewer='fixture',reviewer_key_id='fixture',reviewed_units=sum((s['rates'][str(rate)]['frame_count']+2*rate-1)//(2*rate) for s in v['scenes'])+len(v['cut_review']),actual_global_visual_reviewed=True,audio_verified=False,production_release=False)
     am={k:a[k] for k in ('source','reading','source_event','source_scope_sha256','join_sha256','global_native_range','global_samples','original_narrator')}
     am.update(format=M.AM.rules(M.AM.MASTER),authority='CURRENT_APPROVED_GLOBAL_SCENE_PCM_AND_INDEPENDENT_LISTENING_ONLY_NO_MUX_OR_RELEASE',admission=refs['audio_admission'],pcm=refs['audio_pcm'],sample_rate=48000,channels=2,rates=[24,48,60],actual_mix_verified=True,production_release=False,scene_clocks=[dict(scene=s['scene'],global_native_range=s['global_native_range'],global_samples=s['global_samples'],effects_master=s['local_effects_master']) for s in a['scenes']],pcm_measurement=dict(raw_sha256=refs['audio_pcm']['sha256'],pcm_sha256='c'*64,channels=2,rate=48000,width=2,samples_per_channel=N,duration=[duration.numerator,duration.denominator]),transition_review=dict(event='test-only',by='fixture',key_id='fixture',evidence_sha256='d'*64),independent_listening=dict(event='test-only-2',by='fixture',key_id='fixture',evidence_sha256='e'*64))
-    return [rate,refs,v,vm,vr,a,am]
+    state=dict(format=M.STATE+'-1',metric_work=v['source_work'],source=v['source'],reading=v['reading'],source_event=v['source_event'],assembly_sha256=v['assembly_sha256'],global_native_range=v['global_native_range'],production_release=False,global_physical_world=None,actual_global_transport_verified=False,actual_diegetic_elapsed_verified=False,status='HOLD_EXACT_LOCAL_PHYSICAL_OR_SOURCE_TRANSITION_PROOF' if recurring else 'CURRENT_LOCAL_PHYSICAL_AND_GLOBAL_EDITORIAL_SCOPE_ONLY',holds=[{'source_transition':'recurring source actor'}] if recurring else [],source_identity_transitions=[{'status':'HOLD_INDEPENDENT_SOURCE_TRANSITION_CAUSAL_STATE_AND_ELAPSED_EVIDENCE'}] if recurring else [],recurring_location_transitions=[],scenes=[],editorial_cuts=[])
+    for s in v['scenes']:state['scenes'].append({k:s[k] for k in ('scene','location','source_units','source_events')}|dict(global_editorial_i=s['global_native_range'],roles=s['roles'],join=pin('state-'+s['scene'],'approved-native-state-join'),local_review_debts=[],production_release=False,global_physical_world=None,global_transport_verified=False))
+    for z in join['cuts']:state['editorial_cuts'].append(dict(from_scene=z['from_scene'],to_scene=z['to_scene'],global_editorial_tick=z['native_tick'],physical_elapsed=None,physical_transport=None,shared_metric_world=None,authority='EXACT_EDITORIAL_ORDER_ONLY'))
+    return [rate,refs,v,vm,vr,state,a,am]
 class Tests(unittest.TestCase):
     def test_two_sources_all_rates(self):
         for k in (0,1):
             for spoken in (False,True):
                 for rate in (24,48,60):
-                    x=fixture(k,spoken,rate);d=M.scope(*x);self.assertEqual(d['frames_n'],d['global_native_range'][1]//(240//rate));self.assertEqual(d['samples_per_channel'],x[5]['global_samples'][1]);self.assertFalse(d['production_release'])
+                    x=fixture(k,spoken,rate);d=M.scope(*x);self.assertEqual(d['frames_n'],d['global_native_range'][1]//(240//rate));self.assertEqual(d['samples_per_channel'],x[6]['global_samples'][1]);self.assertFalse(d['production_release'])
                     self.assertEqual(bool(d['original_narrator']),spoken)
-                    for f in ('source','motion','plan','missing','order','wrong-rate','visual-clip','no-visual-master','no-visual-review','review-count','pcm','narrator','no-listening','cut','frame'):
-                        z=copy.deepcopy(x);v,vm,vr,a,am=z[2:]
+                    for f in ('source','motion','plan','missing','order','wrong-rate','visual-clip','no-visual-master','no-visual-review','review-count','state-debt','state-role','state-transfer','pcm','narrator','no-listening','cut','frame'):
+                        z=copy.deepcopy(x);v,vm,vr,state,a,am=z[2:]
                         if f=='source':a['source_event']='foreign'
                         elif f=='motion':a['scenes'][0]['native_motion']={**a['scenes'][0]['native_motion'],'sha256':'f'*64}
                         elif f=='plan':a['scenes'][0]['ordinary_plan']={**a['scenes'][0]['ordinary_plan'],'id':'foreign'}
@@ -46,6 +60,9 @@ class Tests(unittest.TestCase):
                         elif f=='no-visual-master':vm['format']=M.V_ADMISSION+'-1'
                         elif f=='no-visual-review':vr['format']=M.V_MASTER+'-1'
                         elif f=='review-count':vr['reviewed_units']-=1
+                        elif f=='state-debt':state['holds']=[{'debt':'missing independent world proof'}]
+                        elif f=='state-role':state['scenes'][0]['roles']={**state['scenes'][0]['roles'],'motion':{**state['scenes'][0]['roles']['motion'],'id':'other'}}
+                        elif f=='state-transfer':state['editorial_cuts'][0]['physical_elapsed']=0
                         elif f=='pcm':am['pcm_measurement']['samples_per_channel']-=1
                         elif f=='narrator':am['original_narrator']=None if spoken else {'invented':True}
                         elif f=='no-listening':am['independent_listening']={}
@@ -69,6 +86,8 @@ class Tests(unittest.TestCase):
                 else:x[8]-=1
                 self.assertRaises(ValueError,M.decoded_scope,*x)
             argv=M.command(d,'source.mov','source.wav','master.mov','ffmpeg');self.assertIn('copy',argv);self.assertIn('pcm_s16le',argv);self.assertNotIn('-shortest',argv);self.assertNotIn('-r',argv)
+    def test_known_recurring_state_hold(self):
+        self.assertRaises(M.PC.Hold,M.scope,*fixture(0,False,24,recurring=True))
     def test_no_scope(self):
         from types import SimpleNamespace as NS
         from unittest.mock import patch
@@ -78,4 +97,57 @@ class Tests(unittest.TestCase):
                 self.assertEqual(M.gate(c)[0]['verdict'],'NEEDS REVIEW')
                 self.assertRaises(ValueError,M.stage,c.m,None,{},[],[],None,M.declaration(mode,'x',24),mode=mode,approved_media=True)
                 for x in (tree,exact,qual,dec):x.assert_not_called()
+    def test_dg_visual_successor_actual_extend(self):
+        from tempfile import TemporaryDirectory
+        from studio import run as RUN,department_graph as DG,role_output as RO
+        from film import scene_global_visual_admission as V,scene_global_visual_master as VM,scene_global_visual_review as VR
+        # Static declared metadata only; predecessor declarations do not certify actual art.
+        with TemporaryDirectory() as t:
+            for case,n in (('one',10),('two',19)):
+                seeds=[dict(id='seed'+str(i),kind='data',path='seed/'+str(i)+'.json') for i in range(n)]
+                base=dict(id='metadata',department='source',run=['{py}','studio/source_normalization.py','fixture'],makes=seeds)
+                av=dict(id='admit',department='final',run=['{py}',V.WORKER,V.MODE],makes=[V.declaration('admit')],needs=['metadata'],inputs=[x['id'] for x in seeds])
+                def local(i,r):
+                    name='local'+str(i)
+                    return dict(id=name,department='final',run=['{py}','film/visual_video.py','visual-video'],makes=[dict(id=name,kind='video',path=RO.scoped(name,f'visual-{r}.mov'),fps=r)],needs=['metadata'],inputs=[x['id'] for x in seeds[:3]])
+                clips=[local(i,24) for i in range(1 if n==10 else 2)]
+                project=dict(name='fixture-'+case,stages=[base,av,*clips])
+                needs=['admit']+[x['id'] for x in clips]
+                req=lambda i,m,ns,r=24:dict(id=i,mode=m,needs=ns,inputs=ns,params={'output_id':i,'fps':r})
+                orders=[req('global-clip',VM.CLIP,needs),req('global-master',VM.MASTER,['admit','global-clip']),req('global-review',VR.MODE,['admit','global-clip','global-master'])]
+                d=DG.extend(project,orders,Path(t))['project']
+                self.assertEqual([RUN.coordinator_mode(x) for x in d['stages'][-3:]],[VM.CLIP,VM.MASTER,VR.MODE])
+                self.assertEqual(len(project['stages']),2+len(clips))
+                self.assertRaises(ValueError,DG.extend,project,[req('global-clip',VM.CLIP,needs,48)],Path(t))
+                bad=copy.deepcopy(project);bad['stages'][-1]['diagnostic']=True
+                self.assertRaises(ValueError,DG.extend,bad,[orders[0]],Path(t))
+    def test_route_private_and_receipt(self):
+        from studio import run as RUN,department_graph as DG,policy as PL,studio_app as APP
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        import gateset as GS
+        for r in (24,48,60):
+            for mode in M.MODES:
+                o=M.declaration(mode,'av',r);kinds=list(M.BASE.values())+list(M.MODES[:M.MODES.index(mode)])
+                ids=['r'+str(i) for i in range(len(kinds))]
+                st=dict(id='av',run=['{py}',M.WORKER,mode],makes=[o],inputs=ids)
+                self.assertEqual(RUN.coordinator_mode(st),mode);self.assertTrue(RUN.media_stage(st))
+                self.assertEqual(DG.declaration(mode,'av',{'output_id':'av','fps':r})[2],[o])
+                g=next(iter(PL.POLICY['gates'][mode]));self.assertIs(GS.ROUTES[mode][g][0],M.gate)
+                self.assertRaises(APP.Held,APP.verify_data_graph,{'stages':[st]})
+                self.assertEqual(M.MA.roster({'stages':[st]},['av'],RUN.coordinator_mode,RUN.MEDIA_MODES)[0]['mode'],mode)
+                for bad in (dict(st,diagnostic=True),dict(st,guard_inputs=['foreign']),dict(st,inputs=ids[:-1]),dict(st,makes=[dict(o,path='foreign.json')])):
+                    self.assertRaises(ValueError,RUN.coordinator_mode,bad)
+                S=sorted([pin(i,k) for i,k in zip(ids,kinds)],key=lambda x:x['id']);H=[pin('src:'+M.WORKER,'code')];art={x['id']:dict(x,draft=False) for x in S+H}
+                identity={'sha256':'a'*64,'bytes':10};files={o['path']:identity}
+                w=dict(format=M.rules(mode),mode=mode,authority='EXACT_PRIVATE_GLOBAL_AV_CANDIDATE_NOT_RELEASE' if mode==M.OUTPUT else 'EXACT_GLOBAL_AV_SCOPE_NO_RELEASE',output=dict(o,**identity),selected=S,guards=H,production_release=False)
+                if mode==M.OUTPUT:w['measurement']=dict(identity=identity,rate=[r,1],exact_av_sync=True,frames_n=r,samples_per_channel=48000,authority='ACTUAL_DECODED_GLOBAL_AV_NUMERICAL_EQUALITY_ONLY_NO_FINAL_PLAYBACK_OR_RELEASE',**{x:'b'*64 for x in ('ordered_bgr_sha256','video_pts_sha256','audio_pts_sha256','framehash_sha256','pcm_sha256')})
+                self.assertTrue(M.receipt_matches(st,w,files,S,H,art))
+                self.assertFalse(M.receipt_matches(st,dict(w,production_release=True),files,S,H,art))
+                self.assertFalse(M.receipt_matches(st,w,files,S,H,dict(art,**{S[0]['id']:dict(art[S[0]['id']],draft=True)})))
+        with TemporaryDirectory() as t:
+            import json
+            p=Path(t)/'project.json';p.write_text(json.dumps({'stages':[st]}))
+            with patch.object(RUN,'load',side_effect=AssertionError('private source read')) as read:
+                self.assertEqual(RUN.run(p,quiet=True,approved_media=False)[1],3);read.assert_not_called()
 if __name__=='__main__':unittest.main(verbosity=2)

@@ -900,6 +900,9 @@ def write_receipt(m,st,key,run,attempt,inputs,folder,command,started,guard_ids=(
     if execution=='in-process-metadata' and not RB.floor(st,worker_proof,o['files'],o['inputs'],o.get('guards',[])):raise ValueError('metadata receipt does not speak of this run')
     if exact and (execution!=RUN.coordinator_execution(RUN.coordinator_mode(st)) or not RB.matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact worker receipt missing or wrong')
     mode=RUN.coordinator_mode(st)
+    if mode in RUN.GLOBAL_MUX_MODES:
+        from film import scene_global_mux as GMUX
+        if execution!=GMUX.EXECUTION or o['ran']!=['in-process',st['run'][1],mode] or not GMUX.receipt_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]),A):raise ValueError('exact whole-source AV coordinator receipt missing or wrong')
     if RTREC.owns(mode) and (execution!=RTREC.EXECUTION or o['ran']!=['in-process',st['run'][1],mode] or not RTREC.matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]),A)):raise ValueError('exact private scene-runtime metadata receipt missing or wrong')
     if RUN.coordinator_mode(st)==RUN.SUPPLIED_FRAME_PROOF and (execution!='in-process-metadata' or not supplied_frame_proof_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact supplied frame proof receipt missing or wrong')
     if RUN.coordinator_mode(st) in (RUN.SUPPLIED_PROJECTION_REQUEST,RUN.SUPPLIED_PROJECTION_PLATE)+RUN.SUPPLIED_PROJECTION_MEDIA and (execution!='in-process-metadata' or not supplied_projection_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact supplied projection receipt missing or wrong')
@@ -944,6 +947,9 @@ def broken(m,i,st):
     mode=RUN.coordinator_mode(st);expected=RUN.coordinator_execution(mode)
     if r.get('execution','subprocess')!=expected:return 'broken','receipt execution mode differs from declared worker'
     if mode and r.get('ran')!=['in-process',st['run'][1],mode]:return 'broken','internal worker identity differs'
+    if mode in RUN.GLOBAL_MUX_MODES:
+        from film import scene_global_mux as GMUX
+        if expected!=GMUX.EXECUTION or not GMUX.receipt_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]),m.d['artifacts'],output_artifact=a):return 'broken','exact whole-source AV coordinator receipt missing or wrong'
     if RTREC.owns(mode) and (expected!=RTREC.EXECUTION or not RTREC.matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]),m.d['artifacts'],output_artifact=a)):return 'broken','exact private scene-runtime metadata receipt missing or wrong'
     if mode==RUN.SUPPLIED_FRAME_PROOF and (a.get('draft') or not supplied_frame_proof_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact supplied frame proof receipt missing or wrong'
     if mode in (RUN.SUPPLIED_PROJECTION_REQUEST,RUN.SUPPLIED_PROJECTION_PLATE)+RUN.SUPPLIED_PROJECTION_MEDIA and (a.get('draft') or not supplied_projection_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact supplied projection receipt missing or wrong'

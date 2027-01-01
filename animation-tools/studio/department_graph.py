@@ -246,6 +246,10 @@ def declaration(mode,sid,params):
         from film import scene_global_visual_master as G,scene_global_visual_review as Q
         need(set(params)=={'output_id','fps'},'exact global visual source per-rate identity')
         return (Q.WORKER if mode==Q.MODE else G.WORKER),'final',[Q.declaration(params['output_id'],params['fps']) if mode==Q.MODE else G.declaration(mode,params['output_id'],params['fps'])]
+    if mode in RUN.GLOBAL_MUX_MODES:
+        from film import scene_global_mux as A
+        need(set(params)=={'output_id','fps'} and type(params['fps']) is int and params['fps'] in (24,48,60),'exact source-global AV mux identity and rate')
+        return A.WORKER,'final',[A.declaration(mode,params['output_id'],params['fps'])]
     if mode==RUN.SCENE_GLOBAL_VISUAL_ADMISSION_MODE:
         from film import scene_global_visual_admission as A
         need(set(params)=={'output_id'},'exact whole-source visual admission identity')
@@ -1173,7 +1177,9 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             ok=(N.roles(mode,ks) and (mode!=N.NARRATOR or ks==[N.REQUEST,N.AUDIO])) if mode in N.MODES else M.roles(mode,ks) if mode in M.MODES else A.roles(ks)
             need(ok and set(selected)==available,'exact current approved source-global audio/narrator roles only')
         if mode in RUN.GLOBAL_VISUAL_MODES:
-            need(RUN.global_visual_successor_inputs(q,list(by.values()),selected) and set(selected)==available,'exact current whole-source visual per-rate source producers required')
+            need(RUN.global_visual_successor_inputs(dict(id=sid,needs=q['needs'],run=['{py}',worker,mode],makes=makes,inputs=selected),list(by.values()),selected) and set(selected)==available,'exact current whole-source visual per-rate source producers required')
+        if mode in RUN.GLOBAL_MUX_MODES:
+            need(RUN.scene_global_mux_inputs(dict(id=sid,needs=q['needs'],run=['{py}',worker,mode],makes=makes,inputs=selected),list(by.values()),selected) and set(selected)==available,'exact approved whole-source state, visual review/clip and global audio master/PCM roles')
         if mode==RUN.SCENE_GLOBAL_VISUAL_ADMISSION_MODE:
             need(RUN.scene_global_visual_admission_inputs(q,list(by.values()),selected) and set(selected)==available,'exact all-source native local visual producers required')
         if mode==RUN.SCENE_GLOBAL_AUDIO_ASSEMBLY_MODE:

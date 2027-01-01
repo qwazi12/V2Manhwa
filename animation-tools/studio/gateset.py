@@ -916,6 +916,11 @@ _tsgvm_code=list(dict.fromkeys(_tsgva_code+[TSGVM.WORKER,'film/mux_coordinator.p
 ROUTES[TSGVM.CLIP]={'global-visual-clip':(TSGVM.gate,_tsgvm_code)}
 ROUTES[TSGVM.MASTER]={'global-visual-master':(TSGVM.gate,_tsgvm_code)}
 ROUTES[TSGVR.KIND]={'global-visual-review':(TSGVR.gate,list(dict.fromkeys(_tsgvm_code+[TSGVR.WORKER,'film/semantic_manual_review.py','film/finished_review.py','studio/lineage.py'])))}
+from film import scene_global_mux as GMUX
+_gmux_code=list(dict.fromkeys(_tsgva_code+_tsgvm_code+ROUTES[TSGVR.KIND]['global-visual-review'][1]+_sgsa_code+ROUTES['approved-scene-global-audio-master']['global-audio-master'][1]+[GMUX.WORKER,'film/scene_global_visual_master.py','film/scene_global_visual_review.py','film/ordinary_prop_master.py','film/visual_video.py','film/final_on_record.py','film/mux_coordinator.py','film/mux_worker.py','film/semantic_manual_review.py','studio/lineage.py','studio/role_output.py','studio/media_authority.py','world/precipitation_coordinator.py']))
+ROUTES[GMUX.ADMISSION]={'global-av-mux-admission':(GMUX.gate,_gmux_code)}
+ROUTES[GMUX.OUTPUT]={'global-av-mux-output':(GMUX.gate,_gmux_code)}
+ROUTES[GMUX.DECODED]={'global-av-mux-decoded':(GMUX.gate,_gmux_code)}
 def routed(kind,gate): return ROUTES.get(kind,{}).get(gate)
 def run_gates(m,i,policy,ctx):
     """answer every routed gate the policy requires of this file. Every gate is run every time: a verdict already on record is never taken

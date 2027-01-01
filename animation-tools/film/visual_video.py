@@ -67,7 +67,7 @@ def parse_framehash(raw):
 def command(exe,folder,rate,out):
     return [exe,'-nostdin','-v','error','-n','-protocol_whitelist','file,pipe','-framerate',str(rate),'-start_number','0','-i',str(folder/'f%d.png'),'-map','0:v:0','-an','-sn','-dn','-map_metadata','-1','-map_chapters','-1','-c:v','libx264rgb','-crf','0','-pix_fmt','rgb24','-fps_mode','passthrough','-video_track_timescale','24000','-f','mov',str(out)]
 def isolated(argv,root,tools,deadline,*,mode=MODE):
-    need(mode in (MODE,'production-optical-visual-video','ordinary-prop-visual-video','ordinary-prop-mixed-master','ordinary-prop-master-decoded','scene-global-visual-clip','approved-scene-global-visual-master'),'unsupported isolated visual-only mode')
+    need(mode in (MODE,'production-optical-visual-video','ordinary-prop-visual-video','ordinary-prop-mixed-master','ordinary-prop-master-decoded','scene-global-visual-clip','approved-scene-global-visual-master','approved-scene-global-mux-output','approved-scene-global-mux-decoded'),'unsupported isolated visual-only mode')
     MA.active(mode,'observed-render') if mode==MODE else MA.active(mode)
     need(platform.system()=='Darwin' and SANDBOX.is_file(),'isolated local codec backend unavailable')
     MC.tool_pins(tools);need(argv[0] in [x['path'] for x in tools.values()],'unapproved codec executable')
