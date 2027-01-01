@@ -1,6 +1,8 @@
 # Studio readiness checklist (integration QA lane)
 
 Measured on `dot/studio-integration` at e35e2872 by `python3 studio/integration_audit.py` and the suites listed at the end.
+Re-measured after a second local rebase onto 936f4a23: every finding is unchanged; the runner there has 195 worker files
+and 366 modes, 531 routed gates, and 100 of 702 test files are unregistered. Figures below are the e35e2872 ones.
 This file makes no readiness claim. A green suite here proves the code paths named, on synthetic text data, and nothing about
 pictures, sound, film or any approval. The shared checkpoint `CLAUDE-CHECKPOINT.md` was read; its file-ownership list is why
 every defect below is a proposal in `studio/integration_PENDING_FIXES.md` and not an edit.

@@ -3,6 +3,7 @@
 Every item needs a change in an existing file owned by another lane. Nothing here has been applied.
 Each item says whether it was observed (a command reproduces it) or inferred (read from tables; confirm before acting).
 Base of the measurements: `dot/studio-integration` at e35e2872. Commands run from `animation-tools`.
+Re-measured at 936f4a23: all nine items still reproduce (F7 is 100 of 702 there).
 Re-measure at any time with `python3 studio/integration_audit.py` (exit 1 while anything below is open).
 
 ## Must fix
