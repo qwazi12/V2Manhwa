@@ -180,6 +180,43 @@ class Desk:
         h=self.handoff(c['claim_id'],worker)
         if retry_claim:h['repair_request']=dict(prior_claim=retry_claim,reason=repair_reason,authority='explicit coordination note only; no repair or gate pass')
         return h
+    def _retake_code_only(self):
+        return {sid for sid,z in self.stages.items() if sid in self.meta and self.meta[sid]['work_mode']=='CODE_ONLY' and self.meta[sid]['quote_micro']==0 and self.meta[sid]['credits_units']==0 and not RUN.media_stage(z) and all(safe_metadata(o) for o in z['makes']) and not self.static_issues.get(sid)}
+    def retake_status(self,*,artifact=None):
+        from studio import retake_queue as RQ
+        q,m=self._record();st=self.status();need(st['head']==q['head'],'manager changed during retake planning')
+        d=RQ.build(m,q,PL.POLICY,job_states={r['stage']:r for r in st['queue']},code_only=self._retake_code_only(),only_artifact=artifact)
+        q2,m2=self._record();need(q2['head']==q['head'] and m2.d==m.d,'retake scope changed during current review; refresh')
+        return dict(**d,project_sha256=sha(self.project_raw),scope_sha256=self.scope_sha,config_sha256=self.config_sha)
+    def recheck_artifact(self,artifact,task_id,*,head):
+        """Explicit named safe metadata gate recheck only. No worker, attempt,
+        output regeneration, human resolution or media. Historical receipts
+        remain immutable; ordinary reviewed receipt re-witness stays separate.
+        """
+        from studio import retake_queue as RQ
+        from finish import sound_worker as SW
+        self.fresh();need(MG.hash_ok(head) and MG.hash_ok(task_id),'exact task/head required')
+        pinned=MG.Manager(self.journal,self.manifest_path,PL.POLICY,clock=self.manager.clock,trusted_head=head,manifest_factory=self.manager.manifest_factory)
+        with pinned.lock():
+            _,q=pinned.load();m=pinned.manifest(self.P['name']);need(MG.digest(q['plan'])==MG.digest(self.plan),'persistent exact project plan changed')
+            report=RQ.build(m,q,PL.POLICY,only_artifact=artifact);hits=[t for t in report['tasks'] if t['id']==task_id and t['category']=='RECHECK_CURRENT_METADATA' and t['actionable']];need(len(hits)==1,'current exact safe metadata recheck task absent/stale/affected worker active')
+            t=hits[0];a=m.d['artifacts'][artifact];before=MG.read_tree(m,[artifact]);need(m.source_ok() and RQ.safe_recheck(a,PL.POLICY) and not self.path_problems(m,before),'current source or code/metadata scope unavailable')
+            grant=MG.digest(m.d['source'])
+            with SW.ST.no_codec_scope():result=GS.run_gates(m,artifact,PL.POLICY,GS.Ctx(RUN.R,self.P,m.file(artifact),None,m,artifact))
+            fresh=pinned.manifest(self.P['name']);need(MG.read_tree(fresh,[artifact])==before and fresh.source_ok() and MG.digest(fresh.d['source'])==grant,'source/metadata bytes changed while gate rechecked')
+            return dict(format='desk-scoped-metadata-recheck-1',task_id=task_id,artifact=t['artifact'],head=q['head'],gates=result,affected=t['impact'],no_new_attempt=True,authority='ACTUAL_CURRENT_GATE_RECHECK_ONLY_NO_WORKER_OR_APPROVAL',release=False)
+    def claim_retake(self,artifact,task_id,worker,lease_ns,*,head):
+        """Reserve only an exact already-eligible scoped stale/failed retry.
+        Current failed artifact alone is not permission to rerun unchanged
+        deterministic input. No automatic dependent restart or generic claim.
+        """
+        need(MG.hash_ok(head) and MG.hash_ok(task_id),'exact task/head required');report=self.retake_status(artifact=artifact);need(report['head']==head,'stale retake desk head')
+        hits=[t for t in report['tasks'] if t['id']==task_id and t['actionable'] and t['category'] in ('STALE_ARTIFACT_RECOMPUTE_REQUIRED','CODE_ONLY_RETAKE_REQUIRED') and t['target_stage'] and t['prior_claim']]
+        need(len(hits)==1,'current scoped bounded code-only retake reservation unavailable; fix source/recheck or reconcile existing work first');t=hits[0]
+        # Ordinary claim independently revalidates source, current witnesses,
+        # same manager head, prior attempt, capacity and exact snapshot.
+        out=self.claim(worker,lease_ns,stage=t['target_stage'],head=head,retry_claim=t['prior_claim'],repair_reason='Exact current scoped retake '+task_id+' for '+artifact)
+        out['retake_scope']=t;return out
     def reconcile_review(self,stage,*,head,claim_stage=None,worker=None,lease_ns=None):
         """Explicit operator-directed late review. Recompute only the named
         metadata receipt and optionally reserve one named dependent code-only
@@ -229,12 +266,15 @@ class Desk:
 
 def main(argv=None):
     a=argparse.ArgumentParser(description=__doc__);a.add_argument('--project',required=True);a.add_argument('--out',required=True);a.add_argument('--scope',required=True);a.add_argument('--scope-sha256',required=True);a.add_argument('--config',required=True);a.add_argument('--config-sha256',required=True);a.add_argument('--journal');a.add_argument('--head')
-    sub=a.add_subparsers(dest='cmd',required=True);sub.add_parser('init');sub.add_parser('status');c=sub.add_parser('claim');c.add_argument('worker');c.add_argument('--lease-ns',type=int,required=True);c.add_argument('--expected-head',required=True);c.add_argument('--stage');c.add_argument('--retry-claim');c.add_argument('--repair-reason');r=sub.add_parser('reconcile-review');r.add_argument('stage');r.add_argument('--expected-head',required=True);r.add_argument('--claim-stage');r.add_argument('--worker');r.add_argument('--lease-ns',type=int);h=sub.add_parser('handoff');h.add_argument('claim_id');h.add_argument('worker');ns=a.parse_args(argv)
+    sub=a.add_subparsers(dest='cmd',required=True);sub.add_parser('init');sub.add_parser('status');c=sub.add_parser('claim');c.add_argument('worker');c.add_argument('--lease-ns',type=int,required=True);c.add_argument('--expected-head',required=True);c.add_argument('--stage');c.add_argument('--retry-claim');c.add_argument('--repair-reason');r=sub.add_parser('reconcile-review');r.add_argument('stage');r.add_argument('--expected-head',required=True);r.add_argument('--claim-stage');r.add_argument('--worker');r.add_argument('--lease-ns',type=int);h=sub.add_parser('handoff');h.add_argument('claim_id');h.add_argument('worker');t=sub.add_parser('retakes');t.add_argument('--artifact');t=sub.add_parser('recheck');t.add_argument('artifact');t.add_argument('task_id');t.add_argument('--expected-head',required=True);t=sub.add_parser('claim-retake');t.add_argument('artifact');t.add_argument('task_id');t.add_argument('worker');t.add_argument('--lease-ns',type=int,required=True);t.add_argument('--expected-head',required=True);ns=a.parse_args(argv)
     try:
         d=Desk(ns.project,ns.out,ns.scope,ns.scope_sha256,ns.config,ns.config_sha256,journal=ns.journal,head=ns.head)
         if ns.cmd=='init':r=d.initialize()
         elif ns.cmd=='status':r=d.status()
         elif ns.cmd=='claim':r=d.claim(ns.worker,ns.lease_ns,head=ns.expected_head,stage=ns.stage,retry_claim=ns.retry_claim,repair_reason=ns.repair_reason)
+        elif ns.cmd=='retakes':r=d.retake_status(artifact=ns.artifact)
+        elif ns.cmd=='recheck':r=d.recheck_artifact(ns.artifact,ns.task_id,head=ns.expected_head)
+        elif ns.cmd=='claim-retake':r=d.claim_retake(ns.artifact,ns.task_id,ns.worker,ns.lease_ns,head=ns.expected_head)
         elif ns.cmd=='reconcile-review':r=d.reconcile_review(ns.stage,head=ns.expected_head,claim_stage=ns.claim_stage,worker=ns.worker,lease_ns=ns.lease_ns)
         else:r=d.handoff(ns.claim_id,ns.worker)
         print(json.dumps(r,sort_keys=True,indent=2));return 0

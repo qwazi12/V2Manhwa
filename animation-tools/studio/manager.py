@@ -253,10 +253,29 @@ class Manager:
         result=S.inspect(m,row,sid,[r for _,r in q['jobs'].values() if list(r['output_kinds'].values())==['sound-procurement-draft']]) if S.kind(row) else None
         if cache is not None:cache[sid]=result
         return result
-    def policy_key(self,m,q,sid,late=None):
+    def review_scope(self,m,ids):
+        # Current human verdict/resolution events are not artifact bytes.
+        # Bind only exact input closure, never unrelated review records; no
+        # digest is an approval or a substitute for current gate checks.
+        A=m.d['artifacts'];human=self.policy.get('human',{});rows=[]
+        for i in sorted(set(ids)):
+            a=A[i]
+            for g,rv in sorted(gates_for(self.policy,a['kind'])[0].items()):
+                v=m.verdict(i,g,rv)
+                if g in human:rows.append(dict(artifact=i,gate=g,rule_version=rv,decision_sha256=digest(v) if v else None))
+                if v and v['verdict']=='NEEDS REVIEW':
+                    current={e.get('finding') for e in v['evidence'] if e.get('verdict')=='NEEDS REVIEW'}
+                    choices=[r for r in m.d.get('resolutions',[]) if r.get('artifact')==i and r.get('gate')==g and r.get('rule_version')==rv and r.get('version')==a['version'] and r.get('fp')==a['fp'] and r.get('finding') in current]
+                    if choices:rows.append(dict(artifact=i,gate=g,rule_version=rv,resolution_sha256=[digest(r) for r in choices]))
+        return rows
+    def policy_key(self,m,q,sid,late=None,review_refs=()):
         s,_=q['jobs'][sid];z={'policy':q['plan']['policy_sha256'],'definition':s.definition_sha256}
         late=self.sound_state(m,q,sid) if late is None else late
         if late is not None:z['late_sound_decision_scope']=digest(late)
+        decisions=self.review_scope(m,review_refs)
+        if decisions:z['input_human_review_scope']=digest(decisions)
+        # Current global owner grant still required by real source/release
+        # guards. Signer redecisions on one artifact invalidate only consumers.
         return digest(z)
     def stage_snapshot(self,m,q,sid,*,extra_refs=(),sound_cache=None):
         s,row=q['jobs'][sid];refs=set(row['inputs'])
@@ -265,14 +284,15 @@ class Manager:
             r=q['receipts'].get(dep);last=q['claims'].get(q['latest'].get(dep));need(last and last['status']=='COMPLETE' and r is not None and self.current_receipt(m,q['jobs'][dep][0],r),'dependency has no current scheduler receipt '+dep)
             if not self.rewitness_current(m,q,dep):raise ManagerError('dependency requires current independent re-witness '+dep)
             late=self.sound_state(m,q,dep,sound_cache)
-            if late is not None:need(late['ready'] and self.policy_key(m,q,dep,late)==r.snapshot.policy_key,'dependency late signed sound decision/receipt changed '+dep)
+            if late is not None:need(late['ready'],'dependency late signed sound decision/receipt changed '+dep)
+            need(self.policy_key(m,q,dep,late,review_refs=[x.id for x in r.snapshot.refs])==r.snapshot.policy_key,'dependency current review decision/receipt changed '+dep)
             if r.blocked and not s.diagnostic:raise ManagerError('dependency is gate-blocked/draft '+dep)
             deps[dep]=r;refs.update(x.id for x in (*r.outputs,*r.snapshot.refs))
         refs.update(extra_refs)
         actual=read_tree(m,refs)
         late=self.sound_state(m,q,sid,sound_cache)
         if late is not None and row.get('selected_inputs'):need(set(row['selected_inputs'])<=set(actual),'exact selected sound role absent from current dependency tree')
-        policy_key=self.policy_key(m,q,sid,late)
+        policy_key=self.policy_key(m,q,sid,late,review_refs=actual)
         return D.check_snapshot(s,D.Snapshot(tuple(actual.values()),policy_key),deps)
     def totals(self,q,m=None):
         active=[c for c in q['claims'].values() if c['status']=='CLAIMED']
@@ -519,10 +539,12 @@ class Manager:
             result=[]
             for sid,r in q['receipts'].items():
                 if q['claims'][q['latest'][sid]]['status']!='COMPLETE' or not self.current_receipt(m,q['jobs'][sid][0],r) or not self.rewitness_current(m,q,sid):continue
-                if any(list(q['jobs'][j][1]['output_kinds'].values()) in (['reviewed-sfx-binding'],['local-sfx-mix-plan']) for j in {sid}|set(q['closure'][sid])):
-                    try:
-                        if self.stage_snapshot(m,q,sid,extra_refs=[x.id for x in r.snapshot.refs])!=r.snapshot:continue
-                    except (ValueError,TypeError,OSError,KeyError):continue
+                try:
+                    # A removed/replaced review event can leave the current
+                    # review roster empty; compare the key even then.
+                    if self.policy_key(m,q,sid,review_refs=[x.id for x in r.snapshot.refs])!=r.snapshot.policy_key:continue
+                    if any(dep not in q['receipts'] or self.policy_key(m,q,dep,review_refs=[x.id for x in q['receipts'][dep].snapshot.refs])!=q['receipts'][dep].snapshot.policy_key for dep in q['closure'][sid]):continue
+                except (ValueError,TypeError,OSError,KeyError):continue
                 result.append(r)
             return result
 
