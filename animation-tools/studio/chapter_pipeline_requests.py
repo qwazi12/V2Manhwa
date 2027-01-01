@@ -22,7 +22,7 @@ from motion import chapter_scene_local_metric as LM,chapter_scene_runtime as RT,
 from studio import chapter_scene_ordinary as CRO,chapter_global_source_scope as CG
 from finish import chapter_global_audio_work as GAW,chapter_local_audio_intent as LAI
 FORMAT='chapter-pipeline-continuation-1'
-FIELDS={'source_work','audio_intent','narration_metadata','narration_audio','approved_narration','actor_binding','prop_binding','environment_binding','environment_documents','metric_work','metric_returns','metric_documents','segment_model','design_selection'}
+FIELDS={'source_work','audio_intent','narration_metadata','narration_audio','approved_narration','actor_binding','prop_binding','environment_binding','environment_documents','metric_work','metric_returns','metric_documents','segment_model','design_selection','world_evidence','environment_evidence'}
 need=SP.need
 
 def continuation(project,home,inputs,current_pins,*,root=ROOT):
@@ -57,7 +57,12 @@ def continuation(project,home,inputs,current_pins,*,root=ROOT):
         need(len(makes)==1 and makes[0]['id']==sid,'unexpected chapter coordinator output')
         q=dict(id=sid,mode=mode,needs=deps,inputs=list(ids),params=params)
         if sid in by:
-            s=by[sid];need(s.get('run')==['{py}',worker,mode] and s.get('needs')==deps and s.get('inputs')==list(ids) and s.get('makes')==makes and s.get('department')==dept and set(s.get('guard_inputs',[]))==set(guard_ids),'existing chapter stage differs; no overwrite')
+            s=by[sid]
+            # Reconstruct the exact legacy/scoped CLI as well as coordinator
+            # modes using the actual DG declaration for this stage prefix.
+            ix=next(i for i,v in enumerate(project['stages']) if v['id']==sid)
+            prefix=dict(project,stages=project['stages'][:ix]);expected=DG.extend(prefix,[q],home,root=root)['project']['stages'][-1]
+            need(s==expected,'existing chapter stage differs; no overwrite')
         else:
             need(sid not in owners,'chapter continuation output collision')
             requests.append(q);out[sid]=makes;owners[sid]=(sid,makes[0])
@@ -159,6 +164,9 @@ def continuation(project,home,inputs,current_pins,*,root=ROOT):
         modelid=role(inputs['segment_model'],'data',source=True) if inputs.get('segment_model') else None
         if modelid:need(Path(owners[modelid][1]['path']).resolve()==W.MODEL.resolve(),'foreign anatomical segment model')
         else:hold('motion','exact given anatomical segment model not registered')
+        world_evidence=inputs.get('world_evidence') or {};environment_evidence=inputs.get('environment_evidence') or {}
+        scope_ids={x['scene'] for x in metric['scenes']}
+        need(type(world_evidence) is dict and type(environment_evidence) is dict and set(world_evidence)|set(environment_evidence)<=scope_ids,'foreign local evidence scene scope')
         for j in metric['scenes']:
             scene=j['scene'];rig=[];art=[];sheets=[];all_actor=[]
             for row in j['actor_intrinsics']:
@@ -180,6 +188,22 @@ def continuation(project,home,inputs,current_pins,*,root=ROOT):
             z=dict(scene=scene,local_metric=li,runtime_plan=rt,plan=p,layout=layout,stage=stage,actor_binding=ab)
             if modelid:
                 mov=add(scene,'motion',SOM.MOTION,[p,layout,stage,ab,*rig,*sheets,*art,modelid]);cam=add(scene,'camera',SOM.CAMERA,[p,stage,mov,ab,*rig],art);z.update(motion=mov,camera=cam)
+            # Current same-scene evidence must descend from the exact
+            # *declared* local scope; arbitrary same-kind artifact IDs never
+            # satisfy the picture/world/actor role. Unknown remains a hold.
+            from studio import chapter_environment_requests as ER
+            ev=environment_evidence.get(scene,{})
+            need(type(ev) is dict and set(ev)<=set(ER.EVIDENCE_ROLES),'unknown chapter local environment evidence role')
+            evidence={}
+            for k,pin in ev.items():
+                i=role(pin,ER.EVIDENCE_ROLES[k]);owner=owners[i][0]
+                # Motion & source plan must be real current data ancestors,
+                # not a future stage name or unrelated same-kind source.
+                have=anc.get(owner,set())|{owner};need(all(z.get(t) in owners and owners[z[t]][0] in have for t in ('plan','stage','motion')),'foreign current source-local environment evidence '+k)
+                evidence[k]=i
+            e=ER.extend_local_requests(add,scene,work['normalized']['id'],work['source_authority']['id'],z,evidence)
+            z.update(e['roles'])
+            for msg in e['holds']:hold(scene,msg)
             bindings.append(z)
         if len(bindings)==len(metric['scenes']):
             cg=add('global','source-scope',CG.MODE,[mwi,*[i for x in bindings for i in (x['runtime_plan'],x['plan'])]]);global_roles['source_scope']=cg
