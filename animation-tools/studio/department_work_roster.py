@@ -90,8 +90,12 @@ def seat_owed(scope):
 
 def plain(v):return W.exact_json(W.canon(v),'canonical work order')
 def profile(v,source,reading,plan_scope):
+    return pinned_profile(v,source['sha256'],X.sha(reading),plan_scope)
+
+def pinned_profile(v,source_hash,reading_hash,plan_scope):
+    """The same explicit profile for a replayed source or its registered scope."""
     need(type(v) is dict and set(v)=={'format','source_sha256','reading_sha256','plan_scope_sha256','source_mode','audio_mode','character_mode','render_mode','sound_mode','rates'} and v['format']==PROFILE,'explicit independently supplied work profile required')
-    need((v['source_sha256'],v['reading_sha256'],v['plan_scope_sha256'])==(source['sha256'],X.sha(reading),plan_scope),'profile from foreign or stale source scope')
+    need((v['source_sha256'],v['reading_sha256'],v['plan_scope_sha256'])==(source_hash,reading_hash,plan_scope),'profile from foreign or stale source scope')
     # Validate explicit choices using actual contract when cast is known.
     need(v['rates']==PC.rates_of({'fps':v['rates']}),'exact sorted requested delivery rates required')
     need(v['source_mode'] in ('typed-text','chapter-package'),'explicit source mode required')
