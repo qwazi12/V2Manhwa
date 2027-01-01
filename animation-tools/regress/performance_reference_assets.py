@@ -36,9 +36,34 @@ class Tests(unittest.TestCase):
             # an unchanged role, not an actual registered source/approval.
             later=copy.deepcopy(w);later['scene']='later-synthetic-same-appearance';mapping={}
             for a in later['actors']:
+                a['actor']['scene_scope']['scene']=later['scene']
                 for q in a['jobs']:
                     q['scene_scope']['scene']=later['scene'];old=q.pop('job');q['needs']=[mapping[x] for x in q['needs']];q['job']=A.digest(q);mapping[old]=q['job']
             joined=A.group([(wp,w),(pin('later',P.KIND),later)],assets,w['source_event']);same=next(x for x in joined if x['appearance_sha256']==face['appearance_sha256']);self.assertEqual(len(same['uses']),2);self.assertEqual(A.reuse(ap,same)['current_uses'],same['uses'])
+            # Re-seal later same-identity jobs with valid bytes belonging to
+            # the wrong directional or expression role; original implementation
+            # only compared job-declared IDs against supplied selected refs.
+            for fault in ('wrong-view','wrong-expression','wrong-actor-row','wrong-state','wrong-existing-reference'):
+                z=copy.deepcopy(later);actor=next(a for a in z['actors'] if any(q['role'].startswith('mouth:') for q in a['jobs']));pk=assets[actor['actor']['base_pack']['id']]['pack'];sv=pk['source_views']
+                if fault=='wrong-view':
+                    q=next(q for q in actor['jobs'] if q['role'].startswith('mouth:') and q['view']=='front')
+                    q['references'][0]=P.role_ref(sv['turnarounds']['side'],'design')
+                elif fault=='wrong-expression':
+                    q=next(q for q in actor['jobs'] if q['role']=='expression:neutral')
+                    q['references']=[P.role_ref(sv['expressions']['eyes-open'],'design')];q['existing_reference']=q['references'][0]
+                elif fault=='wrong-actor-row':
+                    q=next(q for q in actor['jobs'] if q['role'].startswith('mouth:'));other=next(a for a in z['actors'] if a is not actor);actor['jobs'].remove(q);other['jobs'].append(q)
+                elif fault=='wrong-state':
+                    q=next(q for q in actor['jobs'] if q['role'].startswith('mouth:'));q['state']='other-current-wardrobe'
+                else:
+                    q=next(q for q in actor['jobs'] if q['role']=='expression:smile');q['existing_reference']=P.role_ref(sv['expressions']['neutral'],'design');q['disposition']='REUSE_APPROVED_BASE_EXPRESSION_REFERENCE_ONLY'
+                old=q.pop('job');q['job']=A.digest(q)
+                for a in z['actors']:
+                    for t in a['jobs']:
+                        if old in t['needs']:
+                            t['needs']=[q['job'] if n==old else n for n in t['needs']];t.pop('job');t['job']=A.digest(t)
+                with self.subTest(fault=fault):
+                    self.assertRaises(ValueError,A.group,[(pin('later',P.KIND),z)],assets,w['source_event'])
             bad=copy.deepcopy(same);bad['appearance']['state']='foreign'
             with self.assertRaises(ValueError):A.reuse(ap,bad)
             for row in mouth:

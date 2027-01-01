@@ -16,7 +16,7 @@ from motion import worker as W
 
 WORKER='assets/performance_reference_assets.py'
 REQUEST='performance-reference-request';JOBS='performance-reference-art-jobs';OBS='performance-reference-observation';APPROVED='approved-performance-reference';REUSE='performance-reference-reuse'
-MODES=(REQUEST,JOBS,OBS,APPROVED,REUSE);RULES='performance-reference-assets-1'
+MODES=(REQUEST,JOBS,OBS,APPROVED,REUSE);RULES='performance-reference-assets-2'
 INTENT_GATE='performance-reference-intent';INTENT_RULE=INTENT_GATE+'-1'
 RAW_REVIEW='performance-reference-raw-review';RAW_RULE=RAW_REVIEW+'-1'
 OWNER_GATE='performance-reference-owner';OWNER_RULE=OWNER_GATE+'-1'
@@ -49,6 +49,23 @@ def appearance(job,pack,refs,source_event):
     mat=pack['materials'][body[0]['material']];need(mat['palette_key']=='head' and set(mat)>= {'palette_key','rgb_by_light'} and 'neutral' in mat['rgb_by_light'],'exact source approved head palette required')
     need(len(refs)==len(job['references']) and { (a['source']['id'],a['source']['sha256']) for a in refs }=={(a['id'],a['sha256']) for a in job['references']} and all(a['artifact']['sha256']==a['source']['sha256'] for a in refs),'exact approved source artwork references required')
     need(len({r['source']['id'] for r in refs})==len(refs) and len({r['artifact']['id'] for r in refs})==len(refs),'aliased source artwork reference')
+    # Reference role is not interchangeable merely because the selected bytes
+    # are in this actor's approved pack. Recompute the exact source direction
+    # and expression role from the pack, including existing/repaint status.
+    turn=sv['turnarounds'];expr=sv['expressions'];expression=job['expression']
+    if job['role'].startswith('mouth:'):
+        need(job['view'] in MC.VIEWS and job.get('existing_reference') is None and job['disposition']=='CALIBRATE_OR_ACQUIRE_EXACT_SOURCE_MOUTH_COMPONENT_WITHOUT_REPLACING_BASE_C3','foreign mouth reference disposition')
+        expected=[turn[job['view']]]+([expr[expression]] if expression in expr else [])
+    else:
+        known=expr.get(expression);existing=P.role_ref(known,'design') if known is not None else None
+        need(job.get('existing_reference')==existing and job['disposition']==('REUSE_APPROVED_BASE_EXPRESSION_REFERENCE_ONLY' if known is not None else 'NEW_INDEPENDENT_EXPRESSION_REFERENCE_REQUIRED'),'wrong exact base expression reuse or acquisition disposition')
+        expected=[known] if known is not None else [expr['neutral'],*[turn[v] for v in ('front','side','back','threequarter')]]
+    by_id={r['id']:r for r in expected}
+    need(len(by_id)==len(expected) and len(refs)==len(expected) and {P.role_ref(r,'design')['id'] for r in expected}=={r['source']['id'] for r in refs},'wrong exact approved directional/expression source role')
+    for r in refs:
+        src=r['source'];want=by_id[src['id']]
+        need(all(src.get(k)==v for k,v in want.items()),'foreign canonical view geometry, identity or artwork bytes')
+
     d={k:job[k] for k in ('source_entity','canonical_entity','asset_actor','state','sheet','rig','base_pack','adoption','head_geometry','base_geometry_sha256','role','expression','disposition')}
     d.update(source_event=source_event,source_refs=sorted(refs,key=lambda x:x['source']['id']),source_material=mat,existing_reference=job.get('existing_reference'))
     if job['role'].startswith('mouth:'):
@@ -67,12 +84,14 @@ def group(work_rows,assets,source_event):
         for a in w['actors']:
             for j in a['jobs']:
                 need(j['job'] not in seen and j['scene_scope']['scene']==w['scene'] and j['scene_scope']['source_event']==source_event and j['scene_scope']['review_sha256']==w['review_sha256'],'foreign local performance job source/timing scope');seen.add(j['job'])
+                common=a['actor'];identity=('scene_scope','source_entity','canonical_entity','asset_actor','state','sheet','rig','base_pack','adoption','head_geometry','base_geometry_sha256')
+                need(all(j[k]==common[k] for k in identity),'wrong source scene actor row, wardrobe state or approved geometry')
                 k=j['base_pack']['id'];need(k in assets and assets[k]['pin']==j['base_pack'],'foreign current actor pack')
                 a0=assets[k];refs=[a0['references'][r['id']] for r in j['references']]
                 d=appearance(j,a0['pack'],refs,source_event)
                 if j['role'].startswith('mouth:'):
                     need(len(j['needs'])==1 and j['needs'][0] in jobs,'missing exact source face work dependency');f=jobs[j['needs'][0]]
-                    need(f['role']=='expression:'+j['expression'] and all(f[x]==j[x] for x in ('asset_actor','state','base_pack','rig','sheet')),'foreign source actor expression dependency')
+                    need(f['role']=='expression:'+j['expression'] and all(f[x]==j[x] for x in identity),'foreign source actor expression dependency')
                     d['face_reuse_role']=f['reuse_role']
                 k=j['reuse_role'];row=by.setdefault(k,dict(reuse_role=k,appearance=d,appearance_sha256=digest(d),uses=[]))
                 need(row['appearance']==d,'same reusable role but source appearance, view, material or identity differs')
@@ -82,7 +101,7 @@ def group(work_rows,assets,source_event):
 def approved_face(row,approved,rows):
     """Exact expression source used for this mouth role, never new base art."""
     face=rows.get(row['appearance']['face_reuse_role']);need(face is not None,'current exact face source not in complete work request')
-    d=face['appearance'];need(d['role']=='expression:'+row['appearance']['expression'],'wrong face source expression')
+    d=face['appearance'];need(d['role']=='expression:'+row['appearance']['expression'] and all(d[k]==row['appearance'][k] for k in ('source_entity','canonical_entity','asset_actor','state','base_pack','rig','sheet','adoption','base_geometry_sha256','head_geometry','source_material','source_event')),'wrong face source expression/actor/state/geometry')
     if d['existing_reference'] is not None:
         hit=[r for r in d['source_refs'] if r['source']['id']==d['existing_reference']['id'] and r['source']['sha256']==d['existing_reference']['sha256']]
         need(len(hit)==1,'missing reused base expression exact source');return hit[0],None
