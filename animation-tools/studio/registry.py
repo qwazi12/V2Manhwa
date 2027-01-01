@@ -44,6 +44,9 @@ STUDIO = 'studio'                                       # applies_to for a rule 
 
 # Which file holds the tests a `controls` or `faults` entry names, written suite:TEST-ID.
 SUITES = {
+    'receipt_binding':'regress/receipt_binding.py',
+    'finishing_department_chain':'regress/finishing_department_chain.py',
+    'finishing_department_light_field':'regress/finishing_department_light_field.py',
     'next_metadata':'regress/next_metadata.py',
     'action_specialization':'regress/action_specialization.py','run_source':'regress/run_source.py','source_location_state':'regress/source_location_state.py',
     'world_identity':'regress/world_identity.py',

@@ -581,7 +581,7 @@ ROUTES={
  OMR.KIND:{'metric-request':(OMR.gate,[OMR.WORKER,OMW.WORKER,'render/native_environment_package.py','render/environment_visual.py','render/native_occlusion_record.py','world/native_layout_authoring.py','studio/art_terminal_verifier.py','studio/role_output.py','studio/manifest.py','studio/signer.py','finish/production_cels.py'])},
  OLR.KIND:{'physical-light-request':(OLR.gate,[OLR.WORKER,OPL.WORKER,'render/native_light_authoring.py','render/environment_frame_plan.py','world/native_layout_authoring.py','studio/art_terminal_verifier.py','studio/manifest.py','studio/signer.py',OCA.WORKER,OMP.WORKER])},
  OPL.INTENT:{'physical-light-input':(OPL.input_gate,[OPL.WORKER])},
- OPL.KIND:{'independent-physical-light':(OPL.gate,['studio/source_review_identity.py','render/optical_production.py',OPL.WORKER,OLR.WORKER,OCA.WORKER,OMP.WORKER,'render/environment_frame_plan.py'])},
+ OPL.KIND:{'independent-physical-light':(OPL.gate,['studio/source_review_identity.py','render/optical_production.py',OPL.WORKER,OLR.WORKER,OCA.WORKER,OMP.WORKER,'render/environment_frame_plan.py','render/environment_light_calibration.py'])},
  OCA.JOB:{'calibrated-view-job':(OCA.gate,[OCRQ.WORKER,'studio/source_review_identity.py','render/optical_production.py',OCA.WORKER,OMP.WORKER,'render/environment_recipe.py','studio/observer.py'])},
  OCA.VIEW:{'calibrated-source-acquisition':(OCA.gate,[OCVQ.WORKER,OCRQ.WORKER,'studio/source_review_identity.py','render/optical_production.py',OCA.WORKER,OMP.WORKER,'render/optical_review.py','studio/observer.py'])},
  OCA.REF:{'calibrated-surface-proof':(OCA.gate,[OCRFQ.WORKER,OCVQ.WORKER,OCRQ.WORKER,'studio/source_review_identity.py','render/optical_production.py',OCA.WORKER,OMP.WORKER,'studio/observer.py'])},

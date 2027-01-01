@@ -15,7 +15,7 @@ from render import optical_metric_proof as MP, optical_metric_worker as M, optic
 from world import background_plan as B, background_gate as G
 from motion import worker as MW
 from studio import media_authority as MA, signer as SG
-KIND='optical-physical-light-proof';INTENT='optical-physical-light-intent';RULES='optical-physical-light-1';WORKER='render/optical_physical_light.py'
+KIND='optical-physical-light-proof';INTENT='optical-physical-light-intent';RULES='optical-physical-light-2';WORKER='render/optical_physical_light.py'
 # Real independently validated instrument adapter only; unavailable today.
 CAPABILITIES=MappingProxyType({})
 REQUEST='optical-physical-light-request'
@@ -198,6 +198,15 @@ def exact_frame_sources(m,c,rec,ids,o):
     env_material={k:dict(material=L.mat[k],package=pin(pi),layout=pin(lid)) for k in g}
     return g,refs,state,{**env_material,**actor_material}
 
+def assess_shared_field(p,g,actors,state,src):
+    """Independent per-frame physical field feasibility, not approval."""
+    samples=assess(p['light'],p['materials'],p['receivers'],g,actors,state['receivers'],src,state['toward_world'])
+    # Same source-stage shared ambient/direct field, imported late because
+    # calibration imports this module. Never grants actual instrument proof.
+    from render import environment_light_calibration as ELC
+    joint=ELC.joint_irradiance(dict(light=p['light'],materials=p['materials'],receivers=p['receivers']),state,g,samples)
+    return samples,joint
+
 def qualify(m,c,rec,ids,o):
     j=ids[-1];pin=lambda x:PC.pin(rec[x][1]);read=lambda x:RPV.jd(rec,x)
     if rec[j][1]['kind']==REQUEST:
@@ -213,7 +222,7 @@ def qualify(m,c,rec,ids,o):
     cap=CAPABILITIES.get(d['capability']);PC.wait(cap is not None,'actual independent calibrated radiometric/material instrument not enrolled')
     g,actors,state,src=exact_frame_sources(m,c,rec,ids,o)
     p=d['measurement'];PC.keys(p,'light materials receivers instrument_receipt','calibrated independent physical sample measurement')
-    samples=assess(p['light'],p['materials'],p['receivers'],g,actors,state['receivers'],src,state['toward_world'])
+    assess_shared_field(p,g,actors,state,src)
     # Independent instrument readback/enrollment is a separate unavailable
     # real capability. A numerical match never confers physical approval.
     raise PC.Hold('actual independently verified calibrated instrument readback not implemented')

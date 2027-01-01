@@ -33,11 +33,11 @@ def frames():
             src={sid:dict(material=L.mat[sid],surface=sid,layout=l,geometry_sha256=row['geometry_sha256']) for sid in g}
             yield dict(light=row['light'],materials=row['materials'],receivers=row['receivers']),g,state,src
 def per_frame(p,g,state,src):
-    """Exactly what qualify() does today with an independent measurement."""
+    """Prior marginal-only assessment, preserved for the adversarial demonstration."""
     return O.assess(p['light'],p['materials'],p['receivers'],g,{},state['receivers'],src,state['toward_world'])
 def proposed(p,g,state,src):
-    """The same call followed by the shared-field check the calibration uses."""
-    samples=per_frame(p,g,state,src);return samples,C.joint_irradiance(dict(light=p['light'],materials=p['materials'],receivers=p['receivers']),state,g,samples)
+    """The actual current qualify() helper; no production instrument."""
+    return O.assess_shared_field(p,g,{},state,src)
 def contradict(p,fault):
     q=copy.deepcopy(p);light=q['light'];light['ambient_error']=4.;light['direct_error']=4.
     rid=next(iter(q['receivers']));r=q['receivers'][rid];rho=q['materials'][rid]['reflectance'];A,D=light['ambient'],light['direct'];blocked=r['shadow']=='BLOCKED';E=A if blocked else A+D
@@ -64,7 +64,7 @@ class Test(unittest.TestCase):
         for p,g,state,src in frames():
             for fault in FAULTS:
                 q=contradict(p,fault);n+=1
-                s.assertTrue(per_frame(q,g,state,src),fault)               # today's per-frame caller: accepted
+                s.assertTrue(per_frame(q,g,state,src),fault)               # old marginal assessment: accepted
                 with s.assertRaisesRegex(PC.Invalid,'no common ambient/direct|incompatible with same calibrated reflectance',msg=fault):proposed(q,g,state,src)
         s.assertEqual(n,12)
     def test_joint_check_never_relaxes_unknown_occluded_or_foreign_evidence(s):
