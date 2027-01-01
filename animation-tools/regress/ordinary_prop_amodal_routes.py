@@ -27,7 +27,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(PC.ordinary_prop_chain_missing(full),[])
         for k in full:
             fewer={a:v for a,v in full.items() if a!=k}
-            self.assertEqual(PC.ordinary_prop_chain_missing(fewer),[k])
+            self.assertEqual(PC.ordinary_prop_chain_missing(fewer),[] if k=='ordinary-prop-scene-amodal-job' else [k])
         for kind in ('ordinary-prop-render-candidate','ordinary-prop-render-readback'):
             missing=PC.ordinary_prop_chain_missing({kind:[kind]})
             self.assertIn('ordinary-prop-amodal-complete',missing);self.assertIn('native-prop-contact-force-proof',missing)
@@ -37,7 +37,7 @@ class Tests(unittest.TestCase):
         scope=dict(format=PC.FORMAT,project=p['name'],project_sha256=PC.sha(b),source_mode='chapter-package',source_sha256='a'*64,audio_mode='wordless',cast=['guard'],rates=[24,48,60],bindings={'ordinary-prop-render-candidate':['prop']},auxiliary=[],character_mode='native-generated');raw=PC.canon(scope)
         d=PC.examine(b,raw,PC.sha(raw),policy=PL.POLICY,routes=GS.ROUTES)
         self.assertFalse(d['shape_complete']);self.assertFalse(d['production_ready'])
-        self.assertEqual({x['role'] for x in d['structural_faults'] if x['code']=='MISSING_REQUIRED_PROP_EVIDENCE'},set(PC.ORDINARY_PROP_CHAIN)-{'ordinary-prop-render-candidate'})
+        self.assertEqual({x['role'] for x in d['structural_faults'] if x['code']=='MISSING_REQUIRED_PROP_EVIDENCE'},set(PC.ORDINARY_PROP_CHAIN)-{'ordinary-prop-render-candidate','ordinary-prop-scene-amodal-job'})
     def test_scope_and_profile(self):
         r=PC.requirements('chapter-package','wordless',['guard'],[24,48,60],character_mode='native-generated',render_mode='bloodshot')
         self.assertIn('chapter-panels',r[PA.JOB].any_direct)

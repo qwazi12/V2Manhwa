@@ -108,6 +108,10 @@ SINGLE={
  'sound-procurement':(RUN.SOUND_WORKER,'sound','sound-procurement-draft','sound-procurement.json'),
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 def declaration(mode,sid,params):
+    if mode in RUN.PROP_ACTOR_SEMANTICS_MODES:
+        from render import ordinary_prop_actor_semantics as AS
+        need(set(params)==({'output_id','clock'} if mode==AS.FRAME else {'output_id'}),'exact prop actor semantic native scope')
+        return RUN.PROP_ACTOR_SEMANTICS_WORKER,'visual-qc',[AS.declaration(mode,params['output_id'],params.get('clock'))]
     if mode==RUN.ACTOR_PERCEPTION_MODE:
         from world import actor_perception as AP
         need(set(params)=={'output_id'},'exact actor-relative source perception output')
@@ -570,6 +574,9 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
             need(Counter(kinds[i] for i in selected)==Counter({'background-layout':1,'motion':1,'camera':1,'picture-plan':1,'environment-art-work-orders':1}) and set(selected)==available,'exact current finite source geometry scope')
+        if mode in RUN.PROP_ACTOR_SEMANTICS_MODES:
+            from render import ordinary_prop_actor_semantics as AS
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};rec={i:(None,{'kind':k}) for i,k in kinds.items()};AS.grouped(rec,selected,mode);need(set(selected)==available,'exact selected current prop actor semantic roles')
         if mode in RUN.PROP_SCENE_MEDIA_MODES:
             from render import ordinary_prop_scene_media as PM,ordinary_prop_scene_bridge as SB
             from collections import Counter
@@ -579,7 +586,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
         if mode in RUN.PROP_SCENE_MODES:
             from render import ordinary_prop_scene_bridge as SB
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};rec={i:(None,{'kind':k}) for i,k in kinds.items()}
-            SB.groups(rec,selected,mode);need(set(selected)==available,'exact distinct prop scene proof selection')
+            SB.groups(rec,selected,mode);extra=available-set(selected);need((len(extra)==1 and all(kinds[i]=='ordinary-prop-actor-sequence-semantics' for i in extra)) if mode==SB.RENDERED else not extra,'exact distinct prop scene proof selection and sequence guard')
             rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates]
             if mode!=SB.RENDERED:need(makes[0]['fps'] in rates,'native prop scene rate outside project')
         if mode==RUN.PROP_VISUAL_MODE:

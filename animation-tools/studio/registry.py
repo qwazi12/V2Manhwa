@@ -60,6 +60,7 @@ SUITES = {
     'f6_foot_roll_lazy':'regress/f6_foot_roll_lazy.py',
     'ordinary_prop_amodal_routes':'regress/ordinary_prop_amodal_routes.py',
     'native_prop_contact_force':'regress/native_prop_contact_force.py',
+    'f_ordinary_prop_actor_semantics':'regress/f_ordinary_prop_actor_semantics.py',
     'f_ordinary_prop_scene_media':'regress/f_ordinary_prop_scene_media.py',
     'sound_cause_completeness':'regress/sound_cause_completeness.py',
     'actor_perception':'regress/actor_perception.py',
