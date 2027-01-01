@@ -66,4 +66,25 @@ class Tests(unittest.TestCase):
             self.assertEqual(G.gate(c)[0]['verdict'],'NEEDS REVIEW')
             self.assertRaises(ValueError,G.stage_metadata,None,None,None,[],[],None,G.declaration('x'),approved_media=True)
             exact.assert_not_called();tree.assert_not_called()
+    def test_exact_diagnostic_route(self):
+        from studio import run as RUN,department_graph as DG,media_authority as MA,studio_app as APP,scene_runtime_receipts as RR
+        from unittest.mock import patch
+        for n in (1,2):
+            kinds=[R.KIND]+[I.KIND,LM.KIND]*n+([G.G.KIND] if n==2 else []);ids=['a'+str(i) for i in range(len(kinds))]
+            st=dict(id='global-audio',run=['{py}',G.WORKER,G.MODE],inputs=ids,makes=[G.declaration('o')],diagnostic=True)
+            self.assertEqual(RUN.coordinator_mode(st),G.MODE);self.assertTrue(RUN.media_stage(st));self.assertIn(G.MODE,RUN.PRIVATE_GATE_READ_MODES)
+            self.assertEqual(DG.declaration(G.MODE,st['id'],{'output_id':'o'})[2],st['makes'])
+            graph=dict(name='source',stages=[st]);self.assertEqual(MA.roster(graph,[st['id']],RUN.coordinator_mode,RUN.MEDIA_MODES)[0]['mode'],G.MODE)
+            with self.assertRaises(APP.Held):APP.verify_data_graph(graph)
+            with tempfile.TemporaryDirectory() as td:
+                path=Path(td)/'project.json';path.write_bytes(G.W.canon(graph))
+                with patch.object(RUN,'load',side_effect=AssertionError('private input accessed')),patch.object(RUN,'_run',side_effect=AssertionError('unauthorized global assembly')):
+                    for q in ({},{'approved_media':True},{'approved_media':True,'media_authorization':{}}):
+                        report,status=RUN.run(path,quiet=True,**q);self.assertEqual(status,3);self.assertTrue(report['release']['blocked'])
+            a={i:{**pin(i,k),'draft':k in (R.KIND,G.G.KIND)} for i,k in zip(ids,kinds)}
+            guards=['src:'+G.WORKER,'src:studio/scene_runtime_receipts.py'];a.update({i:{**pin(i,'code'),'draft':False} for i in guards})
+            rec={i:(None,v) for i,v in a.items()};raw=b'INERT METADATA';o=st['makes'][0]
+            receipt=RR.build(G.MODE,True,o,raw,rec,ids,guards);files={o['path']:dict(sha256=G.W.sha(raw),bytes=len(raw))}
+            self.assertTrue(RR.matches(st,receipt,files,receipt['selected'],receipt['guards'],a))
+            for q in (dict(st,diagnostic=False),dict(st,guard_inputs=['foreign']),dict(st,inputs=ids[:2])):self.assertRaises(ValueError,RUN.coordinator_mode,q)
 if __name__=='__main__':unittest.main(verbosity=2)

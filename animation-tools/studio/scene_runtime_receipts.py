@@ -32,6 +32,7 @@ SPECS={
  'approved-scene-ordinary-camera':(SCENE_ORDINARY_MOTION,False,()),
  'approved-scene-ordinary-layout':(SCENE_ORDINARY_GEOMETRY,False,()),
  'approved-scene-ordinary-stage':(SCENE_ORDINARY_GEOMETRY,False,()),
+ 'typed-scene-global-audio-assembly':('finish/scene_global_audio_assembly.py',True,('typed-scene-runtime-sound-roster','scene-narration-reviewed-global')),
  'approved-scene-local-effects-master':('finish/scene_local_effects_master.py',False,()),
  'approved-scene-local-audio-intent':('finish/scene_local_audio_intent.py',False,()),
  'chapter-environment-documentary-review':(CHAPTER_ENV,False,()),

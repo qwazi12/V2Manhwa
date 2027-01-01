@@ -19,6 +19,7 @@ def kinds(mode,n):
     return {
         'approved-scene-ordinary-actor-binding':['plan-2','metric-layout','stage','approved-typed-scene-intrinsic-asset-binding']+list(R.module('assets/scene_ordinary_actor_binding.py').ROLES.values())*n,
         'approved-scene-ordinary-plan':[R.PLAN],
+        'typed-scene-global-audio-assembly':['typed-scene-runtime-sound-roster']+['approved-scene-local-audio-intent','approved-scene-local-effects-master']*n,
         'approved-scene-local-effects-master':['approved-scene-local-audio-intent','motion','shot-plan','sound-plan','sound-worker-report','soundtrack','sound-worker-pcm','sound-worker-pcm','sound-worker-pcm'],
         'approved-scene-local-audio-intent':[R.PLAN,'audio-intent'],
         'approved-scene-ordinary-motion':['plan-2','metric-layout','stage','data','approved-scene-ordinary-actor-binding']+['skeleton','character-sheet','articulation']*n,
