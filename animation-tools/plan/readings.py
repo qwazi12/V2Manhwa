@@ -601,8 +601,8 @@ def to_reading(source, records, un,*,chapter_context=None):
     everyone = of(records, 'entity'); alike = lambda r: [x for x in everyone if x['name'].lower() == r['name'].lower()]
     for r in everyone:
         kind, noun = KIND[r['what']], X.stem(r['name'].lower().split()[-1]); same = alike(r); L = X.LEX; shared = [x for x in same if (x['unit'], x['span']) == (r['unit'], r['span'])]
-        if kind == 'place': sub = story.PLACES.get(noun, 'outdoors')
-        elif kind == 'prop': sub = 'worn' if noun in L['worn'] else 'loose' if noun in L['loose'] else 'fixed' if noun in story.FIXTURES else 'held'
+        if kind == 'place': sub = story.PLACES.get(noun, 'not stated')
+        elif kind == 'prop': sub = 'worn' if noun in L['worn'] else 'loose' if noun in L['loose'] else 'fixed' if noun in story.FIXTURES else 'held' if noun in story.THINGS else 'not stated'
         else: sub = next((t for t in [noun] + r['traits'] if t in L['materials']), None) if kind == 'surface' else None
         posture = {'sit': 'sitting', 'lie': 'lying', 'kneel': 'kneeling', 'crouch': 'crouching', 'rise': 'standing'}; first = next((e for e in of(records, 'event') if e['actor'] == r['id']), None)
         E[r['id']] = dict(id=r['id'], name=r['name'].lower() + (f' {same.index(r) + 1}' if len(same) > 1 else ''), kind=kind, sub=sub, traits=list(r['traits']), marks=[t for t in r['traits'] if t.lower() in r['quote'].lower().split()] if len(shared) == 1 else [], owner=[r['owner']] if r['owner'] else [], pronoun=r['pronoun'], level=None, count=1,
