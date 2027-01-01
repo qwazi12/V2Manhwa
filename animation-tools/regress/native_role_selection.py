@@ -7,22 +7,32 @@ from manifest import Manifest
 from keys import make
 from motion import worker as W
 class Tests(unittest.TestCase):
-    def fixture(self,profile,retime,projection):
+    def fixture(self,profile,retime,projection,chapter=False):
         td=tempfile.TemporaryDirectory();self.addCleanup(td.cleanup);base=Path(td.name).resolve();h=base/'project';h.mkdir();trust,sign=make(base/'disposable-keys',{'fixture-owner':'owner'});m=Manifest(h/'manifest.json',project='role-fixture',trust=trust)
         p=dict(name=m.project,fps=[24,48,60],render_mode=profile,stages=[]);live=set()
         def source(i,k,v):
             f=h/(i+'.json');f.write_bytes(W.canon(v));m.register(i,k,str(f))
-        def out(i,k,path,worker,parents=(),v=None,fps=None):
+        def out(i,k,path,worker,parents=(),v=None,fps=None,guards=()):
             sid='worker-'+i;o=dict(id=i,kind=k,path=path)
             if fps is not None:o['fps']=fps
-            p['stages'].append(dict(id=sid,run=list(worker),makes=[o],inputs=list(parents),diagnostic=False))
+            p['stages'].append(dict(id=sid,run=list(worker),makes=[o],inputs=list(parents),guard_inputs=list(guards),diagnostic=False))
             q=h/'.store'/sid/'generation1'/path;q.parent.mkdir(parents=True);q.write_bytes(W.canon(v or {'fixture':'metadata-not-media','role':i}))
-            m.register(i,k,str(q.relative_to(h)),parents=list(parents));return i
+            m.register(i,k,str(q.relative_to(h)),parents=list(parents),guard_parents=list(guards));return i
         source('story','story-source',{'fixture':'source'});source('reading','story-reading',{'fixture':'source reader'})
         original='base-plan' if retime else 'final-plan';final='final-plan'
         live.update({('story','normalize-source'),('reading','normalize-reading')})
         P=dict(format='plan-2',unresolved=[],fixture='not actual source approval')
-        out(original,'plan-2','plan.json',S.PLAN_WORKERS[0],('story','reading'),P);live.add((original,'plan'))
+        prior=('story','reading');chapter_guard=()
+        if chapter:
+            from series import approved_chapter_coverage as AC
+            source('raw-chapter','data',{'fixture':'inert chapter package metadata'})
+            out('chapter-record','chapter-source-record','chapter-record.json',('fixture',),('raw-chapter',));live.add(('chapter-record','source-context'))
+            out('research','series-research','research.json',('fixture',),('raw-chapter','chapter-record'));live.add(('research','series-research'))
+            out('history','series-research-continuity','history.json',('fixture',),('research',));live.add(('history','series-research-continuity'))
+            prior+=('raw-chapter','chapter-record','research','history')
+        out(original,'plan-2','plan.json',S.PLAN_WORKERS[0],prior,P);live.add((original,'plan'))
+        if chapter:
+            out('chapter-proof',AC.KIND,AC.PATH,('{py}',AC.WORKER,AC.KIND),('raw-chapter','chapter-record','research','history',original));live.add(('chapter-proof',AC.KIND));chapter_guard=('chapter-proof',)
         if retime:
             Q=dict(P,retime='fixture')
             ns={};refs=dict(nset='nset',original_plan=original,source='story',reader='reading')
@@ -30,8 +40,8 @@ class Tests(unittest.TestCase):
                 i='narration-source-'+r;source(i,'narration-source-audio' if r=='audio' else 'data',{'fixture':'not actual media','role':r});refs[r]=i;ns[r]=m.d['artifacts'][i]['sha256']
             out('nset','narration','narration-set.json',('{py}','narration/reviewed_coordinator.py','narration-set'),tuple(refs[r] for r in ns),dict(format='narration-set-1',**ns));live.update({('nset','narration'),('nset','narration-witness'),(refs['audio'],'source-audio')})
             A=m.d['artifacts'];t=dict(format='reviewed-narration-timing-1',inputs={k:dict(id=i,version=A[i]['version'],fingerprint=A[i]['fp'],sha256=A[i]['sha256']) for k,i in refs.items()},plan=Q)
-            out('timing','reviewed-narration-timing','reviewed-narration-timing.json',S.TIMING_WORKER,tuple(refs.values()),t);live.add(('timing','reviewed-timing'))
-            out(final,'plan-2','reviewed-narration-plan.json',S.PLAN_WORKERS[1],('story','reading','timing'),Q);live.add((final,'plan'))
+            out('timing','reviewed-narration-timing','reviewed-narration-timing.json',S.TIMING_WORKER,tuple(refs.values()),t,guards=chapter_guard);live.add(('timing','reviewed-timing'))
+            out(final,'plan-2','reviewed-narration-plan.json',S.PLAN_WORKERS[1],(*prior,'timing'),Q,guards=chapter_guard);live.add((final,'plan'))
         out('motion','motion','motion.json',('fixture',),(final,));out('exposure','xsheet','xsheet.json',('fixture',),('motion',));out('picture','picture-plan','picture.json',('fixture',),('exposure','motion'));out('sound','sound-plan','sound-plan.json',('fixture',),('motion',))
         n=dict(format='native-obligation-intent-1',roles={k:S.pin(m.d['artifacts'][i]) for k,i in dict(plan=final,motion='motion',exposure='exposure',picture='picture',sound='sound').items()},rates={str(r):dict(fps=r,frames=2*r,clock_sha256='a'*64) for r in p['fps']},coverage=dict(export=dict(fps=projection,frames=2*projection),exposures=[],layers=[],sound=[]),authority='NATIVE_EXPECTED_OBLIGATIONS_ONLY_NOT_MEASURED_OUTPUT',production_release=False)
         out('noi','native-obligation-intent','native-obligation-intent.json',S.NOI_WORKER,(final,'motion','exposure','picture','sound'),n);live.add(('noi','native-obligations'))
@@ -144,6 +154,45 @@ class Tests(unittest.TestCase):
         from unittest.mock import patch
         with patch.object(S,'witness_default',return_value=True):
             q=S.select(m,p,O.files_now(m));self.assertNotIn('plan',q['roles']);self.assertTrue(q['problems'])
+    def test_typed_text_exact_constructor_refuses_foreign_semantic_guard(self):
+        m,p,live,select=self.fixture('bloodshot',True,48)
+        timing=next(x for x in p['stages'] if x['id']=='worker-timing');m.file('timing').unlink();m.file('final-plan').unlink()
+        self.assertEqual(select(inputs=timing['inputs'],construction=S.TIMING_WORKER[-1])['roles']['plan'],'base-plan')
+        bad=copy.deepcopy(p);next(x for x in bad['stages'] if x['id']=='worker-timing')['guard_inputs']=['story']
+        self.assertNotIn('plan',select(bad,inputs=timing['inputs'],guards=['story'],construction=S.TIMING_WORKER[-1])['roles'])
+        self.assertNotIn('plan',select(inputs=timing['inputs'],guards=['story'],construction=S.TIMING_WORKER[-1])['roles'])
+    def test_chapter_before_coverage_and_retime_only_exact_current_guards(self):
+        from unittest.mock import patch
+        from studio import native_chapter_coverage as NC
+        from series import approved_chapter_coverage as AC
+        m,p,live,select=self.fixture('bloodshot',True,48,chapter=True)
+        st=lambda id:next(x for x in p['stages'] if x['id']=='worker-'+id)
+        timing,final,proof=(st(x) for x in ('timing','final-plan','chapter-proof'))
+        origs={i:m.file(i).read_bytes() for i in ('timing','final-plan','chapter-proof')}
+        for i in origs:m.file(i).unlink()
+        q=select(inputs=proof['inputs'],construction=AC.KIND);self.assertEqual(q['roles'],{'plan':'base-plan'},q);self.assertEqual(q['pre_chapter']['authority'],'PRE_CHAPTER_COVERAGE_CONSTRUCTION_ONLY_NOT_FINAL');self.assertIsNone(q['projection_rate'])
+        pack=O.pack_from_run(m,p,R,direct_inputs=proof['inputs'],direct_guards=[],construction=AC.KIND,role_witness=lambda i,g:(i,g) in live);self.assertEqual(pack['artifacts'].get('plan'),'base-plan');self.assertNotIn('film',pack['artifacts'])
+        self.assertNotIn('plan',select(inputs=proof['inputs'][:-1],construction=AC.KIND)['roles'])
+        self.assertNotIn('plan',select(inputs=proof['inputs'],guards=['story'],construction=AC.KIND)['roles'])
+        self.assertNotIn('plan',select(inputs=proof['inputs'],construction='master')['roles'])
+        m.file('chapter-proof').write_bytes(origs['chapter-proof'])
+        # Only dispatch/guard plumbing on inert data: NC independent actual
+        # panel proof is a separate test suite; never certify it here.
+        calls=[]
+        def verifier(_m,_c,plan,guards):
+            calls.append((plan,guards));return 'chapter-proof' if guards==['chapter-proof'] else None
+        with patch.object(NC,'verify_guard',side_effect=verifier):
+            q=select(inputs=timing['inputs'],construction=S.TIMING_WORKER[-1]);self.assertNotIn('plan',q['roles']);self.assertFalse(calls)
+            q=select(inputs=timing['inputs'],guards=['chapter-proof'],construction=S.TIMING_WORKER[-1]);self.assertEqual(q['roles'],{'plan':'base-plan'},q);self.assertEqual(q['pre_retime']['guards'],['chapter-proof'])
+            self.assertEqual(calls[-1],('base-plan',['chapter-proof']))
+            pack=O.pack_from_run(m,p,R,direct_inputs=timing['inputs'],direct_guards=['chapter-proof'],construction=S.TIMING_WORKER[-1],role_witness=lambda i,g:(i,g) in live);self.assertEqual(pack['artifacts'].get('plan'),'base-plan');self.assertEqual(pack['native_role_selection']['pre_retime']['guards'],['chapter-proof'])
+            live.remove(('chapter-proof',AC.KIND));self.assertNotIn('plan',select(inputs=timing['inputs'],guards=['chapter-proof'],construction=S.TIMING_WORKER[-1])['roles']);live.add(('chapter-proof',AC.KIND))
+            m.file('timing').write_bytes(origs['timing']);q=select(inputs=final['inputs'],guards=['chapter-proof'],construction=S.PLAN_WORKERS[1][-1]);self.assertEqual(q['roles'],{'plan':'base-plan'},q)
+            self.assertNotIn('plan',select(inputs=final['inputs'],guards=['story'],construction=S.PLAN_WORKERS[1][-1])['roles'])
+            m.file('final-plan').write_bytes(origs['final-plan']);q=select();self.assertEqual(q['roles'].get('plan'),'final-plan',q);self.assertIn(('final-plan',['chapter-proof']),calls)
+            with patch.object(NC,'verify_guard',side_effect=lambda m,c,p,g:'chapter-proof' if p=='base-plan' else None):
+                q=select();self.assertNotIn('plan',q['roles']);self.assertNotIn('film',q['roles'])
+            m.file('chapter-proof').write_bytes(b'changed');self.assertNotIn('plan',select()['roles'])
     def test_current_actual_witness_required_not_mocked_by_default(self):
         m,p,live,_=self.fixture('bloodshot',False,24);q=S.select(m,p,O.files_now(m));self.assertNotIn('plan',q['roles']);self.assertNotIn('film',q['roles'])
 if __name__=='__main__':unittest.main(verbosity=2)

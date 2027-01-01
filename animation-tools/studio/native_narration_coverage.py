@@ -83,7 +83,7 @@ def pre_art_scope(m,project,policy,pack,owned,far,construction,inputs,witness):
     try:
         need(not {m.d['artifacts'][i]['kind'] for i in far}&{'motion','bake','rendered','video','film','soundtrack','chapter-source-record','panel'},'not source-only')
         need(set(pre['inputs'])<=far,'foreign pre-retime direct scope')
-        actual=NRS.select(m,project,pack['files'],inputs=pre['inputs'],construction=construction)
+        actual=NRS.select(m,project,pack['files'],inputs=pre['inputs'],guards=pre.get('guards'),construction=construction)
         need(actual['pre_retime']==pre,'not exact independently current constructor')
         p=pre['original_plan'];need(owned[p]['kind']=='plan-2' and not m.own(p,policy) and not m.unwitnessed([p],policy,witness),'original plan gate not current')
         return p

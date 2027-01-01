@@ -47,7 +47,60 @@ def witness_default(m,i,g):
     a=m.d['artifacts'][i];v=PL.POLICY['gates'][a['kind']][g];rows=GS.witness_rows(m,i,a['version'],a['fp'],g,v)
     return bool(rows) and all(q['verdict'] in ('PASS','NOT APPLICABLE') for q in rows) and any(q['verdict']=='PASS' for q in rows)
 def data(m,i):return PC.strict(m.file(i).read_bytes())
-def pre_retime(m,D,files,original,final,inputs,construction,wit,require_lineage):
+def noncode_guards(m,i):
+    return {r['id'] for r in m.d['artifacts'][i].get('guard_parents',[]) if m.d['artifacts'][r['id']]['kind']!='code'}
+
+def selected_guards(m,files,stage,guards):
+    A=m.d['artifacts'];guards=[] if guards is None else guards
+    need(isinstance(guards,(list,tuple,set)) and len(guards)==len(set(guards)),'missing/duplicate actual constructor guard selection')
+    for i in guards:exact_pin(m,i,files)
+    ids={i for i in guards if A[i]['kind']!='code'}
+    declared=stage.get('guard_inputs',[])
+    need(len(declared)==len(set(declared)) and ids==set(declared),'actual non-code guard selection differs from exact constructor declaration')
+    return ids
+
+def chapter_guard(m,project,D,files,plan,ids,wit,require_lineage):
+    """Current chapter-only proof; actual panel/source/shot crosswalk is
+    exclusively the independently replayed NC verifier's responsibility."""
+    from studio import native_chapter_coverage as NC
+    from series import approved_chapter_coverage as AC
+    from gateset import Ctx
+    if not NC.is_chapter(m,plan):
+        need(not ids,'typed text narration cannot consume a foreign semantic guard');return None
+    need(len(ids)==1,'chapter narration requires one current approved chapter coverage guard')
+    i=next(iter(ids));need(i in D and D[i][0].get('run')==['{py}',AC.WORKER,AC.KIND] and D[i][1]==AC.declaration(i),'foreign approved chapter coverage guard declaration')
+    declared_current(m,files,i,D[i],require_lineage=require_lineage);need(wit(i,AC.KIND),'current approved chapter coverage gate missing')
+    c=Ctx(Path(__file__).resolve().parents[1],project,m.file(plan),m=m,id=plan)
+    need(NC.verify_guard(m,c,plan,sorted(ids))==i,'exact original/retimed chapter coverage guard failed independent replay')
+    return i
+
+def pre_chapter_coverage(m,project,D,files,original,inputs,guards,wit,require_lineage):
+    """The chapter proof itself precedes reviewed retiming. The original plan
+    is visible only to this exact constructor; NC independently derives the
+    panel coverage proof before any legacy pre-art row can be deferred."""
+    from series import approved_chapter_coverage as AC
+    from studio import native_chapter_coverage as NC
+    A=m.d['artifacts'];need(isinstance(inputs,(list,tuple,set)) and len(inputs)==len(set(inputs)),'missing/duplicate direct chapter proof constructor inputs')
+    for i in inputs:exact_pin(m,i,files)
+    direct={i for i in inputs if A[i]['kind']!='code'}
+    hits=[i for i,p in D.items() if p[0].get('run')==['{py}',AC.WORKER,AC.KIND] and not p[0].get('diagnostic')]
+    need(len(hits)==1,'missing/ambiguous exact approved chapter constructor')
+    j=hits[0];stage,o=D[j]
+    need(stage.get('makes')==[o] and o==AC.declaration(j) and stage.get('cwd','.')=='.' and set(stage.get('inputs',[]))==direct and not selected_guards(m,files,stage,guards),'foreign chapter proof constructor selected scopes')
+    need(j not in files or files[j].get('stale') or not wit(j,AC.KIND),'chapter constructor output already independently current')
+    declared_current(m,files,original,D[original],require_lineage=require_lineage);P=data(m,original)
+    need(NC.is_chapter(m,original) and P.get('format')=='plan-2' and not P.get('unresolved') and wit(original,'plan'),'current independent original chapter plan required')
+    need(original in direct and sorted(A[i]['kind'] for i in direct)==sorted(['data','chapter-source-record','series-research','series-research-continuity','plan-2']),'exact chapter original/history source roster required')
+    prior={i for i in parents(m,original) if A[i]['kind']!='code'}
+    need(direct-{original}<=prior,'chapter constructor source/history differs from original plan')
+    for k,g in [('chapter-source-record','source-context'),('series-research','series-research'),('series-research-continuity','series-research-continuity')]:
+        i=next(i for i in direct if A[i]['kind']==k);need(wit(i,g),'current independent chapter source/history witness missing')
+    for k,g in [('story-source','normalize-source'),('story-reading','normalize-reading')]:
+        ids=[i for i in prior if A[i]['kind']==k];need(len(ids)==1,'foreign original chapter source/reader')
+        exact_pin(m,ids[0],files);need(wit(ids[0],g),'current independent original chapter source/reader missing')
+    return {'authority':'PRE_CHAPTER_COVERAGE_CONSTRUCTION_ONLY_NOT_FINAL','mode':AC.KIND,'stage_id':stage['id'],'output':j,'original_plan':original,'inputs':sorted(direct),'guards':[]}
+
+def pre_retime(m,project,D,files,original,final,inputs,guards,construction,wit,require_lineage):
     """Exact constructor scope only; metadata evidence, never an audio replay
     or permission to use original downstream. Caller supplies direct inputs,
     not the transitive dependency closure used for gate checks."""
@@ -62,8 +115,10 @@ def pre_retime(m,D,files,original,final,inputs,construction,wit,require_lineage)
     kind='reviewed-narration-timing' if worker==TIMING_WORKER else 'plan-2'
     need(stage.get('makes')==[o] and o==dict(id=j,kind=kind,path=path) and stage.get('cwd','.')=='.' and set(stage.get('inputs',[]))==direct and (worker==TIMING_WORKER or j==final),'constructor target or direct source roster differs')
     need(j not in files or files[j].get('stale') or not wit(j,'reviewed-timing' if worker==TIMING_WORKER else 'plan'),'constructor output already current and independently witnessed')
+    actual_guards=selected_guards(m,files,stage,guards)
     declared_current(m,files,original,D[original],require_lineage=require_lineage);P=data(m,original)
     need(P.get('format')=='plan-2' and not P.get('unresolved') and wit(original,'plan'),'original source plan not independently witnessed')
+    chapter_guard(m,project,D,files,original,actual_guards,wit,require_lineage)
     prior={i for i in parents(m,original) if A[i]['kind']!='code'}
     def one(ids,k):
         v=[i for i in ids if A[i]['kind']==k];need(len(v)==1,'missing/ambiguous exact '+k);return v[0]
@@ -75,6 +130,7 @@ def pre_retime(m,D,files,original,final,inputs,construction,wit,require_lineage)
     else:
         ti=one(direct,'reviewed-narration-timing');need(direct==prior|{ti},'reviewed successor must retain original selected source roles')
         declared_current(m,files,ti,D[ti],require_lineage=require_lineage);T=data(m,ti);need(tuple(D[ti][0].get('run',[]))==TIMING_WORKER and D[ti][1]['path']=='reviewed-narration-timing.json' and wit(ti,'reviewed-timing') and T.get('format')=='reviewed-narration-timing-1','exact current independently witnessed reviewed timing missing')
+        need(noncode_guards(m,ti)==actual_guards,'reviewed timing and final constructor chapter guard differ')
         ni=one(parents(m,ti),'narration')
     ns=data(m,ni);roles={'text','audio','words','scope','plan'};need(ns.get('format')=='narration-set-1' and set(ns)==roles|{'format'},'invalid exact narration-set metadata')
     pp=parents(m,ni);refs=dict(nset=ni,original_plan=original,source=source,reader=reader)
@@ -88,13 +144,13 @@ def pre_retime(m,D,files,original,final,inputs,construction,wit,require_lineage)
     else:
         pins={k:dict(id=i,version=A[i]['version'],fingerprint=A[i]['fp'],sha256=A[i]['sha256']) for k,i in refs.items()}
         need(T.get('inputs')==pins and parents(m,ti)-{i for i in parents(m,ti) if A[i]['kind']=='code'}==set(refs.values()),'reviewed timing exact source role pins differ')
-    return {'authority':'PRE_RETIME_CONSTRUCTION_ONLY_NOT_FINAL','mode':construction,'stage_id':stage['id'],'output':j,'original_plan':original,'inputs':sorted(direct)}
+    return {'authority':'PRE_RETIME_CONSTRUCTION_ONLY_NOT_FINAL','mode':construction,'stage_id':stage['id'],'output':j,'original_plan':original,'inputs':sorted(direct),'guards':sorted(actual_guards)}
 
-def select(m,project,files,*,witness=None,inputs=None,construction=None):
+def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=None):
     """Read-only role result; pending output is not evidence or a global
     early-stage blocker. Caller retains every other per-rate gate."""
     wit=witness or (lambda i,g:witness_default(m,i,g));require_lineage=witness is None;A=m.d['artifacts']
-    out=dict(applicable=False,roles={},projection_rate=None,pre_retime=None,rates={},source_roles={},problems=[],pending_roles=[])
+    out=dict(applicable=False,roles={},projection_rate=None,pre_retime=None,pre_chapter=None,rates={},source_roles={},problems=[],pending_roles=[])
     def issue(role,about,why,code='NOT ON RECORD'):
         out['problems'].append(dict(code=code,about=about,detail=str(why)[:300],role=role))
     try:
@@ -121,9 +177,17 @@ def select(m,project,files,*,witness=None,inputs=None,construction=None):
         fi=retimed[0] if retimed else original[0]
         foreign=[i for i,a in A.items() if a['kind'] in ('plan','plan-2') and i not in plan_decls and not (a.get('draft') and i in D and D[i][0].get('diagnostic'))]
         if foreign:issue('plan','plan','foreign/ambiguous canonical plan records '+','.join(sorted(foreign)),code='MORE THAN ONE')
+        elif retimed and construction=='approved-chapter-coverage':
+            try:
+                out['pre_chapter']=pre_chapter_coverage(m,project,D,files,original[0],inputs,guards,wit,require_lineage)
+                out['roles']['plan']=original[0]
+                out['pending_roles']=['final-plan','native-obligation-intent',*[f'film@{r}' for r in rates]]
+                return out
+            except Exception as e:
+                issue('plan',fi,e);return out
         elif retimed and construction in (TIMING_WORKER[-1],PLAN_WORKERS[1][-1]):
             try:
-                out['pre_retime']=pre_retime(m,D,files,original[0],fi,inputs,construction,wit,require_lineage)
+                out['pre_retime']=pre_retime(m,project,D,files,original[0],fi,inputs,guards,construction,wit,require_lineage)
                 out['roles']['plan']=original[0]
                 out['pending_roles']=['final-plan','native-obligation-intent',*[f'film@{r}' for r in rates]]
                 return out
@@ -140,6 +204,9 @@ def select(m,project,files,*,witness=None,inputs=None,construction=None):
                     prior={i for i in parents(m,oi) if A[i]['kind']!='code'};direct={i for i in parents(m,fi) if A[i]['kind']!='code'}
                     ts=[i for i in direct if A[i]['kind']=='reviewed-narration-timing'];need(len(ts)==1 and direct==prior|set(ts),'retimed final did not retain exact original source and timing role')
                     ti=ts[0];need(ti in D and tuple(D[ti][0].get('run',[]))==TIMING_WORKER and D[ti][1]['path']=='reviewed-narration-timing.json','foreign exact reviewed timing declaration');declared_current(m,files,ti,D[ti],require_lineage=require_lineage);T=data(m,ti)
+                    tg=noncode_guards(m,ti);fg=noncode_guards(m,fi);need(tg==fg,'reviewed timing and final plan chapter guards differ')
+                    chapter_guard(m,project,D,files,oi,tg,wit,require_lineage)
+                    chapter_guard(m,project,D,files,fi,fg,wit,require_lineage)
                     original_pin=dict(id=oi,version=A[oi]['version'],fingerprint=A[oi]['fp'],sha256=A[oi]['sha256'])
                     need(oi in parents(m,ti) and T.get('format')=='reviewed-narration-timing-1' and T['inputs']['original_plan']==original_pin and T['plan']==P and wit(ti,'reviewed-timing'),'retimed final differs from exact selected original/reviewed timing')
                 out['roles']['plan']=fi

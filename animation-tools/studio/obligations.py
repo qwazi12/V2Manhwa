@@ -1307,7 +1307,7 @@ def one_role(m, i):
     return FORMAT_OF.get(said) if isinstance(said, str) else None
 
 
-def pack_from_run(m, project, root, *, direct_inputs=None, construction=None, role_witness=None):
+def pack_from_run(m, project, root, *, direct_inputs=None, direct_guards=None, construction=None, role_witness=None):
     """the evidence pack of a run: m is the runner's Manifest, project the project file as a dict, root the tools folder. Everything in it comes from
     files on record, of the right kind, as they are now; what the project names and the record does not hold is a problem (`found`), and is not read.
     project['coverage'] is a JSON file, registered like any other, with the parts no artifact holds: EXTRA"""
@@ -1328,7 +1328,7 @@ def pack_from_run(m, project, root, *, direct_inputs=None, construction=None, ro
             if not isinstance(d,dict) or d.get('format')!=source_meta[files[i]['kind']] or files[i]['kind'] in ('reader-commitment-set','reader-reveal-set') and d.get('kind')!=files[i]['kind']:pack['found'].append(problem('WRONG KIND',i,'typed source/research/reader protocol has wrong canonical metadata format or kind','story'))
     roles.pop(None, None)
     from studio import native_role_selection as NRS
-    selection=NRS.select(m,project,files,inputs=direct_inputs,construction=construction,witness=role_witness)
+    selection=NRS.select(m,project,files,inputs=direct_inputs,guards=direct_guards,construction=construction,witness=role_witness)
     if selection['applicable']:
         # Native declarations replace ambiguity only by exact current
         # independent evidence. Never permit legacy first/only-file fallback.
@@ -1762,7 +1762,7 @@ def pre_retime_missing_timing(o,pre):
     non-timing source obligations or any downstream evaluated artifact."""
     return bool(pre and o.get('state')==MISSING and o.get('role')=='plan' and o.get('artifact')==pre.get('original_plan') and o.get('kind')=='shot' and o.get('unit')=='item' and o.get('rule') in {'TL-03','TL-05','COV-07','timeline/TL-03','timeline/TL-05','coverage/COV-07'} and not o.get('gaps'))
 
-def run_problems(m, project, root, policy, inputs=None, registry=None, witness=None, construction=None, direct_inputs=None):
+def run_problems(m, project, root, policy, inputs=None, registry=None, witness=None, construction=None, direct_inputs=None, direct_guards=None):
     """for studio/run.py: (what is still owed, in the form Manifest.problems uses, and the whole result).
     With `inputs` (what a stage is about to use): what is owed on those files, on every file they were made from however far back, and on whatever should have
     been made before them. What can only be judged on something made later is left for later: the film as a whole cannot be complete while it is being made.
@@ -1772,7 +1772,7 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
         if registry is None:
             _REGISTRY[:] = _REGISTRY or [REG.Registry()]
             registry = _REGISTRY[0]
-        pack = pack_from_run(m, project, root, direct_inputs=direct_inputs, construction=construction)
+        pack = pack_from_run(m, project, root, direct_inputs=direct_inputs, direct_guards=direct_guards, construction=construction)
         from studio import native_asset_coverage as N
         projection = N.project(m,project,root,policy,pack,findings_from_run(m,policy,witness),registry,inputs=inputs,construction=construction,witness=witness)
         pack = projection['pack']
