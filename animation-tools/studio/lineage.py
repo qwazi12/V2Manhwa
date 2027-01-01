@@ -227,8 +227,11 @@ def environment_matches(st,w,files):
     try:
         from render import environment_frame_plan as E,environment_rank_layers as ERL,actor_shadow as ASG
         from finish import native_effect_work as NEW,native_effect_geometry as NEG
-        from render import native_optical_recipe as NOR
+        from render import native_optical_recipe as NOR,native_optical_proof as NOP
         o=st['makes'][0];f=files[o['path']];mode=st['run'][2]
+        if mode in NOP.MODES:
+            NOP.declaration(mode,o);roles=[p['kind'] for p in w['selected']]
+            return st.get('diagnostic') is True and w['format']==NOP.RULES and w['mode']==mode and w['must_register_draft'] is True and w['production_eligible'] is False and w['authority']=='PRIVATE_INDEPENDENT_OPTICAL_PROOF_METADATA_ONLY' and w['status'] in ('HELD','INDEPENDENT_SOURCE_PROOF_ONLY') and w['scope']==dict(rate=str(o['fps']),shot=o['shot'],frames=o['frames']) and [p['id'] for p in w['selected']]==st['inputs'] and roles[:2]==[NOR.KIND,NOP.INTENT] and all(k in ('panel','plate','production-cel','bloodshot-raster','environment-prop-rgba','depth-ranked-raster','environment-depth-ranked-raster') for k in roles[2:]) and w['output']=={k:o[k] for k in ('id','kind','path')}|{'sha256':f['sha256']}
         if mode==NOR.MODE:
             NOR.declaration(o)
             return st.get('diagnostic') is True and w['format']==NOR.RULES and w['mode']==mode and w['must_register_draft'] is True and w['production_eligible'] is False and w['authority']=='PRIVATE_FINITE_OPTICAL_RECIPE_METADATA_ONLY' and w['scope']==dict(rate=str(o['fps']),shot=o['shot'],frames=o['frames']) and [p['id'] for p in w['selected']]==st['inputs'] and [p['kind'] for p in w['selected']]==['renderrequest',NEG.KIND,'native-occlusion-observation',ERL.KIND] and w['output']=={k:o[k] for k in ('id','kind','path')}|{'sha256':f['sha256']}

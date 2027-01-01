@@ -114,7 +114,7 @@ from finish import performance_record as PERFREC,speech_performance as SPE,mouth
 from motion import blender_preview_worker as BP, preview_proof as PRV, camera_intent_worker as CAMI, layout_author_record as LAR
 from studio import legacy_on_record as LEG,provider_source_record as PSR,provider_doc_record as PDR
 from finish import native_effect_work as NEW, native_effect_geometry as NEG
-from render import native_optical_recipe as NOR
+from render import native_optical_recipe as NOR, native_optical_proof as NOP
 from render import worker as RW, proof_on_record as RPO, raster_provenance as RPV, native_raster_plan as NRP, isolated_backend as IB, candidate_coordinator as BSC, environment_recipe as ENV, environment_visual as EV, native_occlusion_record as NOC, depth_rank_consumer as DRC, ranked_candidate as RC, environment_frame_plan as EFP, environment_rank_layers as ERL, environment_rank_consumer as ERC, actor_shadow as ASG
 sys.path.insert(0,str(R/'film')); import final_on_record as FIN, mux_worker as MUX, semantic_on_record as SEM; sys.path.remove(str(R/'film'))
 NATIVE=['studio/native_gates.py','gates/rendered.py','motion/narrator_disposition.py','finish/speech_performance.py','narration/source_review.py']
@@ -141,6 +141,7 @@ ASGCODE=list(dict.fromkeys(['render/actor_shadow.py','finish/production_cel_work
 NEWCODE=list(dict.fromkeys(['finish/native_effect_work.py','world/wind_worker.py','world/wind_adapter.py','world/source_state_effects.py','world/precipitation.py','world/precipitation_record.py','world/motion3_air.py','world/record_worker.py']+ASGCODE))
 NEGCODE=list(dict.fromkeys(['finish/native_effect_geometry.py','studio/signer.py']+NEWCODE))
 NORCODE=list(dict.fromkeys(['render/native_optical_recipe.py','studio/media_authority.py']+NEGCODE+ERLCODE))
+NOPCODE=list(dict.fromkeys(['render/native_optical_proof.py','render/native_optical_consumer.py','studio/observer.py','studio/signer.py']+NORCODE))
 ERCCODE=['render/environment_rank_consumer.py','studio/media_authority.py']+ERLCODE
 RCCODE=['render/ranked_candidate.py','render/candidate_coordinator.py','render/isolated_backend.py','render/worker.py','render/bloodshot_scene.py']+DRCCODE
 LSPCODE=['finish/local_sfx_package.py','finish/local_sfx_mix.py','finish/sound_assets.py','finish/sound_editorial.py','finish/sound_world_events.py','finish/sound_worker.py','finish/sound_master.py','studio/manifest.py','studio/signer.py','gates/soundtrack.py']
@@ -190,6 +191,9 @@ ROUTES={
  EFP.LIGHT:{'light-design':(EFP.light_gate,EFPCODE)},
  NEG.INTENT:{'effect-style-intent':(NEG.intent_gate,NEGCODE)},
  NEG.STYLE:{'effect-style':(NEG.style_gate,NEGCODE)},
+ NOP.INTENT:{'optical-observation-intent':(NOP.intent_gate,NOPCODE)},
+ NOP.STYLE:{'independent-optical-style':(NOP.style_gate,NOPCODE)},
+ NOP.RECEIVER:{'independent-optical-receiver':(NOP.receiver_gate,NOPCODE)},
  NOR.KIND:{'native-optical-recipe':(NOR.gate,NORCODE)},
  NEG.KIND:{'effect-geometry':(NEG.gate,NEGCODE)},
  NEW.KIND:{'native-effect-work':(NEW.gate,NEWCODE)},

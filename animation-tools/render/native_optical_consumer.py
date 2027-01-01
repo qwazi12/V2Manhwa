@@ -119,14 +119,16 @@ def proof_scope(style_proof,receiver_proof,recipe_ref,recipe,style_ref,base_ref)
     need(receiver_proof==dict(format=RECEIVER_PROOF+'-1',recipe=recipe_ref,receiver=recipe['receiver'],environment_rank=recipe['environment_rank'],source_sha256=B.digest(recipe['source']),receiver_commitment_sha256=recipe['receiver_commitment_sha256'],hidden_clean_underpaint_unknown_sha256=recipe['hidden_clean_underpaint_unknown_sha256'],actor_coverage_unknown=False,base_rgba_sha256=base_ref,authority='INDEPENDENT_RECEIVER_AND_ACTOR_DEPTH_APPROVAL'),'foreign receiver/actor or base paint proof')
 
 def approved_input_proofs(m,c,rec,style_id,receiver_id):
-    """No trust fallback, no signatures-only substitute, no fixture standing.
-    The current policy does not admit these independent proof types; this
-    explicit missing dependency is intentional and cannot be bypassed."""
+    """Current independent source-witness only, not production approval.
+    Proofs necessarily remain diagnostic because their recipe is draft.
+    A recorded/self-supplied PASS, missing witness, stale source or held
+    observer evidence cannot authorize actual raster bytes."""
     from studio import policy as POL,gateset as GS
     for i,k,gate in ((style_id,STYLE_PROOF,'independent-optical-style'),(receiver_id,RECEIVER_PROOF,'independent-optical-receiver')):
-        a=rec[i][1];need(a['kind']==k and a.get('draft') is False,'proof must be distinct non-draft independent source evidence')
+        a=rec[i][1];need(a['kind']==k and a.get('draft') is True,'proof must be distinct draft independent source evidence')
         PC.wait(POL.POLICY['gates'].get(k,{}).get(gate) not in (None,'not-built') and GS.routed(k,gate) is not None,'independent optical input proof unavailable: '+gate)
-    PC.approved(c,m,[style_id,receiver_id])
+        PC.wait(c is not None and c.found(i,gate)=='PASS','current independent optical source observation witness missing or held: '+gate)
+        d=RPV.jd(rec,i);need(d['status']=='INDEPENDENT_SOURCE_PROOF_ONLY' and d['claim'] is not None and not d['holds'] and d['production_eligible'] is False,'independent optical proof falsely claims readiness')
 
 def replay(m,root,project,selected,guards,declared):
     """Exact future owner-scoped source replay. No decoder before MA scope.
@@ -145,7 +147,7 @@ def replay(m,root,project,selected,guards,declared):
     need(PC.same(gd,R.NEG.derive(live,root,project,PC.selected(rec[gi][1]),PC.guarded(rec[gi][1]))),'geometry differs from exact signed style replay')
     recipe_schedule=schedule(r) # unconditional holds before media decode
     ed=RPV.jd(rec,ei);base_ref=ed['environment']['depth_rank_candidate']['rgba_sha256']
-    proof_scope(RPV.jd(rec,si),RPV.jd(rec,vi),PC.pin(ra),r,gd['style'],base_ref)
+    proof_scope(RPV.jd(rec,si)['claim'],RPV.jd(rec,vi)['claim'],PC.pin(ra),r,gd['style'],base_ref)
     auth(live,project,declared)
     result,layers,holds,source=N.inputs(Ctx(root,project,rec[ni][0],m=live,id=ni))
     auth(live,project,declared)
@@ -184,7 +186,7 @@ def stage(m,root,project,selected,guards,output,declared,*,approved_media=False)
     need(approved_media is True,'code-only: optical raster disabled')
     auth(m,project,declared);folder=CW.attempt_folder(m,output)
     live,c,rec,q,r,plan,base=replay(m,root,project,selected,guards,declared)
-    out=_compose_sparse(live,project,declared,base,plan,RPV.jd(rec,selected[-1])['base_rgba_sha256'],B.digest(schedule(r)));auth(live,project,declared)
+    out=_compose_sparse(live,project,declared,base,plan,RPV.jd(rec,selected[-1])['claim']['base_rgba_sha256'],B.digest(schedule(r)));auth(live,project,declared)
     import numpy as np,cv2
     bgra=out[:,:,[2,1,0,3]].copy();ok,enc=cv2.imencode('.png',bgra,[cv2.IMWRITE_PNG_COMPRESSION,3]);need(ok,'future optical lossless encoding refused')
     raw=enc.tobytes();need(len(raw)<=P.MAX_PNG,'optical frame PNG resource cap')

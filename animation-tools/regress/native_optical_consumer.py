@@ -51,11 +51,11 @@ class Test(unittest.TestCase):
         with self.assertRaises(PC.Invalid):C.proof_scope(dict(s,blend_mode='ADDITIVE'),v,rp,r,st,base)
         with self.assertRaises(PC.Invalid):C.proof_scope(s,dict(v,base_rgba_sha256='0'*64),rp,r,st,base)
     def test_actual_proof_enrollment_missing(self):
-        rec={'style':(None,dict(kind=C.STYLE_PROOF,draft=False)),'receiver':(None,dict(kind=C.RECEIVER_PROOF,draft=False))}
+        rec={'style':(None,dict(kind=C.STYLE_PROOF,draft=True)),'receiver':(None,dict(kind=C.RECEIVER_PROOF,draft=True))}
         with patch.object(PC,'approved') as a:
             with self.assertRaises(PC.Hold):C.approved_input_proofs(None,None,rec,'style','receiver')
             a.assert_not_called()
-        rec['style'][1]['draft']=True
+        rec['style'][1]['draft']=False
         with self.assertRaises(PC.Invalid):C.approved_input_proofs(None,None,rec,'style','receiver')
     def test_no_scope_no_access(self):
         o=dict(id='raster',kind=C.KIND,path='native-optical-rasters/raster-24-0.png',shot='s',frames=[0,0],fps=24)

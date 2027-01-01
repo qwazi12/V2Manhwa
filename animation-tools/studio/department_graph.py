@@ -70,6 +70,11 @@ SINGLE={
  'sound-procurement':(RUN.SOUND_WORKER,'sound','sound-procurement-draft','sound-procurement.json'),
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 def declaration(mode,sid,params):
+    if mode in RUN.OPTICAL_PROOF_MODES:
+        from render import native_optical_proof as NOP
+        need(set(params)=={'output_id','shot','i','fps'},'exact optical proof rate/tick required')
+        o=dict(id=params['output_id'],kind=mode,path=f"{mode}/{params['output_id']}-{params['fps']}-{params['i']}.json",shot=params['shot'],frames=[params['i'],params['i']],fps=params['fps'])
+        NOP.declaration(mode,o);return RUN.OPTICAL_PROOF_WORKER,'effects',[o]
     if mode==RUN.OPTICAL_RECIPE_MODE:
         from render import native_optical_recipe as NOR
         need(set(params)=={'output_id','shot','i','fps'},'exact optical recipe rate/native tick required')
@@ -229,6 +234,11 @@ def extend(project,requests,home,*,root=ROOT,policy=None):
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need(sorted(kinds[i] for i in selected)==sorted(['plan-2','audio-intent','narration','reviewed-narration-timing']),'exact narrator body candidate source roles required')
         if mode==RUN.NARRATOR_BODY_MODE:
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need(sorted(kinds[i] for i in selected)==sorted(['plan-2','audio-intent','narration','reviewed-narration-timing','narrator-body-review']),'exact narrator source and independent body selected roles required')
+        if mode in RUN.OPTICAL_PROOF_MODES:
+            from render import native_optical_proof as NOP
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};roles=[kinds[i] for i in selected]
+            need(roles[:2]==[NOP.R.KIND,NOP.INTENT] and all(k in ('panel','plate','production-cel','bloodshot-raster','environment-prop-rgba','depth-ranked-raster','environment-depth-ranked-raster') for k in roles[2:]) and selected[2:]==sorted(selected[2:]),'exact optical recipe, independent intent and ordered observed pictures required')
+            rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates];need(makes[0]['fps'] in rates,'optical proof rate outside project')
         if mode==RUN.OPTICAL_RECIPE_MODE:
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need([kinds[i] for i in selected]==['renderrequest','native-effect-geometry','native-occlusion-observation','environment-rank-layer-plan'],'exact optical recipe request, geometry, NOC, receiver roles required')
             rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates];need(makes[0]['fps'] in rates,'native optical recipe rate outside project')
