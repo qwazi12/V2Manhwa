@@ -1,4 +1,6 @@
 """Put the approved drawings together. Refuses any frame that did not pass the gate."""
+# Historical production entry is retired; use signed current studio routes.
+raise SystemExit('RETIRED LEGACY MEDIA ENTRY: no current signed studio media route')
 import sys,cv2,subprocess,numpy as np; from pathlib import Path
 O=Path(__file__).resolve().parent; sys.path[:0]=[str(O.parent/'gate'),str(O)]; from lock import need_pass
 FPS=24; ON=[0,7,10,14,16,18,20,22,24,26,30,36]; END=66; W,H=1280,720; SC=1.12; FX,FY=640,640   # front toe and ground in the picture

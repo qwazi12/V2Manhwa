@@ -1,4 +1,6 @@
 """plates.py [NAME...]: painted backgrounds over the grey layout, and hand-drawn effect sheets. Plate camera is saved so moves can be re-projected."""
+if __name__=='__main__':
+    raise SystemExit('RETIRED LEGACY MEDIA CLI: use the signed current studio route')
 import sys,json,cv2,subprocess,numpy as np; from pathlib import Path; from concurrent.futures import ThreadPoolExecutor
 import sheets as S; O=S.O; from common import ask
 STY="Style: exactly the original comic's backgrounds: painterly dark night, desaturated blue-grey, crisp thin ink on near stones and beams, soft haze hiding the far parts, no outlines on clouds."
@@ -29,6 +31,7 @@ FX=dict(
  fx_boom=(['boom','boom2'],"One explosion seen from far and slightly above, centred at 55 percent of the width and 60 percent of the height, standing on the ground. Drawing 1: small white core with pink edge and crimson spikes. 2 and 3: grows fast, white-pink core, long crimson shafts radiating, dark red drops thrown out. 4: fills half the cell. 5: fills the cell, core breaking into pink billows. 6: fading crimson smoke and falling drops with dark gaps."),
  fx_dust=(['yh_far','hold'],"A burst of stone dust kicked up on the ground by a sliding body, side view, low and wide, base line at 80 percent of the height. Drawing 1: small sharp puff with grit. 2 and 3: spreads and rises. 4 and 5: thin billows with soft edges. 6: almost gone. Pale blue-grey dust."))
 def plate(n):
+    raise RuntimeError('RETIRED LEGACY MEDIA ENTRY: no current signed studio media route')
     t,wd,refs,what=PL[n]; 
     if (O/'plates'/f'{n}.png').exists(): return
     ask(O/'work',f'plate_{n}',None,f"""Use your built-in image generation tool to make ONE picture and save it as plate_{n}.png in this folder, 16:9, 1920x1080. At most two tries; keep the better one. Do not install or browse.
@@ -38,6 +41,7 @@ THIS PICTURE: {what}
 {STY} No text, no border, no speed lines.""",[O/'plates'/f'{n}-grey.jpg']+[O/'refs'/f'{r}.png' for r in refs],draw=True)
     m=cv2.imread(str(O/'work'/f'plate_{n}.png')); print(n,m.shape,flush=True); cv2.imwrite(str(O/'plates'/f'{n}.png'),cv2.resize(m,(1920,1080),interpolation=cv2.INTER_CUBIC))
 def fx(n):
+    raise RuntimeError('RETIRED LEGACY MEDIA ENTRY: no current signed studio media route')
     if (O/'fx'/f'{n}.png').exists(): return
     refs,what=FX[n]; ask(O/'work',n,None,f"""Use your built-in image generation tool to make ONE picture and save it as {n}.png in this folder, 2160x1200. At most two tries; keep the better one. Do not install or browse.
 A sheet of six drawings of one animated effect, 3 across and 2 down, in reading order, equal cells, no lines between them. The images given are original comic art: match their drawing style, shapes and colours exactly and ignore people, buildings and lettering.

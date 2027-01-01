@@ -22,6 +22,8 @@ held drawing sits on a frame the camera has moved from the two cameras. Every ga
   VID-01 video      the video has exactly the exported frames, each decoded frame is its exported frame within MAX_VIDEO_ERR, and is nearer
                     to it than to the frame before or after (so the frames are in order)
 Exit 0 PASS, 3 a person must look, 1 FAIL, 2 wrong use."""
+if __name__=='__main__':
+    raise SystemExit('RETIRED LEGACY MEDIA CLI: use the signed current studio route')
 import sys,json,math,hashlib,shutil,subprocess,time,resource,re
 from pathlib import Path
 import numpy as np, cv2
@@ -70,6 +72,7 @@ def still_frames(FR,actor,a,N):
         return max(float(np.linalg.norm(np.array(J1[j],float)-np.array(J0[j],float)))*24 for j in GD.POINTS if j in J0 and j in J1) if J0 and J1 else 99.0
     v=[top(a+k-1,a+k) if k else top(a,a+1) if N>1 else 0.0 for k in range(N)]; return [x<STILL for x in v],v
 def shot(P,G,gdir,bake_path,FR,ddir,records,out,sid,draft,diagnostic=False,places=(),flat_bg=False,B=None,packs=None):
+    raise RuntimeError('RETIRED LEGACY MEDIA ENTRY: no current signed studio media route')
     F=[]; s=next(x for x in G['shots'] if x['id']==sid); a,b=s['timeline']; N=b-a+1; rows=s['frame_list']; W,H=G['canvas']; O=Path(out)/sid; O.mkdir(parents=True); D=Path(ddir)/sid; gdir=Path(gdir)
     MR=next((r for r in records['records'] if r['type']=='movement' and r['shot']==sid),None); DR={r['actor']:r for r in records['records'] if r['type']=='design'}
     # ASM-01
@@ -441,6 +444,7 @@ def box_overlap(A,B):
     return bool(ax and bx and min(ax)<max(bx) and min(bx)<max(ax) and min(ay)<max(by) and min(by)<max(ay))
 def film(out,shots,W,H,name='draft'):
     """join the exported shots into one video, then decode it and hold every frame to what was exported -> (findings, facts)"""
+    raise RuntimeError('RETIRED LEGACY MEDIA ENTRY: no current signed studio media route')
     out=Path(out); FD=out/'film'; (FD/'frames').mkdir(parents=True); order=[]; a0=shots[0]['timeline'][0]
     for S_ in shots:
         a,b=S_['timeline']; man=json.loads((S_['export']/'export.json').read_text())
@@ -476,6 +480,7 @@ def video_check(v,order,W,H,pick=(),sheet=None,every=None):
     if sheet and cells: cv2.imwrite(str(sheet),np.vstack([np.hstack(cells[i:i+8]) for i in range(0,len(cells),8)]),[cv2.IMWRITE_JPEG_QUALITY,90])
     return got==len(order) and len(raw)==got*W*H*3 and worst[0]<=MAX_VIDEO_ERR,got,worst
 def build(plan,bake,version,gdir,ddir,designs,out,ids,diagnostic=False,flat_bg=False,earlier=()):
+    raise RuntimeError('RETIRED LEGACY MEDIA ENTRY: no current signed studio media route')
     t0=time.time(); out=Path(out)
     if out.exists() and any(out.iterdir()): raise SystemExit(f'{out} is not empty: an assembly is never written over')
     out.mkdir(parents=True,exist_ok=True); P=planfile.load(str(plan)); G=json.loads((Path(gdir)/'guides.json').read_text()); BKE=json.loads(Path(bake).read_text()); FR=BKE['frames']; DJ=json.loads(Path(designs).read_text())

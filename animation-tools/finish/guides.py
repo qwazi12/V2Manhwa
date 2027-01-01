@@ -12,6 +12,8 @@ actors from the back, where one actor's limb is in front of an actor who is othe
 backdrop guide that frame sees. NNNN is the film frame number: the same number the plan, the movement record and the exposure sheet use.
 The pictures are made by Blender from the movement file (grey3d/render.py); the numbers are made here from the same file. `check` in
 the manifest says how far the two agree. A guide is a diagnostic: it is never a drawing and never the film."""
+if __name__=='__main__':
+    raise SystemExit('RETIRED LEGACY MEDIA CLI: use the signed current studio route')
 import sys,json,math,hashlib,subprocess,shutil,tempfile
 from pathlib import Path
 import numpy as np
@@ -61,6 +63,7 @@ def window(Fg,F,Z):
     A,B=np.array(A),np.array(B); s=float(np.sum((A-A.mean(0))*(B-B.mean(0)))/np.sum((A-A.mean(0))**2)); t=B.mean(0)-s*A.mean(0)      # guide = s * frame + t
     return [round(float(t[0]),2),round(float(t[1]),2),round(float(t[0]+s*W),2),round(float(t[1]+s*H),2)]
 def blender(exe,bake,args,log):
+    raise RuntimeError('RETIRED LEGACY MEDIA ENTRY: no current signed studio media route')
     with tempfile.TemporaryDirectory() as td:
         shutil.copyfile(bake,Path(td)/'bake.json'); p=subprocess.run([exe,'-b','--factory-startup','-P',str(R/'grey3d'/'render.py'),'--',*map(str,args)],cwd=td,capture_output=True,text=True)
     Path(log).write_text(p.stdout[-4000:]+p.stderr[-4000:])
@@ -72,6 +75,7 @@ class Blender:
         jp=s.logs/f'{name}.jobs.json'; jp.write_text(json.dumps(J)); blender(s.exe,s.bake,[s.logs/'_x',jp],s.logs/f'{name}.log'); jp.unlink()
     def views(s,folder,a,b,name): blender(s.exe,s.bake,[folder,a,b,1,'steady'],s.logs/f'{name}.log')
 def build(plan_path,bake_path,version,out,shots,exe='blender',painter=None):
+    raise RuntimeError('RETIRED LEGACY MEDIA ENTRY: no current signed studio media route')
     out=Path(out)
     if out.exists() and any(out.iterdir()): raise SystemExit(f'{out} is not empty: a guide pack is never written over')
     out.mkdir(parents=True,exist_ok=True); P=planfile.load(str(plan_path)); G=timeline.ranges(P.SHOTS); B=json.loads(Path(bake_path).read_text()); FR=B['frames']; MR={r['shot']:r for r in parents.movement(plan_path,bake_path,version)}

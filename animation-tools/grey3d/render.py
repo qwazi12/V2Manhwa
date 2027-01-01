@@ -1,4 +1,6 @@
 """Blender: draws the baked frames in grey. blender -b --factory-startup -P render.py -- OUT [first last step]"""
+# Historical production entry is retired; use signed current studio routes.
+raise SystemExit('RETIRED LEGACY MEDIA ENTRY: no current signed studio media route')
 import bpy,json,math,sys,random; from mathutils import Vector as X,Matrix as M
 A=sys.argv[sys.argv.index('--')+1:]; OUT=A[0]; JOBS=json.load(open(A[1])) if len(A)==2 and A[1].endswith('.json') else None      # JOBS: guides for the artist, people only on white
 STEADY=bool(JOBS) or 'steady' in A      # guide pictures are drawn through exactly the camera the movement file states: the grey film's impact shake is left out of them

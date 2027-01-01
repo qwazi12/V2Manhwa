@@ -1,5 +1,7 @@
 """sheets.py guide NAME... | draw NAME... : one sheet = six moments of one movement, drawn as the real characters over the checked poses, then cut into cells.
 Every cell remembers its window in the 1280x720 frame, so the drawing goes back exactly where the rig stood."""
+if __name__=='__main__':
+    raise SystemExit('RETIRED LEGACY MEDIA CLI: use the signed current studio route')
 import sys,json,cv2,subprocess,os,math,numpy as np; from pathlib import Path
 O=Path(__file__).resolve().parent; G=O.parent/'grey3d'; sys.path[:0]=[str(O.parent/'gate'),str(G)]; import cam as CAM
 from common import ask; from jobs import JOBS,LOOK,FACTS
@@ -24,11 +26,13 @@ def windows(j):
     w_,h_=x1-x0,y1-y0; s=max(w_/CW,h_/CH); cx,cy=(x0+x1)/2,(y0+y1)/2
     return [[float(a[0]+cx-CW*s/2),float(a[1]+cy-CH*s/2),float(CW*s),float(CH*s)] for a in A]
 def save(n,ws,cams=None):
+    raise RuntimeError('RETIRED LEGACY MEDIA ENTRY: no current signed studio media route')
     j=JOBS[n]; q=[]
     for i,(w,t) in enumerate(zip(ws,j['t'])):
         F=fr(j,t); F.update((cams or {})); q.append(dict(win=w,t=t,anchor=[float(v) for v in anchor(F,j['who'])],k=float(np.mean([proj(F,F['J'][x]['hip'])[1] for x in j['who']]))))
     json.dump(q,open(O/'guides'/f'{n}.json','w'))
 def guide(names):
+    raise RuntimeError('RETIRED LEGACY MEDIA ENTRY: no current signed studio media route')
     L=[]
     for n in names:
         j=JOBS[n]
@@ -42,6 +46,7 @@ def guide(names):
 HANDS="Build every hand the same way: palm as a wedge, thumb from the wrist side of the palm, then four fingers fanning from the knuckle line, each with its own tip and three joints. A hand pressed on stone shows four separate fingertips and the thumb apart, on the side toward the other hand. A fist shows four knuckles in an arc with the thumb folded across. A gripping hand curls all fingers round what it holds, and the cloth creases under them."
 FACES=dict(fear='brows raised and drawn together, inner ends up, eyes wide with white above the iris, lips stretched back',surprise='brows high and curved, eyes wide, jaw dropped, no tension',anger='brows down and together, hard stare, lids tight, teeth or pressed lips',pain='brows down and together, eyes squeezed, cheeks raised, mouth pulled wide',sadness='inner brows up, upper lids heavy, mouth corners down',horror='brows raised and drawn together, eyes wide, upper lip raised, mouth corners down')      # after the owner's expression chart
 def draw(n,fix=None):
+    raise RuntimeError('RETIRED LEGACY MEDIA ENTRY: no current signed studio media route')
     j=JOBS[n]; refs=[O/'guides'/f'{n}.png']+[O/'refs'/f'{r}.png' for r in j['refs']]+[O/'sheets'/f'{r}.png' for r in j.get('like',[])]
     if j.get('handref'): refs=refs+[O/'refs/hand_bones.png']
     if fix: refs=[O/'sheets'/f'{n}.png']+refs[:4]+([O/'refs/hand_bones.png'] if j.get('handref') and O/'refs/hand_bones.png' not in refs[:4] else [])[:max(0,1)]

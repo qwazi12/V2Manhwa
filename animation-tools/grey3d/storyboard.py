@@ -1,4 +1,6 @@
 """storyboard.py: start, middle and end frame of every shot with its caption, from the grey scene."""
+# Historical production entry is retired; use signed current studio routes.
+raise SystemExit('RETIRED LEGACY MEDIA ENTRY: no current signed studio media route')
 import math,json,cv2,sys,subprocess,numpy as np; from pathlib import Path; from shots34 import SHOTS
 O=Path('../ch34/camera/frames').resolve(); O.mkdir(parents=True,exist_ok=True); L=[]; B=json.load(open('bake.json'))
 for s in SHOTS:

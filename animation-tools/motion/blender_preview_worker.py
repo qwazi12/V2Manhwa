@@ -287,6 +287,7 @@ def command(c,exe):
 
 def blender_entry(args):
     """Future explicit execution entry. Never invoked by build or tests."""
+    raise ValueError('private preview has no current signed media-run route')
     need(len(args)==4 and args[0]=='--approved-grey-preview','no approved diagnostic command')
     import bpy
     from mathutils import Matrix

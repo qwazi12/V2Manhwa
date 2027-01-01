@@ -1,4 +1,6 @@
 """Sound made from the same rig as the picture: footfalls come from the feet, the blast from the world's blast time. Narration is the recap's own voice, only the lines that fit."""
+# Historical production entry is retired; use signed current studio routes.
+raise SystemExit('RETIRED LEGACY MEDIA ENTRY: no current signed studio media route')
 import os
 import json,numpy as np,subprocess,wave; from pathlib import Path
 O=Path(__file__).parent; F=json.load(open(O/'../grey3d/bake.json'))['frames']; SR=44100; T0=10.2; D=len(F)/24; N=int(D*SR); R=np.random.default_rng(3); x=np.zeros((N,2)); t=np.arange(N)/SR+T0

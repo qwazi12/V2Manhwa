@@ -196,6 +196,7 @@ def execute(c,exe,*,authorize_media,timeout=600):
     """Guarded future execution. No calls unless exact owner signature, pinned
     production trust, separate current media authorization and private lock.
     Returns readback receipt as data; registers no artifacts/signatures."""
+    raise Bad('private preview has no current signed media-run route; caller callback is not authorization')
     need(callable(authorize_media) and type(timeout) is int and 0<timeout<=3600,'explicit authorized bounded preview required')
     m,d,guide,owner,actual_exe=active_plan(c,c.id)
     need(Path(exe).resolve()==Path(actual_exe) and m.trust==SG.PINNED.resolve(),'unapproved preview backend or external test trust')
