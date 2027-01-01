@@ -53,6 +53,21 @@ class T(unittest.TestCase):
             elif change=='source':x[4][next(iter(x[4]))][0,0,0]=2
             else:x[3]['rates']['60'].pop()
             with self.assertRaises(ValueError):proof(x)
+    def test_same_native_tick_prop_source_continuity(self):
+        # Two different actual numerical source worlds. Repaint one source
+        # art at rate60, update its own measured metadata and regenerate only
+        # the in-memory composite/hash. Old per-frame technical comparisons
+        # agreed locally despite duplicate source pose/camera changing RGB.
+        for name,shape in SHAPES:
+            for n,should_hold in ((0,True),(1,False)):
+                q,l,req,d,src,final=x=sample(name,shape)
+                frame=l['rates']['60'][n];layer=next(z for z in frame['layers'] if z['kind']=='prop');rid=layer['raster']['id']
+                arr=src[rid].copy();arr[arr[:,:,3]==255,:3]=[210,20,140];src[rid]=arr;layer['measurement']=L.measurement(arr)
+                a,_=RP.composite([src[z['raster']['id']] for z in frame['layers']]);got=d['rates']['60'][n];h=P.W.sha(a.tobytes());got.update(image_sha256=h,decoded_bgr_sha256=h);final[got['path']]=(h,a)
+                if should_hold:
+                    with self.assertRaisesRegex(ValueError,'same native tick prop source'):proof(x)
+                else:
+                    self.assertEqual(len(proof(x)),11) # different native tick, no assumed light calibration
     def test_no_live_candidate(self):
         with patch.object(P.CW,'selected_tree') as c:
             for mode in (P.SCENE,P.CANDIDATE,P.PROOF):
