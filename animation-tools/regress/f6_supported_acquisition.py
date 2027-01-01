@@ -83,11 +83,10 @@ class Tests(unittest.TestCase):
             self.assertTrue(m['solver']['diagnostic_only'])
             clock=MotionClock.from_motion(m)
             for fps in (24,48,60):self.assertEqual(len(list(clock.full_export(fps))),int(clock.duration*fps))
-            # Motion acceptance is separate from camera capability. Preserve
-            # unsupported source actor-insert rather than rewrite the shot.
-            try:cam=F.C.solve_camera(s,m,width=160,height=120)
-            except Exception as exc:self.assertIn('actor insert',str(exc))
-            else:self.assertEqual(cam['parents']['motion_sha256'],F.C.sha(m))
+            # This suite is motion-only. The separate real f6_hand_insert
+            # regression requires successful camera and independent framing
+            # checks, and remains a blocking red test while source static
+            # framing cannot contain the moving hand at the required size.
     def test_source_support_binding_fails_closed(self):
         s,rig,p,l,w,m,cam=self.controls[0]
         for fault in ('missing','wrong_object','wrong_surface','no_relation'):
