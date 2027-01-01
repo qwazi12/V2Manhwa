@@ -23,7 +23,8 @@ WHAT THE PLANNER ADDS, AND ONLY THIS. Connecting actions a body cannot do withou
 walking), the consequence of a lost footing, an answer from whoever an action reaches, and the camera. Each says why. It never adds a
 person, a thing or a told event, and it never drops one: PLN-20 compares.
 Everything here is rules and whole-number arithmetic; the same input gives the same bytes. No story word, name or time is in this file."""
-import copy, json, re, sys
+import copy, json, math, re, sys
+from fractions import Fraction
 from pathlib import Path
 try: from . import schema as X, story, readings
 except ImportError: import schema as X, story, readings
@@ -327,12 +328,26 @@ def close(A, s, size, N):
         i = a['id']; e = min([s[b['id']] for b in A[n + 1:] if ends(a, b)] + [N]) if X.is_elastic(a) else s[i] + size[i]
         T[i] = dict(f=[s[i], e], effect=s[i] + X.effect_offset(a, e - s[i]), phases=X.phase_frames(a, s[i], e - s[i]))
     return T
-def fit(A, seconds):
+def delivery_grid(delivery_rates):
+    """Smallest integer plan-frame step shared by all requested export rates."""
+    if not isinstance(delivery_rates,(tuple,list)) or not delivery_rates or any(type(x) is not int or x not in (24,48,60) for x in delivery_rates) or len(set(delivery_rates))!=len(delivery_rates) or FPS not in delivery_rates:
+        raise PlanError('PLN-10','unique supported delivery rates including the authoring rate 24',repr(delivery_rates))
+    return math.lcm(*(Fraction(x,FPS).denominator for x in delivery_rates))
+
+def fit(A, seconds, grid=1, exact_length=False):
     """times for the length asked for, or natural ones -> (times, frames)"""
     tail = round(X.LIMIT['closing_hold_s'] * FPS)
-    if seconds is None: s, size, end = solve(A, 1.0); return close(A, s, size, end + tail), end + tail
-    N = round(seconds * FPS); lo, hi = 0, round(64 * X.LIMIT['stretch']); end = solve(A, 0)[2]
-    if end > N: raise PlanError('PLN-10', f'at least {end / FPS:.2f} seconds for the actions told and what must come between them', f'{seconds:g} seconds asked for', end / FPS)
+    if seconds is None:
+        s, size, end = solve(A, 1.0); N = -(-(end + tail) // grid) * grid
+        return close(A, s, size, N), N
+    if exact_length:
+        frame_count=Fraction(str(seconds))*FPS
+        if frame_count.denominator != 1 or frame_count.numerator % grid:
+            raise PlanError('PLN-10',f'exact duration on shared delivery grid of {grid} authoring frames',f'{seconds} seconds is not a common terminal; choose an exact duration')
+        N=frame_count.numerator
+    else: N=round(seconds*FPS)
+    lo, hi = 0, round(64 * X.LIMIT['stretch']); end = solve(A, 0)[2]
+    if end > N: raise PlanError('PLN-10', f'at least {end / FPS:.2f} seconds for the actions told and what must come between them', f'{seconds} seconds asked for', end / FPS)
     while lo < hi:
         mid = (lo + hi + 1) // 2
         if solve(A, mid / 64)[2] + tail <= N: lo = mid
@@ -352,18 +367,18 @@ def answer(V, a, who, verbs):
     """the action in the plan that answers a: a told one before one of ours"""
     s, e = V.T[a['id']]['f']; hit = [b for b in V.A.values() if b['actor'] == who and b['verb'] in verbs and s + X.REACTION <= V.T[b['id']]['f'][0] <= e + X.ANSWER]
     return min(hit, key=lambda b: (b['role'] != 'told', V.T[b['id']]['f'][0], b['id'])) if hit else None
-def react(base, A, seconds):
+def react(base, A, seconds, grid=1, exact_length=False):
     """put in the answers the source leaves out, one at a time, solving again after each"""
     tried = set(); ids = len(A)
     while True:
-        T, N = fit(A, seconds); V = view(base, A, T, N)
+        T, N = fit(A, seconds, grid, exact_length); V = view(base, A, T, N)
         gap = next(((a, who, verbs) for a, who, _, verbs, can in owes(V) if can and (a['id'], who) not in tried and not answer(V, a, who, verbs)), None)
         if gap is None: return A, T, N
         a, who, verbs = gap; tried.add((a['id'], who)); at = A.index(a) + 1; kind = V.kinds.get(a['actor'])
         for verb in [v for v in verbs if v in REFLEX]:
             ids += 1; prov = designed(f"{a['actor']}'s {a['verb']} reaches {who}, and the source does not say how they answer")
             b = action(f'a{ids:02d}', a['unit'], who, verb, 'reaction', prov, [dict(type='answers', to=a['id'])], target=a['actor'] if kind in ACTIONS[verb]['target'] and kind != 'world' else None, because_of=a['id'])
-            try: B = A[:at] + [b] + A[at:]; T2, N2 = fit(B, seconds)
+            try: B = A[:at] + [b] + A[at:]; T2, N2 = fit(B, seconds, grid, exact_length)
             except PlanError: continue
             V2 = view(base, B, T2, N2)
             if answer(V2, a, who, verbs) and not V2.lacks[b['id']]: A = B; break
@@ -451,6 +466,33 @@ def cuts(A, T, N):
     for (f, a), z in zip(marks, [m[0] for m in marks[1:]] + [N]):
         n = -(-(z - f) // SHOT_MAX); step = [f + (z - f) * k // n for k in range(n + 1)]; out += [[x, y, a] for x, y in zip(step, step[1:])]
     return out
+def shared_cuts(A,T,N,grid):
+    """Bounded grid alignment of an existing adaptive cut partition.
+
+    Each internal mark may move by less than one shared-grid step, and each
+    shot retains its semantic lead. Dynamic programming chooses a feasible
+    minimum-displacement partition; ties prefer earlier cuts (the source
+    action remains in the next shot when possible). The canonical plan rules
+    subsequently check actual begins, visibility, and camera continuity.
+    """
+    original=cuts(A,T,N)
+    if N%grid: raise PlanError('PLN-13','shared terminal alignment',f'{N} frames is off grid {grid}')
+    if len(original)==1: return original
+    marks=[x[0] for x in original]+[N]
+    states={0:(0,[0])}
+    for i,mark in enumerate(marks[1:],1):
+        opts=[N] if i==len(marks)-1 else sorted({mark//grid*grid,-(-mark//grid)*grid})
+        nxt={}
+        for dest in opts:
+            for prev,(cost,path) in states.items():
+                if not SHOT_MIN<=dest-prev<=SHOT_MAX:continue
+                candidate=(cost+abs(dest-mark),path+[dest])
+                if dest not in nxt or candidate<nxt[dest]:nxt[dest]=candidate
+        if not nxt:raise PlanError('PLN-13',f'shared-grid cuts preserving {SHOT_MIN}–{SHOT_MAX} frames per shot',f'no bounded alignment around cut {mark}; replan')
+        states=nxt
+    path=states[N][1]
+    return [[a,b,old[2]] for old,a,b in zip(original,path,path[1:])]
+
 def framing(purpose, focus, part, crowd, busy, moving, past):
     """the first framing for this purpose that breaks no cut rule and still shows what the body does. busy: the parts of the body that act in what is told"""
     share = CAM['head_share']; prev = past[-1] if past else None; O = CAM['purposes'][purpose]
@@ -515,8 +557,9 @@ def renumber(A, joins, T):
         a['id'] = R[a['id']]; a['because_of'] = R.get(a['because_of']); a['relations'] = [dict(r, to=R[r['to']]) for r in a['relations']]
         if a['prov']['kind'] == 'inferred': a['prov'] = dict(a['prov'], **{'from': [R.get(x, x) for x in a['prov']['from']]})
     return links, {R[i]: t for i, t in T.items()}
-def make(source, reader=None, seconds=None, reading=None):
+def make(source, reader=None, seconds=None, reading=None, delivery_rates=(24,)):
     """the plan. PlanError when none can be made; it carries the finding"""
+    grid=delivery_grid(delivery_rates); exact_length=tuple(delivery_rates)!=(FPS,)
     if seconds is not None and not 0 < seconds < 36000: raise PlanError('PLN-10', 'a length above 0 s', f'{seconds} s asked for')
     reading = copy.deepcopy(reading or (reader or story.OfflineReader()).read(source))
     if not reading['events']: raise PlanError('PLN-02', 'at least one action read from the source', 'nothing was read: ' + '; '.join(f'"{x["words"]}" ({x["why"]})' for x in reading['unresolved'])[:600])
@@ -529,15 +572,32 @@ def make(source, reader=None, seconds=None, reading=None):
     base = dict(format=X.FORMAT, rules=X.RULES, status='BLOCKED' if any(x['kind'] == 'unread' for x in reading['unresolved']) else 'COMPLETE', source=source, library=X.library_sha(), fps=[FPS, 1],
                 reader=dict(worker=reading['worker'], recorded_as=reading['recorded_as'], source_sha256=source['sha256'], cast=[dict(id=e['id'], kind=e['kind'], traits=e['traits'], owner=e['owner'], marks=e['marks']) for e in reading['entities']], account=reading['account'], choices=reading['choices'], noted=reading['noted'], readers=reading.get('readers', []), relations=reading.get('relations', []), text_sha256=reading.get('text_sha256'), review=reading.get('review'), events=story.ledger(reading), source_effects=effect_rows, initial_ownership=ownership),
                 world=dict(facts=facts), stage=dict(order=order, axis=axis), characters=people, props=props, places=places, opening=start, excluded=source['excluded'], unresolved=reading['unresolved'] + gaps)
-    A, T, N = react(base, A, seconds); links, T = renumber(A, B.joins, T); links += [dict(action=a['id'], joins=[a['relations'][0]['to']], why=a['prov']['why']) for a in A if a['verb'] == 'show' and a['role'] == 'connecting']
+    A, T, N = react(base, A, seconds, grid, exact_length); links, T = renumber(A, B.joins, T); links += [dict(action=a['id'], joins=[a['relations'][0]['to']], why=a['prov']['why']) for a in A if a['verb'] == 'show' and a['role'] == 'connecting']
     bs, span = beats(source, A, T, N); why = 'the length the caller asked for' if seconds is not None else 'the natural lengths in plan/actions.json, added up'
+    if exact_length:
+        rates=', '.join(map(str,sorted(delivery_rates)))
+        if seconds is None:
+            natural=solve(A,1.0)[2]+round(X.LIMIT['closing_hold_s']*FPS)
+            why=f'natural {natural} authoring frames, explicit terminal extension {N-natural} frame(s) for shared {rates} fps grid {grid}; finite actions are not rescaled, any ongoing elastic action may persist to the common end'
+        else:why=f'exact requested duration, {N} authoring frames on shared {rates} fps grid {grid}; no duration rounding'
     P = dict(base, seconds=N / FPS, seconds_prov=designed(why), actions=A, beats=bs, shots=[], connecting=links, timing=dict(hz=[FPS, 1], samples_n=N + 1, frames=N, actions=T, beats=span)); V = X.View(P)
     for b in bs: b['state'] = V.beat_state[b['id']]
     P['reactions'] = []
     for a, who, role, verbs, can in owes(V):
         b = answer(V, a, who, verbs); none = None if b else 'no answer fits in the time left' if can else 'off their feet at that moment and unable to answer'
         P['reactions'].append(dict(id=f"r{len(P['reactions']) + 1:02d}", to=a['id'], actor=who, role=role, by=b and b['id'], none_because=none, prov=b['prov'] if b else inferred('their state at that moment', a['id'], who)))
-    P.update(contacts=contacts(V), sounds=sounds(V), holds=holds(V), shots=shots(V, order, axis, light), presence=presence(V))
+    partition=shared_cuts(A,T,N,grid) if exact_length else None
+    P.update(contacts=contacts(V), sounds=sounds(V), holds=holds(V), shots=shots(V, order, axis, light, partition=partition), presence=presence(V))
+    if exact_length:
+        for shot,raw in zip(P['shots'],cuts(A,T,N)):
+            shot['prov']['why']+=f"; shared {rates} fps grid {grid}: adaptive cut {raw[:2]} gives {shot['f']}, action roster rederived"
+        P=X.seal(json.loads(X.canon(P)))
+        # Hold actual temporal/visibility/camera flaws rather than returning a
+        # native-looking grid that lost source content or sped up movement.
+        rules={'PLN-02','PLN-06','PLN-07','PLN-08','PLN-09','PLN-10','PLN-11','PLN-12','PLN-13','PLN-14'}
+        faults=[f for f in X.check(P) if f['rule'] in rules and f['verdict']=='FAIL']
+        if faults: raise PlanError(faults[0]['rule'],'normal source, temporal and camera gates after shared-clock planning',str(faults[0]['observed']))
+        return P
     return X.seal(json.loads(X.canon(P)))
 
 
@@ -661,6 +721,14 @@ def compared(argv, out, load, dump):
         if readings.sha_bytes(b) not in known: readings.opened(reg, readings.sha_bytes(b), 'compare')
     dump(regs[0], reg); dump(out.with_name(out.name + '.compared.json'), {k: v for k, v in C.items() if k != 'reading'}); return C
 def main(argv):
+    # Optional exact shared-delivery planning; existing command forms remain.
+    rates=(24,)
+    if argv and argv[0]=='--delivery-rates':
+        try:
+            rates=tuple(int(x) for x in argv[1].split(','));delivery_grid(rates)
+        except (ValueError,IndexError):
+            print('delivery rates must be a comma-separated unique subset of 24,48,60 including 24');return 2
+        argv=argv[2:]
     load = lambda p: json.loads(Path(p).read_text(encoding='utf-8')); dump = lambda p, o: Path(p).write_text(json.dumps(o, indent=1, sort_keys=True, ensure_ascii=False) + '\n', encoding='utf-8')
     if argv and argv[0] in ('request', 'offline', 'register', 'opened', 'review'): return readers_files(argv, load, dump)
     if len(argv) >= 4 and argv[-2] != 'natural' and not re.fullmatch(r'\d+(\.\d+)?', argv[-2]): print('SECONDS is a number or natural'); return 2
@@ -677,7 +745,7 @@ def main(argv):
         reading = C['reading']
     else: reading = story.OfflineReader().read(source)
     more = readings.readable(C) if C else ''
-    try: P = make(source, seconds=None if argv[-2] == 'natural' else float(argv[-2]), reading=reading)
+    try: P = make(source, seconds=None if argv[-2] == 'natural' else Fraction(argv[-2]) if rates!=(24,) else float(argv[-2]), reading=reading, delivery_rates=rates)
     except Exception as x: text = readable(source, reading, error=f'NO PLAN. {x}' if isinstance(x, PlanError) else f'NO PLAN. The planner itself failed: {type(x).__name__}: {x}') + more; note.write_text(text, encoding='utf-8'); print(text); return 1
     dump(out, P); F = X.check(P); text = readable(source, reading, P, F) + more; note.write_text(text, encoding='utf-8'); print(text); print(f"{len(P['shots'])} shots, {P['seconds']:g} s: {out} and {note}")
     return dict(PASS=0, FAIL=1).get(X.verdict(F), 3)
