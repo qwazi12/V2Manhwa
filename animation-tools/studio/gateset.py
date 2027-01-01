@@ -136,7 +136,7 @@ CEL_OBSERVER_CODE=['finish/cel_independent_observer.py','motion/preview_visual.p
 def native_render_media_gate(c):
     from render import native_render_media_worker as NRM
     return NRM.gate(c)
-NATIVE_RENDER_MEDIA_CODE=['render/native_render_media_worker.py','render/native_render_evidence.py','render/native_render_assets.py','render/native_layer_provenance.py','render/native_nonactor_observation.py','render/native_render_acquisition.py','render/raster_provenance.py','motion/preview_visual.py','studio/media_authority.py','studio/art_terminal_verifier.py']
+NATIVE_RENDER_MEDIA_CODE=['render/ordinary_auxiliary.py','world/environment_art_returns.py','render/native_render_media_worker.py','render/native_render_evidence.py','render/native_render_assets.py','render/native_layer_provenance.py','render/native_nonactor_observation.py','render/native_render_acquisition.py','render/raster_provenance.py','motion/preview_visual.py','studio/media_authority.py','studio/art_terminal_verifier.py']
 def environment_jobs_gate(c):
     from world import environment_art_jobs as EAJ
     return EAJ.gate(c)

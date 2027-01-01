@@ -17,8 +17,8 @@ from studio.art_terminal_verifier import signed
 from manifest import Manifest
 WORKER='render/native_render_media_worker.py'
 ACQ='native-render-visible-acquisition';JOB='native-render-amodal-job';MODES=(NA.VISIBLE,JOB,NA.AMODAL,NA.PLATE)
-VISIBLE_RULE='native-render-visible-delivery-1';JOB_RULE='native-render-amodal-job-1';AMODAL_RULE='native-render-independent-amodal-1';PLATE_RULE='native-render-empty-plate-replay-1'
-REVIEW='native-amodal-packet-review';REVIEW_RULE=REVIEW+'-1';PACKET='native-independent-amodal-packet-1'
+VISIBLE_RULE='native-render-visible-delivery-2';JOB_RULE='native-render-amodal-job-2';AMODAL_RULE='native-render-independent-amodal-2';PLATE_RULE='native-render-empty-plate-replay-1'
+REVIEW='native-amodal-packet-review';REVIEW_RULE=REVIEW+'-1';PACKET='native-independent-amodal-packet-2'
 EVALUATORS=MappingProxyType({})
 class Hold(ValueError):pass
 def need(ok,msg):
@@ -48,7 +48,7 @@ def acquired(c,m,rec,ai):
     from render import native_render_acquisition as AQ
     try:d=AQ.read_current(c,m,rec,ai)
     except AQ.Hold as e:raise Hold(str(e)) from e
-    need(d['format']=='native-render-visible-acquisition-1','wrong independent acquisition format')
+    need(d['format']==AQ.ACQ_RULE,'wrong independent acquisition format')
     return d
 def scope_from_acquisition(c,m,rec,ai,o):
     d=acquired(c,m,rec,ai);direct=PC.selected(rec[ai][1]);ids,scope=metadata_scope(c,m,rec,direct,o)
@@ -79,15 +79,83 @@ def expected_source_views(m,rec,logical):
         allowed.append(PC.pin(rec[hits[0]][1]))
     need(len({p['id'] for p in allowed})==len(allowed),'same actual view duplicated across independent source roles')
     return dict(pack=dp,views=sorted(allowed,key=lambda p:p['id']))
+def nonactor_shape(logical,doc,source):
+    """Pure exact relevant source geometry, never paint/renderer alpha/masks.
+    Source proof pins are independently replayed by nonactor_source_inputs."""
+    kind=logical['kind'];style=doc['style'];g=doc['geometry']
+    need(kind in ('set','prop','dust','shadow') and logical['id'] and logical['source_material'] not in (None,'unknown','not stated',''),'unknown exact nonactor source/material')
+    out=dict(kind=kind,logical=logical['id'],material=logical['source_material'],source_plan=logical['source_plan'],source_stage=logical['source_stage'])
+    if kind in ('set','prop'):
+        need(style['mode']=='same-view-set' and g['surface']==logical['surface'] and g['surface'] in g['surfaces'],'wrong exact static source surface')
+        wait(source is not None and logical['surface'] in source['surfaces'],'same-view independently approved source surface unavailable')
+        if kind=='prop':
+            wait(source.get('prop',{}).get('source_object')==logical['source_object'],'static narrative prop requires separately approved exact native prop source, not background pixels')
+        out.update(source_object=logical['source_object'],surface=logical['surface'],geometry=dict(surface=g['surface'],finite_surface=g['surfaces'][g['surface']]),source_art=source)
+    elif kind=='dust':
+        need(style['mode']=='finite-foreground-dust' and source is None,'foreign exact dust source')
+        p=[v for v in g['primitives'] if v['id']==logical['source_track']]
+        styles=[v for v in style['particles'] if v['id']==logical['source_track']]
+        need(len(p)==len(styles)==1 and styles[0]['material_source']==logical['source_material'],'wrong exact source dust track/material')
+        out.update(source_track=logical['source_track'],geometry=dict(primitive='sphere',center=p[0]['center'],radius=p[0]['radius']),source_art=None)
+    else:
+        need(style['mode']=='hard-directional-shadow' and logical['caster']==g['actor'] and logical['surface']==g['receiver'] and g['receiver'] in g['surfaces'],'wrong exact source shadow caster/receiver')
+        wait(source is not None and logical['surface'] in source['surfaces'],'independently approved shadow receiver source absent')
+        out.update(caster=logical['caster'],source_object=logical['source_object'],surface=logical['surface'],geometry=dict(receiver=g['receiver'],surfaces=g['surfaces'],body=g['body'],style=style),source_art=source)
+    return out
+
+def nonactor_source_inputs(m,c,rec,logical,scope):
+    from render import ordinary_auxiliary as OA
+    rid=logical['recipe']['id'];a=rec[rid][1];need(a['kind']==OA.RECIPE and NL.pin(a)==logical['recipe'],'stale exact approved auxiliary recipe')
+    doc=OA.current_recipe(c,m,rec,rid)
+    need(doc['clock']==dict(shot=scope['shot'],i=scope['i']) and doc['size']==[scope['candidate_image']['width'],scope['candidate_image']['height']],'wrong native nonactor source clock/canvas')
+    need(doc['input']['plan-2']==logical['source_plan'] and doc['input']['stage']==logical['source_stage'],'wrong current source plan/stage')
+    source=None
+    if doc['source'] is not None:
+        from policy import POLICY
+        pi=doc['source']['plate']['id'];ci=doc['source']['catalog']['id'];cat,_=RPV.plate_catalog(m,rec,ci,RPV.Context(c,POLICY))
+        need(pi in cat and doc['source']['plate']==RPV.pin(rec[pi][1]) and doc['source']['catalog']==RPV.pin(rec[ci][1]),'foreign exact independent source plate')
+        row=cat[pi];need((row['guide_shot'],row['guide_i'])==(scope['shot'],scope['i']) and row['actor_placeholders'] is False,'source not exact same-view actor-free plate')
+        # A visible static prop cannot be assumed present in an explicitly
+        # prop-free background. Require the exact source surface in current
+        # independently approved catalog; true separately painted props
+        # remain held until the auxiliary producer selects that typed role.
+        wait(logical['surface'] in row['surfaces'],'exact independent nonactor source geometry is absent from same-view plate')
+        source=dict(plate=PC.pin(rec[pi][1]),catalog=PC.pin(rec[ci][1]),surfaces=row['surfaces'])
+        if logical['kind']=='prop':
+            # Present OA recipe carries only actual source plate/catalog, so
+            # this is an explicit HOLD until the auxiliary producer consumes
+            # exact independent prop artwork. Do not reinterpret background.
+            pr=doc['source'].get('prop');wait(pr is not None,'separately approved same-view native prop artwork is not selected by auxiliary producer')
+            from world import environment_art_returns as EA
+            aid=pr['id'];need(aid in PC.selected(a) and PC.pin(rec[aid][1])==pr,'foreign or guard-only prop source')
+            prop=EA.native_prop_row(rec,aid,c,m)
+            need(prop['prop']['id']==logical['source_object'] and logical['surface'] in prop['surface_ids'] and (prop['use']['shot'],prop['use']['i'])==(scope['shot'],scope['i']),'foreign independent prop source/clock')
+            source['prop']=dict(source_object=logical['source_object'],asset=pr,approval=prop['approval'])
+    out=nonactor_shape(logical,doc,source)
+    allowed=('plan-2','stage','world-directives','air-roster','air-spec','air-tracks','wind-field',OA.DESIGN)
+    # Exact source metadata only. Recipe digest identifies reviewed source
+    # derivation, not an accessible recipe/raster/paint file. No alpha input.
+    out['source_recipe_sha256']=a['sha256'];out['source_refs']={k:doc['input'][k] for k in allowed}
+    return out
+
+def amodal_raster_id(scope,logical):
+    x=scope.get('nonactors',{}).get(logical) or scope['logical'].get(logical)
+    need(x is not None and x.get('raster'),'unknown actual native layer for independent post-acquisition comparison')
+    return x['raster']['id']
+
 def amodal_job(m,c,rec,selected,guards,o):
     non=[i for i in selected if rec[i][1]['kind']!='code'];ai=one(rec,non,ACQ);PC.approved(c,m,[*selected,*guards])
     d,ids,scope=scope_from_acquisition(c,m,rec,ai,o)
     need(set(non)=={ai,*ids.values()},'wrong exact independent amodal geometry selected roles')
-    target=o['logical'];logical=scope['logical'].get(target);wait(logical is not None and logical['kind']=='part' and logical.get('state') not in ('absent','out'),'only exact current present part; no absent/unsupported hidden shape')
-    # The evaluator gets candidate + approved source geometry/view refs only.
-    # The internal ledger/renderer alpha never appears in allowed inputs.
-    design=expected_source_views(m,rec,logical)
-    allowed=dict(flattened_candidate=scope['candidate_image'],geometry={k:PC.pin(rec[ids[k]][1]) for k in ('motion','camera','picture-plan')},design=design)
+    target=o['logical'];nonactor=scope.get('nonactors',{}).get(target);logical=nonactor or scope['logical'].get(target)
+    wait(logical is not None and (nonactor is not None or logical['kind']=='part') and logical.get('state') not in ('absent','out'),'only exact current present source unit; no unsupported hidden shape')
+    # Evaluator sees only flattened candidate and exact approved independent
+    # geometry/source art. Internal candidate ledger and alpha stay outside.
+    allowed=dict(flattened_candidate=scope['candidate_image'],geometry={k:PC.pin(rec[ids[k]][1]) for k in ('motion','camera','picture-plan')})
+    if nonactor is not None:
+        wait(not d.get('faults') and not d.get('unknown'),'nonactor native source/actual observation unresolved')
+        allowed['nonactor']=nonactor_source_inputs(m,c,rec,logical,scope)
+    else:allowed['design']=expected_source_views(m,rec,logical)
     expected=[x for x in d['expected']['parts'] if x['id']==target];need(len(expected)==1,'exact independently derived current part visibility missing')
     e=expected[0];need(type(e.get('occluded_by')) is list and e['state'] in ('visible','partial','occluded'),'unknown native visibility/occlusion scope')
     return dict(format=JOB_RULE,clock=d['clock'],canvas=d['canvas'],candidate=PC.pin(rec[ids['bloodshot-render-candidate']][1]),acquisition=PC.pin(rec[ai][1]),logical=target,allowed_inputs=allowed,expected_visibility=dict(state=e['state'],occluded_by=e['occluded_by']),visible_runs=observed_runs(d,target,d['canvas']) if target in d['associated'] else [],hidden_region_resolution_required=True,authority='INDEPENDENT_EXPECTED_AMODAL_WORK_ORDER_ONLY_NO_RENDERER_ALPHA',production_release=False)
@@ -175,7 +243,7 @@ def derive(m,c,rec,selected,guards,o,mode):
         ai=job['acquisition']['id'];d,ids,scope=scope_from_acquisition(c,m,rec,ai,o)
         need(ids['bloodshot-render-candidate']==ci and job['logical']==o['logical'],'foreign current amodal frame/logical part')
         runs,_=approved_packet(m,job,a)
-        copied_alpha(runs,actual_alpha_runs(rec,scope['logical'][o['logical']]['raster']['id'],job['canvas']),job)
+        copied_alpha(runs,actual_alpha_runs(rec,amodal_raster_id(scope,o['logical']),job['canvas']),job)
         return mask_png(runs,job['canvas'],mode)
     ids,scope,pi=plate_inputs(c,m,rec,selected,guards,o)
     return plate_pixels(rec,pi,scope)

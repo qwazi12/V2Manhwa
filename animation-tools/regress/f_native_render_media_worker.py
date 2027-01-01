@@ -38,6 +38,33 @@ class Tests(unittest.TestCase):
         M.copied_alpha([[1,6]],[[1,7]])
         M.copied_alpha([[1,6]],[[1,6]],{'expected_visibility':{'state':'visible','occluded_by':[]},'visible_runs':[[1,6]]})
         with self.assertRaises(M.Hold):M.copied_alpha([[1,6]],[[1,6]],{'expected_visibility':{'state':'partial','occluded_by':['other']},'visible_runs':[[1,6]]})
+    def test_current_acquisition_and_alias_raster(self):
+        from render import native_render_acquisition as AQ
+        with patch.object(AQ,'read_current',return_value={'format':AQ.ACQ_RULE}):
+            self.assertEqual(M.acquired(None,None,{},'acq')['format'],AQ.ACQ_RULE)
+        with patch.object(AQ,'read_current',return_value={'format':'native-render-visible-acquisition-1'}):
+            with self.assertRaises(ValueError):M.acquired(None,None,{},'acq')
+        s=scope();s['nonactors']={'effect.1':dict(raster=pin('r-effects'))}
+        self.assertEqual(M.amodal_raster_id(s,'effect.1'),'r-effects')
+        self.assertEqual(M.amodal_raster_id(s,'hand'),'r-hand')
+        with self.assertRaises(ValueError):M.amodal_raster_id(s,'foreign')
+    def test_nonactor_scope_dust_no_renderer_alpha(self):
+        x=dict(id='effect.1',kind='dust',source_material='dust',source_track='particle',source_plan=pin('plan'),source_stage=pin('stage'),raster=pin('rendered'),paint=pin('paint'))
+        d=dict(style=dict(mode='finite-foreground-dust',particles=[dict(id='particle',material_source='dust')]),geometry=dict(primitives=[dict(id='particle',center=[1,2,3],radius=.1,rgba=[1,2,3,255]),dict(id='foreign')]))
+        o=M.nonactor_shape(x,d,None)
+        self.assertEqual(o['source_track'],'particle');self.assertNotIn('raster',o);self.assertNotIn('paint',o);self.assertEqual(o['geometry'],dict(primitive='sphere',center=[1,2,3],radius=.1))
+        x['source_material']='foreign'
+        with self.assertRaises(ValueError):M.nonactor_shape(x,d,None)
+    def test_nonactor_set_prop_exact_independent_source(self):
+        x=dict(id='face',kind='set',source_material='stone',surface='face',source_object='wall',source_plan=pin('plan'),source_stage=pin('stage'))
+        d=dict(style=dict(mode='same-view-set'),geometry=dict(surface='face',surfaces={'face':{'p':[0,0,0]}}))
+        src=dict(plate=pin('source'),catalog=pin('catalog'),surfaces=['face'])
+        self.assertEqual(M.nonactor_shape(x,d,src)['source_art'],src)
+        with self.assertRaises(M.Hold):M.nonactor_shape(x,d,{**src,'surfaces':['foreign']})
+        x['kind']='prop'
+        with self.assertRaises(M.Hold):M.nonactor_shape(x,d,src)
+        with self.assertRaises(M.Hold):M.nonactor_shape(x,d,{**src,'prop':{'source_object':'foreign'}})
+        self.assertEqual(M.nonactor_shape(x,d,{**src,'prop':{'source_object':'wall'}})['source_object'],'wall')
     def test_plate_scope(self):
         s=scope();self.assertEqual(M.plate_source(s)['source']['id'],'source')
         ids={k:k for k in ('bloodshotlayers','motion','camera','picture-plan')};rec={i:(None,dict(id=i,version=1,fp=F,sha256=H)) for i in ids}
