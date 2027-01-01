@@ -16,7 +16,7 @@ from manifest import Manifest
 import observer as OB
 ROOT=Path(__file__).resolve().parents[1];WORKER='finish/cel_independent_observer.py'
 CAP='native-cel-observer-capability';OBS='native-cel-picture-observation';SEQ='native-cel-sequence-observation';MODES=(OBS,SEQ)
-CAP_RULE=CAP+'-1';OBS_RULE=OBS+'-1';SEQ_RULE=SEQ+'-1';REVIEW='cel-observer-capability-review';REVIEW_RULE=REVIEW+'-2';SEQ_REVIEW='cel-sequence-review';SEQ_REVIEW_RULE=SEQ_REVIEW+'-2'
+CAP_RULE=CAP+'-1';OBS_RULE=OBS+'-1';SEQ_RULE=SEQ+'-1';REVIEW='cel-observer-capability-review';REVIEW_RULE=REVIEW+'-3';SEQ_REVIEW='cel-sequence-review';SEQ_REVIEW_RULE=SEQ_REVIEW+'-2'
 ANSWER='cel-blind-answer-1';ENROLLED=MappingProxyType({});LIVE=set()
 UNKNOWN=('identity','anatomy','side','landmarks','hand','face','contact','occlusion','palette-material')
 CAPS=('visible-region','part-class','side','landmark','palette-sample')
@@ -60,11 +60,34 @@ def capability(doc):
     # Model-free initial capability only. No arbitrary model/resource path.
     need(doc['resources']==[] and entry['command'][1:]==[],'no external resources/arguments admitted in model-free colored cel lane')
     return entry
+def capability_review_units(d,entry):
+    """Exact current tested observer capabilities and independent acquisition
+    separation; never evidence that someone actually reviewed the tests."""
+    tests=entry.get('cel_tested');need(isinstance(tests,dict) and tests.get('code')==d['code'] and W.sha(W.canon(tests))==d['tested_sha256'],'foreign exact current observer qualification tests')
+    rows=[]
+    for k in ['blind-acquisition-isolation',*d['capabilities']]:
+        scope=dict(capability=d,unit=k,tests=tests[k] if k in d['capabilities'] else None)
+        rows.append(dict(unit=k,scope_sha256=W.sha(W.canon(scope)),scope=scope))
+    return rows
+
+def capability_review_evidence(d,entry,observations):
+    wanted=[{k:r[k] for k in ('unit','scope_sha256')} for r in capability_review_units(d,entry)]
+    need(type(observations) is list and len(observations)==len(wanted),'complete exact independent observer qualification review required')
+    rows=[]
+    for q in observations:
+        need(type(q) is dict and set(q)=={'unit','scope_sha256','verdict','observed'} and q['verdict']=='PASS' and type(q['observed']) is str and 8<=len(q['observed'].strip())<=1500,'each independently reviewed capability/control/fault/isolation scope must explicitly pass')
+        rows.append(dict(rule=REVIEW,**q))
+    by=lambda x:x['unit'];rows.sort(key=by)
+    need([{k:r[k] for k in ('unit','scope_sha256')} for r in rows]==sorted(wanted,key=by),'foreign or incomplete current capability review scope')
+    return rows
+
 def cap_scope(m,rec,i):
     a=rec[i][1];need(a['kind']==CAP and not a['parents'] and not a.get('guard_parents') and not a['draft'],'pre-authorized independent capability root')
-    d=CEL.read(rec[i][0]);capability(d)
+    d=CEL.read(rec[i][0]);entry=capability(d)
     from finish import cel_review_identity as RI
-    RI.distinct(m,signed(m,a,REVIEW,REVIEW_RULE,'reviewer'),[RI.source_owner(m)])
+    v=RI.distinct(m,signed(m,a,REVIEW,REVIEW_RULE,'reviewer'),[RI.source_owner(m)])
+    supplied=[{k:r[k] for k in ('unit','scope_sha256','verdict','observed')} for r in v['evidence']]
+    need(v['evidence']==capability_review_evidence(d,entry,supplied),'missing complete current independently reviewed capability tests and isolation')
     return d
 def scope(m,c,rec,selected,guards,job):
     s=[i for i in selected if rec[i][1]['kind']!='code'];ids={}
@@ -209,10 +232,13 @@ def sequence_numeric(jobs,observed):
                         residual=[q['pixel'][n]-z[n] for n in range(2)];next_residual=[v['pixel'][n]-y[n] for n in range(2)]
                         if math.dist(residual,next_residual)>max(5.,.1*math.dist(*[p[:2] for p in gb['p']])):faults.append(dict(before=a['id'],after=b['id'],reason='observed-landmark-residual-jump'))
     return dict(complete=True,jobs_n=len(jobs),paint_observations_n=len(want),sequence_links=checked,faults=faults,unknown_jobs=unknown,whole_actor_identity_contact_occlusion_proven=False,semantic_approval=False)
-def sequence(m,c,rec,selected,guards):
+def sequence_roles(rec,selected):
     s=[i for i in selected if rec[i][1]['kind']!='code'];ji=[i for i in s if rec[i][1]['kind']==PC.JOB_KIND];oi=[i for i in s if rec[i][1]['kind']==OBS];ci=[i for i in s if rec[i][1]['kind']==PC.CEL_KIND]
-    need(len(ji)==1 and set(s)=={*ji,*oi,*ci},'exact complete colored sequence role roster')
-    PC.approved(c,m,[*selected,*guards]);jset=CEL.read(rec[ji[0]][0]);observed={};cels={}
+    need(len(ji)==1 and len(s)==len(set(s)) and set(s)=={*ji,*oi,*ci},'exact complete colored sequence role roster');return ji,oi,ci
+def sequence_content(m,rec,selected):
+    """Metadata replay only; caller requires actual live gates before authority."""
+    ji,oi,ci=sequence_roles(rec,selected)
+    jset=CEL.read(rec[ji[0]][0]);observed={};cels={}
     for i in oi:
         d=CEL.read(rec[i][0]);j=d['bound']['job'];need(j not in observed,'duplicated independent sequence job');observed[j]=d
     for i in ci:
@@ -230,6 +256,9 @@ def sequence(m,c,rec,selected,guards):
     for k,v in sorted(groups.items()):
         scope=dict(actor=k[0],side=k[1],part=k[2],shot=k[3],samples=sorted(v,key=lambda x:x['i']));roster.append(dict(unit=W.sha(W.canon(list(k))),scope_sha256=W.sha(W.canon(scope)),scope=scope))
     return dict(format=SEQ_RULE,job_set=PC.pin(rec[ji[0]][1]),observations=sorted([PC.pin(rec[i][1]) for i in oi],key=lambda x:x['id']),cels=sorted([PC.pin(rec[i][1]) for i in ci],key=lambda x:x['id']),comparison=q,review_scope=roster,production_release=False)
+def sequence(m,c,rec,selected,guards):
+    sequence_roles(rec,selected)
+    PC.approved(c,m,[*selected,*guards]);return sequence_content(m,rec,selected)
 def sequence_review_evidence(d,observations):
     wanted=[dict(unit=r['unit'],scope_sha256=r['scope_sha256']) for r in d['review_scope']]
     need(type(observations) is list and len(observations)==len(wanted) and wanted,'complete actual observed native colored sequence scope required')

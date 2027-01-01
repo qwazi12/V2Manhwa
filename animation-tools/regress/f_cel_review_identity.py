@@ -57,15 +57,15 @@ class Tests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'foreign exact cel review job/design'):RI.owners(self.m,self.m.d['artifacts']['cel'],job=dict(self.jobs[0],design=self.jobs[1]['design']))
     def test_capability_source_owner_key_alias_refused_before_use(self):
         from unittest.mock import patch
-        self.put('cap',IO.CAP,{'fixture':'typed metadata only'});self.m.source('new disposable exact source root scope',True,self.people['source-owner'])
-        alias=self.alias('separate-cap-reviewer',self.people['source-owner']);row=[dict(rule='fixture-cap-review',verdict='PASS',observed='disposable metadata-only review')]
+        tests={'code':'1'*64,'visible-region':{'controls':[],'faults':[]}};cap=dict(code='1'*64,capabilities=['visible-region'],tested_sha256=W.sha(W.canon(tests)));entry={'cel_tested':tests};self.put('cap',IO.CAP,cap);self.m.source('new disposable exact source root scope',True,self.people['source-owner'])
+        alias=self.alias('separate-cap-reviewer',self.people['source-owner']);row=IO.capability_review_evidence(cap,entry,[dict(unit=u['unit'],scope_sha256=u['scope_sha256'],verdict='PASS',observed='disposable metadata-only review') for u in IO.capability_review_units(cap,entry)])
         for signer,allowed in ((alias,False),(self.people['independent-reviewer'],True)):
             self.m.record('cap',IO.REVIEW,'PASS',row,rule_version=IO.REVIEW_RULE,by=signer);rec={'cap':(self.m.file('cap'),self.m.d['artifacts']['cap'])}
             # Do not run actual observer qualification or any media. Tests
             # isolate the actual capability signature boundary after its own
             # independent technical enrollment check has returned.
-            with patch.object(IO,'capability',return_value={}):
-                if allowed:self.assertEqual(IO.cap_scope(self.m,rec,'cap'),{'fixture':'typed metadata only'})
+            with patch.object(IO,'capability',return_value=entry):
+                if allowed:self.assertEqual(IO.cap_scope(self.m,rec,'cap'),cap)
                 else:
                     with self.assertRaisesRegex(ValueError,'independent cel reviewer aliases'):IO.cap_scope(self.m,rec,'cap')
     def test_guard_only_pack_cannot_supply_owner_identity(self):
