@@ -56,6 +56,41 @@ class Tests(unittest.TestCase):
         poly=plane('crate',3,0,.45)['world']
         hit,edge=S.hard_hits(q,np.array([0,0,-1]),poly,np.array([0.,0,1.]))
         np.testing.assert_array_equal(hit,[False,True,False]);np.testing.assert_array_equal(edge,[True,False,False])
+    def test_finite_near_parallel_moving_set(self):
+        # Distinct vertical shutter and overhead panel orientations; exact
+        # finite numeric positions, not source art or measured light. A tiny
+        # angular component still reaches a finite interior at positive t.
+        for normal_axis,eps,distance in ((0,1e-8,20.),(1,5e-8,16.)):
+            L=Layout(w=1,h=1);receiver=plane('back',5,0,8)
+            receiver['world']=receiver['world'][::-1];receiver['normal']=-receiver['normal']
+            light=np.array([0.,0.,-1.]);light[normal_axis]=eps;light/=np.linalg.norm(light)
+            origin=np.array([0.,0.,5.]);center=origin+distance*light
+            tangent=1-normal_axis;u=np.eye(3)[tangent];v=np.array([0.,0.,1.])
+            poly=np.array([center-u-v,center+u-v,center+u+v,center-u+v])
+            poly,n=B.polygon(poly.tolist(),'moving-caster')
+            caster=dict(world=poly,normal=n,role='set-dynamic',object='moving-caster',R=np.eye(3),p=center)
+            L.old={'back':receiver,'moving-caster':caster}
+            den=float(n@light);num=float(n@(poly[0]-origin))
+            self.assertTrue(0<abs(den)<=S.EPS and abs(num)>S.EPS)
+            t=num/den;hit=origin+t*light
+            self.assertAlmostEqual(t,distance);self.assertTrue(B.inside(poly,n,hit))
+            g=V.rays(L,'a',0);known=np.ones(g['labels'].shape,bool)
+            r=run(g,known,light)
+            self.assertTrue(r['unknown'][0,0]);self.assertFalse(r['lit'][0,0]);self.assertFalse(r['shadow'][0,0])
+            # Move the same source caster away transversely, retaining
+            # receiver/light/state and identity. Its finite bounding sphere
+            # now proves the positive ray disjoint, so no stale shadow.
+            offset=4*u;caster['world']=poly+offset;caster['p']=center+offset
+            g=V.rays(L,'a',0);r=run(g,known,light)
+            self.assertTrue(r['lit'][0,0]);self.assertFalse(r['unknown'][0,0])
+            self.assertFalse(B.inside(caster['world'],n,hit))
+            # Exactly parallel coplanar rays: off-plane and distant finite
+            # polygon are clear; actually intersecting finite bound is held.
+            parallel=np.array([0.,0.,-1.]);shift=np.eye(3)[normal_axis]*(-center[normal_axis])
+            cp=poly+shift;normal=n
+            points=np.array([origin,origin+4*u,origin+2*np.eye(3)[normal_axis]])
+            blocked,uncertain=S.hard_hits(points,parallel,cp,normal)
+            np.testing.assert_array_equal(blocked,[False]*3);np.testing.assert_array_equal(uncertain,[True,False,False])
     def test_exact_declaration(self):
         L,g,k=fixture()
         f=dict(frame=0,shot='a',i=0,location='loc',state={'id':'x'},camera_matrix=L.cams['a'][0][0].tolist(),object_ledger={})

@@ -63,7 +63,22 @@ def hard_hits(points,toward,poly,normal):
     """Ray origin is exact receiver surface; any intersection ahead in
     direction toward light blocks it. Coplanar/grazing uncertainty withheld."""
     den=float(normal@toward);num=(poly[0]-points)@normal
-    if abs(den)<=EPS:return np.zeros(len(points),bool),abs(num)<=EPS
+    if abs(den)<=EPS:
+        # An almost parallel but nonzero ray can intersect a *finite*
+        # caster at a long, positive distance. The previous plane-distance
+        # test falsely marked such rays lit. Conversely a coplanar ray far
+        # from the polygon need not be held by its infinite supporting plane.
+        # Conservative sphere encloses the actual polygon: only a disjoint
+        # forward ray is clear; any possible grazing/contact stays unknown.
+        center=poly.mean(axis=0);radius=float(np.max(np.linalg.norm(poly-center,axis=1)))
+        v=center-points;along=v@toward
+        miss_distance=np.linalg.norm(v-np.maximum(along,0)[:,None]*toward,axis=1)
+        margin=EPS*(1+radius+np.linalg.norm(v,axis=1))
+        possible=miss_distance<=radius+margin
+        if den==0.:
+            # Exact parallel and separated supporting planes cannot meet.
+            possible &= abs(num)<=margin
+        return np.zeros(len(points),bool),possible
     t=num/den;world=points+t[:,None]*toward
     inside=np.ones(len(points),bool)
     boundary=np.zeros(len(points),bool)
