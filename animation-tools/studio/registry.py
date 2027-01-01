@@ -46,6 +46,7 @@ SUITES = {
     'next_metadata':'regress/next_metadata.py',
     'action_specialization':'regress/action_specialization.py','run_source':'regress/run_source.py',
     'world_identity':'regress/world_identity.py',
+    'f_camera_legacy_numeric':'regress/f_camera_legacy_numeric.py',
     'continuity_authority':'regress/continuity_authority.py',
     'approved_symbolic_continuity':'regress/approved_symbolic_continuity.py',
     'approved_continuity_compile':'regress/approved_continuity_compile.py',
@@ -519,20 +520,20 @@ def camera(name, purpose, unit, tolerance, controls='', faults='', **over):
 
 
 CAMERA = family('camera', 'grey3d/camera_gate.py', 'run', ['camera-position'], ['bake', 'plan'], 'layout', gate='camera', rules=[
-    camera('plan', 'every shot states its beat, reason, composition and light', 'field', 'none missing', applies_to=['shot', 'light'], tolerance_source=LOGIC),
-    camera('time', 'shot times are in order', 's', 'none wrong', applies_to=['shot'], tolerance_source=LOGIC),
-    camera('pacing', 'no shot is held too long', 's', '4', applies_to=['shot', 'cut']),
-    camera('move', 'the camera does what the plan says', 'm', 'in checker', applies_to=['camera-move']),
+    camera('plan', 'each shot has nonempty beat, feeling, reason, composition and light fields', 'field', 'none missing', 'f_camera_legacy_numeric:test_plan', 'f_camera_legacy_numeric:test_plan', applies_to=['shot', 'light'], tolerance_source=LOGIC),
+    camera('time', 'adjacent declared shot intervals do not gap or overlap', 's', 'none wrong', 'f_camera_legacy_numeric:test_time', 'f_camera_legacy_numeric:test_time', applies_to=['shot'], tolerance_source=LOGIC),
+    camera('pacing', 'declared shot duration and consecutive same setup stay within four seconds', 's', '4', 'f_camera_legacy_numeric:test_pacing', 'f_camera_legacy_numeric:test_pacing', applies_to=['shot', 'cut']),
+    camera('move', 'endpoint-based relative camera move classification matches declared mode', 'm', 'in checker', 'f_camera_legacy_numeric:test_move', 'f_camera_legacy_numeric:test_move', applies_to=['camera-move']),
     camera('smooth', 'no jerk', 'm/s^2', '22', UNTOUCHED, 'm1:CAM-N2', applies_to=['camera-move']),
     camera('ground', 'the camera stays above the floor', 'm', '.08', UNTOUCHED, 'm1:CAM-N1'),
     camera('focus', 'the person the shot is about is in the picture', 'share', 'in checker', UNTOUCHED, 'm1:CAM-N3', applies_to=['composition']),
-    camera('size', 'the shot size is what the plan says', 'share of height', 'bands in the checker', applies_to=['composition', 'lens']),
-    camera('headroom', 'heads have room', 'share', 'in checker', applies_to=['composition']),
-    camera('contact', 'the contact the shot is about is in the picture', 'share', 'in checker', applies_to=['composition', 'contact']),
-    camera('angle', 'the camera angle is what the plan says', 'deg', 'in checker'),
+    camera('size', 'median projected head-height proxy matches declared shot-size band', 'share of height', 'bands in the checker', 'f_camera_legacy_numeric:test_size', 'f_camera_legacy_numeric:test_size', applies_to=['composition', 'lens']),
+    camera('headroom', 'end-of-shot approximate head top clears upper picture edge', 'share', 'in checker', 'f_camera_legacy_numeric:test_headroom', 'f_camera_legacy_numeric:test_headroom', applies_to=['composition']),
+    camera('contact', 'declared contact joint projects inside canvas in at least 60% of sampled frames', 'share', 'in checker', 'f_camera_legacy_numeric:test_contact', 'f_camera_legacy_numeric:test_contact', applies_to=['composition', 'contact']),
+    camera('angle', 'initial optical-axis elevation agrees with declared angle within legacy tolerance', 'deg', 'in checker', 'f_camera_legacy_numeric:test_angle', 'f_camera_legacy_numeric:test_angle'),
     camera('axis', 'screen direction is kept across cuts', 'side', 'exact', UNTOUCHED, 'm1:CAM-N7', applies_to=['screen-direction']),
-    camera('jump cut', 'no cut to nearly the same view', 'deg', '30, and 1.5x size', applies_to=['cut']),
-    camera('repeat', 'the same view is not used again and again', 'shot', 'in checker', applies_to=['composition']),
+    camera('jump cut', 'same-focus cut changes optical direction or measured size proxy sufficiently', 'deg', '30, and 1.5x size', 'f_camera_legacy_numeric:test_jump_cut', 'f_camera_legacy_numeric:test_jump_cut', applies_to=['cut']),
+    camera('repeat', 'three consecutive declared size/angle/move tuples are not identical', 'shot', 'in checker', 'f_camera_legacy_numeric:test_repeat', 'f_camera_legacy_numeric:test_repeat', applies_to=['composition']),
 ])
 
 JOINTS = family('joints', 'grey3d/joint_check.py', 'measure', ['joint'], ['bake'], 'animation', gate='joints', rules=[
