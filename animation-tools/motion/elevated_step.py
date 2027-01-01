@@ -6,15 +6,17 @@ vertical prism whose calibrated bottom is in the lower support plane.
 """
 import math
 import numpy as np
-FORMAT='elevated-step-1';FORMAT2='elevated-step-2'
+FORMAT='elevated-step-1';FORMAT2='elevated-step-2';FORMAT3='elevated-step-3'
 SEQUENCE_KEYS={'previous_action','other_surface','base_surface'}
 KEYS={'format','plan_sha256','rig_sha256','action','actor','source_surface','destination_surface','foot','sole_center_m','base_local_y','normal_capacity_N','min_upper_load_bw','evidence'}
 def need(x,msg):
     if not x:raise ValueError(msg)
 def validate(r):
-    need(type(r) is dict and r.get('format') in (FORMAT,FORMAT2) and set(r)==KEYS|(SEQUENCE_KEYS if r['format']==FORMAT2 else set()),'exact elevated step metric record required')
-    if r['format']==FORMAT2:
+    need(type(r) is dict and r.get('format') in (FORMAT,FORMAT2,FORMAT3) and set(r)==KEYS|(SEQUENCE_KEYS if r['format']!=FORMAT else set())|({'heel_roll'} if r['format']==FORMAT3 else set()),'exact elevated step metric record required')
+    if r['format'] in (FORMAT2,FORMAT3):
         need((r['previous_action'] is None or isinstance(r['previous_action'],str) and r['previous_action']) and all(isinstance(r[k],str) and r[k] for k in ('other_surface','base_surface')),'exact previous step and both support identities required')
+    if r['format']==FORMAT3:
+        h=r['heel_roll'];need(type(h) is dict and set(h)=={'start_i','pitch_deg','toe_capacity_N','min_toe_load_bw'} and type(h['start_i']) is int and all(type(h[k]) in (int,float) and math.isfinite(h[k]) for k in ('pitch_deg','toe_capacity_N','min_toe_load_bw')) and 3<=h['pitch_deg']<=35 and h['toe_capacity_N']>0 and .03<=h['min_toe_load_bw']<=.5,'exact calibrated heel-off source subphase/capacity required')
     need(all(isinstance(r[k],str) and r[k] for k in ('action','actor','source_surface','destination_surface')) and r['source_surface']!=r['destination_surface'] and r['foot'] in ('L','R'),'exact source/destination and authored single foot required')
     need(all(isinstance(r[k],str) and len(r[k])==64 and all(c in '0123456789abcdef' for c in r[k]) for k in ('plan_sha256','rig_sha256')),'invalid exact source plan/rig seal')
     p=r['sole_center_m'];need(type(p) is list and len(p)==3 and all(type(x) in (int,float) and math.isfinite(x) for x in p) and type(r['base_local_y']) in (int,float) and math.isfinite(r['base_local_y']),'exact finite metric sole center and solid base required')
@@ -25,7 +27,7 @@ def source(plan,a,r):
     validate(r);op=plan['opening']['people'][a['actor']];surfaces={s['id']:s for p in plan['places'] for s in p['surfaces']}
     need(r['plan_sha256']==plan['plan_sha256'] and r['actor']==a['actor'] and r['action']==a['id'] and r.get('base_surface',r['source_surface'])==op['support'] and r['destination_surface']==a['target'],'stale or foreign source/actor/support step')
     need(a['verb']=='step' and a['role']=='told' and a['prov']['kind']=='source' and 'up' in a['manner'] and 'onto '+a['target'] in a['manner'] and a['target'] in surfaces and surfaces[a['target']]['prov']['kind']=='source','only exact told source step up onto named surface')
-    if r['format']==FORMAT2:
+    if r['format'] in (FORMAT2,FORMAT3):
         prior=[x for x in plan['actions'] if x['actor']==a['actor'] and x['verb']=='step' and x['role']=='told' and x['prov']['kind']=='source' and plan['timing']['actions'][x['id']]['f'][1]<=plan['timing']['actions'][a['id']]['f'][0]]
         prev=max(prior,key=lambda x:plan['timing']['actions'][x['id']]['f'][1]) if prior else None
         need(r['previous_action']==(prev['id'] if prev else None),'exact preceding source step differs')
@@ -34,6 +36,9 @@ def source(plan,a,r):
     ev=next(e for e in plan['reader']['events'] if e['id']==a['event']);need(ev['already'] is False and ev['target']==a['target'],'source step is not a new target contact')
     T=plan['timing']['actions'][a['id']];u,v=T['f'];lift=T['phases']['action'][0];land=T['effect']
     need(u<lift<land<v and T['phases']['action'][1]==land,'exact source step anticipation/swing/contact timing needed')
+    if r['format']==FORMAT3:
+        from grey3d.motion3_clock import rational,exact_index
+        per=exact_index(rational(240)/rational(plan['timing']['hz']),'heel-off source ratio');start=r['heel_roll']['start_i'];need(u*per<=start<lift*per and (lift*per-start)/240>=.12,'calibrated heel-off outside exact authored anticipation')
     return dict(anticipate=[u,lift],swing=[lift,land],hold=[land,v])
 def prism(stage,r):
     validate(r);s=next(s for s in stage['surfaces'] if s['id']==r['destination_surface']);g=next(s for s in stage['surfaces'] if s['id']==r.get('base_surface',r['source_surface']))
@@ -63,7 +68,7 @@ def sequence(stage):
         need(r['source_surface']==q['support'][side] and r['other_surface']==q['support'][other] and r['destination_surface'] not in q['used'],'step support ledger changed, repeated or foreign surface')
         q['support'][side]=r['destination_surface'];q['previous']=rq['id'];q['foot']=side;q['used'].add(r['destination_surface']);q['last']=rq['i'][1]
     for a,q in rows.items():
-        need(len(q['used'])>=3 and all(x['params']['elevated_step']['format']==FORMAT2 for x in stage['requests'] if x['verb']=='elevated_step' and x['actor']==a),'v2 requires at least two distinct actual source steps')
+        need(len(q['used'])>=3 and all(x['params']['elevated_step']['format'] in (FORMAT2,FORMAT3) for x in stage['requests'] if x['verb']=='elevated_step' and x['actor']==a),'v2 requires at least two distinct actual source steps')
     # All raised treads share a root base plane, hence their closed
     # vertical solids cannot overlap in positive horizontal area.
     by={x['id']:x for x in stage['surfaces']};objs={x['id']:x for x in stage['objects']}
@@ -116,33 +121,47 @@ def force(m,stage,base):
         mass=M.skeleton[w].mass;need(mass is not None and mass>0 and m['skeletons'][w]['sha256']==r['rig_sha256'],'exact calibrated body mass and rig bytes required')
         C=S.mass_centre(lambda j:M.joint(w,j));A=accel(C,M.hz)
         ev=dict(status='PROVISIONAL',refs=[dict(path='exact native FK, calibrated numeric support source',sha256=r['evidence']['sha256'])])
-        rows=[];land=req['phases']['swing'][1];settle=req['i'][1]
+        rows=[];land=req['phases']['swing'][1];settle=req['i'][1];roll=None
+        if r['format']==FORMAT3:
+            from motion.foot_roll import measured_roll_scope
+            h=r['heel_roll'];match=[v for v in m.get('heel_roll_transitions',[]) if v.get('request')==req['id']]
+            need(len(match)==1,'actual exact source heel-off record missing');z=match[0]
+            need(all(z.get(k)==v for k,v in dict(actor=w,side=r['foot'],surface=r['source_surface'],start_i=h['start_i'],lift_i=req['phases']['swing'][0],pitch_deg=h['pitch_deg']).items()),'actual heel-off differs from source calibration')
+            measured_roll_scope(M,K,z);roll=z
         plant={}
         for c,a,b in S.ground_claims(M):
-            if a.get('actor')!=w or c['mode']!='plant' or a.get('patch') not in ('Lsole','Rsole'):continue
+            if a.get('actor')!=w or c['mode']!='plant' or a.get('patch') not in ('Lsole','Rsole','Ltoe','Rtoe'):continue
             side=a['patch'][0]
             for i in range(c['i']['hold'][0],c['i']['hold'][1]+1):
                 need((i,side) not in plant,'ambiguous simultaneous same-foot support')
-                plant[i,side]=b['surface']
-        start,end=(req['i'] if r['format']==FORMAT2 else (0,M.n-1))
+                plant[i,side]=(b['surface'],a['patch'])
+        start,end=(req['i'] if r['format']!=FORMAT else (0,M.n-1))
         for i in range(start,end+1):
             supports=[]
             for side in 'LR':
                 if (i,side) not in plant:continue
-                sid=plant[i,side];surface=next(s for s in K.good if s.id==sid);patch=side+'sole';z=K.rows[w,patch,sid]
+                sid,patch=plant[i,side];surface=next(s for s in K.good if s.id==sid);z=K.rows[w,patch,sid]
                 need(surface.mu is not None and z['on'][i]>=.2 and z['normal_dot'][i]<-.99 and np.max(np.abs(z['height'][i]))<=max(1e-5,3*M.q),'force claim lacks actual finite flat bearing')
                 poly=S.K_world(M,surface,i,z['outline'][i]);q=S.hull(poly[:,[0,2]]);need(len(q)>=3,'degenerate observed bearing polygon')
                 points=np.column_stack((q[:,0],np.full(len(q),poly[:,1].mean()),q[:,1]))
-                minimum=0.
+                minimum=0.;capacity=r['normal_capacity_N'][side]
+                if patch.endswith('toe'):
+                    h=r.get('heel_roll');lift=req['phases']['swing'][0];need(h is not None and side==r['foot'] and h['start_i']<i<=lift and sid==r['source_surface'],'unbound toe-off support')
+                    t=(i-h['start_i'])/(lift-h['start_i']);capacity=h['toe_capacity_N'];minimum=h['min_toe_load_bw']*mass*S.G*4*t*(1-t)
                 if side==r['foot'] and sid==dst:
                     u=np.clip((i-land)/max(1,settle-land),0.,1.);minimum=r['min_upper_load_bw']*mass*S.G*(u**3*(10-15*u+6*u*u))
-                supports.append(dict(mode='FIXED',feature=patch,phase_id=sid,observed_vertices_m=points.tolist(),anchor_vertices_m=points.tolist(),normal_world=[0.,1.,0.],mu=min(surface.mu,S.AMAX/S.G),normal_load_N=[float(minimum),r['normal_capacity_N'][side]],geometry_evidence=ev,load_evidence=ev))
+                supports.append(dict(mode='FIXED',feature=patch,phase_id=sid,observed_vertices_m=points.tolist(),anchor_vertices_m=points.tolist(),normal_world=[0.,1.,0.],mu=min(surface.mu,S.AMAX/S.G),normal_load_N=[float(minimum),capacity],geometry_evidence=ev,load_evidence=ev))
             box=[[-mass*S.G*.05,mass*S.G*.05]]*3
             f=dict(frame=i,actual_com_world_m=C[i].tolist(),com_accel_world_mps2=A[i].tolist(),gravity_world_mps2=[0.,-S.G,0.],external_accel_world_mps2=[0.,0.,0.],angular_momentum_rate_world_Nm=box,external_torque_world_Nm=[[0.,0.]]*3,supports=supports,com_evidence=ev,external_force_evidence=ev,angular_momentum_evidence=ev,external_torque_evidence=ev)
             ans=CW.evaluate_frame(f,dict(mass_kg=[mass,mass],principal_inertia_kg_m2=[[.001*mass,mass]]*3,mass_evidence=ev,inertia_evidence=ev),max_lp_calls=1)
             v=ans.get('existential_witness',{});need(v.get('feasible') is True,f'actual split-elevation support wrench impossible at tick {i}: {ans.get("mathematical_status")}')
             loads={p['feature']:p['normal_N'] for p in v['contact_witnesses']}
-            rows.append(dict(i=i,L_N=loads.get('Lsole',0.),R_N=loads.get('Rsole',0.),upper_N=loads.get(r['foot']+'sole',0.) if plant.get((i,r['foot']))==dst else 0.,force_residual_N=v['force_residual_N'],moment_residual_Nm=v['moment_residual_Nm']))
+            row=dict(i=i,L_N=loads.get('Lsole',0.)+loads.get('Ltoe',0.),R_N=loads.get('Rsole',0.)+loads.get('Rtoe',0.),upper_N=loads.get(r['foot']+'sole',0.) if plant.get((i,r['foot']))==(dst,r['foot']+'sole') else 0.,force_residual_N=v['force_residual_N'],moment_residual_Nm=v['moment_residual_Nm'])
+            if roll:row['toe_N']=loads.get(r['foot']+'toe',0.)
+            rows.append(row)
         need(all(v['upper_N']==0 for v in rows if v['i']<land) and rows[-1]['upper_N']>0,'actual staged upper load transfer absent')
         out[req['id']]=dict(status='PROVISIONAL_NUMERIC_WRENCH',production_eligible=False,landing_i=land,loads=rows,solid=upper.object,calibration=r['evidence'])
+        if roll:
+            need(max(v['toe_N'] for v in rows)>0 and all(v['toe_N']==0 for v in rows if not roll['start_i']<v['i']<=roll['lift_i']),'actual positive toe load not confined to verified roll phase')
+            out[req['id']]['heel_roll']=dict(roll,max_toe_load_N=max(v['toe_N'] for v in rows))
     return out

@@ -35,7 +35,7 @@ import grasp, temporal as T
 from convex_solid import Solid
 from temporal import finding, judge, norm, dot, unit, steps, runs, number
 
-RULES = VERSION = 'sup-11'; T.VERSIONS['SUP'] = VERSION
+RULES = VERSION = 'sup-12'; T.VERSIONS['SUP'] = VERSION
 G = 9.81
 TOUCH = .006                     # m: a sole this near counts as down (the 6 mm of the audited sample)                  [engineering choice]
 RESTS = .002                     # m: nearer than this without a claim is an undeclared contact                         [engineering choice]
@@ -293,6 +293,12 @@ def claims(M, K):
             # planted-patch witness is claimed. F3 temporal and solid
             # penetration are independently evaluated throughout.
             continue
+        if c.get('contact_kind')=='foot_roll_transition':
+            from motion.foot_roll import validate_transition
+            try:validate_transition(M,K,c);ok=True;why='measured same-foot nonbearing roll adjacency to exact planted toe pivot; no load credit'
+            except (ValueError,TypeError,KeyError,IndexError,StopIteration,ArithmeticError) as exc:ok=False;why=str(exc)
+            R.append(finding(M,'SUP-03','PASS' if ok else 'FAIL',e,'exact measured heel-off/toe anchored nonbearing rolling contact',why,need,need,about=n+' foot roll transition'))
+            continue
         if c.get('contact_kind')=='edge_brush':
             # An independently measured small secondary material subpatch is
             # not a planted/gripping load-bearing contact. It does not make
@@ -476,7 +482,7 @@ def landed(M, K, c, w, patch, sid, start):
             same_plane=(ref is not None and other is not None and ref.object==other.object and
                         np.linalg.norm(ref.n-other.n)<1e-6 and abs((ref.points[0]-other.points[0])@ref.n)<SINK)
             contiguous_pad=pad if str(b.get('surface'))==sid else 0
-            if d is not c and d.get('mode') != 'slide' and d.get('contact_kind')!='grasp_transition' and a.get('actor') == w and a.get('patch') == patch and same_plane and not grasp.times(M,d)[0]:
+            if d is not c and d.get('mode') != 'slide' and d.get('contact_kind') not in ('grasp_transition','foot_roll_transition') and a.get('actor') == w and a.get('patch') == patch and same_plane and not grasp.times(M,d)[0]:
                 h = d['i']['hold']
                 if h[0] < start <= h[1] + 1 + contiguous_pad: start = h[0]; again = True
     return start
@@ -841,7 +847,7 @@ _S = ['still', 'walk', 'run', 'turn', 'stop', 'foot partly over an edge']
 REGISTRY = [
     _e('SUP-01', 'surfaces are real polygons', 'surface', 'surfaces', {'planar_m': SINK}, 'MOV-01; FOUNDATION.md', _S, ['surface not planar', 'surface not convex', 'f3:a sample number twice: no verdict on a broken clock']),
     _e('SUP-02', 'nothing goes through a surface', 'actor', 'samples', SINK, 'movement.py MOV-01', _S + ['fall over an edge'], ['foot 3 cm in the ground', 'knee inside a block']),
-    _e('SUP-03', 'claimed contacts are measured', 'surface contact', 'samples', {'touch_m': TOUCH, 'share': ON}, 'engineering choice', _S + ['on the heel only', 'on the toes only', 'rolling foot'], ['plant claimed past the edge', 'plant claimed in the air', 'sole claimed, one edge of it down', 'a contact claimed twice']),
+    _e('SUP-03', 'claimed contacts are measured', 'surface contact', 'samples', {'touch_m': TOUCH, 'share': ON}, 'engineering choice', _S + ['on the heel only', 'on the toes only', 'rolling foot','f6_aligned_stair_roll:test_aligned_two_native_source_stairs'], ['plant claimed past the edge', 'plant claimed in the air', 'sole claimed, one edge of it down', 'a contact claimed twice','f6_aligned_stair_roll:test_aligned_two_native_source_stairs']),
     _e('SUP-04', 'no contact without a claim', 'actor', 'samples', {'rests_m': RESTS, 'slack_s': SLACK}, 'engineering choice', _S + ['rolling foot'], ['contact not claimed', 'hovering just above the ground', 'claim on one surface, feet on two', 'half of each foot on a surface that is not claimed', 'heels claimed, whole soles down']),
     _e('SUP-05', 'a planted patch stays where it landed', 'plant, grip, touch, rest', 'samples', {'drift_m': DRIFT, 'speed': CREEP}, 'blocking.py BLK-05', _S + ['short contact', 'standing on a moving cart'], ['slow 10 cm slide of a plant', 'slow slide cut into short plants', 'sliding in a contact of two samples', 'left behind by a moving cart']),
     _e('SUP-06', 'a slide is physical', 'slide', 'samples', {'direction': 60, 'times_body': 1.25}, 'blocking.py BLK-05', ['braced slide'], ['slide without a reason', 'slide that speeds up by itself']),

@@ -418,12 +418,22 @@ class Solver:
 
     # ---- 2 feet
     def feet(self, P):
-        B = P.B; n, hz = self.n, self.hz; M = P.M; P.ankle, P.fyaw, P.w, P.sup = {}, {}, {}, {}; r0=max(2,round((.4*math.sqrt(M['leg']/G) if B.flights else RAMP)*hz))
+        B = P.B; n, hz = self.n, self.hz; M = P.M; P.ankle, P.fyaw, P.w, P.sup = {}, {}, {}, {}; P.fpitch={};P.rollmask={};P.roll_exact={};P.roll_toes={}; r0=max(2,round((.4*math.sqrt(M['leg']/G) if B.flights else RAMP)*hz))
         for s in 'LR':
-            pos = np.zeros((n, 3)); yaw = np.zeros(n); w = np.zeros(n); S = B.stances[s]
+            pos = np.zeros((n, 3)); yaw = np.zeros(n); w = np.zeros(n); pitch=np.zeros(n);rolling=np.zeros(n,bool);roll_exact=np.zeros(n,bool);toe_pts=np.zeros((n,4,3));roll_weight=np.zeros(n); S = B.stances[s]
             for i, st in enumerate(S):
                 k = np.arange(st['a'], st['b'] + 1); pos[k] = st['p'] if st.get('path') is None else st['path'][:len(k)]; yaw[k] = st['yaw']; r = max(1, min(r0, (st['b'] - st['a']) // 2))
                 w[k] = (ease((k - st['a']) / r) if st['a'] > 0 and not (i and S[i - 1]['b'] + 1 == st['a']) else 1.) * (ease((st['b'] - k) / r) if st['b'] < n - 1 and not (i + 1 < len(S) and S[i + 1]['a'] == st['b'] + 1) else 1.)
+                if st.get('heel_roll'):
+                    from motion.foot_roll import pivot_transform
+                    h=st['heel_roll'];a0,b0=h['start_i'],h['end_i']
+                    if not(st['a']<=a0<b0==st['b'] and P.sk.patches[s+'ball'].get('bearing_calibration_evidence') and all(P.sk.parts[s+v].get('material_envelope_evidence') for v in ('foot','toes'))):raise Refused(None,'heel-off requires exact posterior ball and rolling material calibration',actor=B.id)
+                    rr=np.arange(a0,b0+1);u=ease((rr-a0)/(b0-a0));flat=st['p']+UP*M['ankle_h'];R0=SK.root_matrix(st['yaw'])
+                    toe=np.asarray(P.sk.patches[s+'toe']['points'])
+                    for z,t in zip(rr,u):
+                        theta=float(h['pitch_deg']*t);q,R,ball=pivot_transform(P.sk,s,st['yaw'],flat,theta)
+                        pos[z]=q-UP*M['ankle_h'];pitch[z]=theta;toe_pts[z]=ball+toe@R0.T
+                    rolling[rr[1:]]=True;roll_exact[rr]=True;roll_weight[rr]=u
                 if i + 1 < len(S) and S[i + 1]['a'] > st['b'] + 1:
                     nx = S[i + 1]; k = np.arange(st['b'] + 1, nx['a']); q = (k - st['b']) / (nx['a'] - st['b']); p0 = pos[st['b']]; p1 = nx['p'] if nx.get('path') is None else nx['path'][0]; e = ease(q)[:, None]
                     lift = (.12 if nx.get('run_swing') else .07) * M['leg'] + .5 * abs(p1[1] - p0[1])
@@ -451,10 +461,13 @@ class Solver:
                         a=.24;b=.76;u=ease((q-a)/(b-a));h=max(p0[1],p1[1])+.08*M['leg']
                         pos[k]=p0+(p1-p0)*u[:,None]
                         pos[k,1]=p0[1]+(h-p0[1])*ease(q/a)+(p1[1]-h)*ease((q-b)/(1-b))
+                    if st.get('heel_roll'):pitch[k]=st['heel_roll']['pitch_deg']*(1-ease(q))
                     yaw[k] = st['yaw'] + A.wrap(nx['yaw'] - st['yaw']) * e[:, 0]          # no hovering
 
                 elif i + 1 == len(S) and st['b'] < n - 1: pos[st['b'] + 1:] = pos[st['b']]; yaw[st['b'] + 1:] = st['yaw']
             P.ankle[s] = pos + UP * M['ankle_h']; P.fyaw[s] = yaw; P.w[s] = w; P.sup[s] = pos + np.stack([np.sin(np.radians(yaw)), 0 * yaw, np.cos(np.radians(yaw))], 1) * M['sole_fwd']
+            P.fpitch[s]=pitch;P.rollmask[s]=rolling;P.roll_exact[s]=roll_exact;P.roll_toes[s]=toe_pts
+            P.sup[s][rolling]=P.sup[s][rolling]*(1-roll_weight[rolling,None])+toe_pts[rolling].mean(axis=1)*roll_weight[rolling,None]
         W = P.w['L'] + P.w['R']; P.cop = (P.w['L'][:, None] * P.sup['L'] + P.w['R'][:, None] * P.sup['R']) / np.maximum(W, 1e-9)[:, None]
         air = W < 1e-9; allowed = np.zeros(n, bool)
         for a, b in B.flights: allowed[a:b + 1] = True
@@ -609,7 +622,9 @@ class Solver:
     def soles(self, P, k):
         out = []
         for s in 'LR':
-            if P.w[s][k] > 0: R = SK.root_matrix(P.fyaw[s][k]); out += [(P.ankle[s][k] + R @ np.array(q, float))[[0, 2]] for q in P.M['sole']]
+            if P.w[s][k] > 0:
+                if P.rollmask[s][k]:out+=list(P.roll_toes[s][k][:,[0,2]])
+                else:R = SK.root_matrix(P.fyaw[s][k]);out += [(P.ankle[s][k] + R @ np.array(q, float))[[0, 2]] for q in P.M['sole']]
         return np.array(out)
 
     def balance(self, P):
@@ -848,9 +863,14 @@ class Solver:
             if not r['ok']: return None, f"{s} leg: {r['why']}"
             if not loose and not kept(sk.fk(r['pose']), s + 'hip', s + 'knee', s + 'ankle', heading(P.fyaw[s][k])): return None, f'{s} leg: the knee cannot keep pointing where the foot points (the foot is turned {A.wrap(P.fyaw[s][k] - yaw):.0f} degrees from the body; a hip is at its limit)'
             pose = r['pose']
+            if P.roll_exact[s][k]:
+                from motion.vertical_pose import fixed_leg
+                try:pose=fixed_leg(sk,pose,s,at,SK.root_matrix(P.fyaw[s][k],P.fpitch[s][k]))
+                except ValueError as exc:return None,'rolling toe anchor IK refused: '+str(exc)
+                if not kept(sk.fk(pose),s+'hip',s+'knee',s+'ankle',heading(P.fyaw[s][k])):return None,'rolling toe knee orientation differs from foot'
         Pj, Mj = sk.fk(pose, frames=True)
         for s in 'LR':
-            ang, off = SK.movements(s + 'ankle', Mj[s + 'knee'].T @ SK.root_matrix(P.fyaw[s][k])); stance=B.stance(s,k)
+            ang, off = SK.movements(s + 'ankle', Mj[s + 'knee'].T @ SK.root_matrix(P.fyaw[s][k],P.fpitch[s][k])); stance=B.stance(s,k)
             if stance is None and not loose:
                 last=max((st['b'] for st in B.stances[s] if st['b']<k),default=0); nxt=min((st['a'] for st in B.stances[s] if st['a']>k),default=self.n-1)
                 u=(k-last)/max(1,nxt-last); band=3.*float(ease(min(u,1-u)/.12) if B.flights else bump(u))
@@ -864,6 +884,7 @@ class Solver:
                 # Foot position and bone lengths do not change. Landing stays flat.
                 ang={m:-upper(-upper(v,SK.limit(s+'ankle',m).hard_hi),-SK.limit(s+'ankle',m).hard_lo) for m,v in ang.items()}; off=0.
             pose[s + 'ankle'] = ang
+            if P.fpitch[s][k]:pose[s+'ball']=dict(flex=float(P.fpitch[s][k]))
             for m, v in ang.items():
                 L = SK.limit(s + 'ankle', m)
                 if not L.hard_lo - 1e-6 <= v <= L.hard_hi + 1e-6 and not loose: return None, f'{s} ankle {m} would be {v:.0f} degrees to keep the sole flat; possible {L.lo:g} to {L.hi:g}'
@@ -1273,13 +1294,23 @@ class Solver:
                     if st['b'] <= st['a']: continue
                     k = np.arange(st['a'], st['b'] + 1); bw = float((P.w[s][k] / np.maximum(P.w['L'][k] + P.w['R'][k], 1e-9) * P.push[k] / G).max()); S = W.surfaces[st['surface']]; why = f"{st['reason']}: {s} foot on {st['surface']}"
                     for part, patch in ((s+'foot',s+'sole'),(s+'foot',s+'heel'),(s+'foot',s+'ball'),(s+'toes',s+'toe')):
-                        primary=patch.endswith('sole')
-                        mode=st['mode'] if primary or st['mode']=='slide' else 'touch'
-                        load=dict(claim=round(bw,3) if primary else None,unit='BW')
                         windows=self.touching_windows(P,patch,S['id'],st['a'],st['b'])
-                        if primary and windows!=[(st['a'],st['b'])]:
-                            raise Refused(None,f'{i}: claimed sole {patch} does not touch named finite support for its whole stance',actor=i)
-                        for a,b in windows:
+                        if st.get('heel_roll'):
+                            split=st['heel_roll']['start_i'];measured=np.zeros(n,bool);primary=np.zeros(n,bool)
+                            for x,y in windows:measured[x:y+1]=True
+                            if patch.endswith('sole'):primary[st['a']:split+1]=True
+                            if patch.endswith('toe'):primary[split+1:st['b']+1]=True
+                            if not np.all(measured[primary]):raise Refused(None,f'{i}: actual roll primary patch {patch} lacks finite bearing',actor=i)
+                            groups=[]
+                            for flag,main in ((measured&primary,True),(measured&~primary,False)):
+                                cuts=np.flatnonzero(np.diff(np.r_[False,flag,False])).tolist();groups.extend((a,b-1,main) for a,b in zip(cuts[::2],cuts[1::2]))
+                        else:
+                            primary=patch.endswith('sole')
+                            if primary and windows!=[(st['a'],st['b'])]:raise Refused(None,f'{i}: claimed sole {patch} does not touch named finite support for its whole stance',actor=i)
+                            groups=[(a,b,primary) for a,b in windows]
+                        for a,b,primary in groups:
+                            mode=st['mode'] if primary or st['mode']=='slide' else 'touch'
+                            load=dict(claim=None if st.get('heel_roll') else round(bw,3) if primary else None,unit='BW')
                             contacts.append(dict(id=f'{i}_{patch}_{a}',a=dict(actor=i,part=part,patch=patch),b=dict(object=S['object'],surface=S['id'],patch=None),mode=mode,i=dict(approach=None,acquire=a,hold=[a,b],release=last(b)),load=load,reason=why+('' if primary else '; independently measured auxiliary patch, no duplicate load')))
             for e in P.B.events:
                 if e['kind'] == 'fall': events.append(dict(id=f"{i}_fall_{e['i'][0]}", kind='fall', actor=i, i=e['i'], reason=f"request {e['request']}: nothing holds the body"))
@@ -1454,6 +1485,8 @@ def solve(stage, skeletons):
                         dest=root/P.path.name;raw=P.path.read_bytes()
                         if dest.exists() and dest.read_bytes()!=raw:raise Refused(None,'skeleton basename collision at native physical validation')
                         dest.write_bytes(raw)
+                    from motion import foot_roll as FR
+                    FR.attach_transitions(M,stage,root)
                     findings=[]
                     for checker in (temporal,support,grasp):
                         findings.extend(checker.check(M,base=root))

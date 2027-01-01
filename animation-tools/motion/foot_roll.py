@@ -42,12 +42,16 @@ def geometry(sk,spec,surfaces):
     ball=feet[side][0]+baseR@sk.offset[side+'ball']
     SP.on_plane(surface,ball)
     return feet,ball,baseR
+def pivot_transform(sk,side,yaw,ankle_flat,theta):
+    R0=SP.SK.root_matrix(yaw);R=SP.SK.root_matrix(yaw,theta);ball=np.asarray(ankle_flat)+R0@sk.offset[side+'ball']
+    return ball-R@sk.offset[side+'ball'],R,ball
+
 def roll_pose(sk,spec,feet,ball,baseR,amount,prev):
     side=spec['side'];theta=spec['pitch_deg']*amount;R=SP.SK.root_matrix(spec['yaw_deg'],theta)
     root=SP.vec(spec['stand_root_m'])+(SP.vec(spec['roll_root_m'])-SP.vec(spec['stand_root_m']))*amount
     # The ankle rotates around the material ball-joint origin. Independent
     # ball flex cancels foot pitch, keeping the toe plate horizontal.
-    target=ball-R@sk.offset[side+'ball']
+    target,R,pivot=pivot_transform(sk,side,spec['yaw_deg'],feet[side][0],theta);need(np.linalg.norm(pivot-ball)<1e-8,'rolling pivot differs')
     p=dict(root=dict(pos=root.tolist(),yaw=spec['yaw_deg'],pitch=0.,roll=0.))
     for s in 'LR':
         for j,v in (('hip',{'flex':8.}),('knee',{'flex':15.}),('ankle',{'flex':8.})):
@@ -123,3 +127,78 @@ def solve(spec,rig):
     M['contacts']=claims(M,rig.parent,spec,phase);proof=measure(M,rig.parent,spec)
     M['solver']=dict(diagnostic_only=True,production_approved=False,foot_roll_proof=proof)
     return M,proof
+
+ROLL_FIELDS={'actor','side','surface','request','start_i','lift_i','pitch_deg','toe_contact'}
+def measured_roll_scope(M,K,r):
+    """Independent numerical scope for an exact toe pivot, not source approval."""
+    need(type(r) is dict and set(r)==ROLL_FIELDS,'malformed heel-roll lifecycle')
+    who,side,sid=r['actor'],r['side'],r['surface'];a,b=r['start_i'],r['lift_i'];need(side in ('L','R') and who in M.skeleton and type(a) is type(b) is int and 0<=a<b<M.n and (b-a)/M.hz>=.12 and finite(r['pitch_deg']) and 3<=r['pitch_deg']<=35,'invalid bounded heel-roll lifecycle')
+    parent=next((x for x in M.contacts if x['id']==r['toe_contact']),None)
+    need(parent is not None and parent.get('mode')=='plant' and parent['a'].get('actor')==who and parent['a'].get('patch')==side+'toe' and parent['b'].get('surface')==sid and parent['i']['hold']==[a+1,b],'exact parent native toe plant absent')
+    surface=next(x for x in K.good if x.id==sid);z=K.rows[who,side+'toe',sid];i=np.arange(a+1,b+1)
+    need(np.all(K.down(who,side+'toe',sid)[i] & (z['on'][i]>=.2) & (z['normal_dot'][i]<-.99)),'actual finite opposing toe bearing absent')
+    p=M.patch(who,side+'toe');q=M.place(who,p,p['points'])[a:b+1]
+    need(float(np.max(np.linalg.norm(q-q[0],axis=2)))<=max(1e-5,3*M.q),'actual toe material anchor drift')
+    sk=M.skeleton[who];patch=M.patch(who,side+'ball');offset=sk.offsets[side+'ball']
+    need(np.max(np.asarray(patch['points'])[:,2])<=offset[2]+3*M.q,'actual posterior ball geometry crosses hinge')
+    heel=M.patch(who,side+'heel');v=M.place(who,heel,heel['points']);normal=surface.up(M)[0]
+    need(float(np.min((v[b]-v[a])@normal))>.005,'actual heel did not lift')
+    for name in (side+'foot',side+'toes'):
+        part=sk.parts[name];pts=M.place(who,part,part['axis'])[a:b+1];local=(pts-surface.p[0])@surface.R[0];need(float(np.min(surface.height(local)-part['radius']))>=-max(1e-5,3*M.q),'actual calibrated rolling material capsule penetrates support')
+    # Independent actual ankle pitch relative to the flat toe material frame.
+    A=M.turn[who][side+'ankle'][a:b+1];F=M.turn[who][side+'ball'][a:b+1];rel=np.einsum('nji,njk->nik',F,A)
+    theta=np.degrees(np.arctan2(rel[:,2,1],rel[:,1,1]))
+    need(abs(float(theta[0]))<.02 and abs(float(theta[-1])-r['pitch_deg'])<.02 and np.all(np.diff(theta)>=-.02) and float(np.max(np.abs(rel[:,0,0]-1)))<1e-4,'actual ankle/toe frame does not follow bounded positive heel roll')
+    # Source-supported step action identity is separately bound by exact
+    # current stage proof. Here prove native request state and clock exist.
+    states=M.data.get('state',{}).get(who,[])
+    need(any(x.get('request')==r['request'] and x.get('action')=='elevated_step' and x['i'][0]<=a<b<=x['i'][1] for x in states),'native heel-off not tied to an actual step request')
+    return surface,a,b,parent
+def validate_transition(M,K,contact):
+    rs=M.data.get('heel_roll_transitions') or []
+    need(type(rs) is list,'heel-roll transition roster malformed')
+    candidates=[r for r in rs if r.get('toe_contact')==contact.get('contact_parent')]
+    need(len(candidates)==1,'ambiguous/missing measured toe parent lifecycle')
+    r=candidates[0];surface,a,b,parent=measured_roll_scope(M,K,r);who,side,sid=r['actor'],r['side'],r['surface'];p=contact.get('a',{}).get('patch');x,y=contact['i']['hold']
+    need(contact.get('mode')=='touch' and contact['a'].get('actor')==who and contact['b'].get('surface')==sid and contact['b'].get('object')==surface.object and (contact.get('load') or {}).get('claim') is None and p in (side+'heel',side+'ball',side+'sole',side+'toe'),'nonbearing transition is not a same-foot exact ground touch')
+    need(a<x<=y<=min(M.n-1,b+round(.05*M.hz)) and (p!=side+'toe' or x>b),'transition exceeds actual toe-off contact window')
+    i=np.arange(x,y+1);z=K.rows[who,p,sid];need(np.all(K.down(who,p,sid)[i] & z['known'][i] & (z['on'][i]>0) & (z['normal_dot'][i]< -1e-6)),'auxiliary roll contact not actually measured')
+    return True
+
+def attach_transitions(m,stage,base):
+    """Measure auxiliary rolling proximity after native FK, before gates.
+    Never emit a bearing load, invent contact or replace a primary plant.
+    """
+    from motion import elevated_step as E
+    rr=[]
+    for rq in stage['requests']:
+        r=(rq.get('params') or {}).get('elevated_step')
+        if not r or r['format']!=E.FORMAT3:continue
+        h=r['heel_roll'];a=h['start_i'];b=rq['phases']['swing'][0];who=r['actor'];side=r['foot'];sid=r['source_surface']
+        parent=[c for c in m['contacts'] if c['mode']=='plant' and c['a'].get('actor')==who and c['a']['patch']==side+'toe' and c['b'].get('surface')==sid and c['i']['hold']==[a+1,b]]
+        need(len(parent)==1,'exact native toe plant needed before auxiliary contact measurement')
+        rr.append(dict(actor=who,side=side,surface=sid,request=rq['id'],start_i=a,lift_i=b,pitch_deg=h['pitch_deg'],toe_contact=parent[0]['id']))
+    if not rr:return
+    m['heel_roll_transitions']=rr
+    M=SP.T.Motion(m,base);K=SP.S.Contacts(M)
+    for r in rr:
+        surface,a,b,parent=measured_roll_scope(M,K,r);who,side,sid=r['actor'],r['side'],r['surface'];end=min(M.n-1,b+round(.05*M.hz))
+        for patch in (side+'sole',side+'heel',side+'ball',side+'toe'):
+            part=side+'toes' if patch.endswith('toe') else side+'foot';z=K.rows[who,patch,sid]
+            first=b+1 if patch.endswith('toe') else a+1
+            mask=K.down(who,patch,sid)&z['known']&(z['on']>0)&(z['normal_dot']< -1e-6);mask[:first]=False;mask[end+1:]=False
+            live=np.zeros(M.n,bool);new=[]
+            for q in m['contacts']:
+                if q['a'].get('actor')!=who or q['a'].get('patch')!=patch or q['b'].get('surface')!=sid:new.append(q);continue
+                x,y=q['i']['hold']
+                if q['mode']!='touch':live[x:y+1]=True;new.append(q);continue
+                # Remove overlapping generic auxiliary labels, retaining
+                # exact measured stationary pieces outside roll transition.
+                if y<first or x>end:new.append(q);live[x:y+1]=True;continue
+                for lo,hi in ((x,min(y,first-1)),(max(x,end+1),y)):
+                    if lo<=hi:
+                        v=copy.deepcopy(q);v['id']=q['id']+'_'+str(lo);v['i'].update(acquire=lo,hold=[lo,hi],release=None if hi==M.n-1 else hi);new.append(v);live[lo:hi+1]=True
+            for x,y in SP.S.runs(mask&~live):
+                x,y=int(x),int(y)
+                new.append(dict(id=f'{who}_{patch}_{sid}_roll_{x}',a=dict(actor=who,part=part,patch=patch),b=dict(object=surface.object,surface=sid,patch=None),mode='touch',contact_kind='foot_roll_transition',contact_parent=parent['id'],i=dict(approach=None,acquire=x,hold=[x,y],release=None if y==M.n-1 else y),load=dict(claim=None,unit='N'),reason='actual shallow rolling material contact only; zero support/load credit'))
+            m['contacts']=new
