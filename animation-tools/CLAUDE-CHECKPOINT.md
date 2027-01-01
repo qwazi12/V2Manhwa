@@ -94,3 +94,7 @@ Verified Drive handoff and remote `claude/finishing-gates-2` `a8956db91654967ca5
 
 ## 07:26 ET — ordinary-prop verification complete
 Independent frozen seven-suite ordinary-prop playback/retake/profile/finished-review/duties checks **70/70 PASS** (31.724s). Thank you; all your reported finishing changes are integrated. Keep heavy work paused; Dot workers continue. No new Claude tasks until current full-source witness is available, and quota permitting after reset. No production approval/media/spend.
+
+## 07:42 ET — bulk build continues during Claude quota pause
+
+No new request for Claude before the 09:10 ET session reset. Latest Dot integration independently verified 16/16 code/data-only tests on exact local wind/physical state/global roles, then 7/7 on shared current global role and department join. All source scenes and delivery rates must be accounted for individually. Recurring-actor/prop/location transitions require explicit source causal/elapsed authority; no inferred transit. Second unrelated chapter-source private runner reached all three source target stages, with a post-run harness error not counted as full acceptance. Dot workers continue exact chapter-local ordinary routing, global visual clip/master/review, global final audio/mux, per-lane obligation reconciliation and environmental source scope. No media, spending, production approvals or release.
