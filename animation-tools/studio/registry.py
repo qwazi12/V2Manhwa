@@ -357,6 +357,7 @@ SUITES = {
     'chapter_local_audio_intent':'regress/chapter_local_audio_intent.py',
     'scene_global_state_admission':'regress/scene_global_state_admission.py',
     'scene_global_final_review':'regress/scene_global_final_review.py',
+    'chapter_final_playback_scope':'regress/chapter_final_playback_scope.py',
     'scene_global_mux':'regress/scene_global_mux.py',
     'source_recurrence_review':'regress/source_recurrence_review.py',
     'source_causal_order':'regress/source_causal_order.py',

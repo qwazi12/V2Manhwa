@@ -25,10 +25,11 @@ from world import precipitation_coordinator as TREE,scene_global_state_admission
 from assets import design_adoption as DA
 WORKER='film/scene_global_final_review.py'
 REVIEW='approved-scene-global-final-playback-review';COMPLETE='approved-scene-global-final-playback-complete';MODES=(REVIEW,COMPLETE)
-HUMAN='global-final-av-playback-observation';HUMAN_RULE=HUMAN+'-1'
+HUMAN='global-final-av-playback-observation';HUMAN_RULE=HUMAN+'-2'
 need=PC.need;hold=PC.wait
+CHAPTER_KEYS=('origin','normalized','chapter_record','metric_work','chapter_scope_sha256','canonical_panels','credit_only_panels')
 def rules(mode):
-    need(mode in MODES,'unknown whole-source final playback mode');return mode+'-1'
+    need(mode in MODES,'unknown whole-source final playback mode');return mode+'-2'
 def declaration(mode,i,rate=None):
     need(mode in MODES and PC.AD.ident(i) and ((mode==REVIEW and type(rate) is int and rate in V.RATES) or (mode==COMPLETE and rate is None)),'invalid exact final whole-source playback declaration')
     return dict(id=i,kind=mode,path=RO.scoped(i,mode+'.json'),**({'fps':rate} if mode==REVIEW else {}))
@@ -47,7 +48,7 @@ def declared_scope(project,mode,o,s,g,rec):
     need(len(hs)==1 and not hs[0].get('diagnostic') and set(hs[0].get('inputs',[]))==set(ids) and not hs[0].get('guard_inputs'),'wrong exact current final playback stage')
     return hs[0],ids
 
-def source_docs(d,D,dp,op,ap,v,a,state,source,reading):
+def source_docs(d,D,dp,op,ap,v,a,state,source,reading,chapter=None):
     """Independent exact current original whole-source metadata contract.
     The live caller independently checks the actual technical decoder gate;
     these shape/clock checks cannot confer any media authority in isolation."""
@@ -58,6 +59,8 @@ def source_docs(d,D,dp,op,ap,v,a,state,source,reading):
     f=D['measurement'];need(D['format']==MUX.rules(MUX.DECODED) and D['authority']=='ACTUAL_INDEPENDENT_GLOBAL_AV_DECODE_TECHNICAL_ONLY' and D['admission']==ap and D['mixed_output']==op and D['rate']==d['rate'] and D['actual_final_aggregate_review'] is D['production_release'] is False and f['authority']=='ACTUAL_DECODED_GLOBAL_AV_NUMERICAL_EQUALITY_ONLY_NO_FINAL_PLAYBACK_OR_RELEASE' and f['exact_av_sync'] is True and f['identity']['sha256']==op['sha256'] and type(f['identity']['bytes']) is int and f['identity']['bytes']>0,'foreign actual mixed output technical proof')
     for k in ('rate','size','frames_n','ordered_bgr_sha256','pcm_sha256','samples_per_channel','seconds_exact'):need(f[k]==d[k],'actual independently decoded '+k+' differs from exact admitted source')
     need(all(PC.hx(f[k]) for k in ('video_pts_sha256','audio_pts_sha256','framehash_sha256','ordered_bgr_sha256','pcm_sha256')),'missing independent actual decoded frame/sample evidence hashes')
+    if chapter is not None:return chapter_source_docs(d,D,dp,op,ap,v,a,state,source,reading,chapter,rate)
+    need(v.get('origin')!='canonical-chapter-panels' and a.get('origin')!='canonical-chapter-panels' and d.get('origin')!='canonical-chapter-panels','chapter source cannot use typed original final playback path')
     s=SA.compile(source,reading);j=J.compile(source,reading,s);join=JOIN.compile(source,reading,s,j);clock=s['clock'];N=clock['native_samples']-1;F=clock['exports'][str(rate)];samples=N*200
     need(join['join_sha256']==d['join_sha256'] and v['assembly_sha256']==s['assembly_sha256'] and v['clock']==clock and d['global_samples']==[0,samples] and d['global_native_range']==[0,N] and d['frames_n']==F and d['samples_per_channel']==samples and Fraction(F,rate)==Fraction(samples,48000)==Fraction(*d['seconds_exact']),'foreign exact canonical whole-source frame/sample partition')
     need(state['format']==STATE.RULES and state['source']==d['source'] and state['reading']==d['reading'] and state['source_event']==d['source_event'] and state['metric_work']==v['source_work'] and state['assembly_sha256']==s['assembly_sha256'] and state['global_native_range']==[0,N] and state['production_release'] is False and state['global_physical_world'] is None and state['actual_global_transport_verified'] is state['actual_diegetic_elapsed_verified'] is False,'foreign current source-global local state admission')
@@ -75,6 +78,68 @@ def source_docs(d,D,dp,op,ap,v,a,state,source,reading):
     need(d['frames_sha256']==v['rates'][str(rate)]['ordered_frame_roster_sha256'] and V.hashrows(MUX.expected_pixels(v,rate))==d['ordered_bgr_sha256'],'foreign admitted source BGR frame roster')
     return rate,s,j,join
 
+def chapter_source_docs(d,D,dp,op,ap,v,a,state,source,reading,chapter,rate):
+    """Exact chapter-origin final source/clock/actor-state cohort, not a
+    typed-story alias. The live caller independently replays CGSS and all
+    actual local/state/audio/visual/mixed technical gate witnesses."""
+    from world import chapter_global_state_admission as CS
+    cg,cp=chapter;clock,join=V.chapter_inputs(cg,cp);N=clock['native_samples']-1;F=clock['exports'][str(rate)];samples=N*200
+    expected=dict(origin=cg['origin'],normalized=cg['normalized'],chapter_record=cg['chapter_record'],metric_work=cg['source_work'],chapter_scope_sha256=cg['scope_sha256'],canonical_panels=cg['canonical_panels'],credit_only_panels=cg['credit_only_panels'])
+    need(all({k:z[k] for k in CHAPTER_KEYS}==expected for z in (v,a,d,D)) and v['source_work']==a['source_work']==d['source_work']==D['source_work']==cp and v['assembly_sha256']==d['assembly_sha256']==D['assembly_sha256']==cg['scope_sha256'] and d['source']==cg['source'] and d['reading']==cg['reading'] and d['source_event']==cg['source_event'],'foreign raw chapter/normalized reader/source grant or canonical chapter cohort in actual final AV')
+    hold(cg['current_source_scope_verified'] is cg['source_panel_coverage_verified'] is True,'current actual canonical chapter source and panel coverage missing')
+    need(d['join_sha256']==v['assembly_sha256']==cg['scope_sha256'] and v['clock']==clock and d['global_samples']==cg['global_samples']==[0,samples] and d['global_native_range']==cg['global_native_range']==[0,N] and d['frames_n']==F and d['samples_per_channel']==samples and Fraction(F,rate)==Fraction(samples,48000)==Fraction(*d['seconds_exact']),'foreign exact canonical chapter measured-or-wordless editorial final frame/sample clock')
+    need(state['format']==CS.RULES and state['origin']==cg['origin'] and state['source_work']==cp and state['chapter_metric_work']==cg['source_work'] and state['join_sha256']==cg['scope_sha256'] and state['canonical_panels']==cg['canonical_panels'] and state['source_units']==cg['source_units'] and state['source_events']==cg['source_events'] and state['global_native_range']==cg['global_native_range'] and all(state[k]==cg[k] for k in ('source','normalized','reading','chapter_record','source_event')) and state['source_panel_coverage_verified'] is True and state['global_physical_world'] is None and state['actual_global_transport_verified'] is state['actual_diegetic_elapsed_verified'] is state['production_release'] is False,'foreign current independent canonical chapter local physical/editorial source state')
+    sr=d['state_recurrence_review']
+    # Existing mux is the independently current technical predecessor; its
+    # chapter-specific state proof must exist and be independently replayed.
+    checker=getattr(MUX,'chapter_state_review_scope',None) or getattr(MUX,'state_review_scope',None)
+    hold(checker is not None,'current independently reviewed chapter state/recurrence verifier unavailable')
+    need(sr==checker(state,sr['source_review'] if sr is not None else None),'foreign chapter state/recurrence reviewer scope')
+    expected_scope=dict(scenes=d['scenes'],cuts=d['cut_review'],source_recurrences=d['source_recurrence_review'],original_narrator=d['original_narrator'],state_admission=d['state_admission'],state_recurrence_review=d['state_recurrence_review'],visual_review=d['visual_independent_review'],audio_transition_review=d['audio_transition_review'],audio_listening=d['audio_independent_listening'],actual_full_mixed_playback_reviewed=False)
+    need(D['aggregate_review_scope']==expected_scope and d['state_admission']==d['roles']['state_admission'],'foreign actual decoded chapter final review scope')
+    ids=[q['scene'] for q in cg['scenes']];need(all([q['scene'] for q in z]==ids for z in (d['scenes'],v['scenes'],a['scenes'],state['scenes'])),'missing foreign or reordered canonical chapter source scene')
+    shots=[];actions=[]
+    for x,y,v0,a0,st in zip(cg['scenes'],d['scenes'],v['scenes'],a['scenes'],state['scenes']):
+        need(all(y[k]==v0[k]==a0[k]==x[k] for k in ('scene','source_units','source_events','global_native_range','global_samples')) and y['location']==v0['location']==a0['location']==x['canonical_location']==st['canonical_location'] and all(v0[k]==x[k]==st[k] for k in ('source_panels','source_panel_roles','source_occurrences','source_action_map')) and y['global_native_range']==st['global_editorial_i'] and y['destination_frames']==x['exports'][str(rate)] and y['ordinary_plan']==v0['roles']['plan']==a0['ordinary_plan']==st['roles']['plan']==x['plan'] and y['native_motion']==v0['roles']['motion']==a0['native_motion']==st['roles']['motion'] and y['local_effects_master']==a0['local_effects_master'],'foreign canonical chapter local panel/plan/motion/effects scene')
+        for sh in x['source_shots']:
+            lo,hi=sh['new_global_frames'];shots.append(dict(scene=x['scene'],local_shot=sh['local_shot'],source_units=sh['source_units'],source_panels=sh['panels'],window={'native_range':[lo*10,hi*10]}))
+        for e in x['source_action_map']:
+            lo,hi=e['local_timing']['f'];actions.append(dict(role='told',event=e['event'],global_frames=[lo+x['global_frames'][0],hi+x['global_frames'][0]],origin='canonical-chapter-panels',local_action=e['local_action'],global_action=e['global_action'],source_panels=x['source_panels'],source_timing=e))
+    need([q['event'] for q in actions]==cg['source_events'] and {e['id'] for e in reading['events']}==set(cg['source_events']),'foreign chapter original event/reader partition')
+    need([q['visual']['source'] for q in d['cut_review']]==join['cuts'] and [q['source'] for q in d['source_recurrence_review']]==join['recurrences'] and len(state['editorial_cuts'])==len(cg['cuts']),'missing canonical chapter source cut/return review')
+    for q,c,st in zip(d['cut_review'],cg['cuts'],state['editorial_cuts']):
+        need(st['source_cut']==c and st['physical_elapsed'] is st['physical_transport'] is st['shared_metric_world'] is None and q['audio']['global_sample']==c['global_sample'] and q['audio']['cut']==q['visual']['source']['id'],'foreign exact canonical chapter source cut audio or fabricated physical transfer')
+    need(d['frames_sha256']==v['rates'][str(rate)]['ordered_frame_roster_sha256'] and V.hashrows(MUX.expected_pixels(v,rate))==d['ordered_bgr_sha256'],'foreign admitted chapter BGR frame roster')
+    return rate,dict(global_shots=shots,global_actions=actions),None,dict(join,cross_scene_source_order=[])
+
+def chapter_narrator_duties(cg,v,a,narrator):
+    """Exact existing approved chapter CNTR reviewed words and gaps at the
+    re-fitted canonical local frame clock, never narration retime or actor lip."""
+    from narration import chapter_scene_narration_record as CNTR
+    from plan import schema as X
+    nv=a['original_narrator'];need(nv is not None and narrator['format']==CNTR.rules(CNTR.NARRATOR) and narrator['authority']=='CURRENT_CHAPTER_ORIGINAL_NARRATOR_CLOCK_ONLY_NO_METRIC_OR_RELEASE' and narrator['reviewed_global_original_clock'] is narrator['actual_pcm_identity_replayed'] is True and narrator['production_release'] is False and narrator['source']==cg['source'] and narrator['reading']==cg['reading'] and narrator['source_event']==cg['source_event'] and narrator['source_scope_sha256']==a['source_scope_sha256'],'foreign exact reviewed original chapter narrator source')
+    timing=narrator['timing'];N=cg['global_samples'][1];need(v.get('origin')==cg['origin'] and v.get('narration_timing')==cg['narration_timing'] and v.get('narration_clock_binding')==cg['narration_clock_binding'] and v.get('original_narrator_clock_verified') is True,'actual chapter visual master is not mapped to current independently reviewed original narrator clock');need(timing['timing_sha256']==X.sha({k:v for k,v in timing.items() if k!='timing_sha256'}) and cg['narration_timing']==nv['original_narrator'] and cg['narration_clock_binding']['pin']==cg['narration_timing'] and cg['original_narrator_clock_verified'] is True and timing['timing_sha256']==cg['narration_clock_binding']['timing_sha256'] and narrator['original_audio']==nv['source_audio'] and narrator['original_pcm']['pcm_sha256']==nv['pcm_sha256'] and nv['once'] is True and nv['retime'] is False and nv['source_samples']==nv['destination_samples']==cg['global_samples']==timing['global_pcm_samples'],'unreviewed/retimed, missing or stale chapter narrator clock/PCM')
+    need([s['scene'] for s in timing['scenes']]==[s['scene'] for s in cg['scenes']],'wrong chapter narrator scene scope')
+    out=[];at=0;words=[];gaps=set()
+    for q,x in zip(timing['scenes'],cg['scenes']):
+        lo,hi=x['global_samples'];need(q['global_pcm_samples']==[lo,hi] and q['retimed_plan']['plan_sha256']==x['local_plan_sha256'] and q['source_panels']==x['source_panels'] and q['global_native_range']==x['global_native_range'],'canonical chapter independently reviewed narration timing not re-fitted to exact current visual plan')
+        spans=[]
+        for f in q['fragments']:
+            orig,local=f['original'],f['local'];u,w=[Fraction(*z)*48000 for z in orig['time']];u0,w0=[Fraction(*z)*48000 for z in local['time']]
+            need(u.denominator==w.denominator==u0.denominator==w0.denominator==1 and lo<=u<w<=hi and (u0,w0)==(u-lo,w-lo),'foreign exact chapter narrator word/gap sample subspan')
+            spans.append((int(u),int(w),f))
+        for u,w,f in sorted(spans,key=lambda y:(y[0],y[1])):
+            orig=f['original'];need(u==at,'missing overlapping or invented original chapter narrator intervals');at=w
+            if f['kind']=='NARRATOR_WORD':
+                i=orig['i'];need(type(i) is int and i==len(words),'missing reordered original chapter narrator word');words.append(i);id0='chapter-narrator-word/'+str(i);kind='actual-original-narrator-word'
+            else:
+                need(f['kind']=='NO_NARRATOR_SPEECH_GAP','foreign original chapter narrator interval kind')
+                k=(orig['id'],orig['shot_id']);need(k not in gaps,'duplicate original chapter narrator gap');gaps.add(k);id0='chapter-narrator-gap/'+k[0]+'/'+k[1];kind='actual-original-narrator-gap'
+            out.append(dict(id=id0,kind=kind,samples=[u,w],source=dict(scene=x['scene'],source_panels=x['source_panels'],fragment=f,narrator=nv['original_narrator'],non_diegetic=True,actor_mouth_authorized=False)))
+    need(at==N and words,'missing actual original chapter narrator complete word/gap clock')
+    return out
+
+
 def sound_source_records(audio,soundplans):
     # Every local actual source sound plan comes from exact independently
     # approved effects master role. This is not inferred from the mixer.
@@ -89,10 +154,10 @@ def sound_source_records(audio,soundplans):
         out[a['scene']]=x
     return out
 
-def units(d,D,dp,op,ap,v,a,state,source,reading,narrator,soundplans):
+def units(d,D,dp,op,ap,v,a,state,source,reading,narrator,soundplans,chapter=None):
     """Exact final-review roster. All playback evidence is still owed, even
     when this pure source/time function validates inert test metadata."""
-    rate,asm,j,join=source_docs(d,D,dp,op,ap,v,a,state,source,reading);total=d['samples_per_channel'];F=d['frames_n'];pixels=MUX.expected_pixels(v,rate);step=48000//rate
+    rate,asm,j,join=source_docs(d,D,dp,op,ap,v,a,state,source,reading,chapter);total=d['samples_per_channel'];F=d['frames_n'];pixels=MUX.expected_pixels(v,rate);step=48000//rate
     sr=sound_source_records(a,soundplans);out=[];by={x['scene']:x for x in d['scenes']};ab={x['scene']:x for x in a['scenes']};sb={x['scene']:x for x in state['scenes']}
     def add(id,kind,samples,source_records,question,*,frame_ids=None):
         # A recurrence across an unobserved gap has two endpoints only;
@@ -120,18 +185,25 @@ def units(d,D,dp,op,ap,v,a,state,source,reading,narrator,soundplans):
         ev=z['event'];need(ev in events and ev not in seen,'duplicate or missing original source event');seen.append(ev);lo,hi=z['global_frames']
         add('source-event/'+ev,'source-event',[lo*2000,hi*2000],dict(event=events[ev],action=z),'Confirm the exact original source event is visibly told with intended causal performance/reaction and appropriate sound or explicitly reviewed quiet treatment; no omitted, reordered or invented story.')
     need(Counter(seen)==Counter(events.keys()),'original source event coverage incomplete')
+    if chapter is not None:
+        for q in V.chapter_semantic_roster(v,rate):
+            lo,hi=q['frames'];add(q['id'],q['kind'],[lo*step,hi*step],q['source'],'Confirm actual mixed image and audible or explicitly quiet source treatment for this exact canonical panel, scene shot and source event, without invented actor voice, source meaning or physical travel.')
     for cut in d['cut_review']:
         q=cut['visual']['source'];i=q['native_tick']*200
         add('source-cut/'+q['id'],'source-scene-cut',[i-step,i+step],cut,'Confirm source-specific editorial scene boundary and independently reviewed hard-boundary acoustic treatment in the actual mixed master; no inferred physical transfer or unapproved tail.')
     for q in d['source_recurrence_review']:
         z=q['source'];left,right=by[z['from_scene']],by[z['to_scene']];l=left['destination_frames'][1]-1;r=right['destination_frames'][0]
-        need(len([x for x in state['source_identity_transitions'] if all(x.get(k)==z[k] for k in ('entity','role','from_scene','to_scene'))])==1,'missing current independent source-state recurrence scope')
+        if chapter is None:need(len([x for x in state['source_identity_transitions'] if all(x.get(k)==z[k] for k in ('entity','role','from_scene','to_scene'))])==1,'missing current independent source-state recurrence scope')
+        else:
+            matches=[x for x in state['source_identity_transitions'] if (x.get('canonical_entity'),x['from_scene'],x['to_scene'])==(z['entity'],z['from_scene'],z['to_scene'])]
+            matches += [x for x in state['recurring_location_transitions'] if (x.get('canonical_location'),x['from_scene'],x['to_scene'])==(z['entity'],z['from_scene'],z['to_scene'])]
+            need(len(matches)==1,'missing exact independently current chapter identity/location recurrence scope')
         add('return/'+z['entity']+'/'+z['from_scene']+'/'+z['to_scene'],'source-return',[l*step,(r+1)*step],dict(source_transition=z,state_recurrence_review=d['state_recurrence_review']),'Compare the actual returning actor/prop identities, costume, condition, ownership and source state at both exact visible endpoints. Do not infer unobserved intervening physical travel, state, duration or sound.',frame_ids=[l,r])
     # Recurring locations need explicit visual/environment and sound state
     # review in addition to returning actor/prop identities.
     for z in state['recurring_location_transitions']:
         l=by[z['from_scene']]['destination_frames'][1]-1;r=by[z['to_scene']]['destination_frames'][0]
-        add('location-return/'+z['location']+'/'+z['from_scene']+'/'+z['to_scene'],'source-location-return',[l*step,(r+1)*step],z,'Compare actual returning location identity, geometry, materials, changing weather/light and acoustic context as source permits; no inferred offscreen physical evolution or automatic audio carry.',frame_ids=[l,r])
+        add('location-return/'+(z['canonical_location'] if chapter is not None else z['location'])+'/'+z['from_scene']+'/'+z['to_scene'],'source-location-return',[l*step,(r+1)*step],z,'Compare actual returning location identity, geometry, materials, changing weather/light and acoustic context as source permits; no inferred offscreen physical evolution or automatic audio carry.',frame_ids=[l,r])
     for z in join['cross_scene_source_order']:
         lo=z['from_editorial_frames'][0]*2000;hi=z['to_editorial_frames'][1]*2000
         add('source-order/'+z['relation_sha256'],'source-relative-order',[lo,hi],z,'Verify the exact relative source event order and visible/narrated meaning, never invent elapsed physical time or a transition that the source does not state.')
@@ -163,7 +235,10 @@ def units(d,D,dp,op,ap,v,a,state,source,reading,narrator,soundplans):
             u,w=[Fraction(str(k))*48000 for k in z['t']];need(u.denominator==w.denominator==1 and 0<=u<w<=hi-lo and type(z.get('reason')) is str and z['reason'].strip(),'unresolved actual authored silence interval')
             add(sid+'/silence/'+str(i),'explicit-authored-silence',[lo+int(u),lo+int(w)],dict(silence=z,sound_plan=q['pin']),'Check the reasoned source-approved silence is not an unplanned dropout; do not import narration or an omitted effects bed into this exact interval.')
     nv=a['original_narrator'];need(d['original_narrator']==nv and (narrator is None)==(nv is None),'missing or invented global narrator review scope')
-    if narrator is not None:
+    if narrator is not None and chapter is not None:
+        for q in chapter_narrator_duties(chapter[0],v,a,narrator):
+            add(q['id'],q['kind'],q['samples'],q['source'],'Listen to this exact original independently reviewed chapter narrator word or deliberate gap once, synchronized to its canonical panel/source scene. Non-diegetic narrator only, no invented actor voice/lip sync.')
+    elif narrator is not None:
         need(narrator['authority']=='CURRENT_APPROVED_ORIGINAL_GLOBAL_NARRATOR_ONLY_NO_MIX_OR_RELEASE' and all(narrator[k]==a[k] for k in ('source','reading','source_event','join_sha256','global_samples')) and narrator['original_audio']==nv['source_audio'] and narrator['original_pcm']['pcm_sha256']==nv['pcm_sha256'] and nv['once'] is True and nv['retime'] is False and nv['source_samples']==nv['destination_samples']==[0,total],'foreign approved original narrator PCM/clock')
         pr=narrator['projection'];need(pr['join_sha256']==join['join_sha256'] and pr['original_global_samples']==[0,total] and [z['scene'] for z in pr['scenes']]==[z['scene'] for z in a['scenes']],'foreign approved original narrator word/gap source projection')
         words=[];gaps=set();at=0
@@ -183,7 +258,9 @@ def units(d,D,dp,op,ap,v,a,state,source,reading,narrator,soundplans):
                 hold(x['status']=='NARRATOR_ONLY_NO_ACTOR_VOICE_REQUEST' and x['actor_mouth_authorized'] is False,'source diegetic speaker/meaning remains independently held')
                 add(sid+'/source-speaker/'+x['source_event'],'source-speaker-narrator-only',x['global_editorial_action_window'],x,'Confirm the source speaker/action is visually represented as planned, while recap voice remains non-diegetic; no invented actual actor speech or lip synchronization.')
         need(at==total and words,'complete original narrator exact words and gaps required')
-    else:add('no-original-narrator','explicit-source-wordless',[0,total],dict(audio_admission=d['roles']['audio_admission'],wordless=True),'Confirm no invented narrator or unsupported actor voice; wordless is not an authorization for unexplained silence or missing source effects.')
+    else:
+        if chapter is not None:need('narration_timing' not in chapter[0],'chapter reviewed original narrator omitted from final master')
+        add('no-original-narrator','explicit-source-wordless',[0,total],dict(audio_admission=d['roles']['audio_admission'],wordless=True),'Confirm no invented narrator or unsupported actor voice; wordless is not an authorization for unexplained silence or missing source effects.')
     need(out and len({q['id'] for q in out})==len(out),'missing/duplicate exact whole-source final review duties')
     return out
 
@@ -199,7 +276,8 @@ def prior_defect(m,a,req):
 def request(c,m,rec,s,g,o,*,recorded=False):
     MA.active(REVIEW);_,ids=declared_scope(c.project,REVIEW,o,s,g,rec);by={rec[i][1]['kind']:i for i in ids};ai,oi,di=(by[k] for k in (MUX.ADMISSION,MUX.OUTPUT,MUX.DECODED));ap,op,dp=(pin(rec,i) for i in (ai,oi,di));d,D=read(rec,ai),read(rec,di)
     need(set(d['roles'])==set(MUX.BASE) and 'state_admission' in d['roles'],'new exact source global state role mandatory for final review')
-    base={k:p['id'] for k,p in d['roles'].items()};need(all(p==pin(rec,base[k]) and p['kind']==MUX.BASE[k] for k,p in d['roles'].items()),'foreign exact current source global AV input role')
+    from world import chapter_global_state_admission as CS
+    chapter_mode=d.get('origin')=='canonical-chapter-panels';base={k:p['id'] for k,p in d['roles'].items()};need(all(p==pin(rec,base[k]) and p['kind']==(CS.KIND if chapter_mode and k=='state_admission' else MUX.BASE[k]) for k,p in d['roles'].items()),'foreign exact current source global AV input role')
     exact_parents(rec,ai,base.values());exact_parents(rec,oi,[ai,*base.values()]);exact_parents(rec,di,[ai,oi,*base.values()])
     need(o['fps']==d['rate'][0] and d['source_event']==m.d['source']['event'] and d['source_scope_sha256']==SG.digest(m.source_scope()) and m.source_ok(),'foreign current exact source grant/final mixed rate')
     import gateset,policy
@@ -220,7 +298,15 @@ def request(c,m,rec,s,g,o,*,recorded=False):
     f=live[0];ev=f['evidence'];need(f['rule']=='GMUX-03' and f['verdict']=='PASS' and ev['kind']=='measured' and ev['checker']==MUX.WORKER and ev['checker_version']==rv and (ev['artifact'],ev['version'],ev['fingerprint'],ev['sha256'])==(di,dp['version'],dp['fp'],dp['sha256']),'foreign actual independent global AV decode witness')
     v,a,state=read(rec,base['visual_admission']),read(rec,base['audio_admission']),read(rec,base['state_admission']);si,ri=(d[k]['id'] for k in ('source','reading'))
     need(d['source']==pin(rec,si) and d['reading']==pin(rec,ri) and {si,ri}<=set(m._upstream(di)),'foreign original current normalized source/reader lineage')
-    source,reading=read(rec,si),read(rec,ri)
+    chapter=None
+    if chapter_mode:
+        from studio import chapter_global_source_scope as CG
+        from gateset import Ctx
+        sp=v['source_work'];ci=sp['id'];need(sp==pin(rec,ci) and sp['kind']==CG.KIND and ci in PC.selected(rec[base['visual_admission']][1]),'foreign exact selected canonical chapter global source role')
+        go=CG.declaration(ci);CG.producer(c,ci,CG.WORKER,CG.MODE,go)
+        with MA.stage_scope(m,c.project,CG.MODE,go):hold([x['verdict'] for x in CG.gate(Ctx(c.root,c.project,rec[ci][0],m=m,id=ci))]==['PASS'],'current actual canonical chapter source/clock/coverage review held')
+        MA.active(REVIEW);cg=read(rec,ci);ni=cg['normalized']['id'];need(cg['source']==pin(rec,si) and cg['reading']==pin(rec,ri) and cg['normalized']==pin(rec,ni) and ni in m._upstream(ci),'foreign current chapter raw/normalized/independent reader cohort');source,reading=read(rec,ni),read(rec,ri);chapter=(cg,sp)
+    else:source,reading=read(rec,si),read(rec,ri)
     nv=a['original_narrator'];narrator=None
     if nv is not None:
         n=nv['original_narrator']['id'];need(nv['original_narrator']==pin(rec,n) and n in PC.selected(rec[base['audio_admission']][1]),'foreign/guard-only original narrator source');narrator=read(rec,n)
@@ -230,8 +316,8 @@ def request(c,m,rec,s,g,o,*,recorded=False):
         lm=read(rec,li);p=lm['master']['roles']['sound_plan'];sp=p['id'];pp=pin(rec,sp)
         need(sp in PC.selected(rec[li][1]) and pp['kind']=='sound-plan' and p=={k:pp[k] for k in ('id','version','sha256')}|{'fingerprint':pp['fp']} and mi in PC.selected(rec[sp][1]),'foreign/guard-only exact approved local source sound plan')
         soundplans.append(dict(scene=q['scene'],pin=pp,plan=read(rec,sp),motion=read(rec,mi),master=q['local_effects_master']))
-    U=units(d,D,dp,op,ap,v,a,state,source,reading,narrator,soundplans)
-    return dict(format=HUMAN_RULE,project=m.project,source_scope_sha256=d['source_scope_sha256'],source_event=d['source_event'],source=d['source'],reading=d['reading'],join_sha256=d['join_sha256'],source_work=v['source_work'],roles=d['roles'],state_recurrence_review=d['state_recurrence_review'],admission=ap,decoded=dp,mixed_output=op,rate=o['fps'],size=d['size'],frames_n=d['frames_n'],frames_sha256=d['frames_sha256'],global_samples=d['global_samples'],global_native_range=d['global_native_range'],pcm_sha256=d['pcm_sha256'],measurement_sha256=SEM.sha(D['measurement']),decoded_witness_sha256=SEM.sha(live),units=U,excluded_owners=SEM.owners(m,di,policy.POLICY),authority='EXACT_ACTUAL_WHOLE_SOURCE_MIXED_PLAYBACK_REVIEW_WORK_ORDER_ONLY',approved=False,release=False)
+    U=units(d,D,dp,op,ap,v,a,state,source,reading,narrator,soundplans,chapter)
+    return dict(**({**{k:d[k] for k in CHAPTER_KEYS},**({k:chapter[0][k] for k in ('narration_timing','narration_clock_binding','original_narrator_clock_verified')} if 'narration_timing' in chapter[0] else {})} if chapter_mode else {}),format=HUMAN_RULE,project=m.project,source_scope_sha256=d['source_scope_sha256'],source_event=d['source_event'],source=d['source'],reading=d['reading'],join_sha256=d['join_sha256'],source_work=v['source_work'],roles=d['roles'],state_recurrence_review=d['state_recurrence_review'],admission=ap,decoded=dp,mixed_output=op,rate=o['fps'],size=d['size'],frames_n=d['frames_n'],frames_sha256=d['frames_sha256'],global_samples=d['global_samples'],global_native_range=d['global_native_range'],pcm_sha256=d['pcm_sha256'],measurement_sha256=SEM.sha(D['measurement']),decoded_witness_sha256=SEM.sha(live),units=U,excluded_owners=SEM.owners(m,di,policy.POLICY),authority='EXACT_ACTUAL_WHOLE_SOURCE_MIXED_PLAYBACK_REVIEW_WORK_ORDER_ONLY',approved=False,release=False)
 
 def consume(m,a,req):
     need(prior_defect(m,a,req) is None,'prior independently verified mixed playback defect requires changed retake')
@@ -242,7 +328,7 @@ def consume(m,a,req):
     need(v['verdict']==('FAIL' if any(z['verdict']=='FAIL' for z in rows) else 'NEEDS REVIEW' if any(z['verdict']=='NEEDS REVIEW' for z in rows) else 'PASS'),'actual independent final playback verdict differs from complete reviewed duties')
     need(v['verdict']!='FAIL','actual mixed playback defect requires changed retake');hold(v['verdict']=='PASS','uncertain actual final mixed playback remains independently held')
     keys=('source','reading','source_event','source_scope_sha256','source_work','join_sha256','roles','state_recurrence_review','admission','decoded','mixed_output','size','frames_n','frames_sha256','global_samples','global_native_range','pcm_sha256','measurement_sha256')
-    return dict(format=rules(REVIEW),authority='CURRENT_INDEPENDENT_ACTUAL_WHOLE_SOURCE_MIXED_PLAYBACK_REVIEW_ONLY',**{k:req[k] for k in keys},rate=[req['rate'],1],request_sha256=SEM.sha(req),review_sha256=SEM.sha(v),review_event=v['event'],reviewer=v['by'],reviewer_key_id=v['key_id'],reviewed_units=len(rows),unit_roster_sha256=SEM.sha(req['units']),actual_full_mixed_playback_reviewed=True,actual_final_aggregate_review=True,owner_release_required=True,production_release=False)
+    return dict(**({k:req[k] for k in (*CHAPTER_KEYS,*(['narration_timing','narration_clock_binding','original_narrator_clock_verified'] if 'narration_timing' in req else []))} if req.get('origin')=='canonical-chapter-panels' else {}),format=rules(REVIEW),authority='CURRENT_INDEPENDENT_ACTUAL_WHOLE_SOURCE_MIXED_PLAYBACK_REVIEW_ONLY',**{k:req[k] for k in keys},rate=[req['rate'],1],request_sha256=SEM.sha(req),review_sha256=SEM.sha(v),review_event=v['event'],reviewer=v['by'],reviewer_key_id=v['key_id'],reviewed_units=len(rows),unit_roster_sha256=SEM.sha(req['units']),actual_full_mixed_playback_reviewed=True,actual_final_aggregate_review=True,owner_release_required=True,production_release=False)
 
 def submit(c,m,rec,s,g,o,expected,rows,reviewer):
     need(isinstance(reviewer,SG.Signer),'explicit actual enrolled independent reviewer signer required');req=request(c,m,rec,s,g,o,recorded=True)
@@ -263,6 +349,9 @@ def complete(visual,records):
     for pin0,d in records:
         V.fullpin(pin0,REVIEW);r=d['rate'][0];need(type(r) is int and r in V.RATES and d['rate']==[r,1] and r not in seen and d['format']==rules(REVIEW) and d['authority']=='CURRENT_INDEPENDENT_ACTUAL_WHOLE_SOURCE_MIXED_PLAYBACK_REVIEW_ONLY' and d['actual_full_mixed_playback_reviewed'] is d['actual_final_aggregate_review'] is d['owner_release_required'] is True and d['production_release'] is False,'foreign/duplicate or unreviewed delivery rate')
         q={k:d[k] for k in ('source','reading','source_event','source_scope_sha256','source_work','join_sha256','global_samples','global_native_range','size','pcm_sha256','state_recurrence_review')}
+        if d.get('origin')=='canonical-chapter-panels':
+            ks=(*CHAPTER_KEYS,*(['narration_timing','narration_clock_binding','original_narrator_clock_verified'] if 'narration_timing' in visual else []));need(all(d[k]==visual[k] for k in ks) and ('narration_timing' in d)==('narration_timing' in visual),'foreign canonical chapter all-rate source/clock cohort');q.update({k:d[k] for k in ks})
+        elif visual.get('origin')=='canonical-chapter-panels':raise ValueError('typed final review cannot satisfy chapter source all-rate aggregate')
         q['common_roles']={k:p for k,p in d['roles'].items() if k in ('state_admission','visual_admission','audio_admission','audio_master','audio_pcm')}
         need(set(q['common_roles'])=={'state_admission','visual_admission','audio_admission','audio_master','audio_pcm'} and all(q[k]==visual[k] for k in ('source','reading','source_event','source_work','join_sha256','global_samples','global_native_range')) and q['size']==visual['canvas'],'foreign source global state/clock/visual input')
         if common is None:common=q
@@ -308,7 +397,7 @@ def gate(c):
         return row('PASS','current complete independent exact mixed playback review; no generic release authority')
     except (PC.Hold,MA.Refused) as e:return row('NEEDS REVIEW',e)
     except (Exception,SystemExit) as e:return row('FAIL',e)
-REGISTRY=[dict(id=i,family='source-global-final-playback',department='final',purpose=p,applies_to=['studio'],inputs=[MUX.ADMISSION,MUX.OUTPUT,MUX.DECODED,REVIEW],unit='artifact',tolerance='complete source/scene/sample/frame scope, distinct actual enrolled human playback review at every rate',tolerance_source='current approved original source and exact independently decoded mixed global AV media',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='no actual independently enrolled final mixed media or independent global playback review available',faults=['scene_global_final_review:test_two_source_exact_final_duties','scene_global_final_review:test_all_rate_aggregate_and_missing_review']) for i,p in [('TSGF-01','current independent actual mixed global final playback'),('TSGF-02','complete exact all-rate final mixed playback review')]]
+REGISTRY=[dict(id=i,family='source-global-final-playback',department='final',purpose=p,applies_to=['studio'],inputs=[MUX.ADMISSION,MUX.OUTPUT,MUX.DECODED,REVIEW],unit='artifact',tolerance='complete source/scene/sample/frame scope, distinct actual enrolled human playback review at every rate',tolerance_source='current approved original source and exact independently decoded mixed global AV media',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='no actual independently enrolled final mixed media or independent global playback review available',faults=['scene_global_final_review:test_two_source_exact_final_duties','scene_global_final_review:test_all_rate_aggregate_and_missing_review','chapter_final_playback_scope:test_two_canonical_source_state_visual_and_mixed_review_contracts','chapter_final_playback_scope:test_two_exact_chapter_measured_source_clocks_and_original_narrator_duties']) for i,p in [('TSGF-01','current independent actual mixed global final playback'),('TSGF-02','complete exact all-rate final mixed playback review')]]
 
 def main(argv=None):
     """Actual manual work-order / submit entry point. Exact existing signed

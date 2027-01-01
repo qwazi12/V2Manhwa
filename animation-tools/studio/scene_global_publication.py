@@ -75,7 +75,8 @@ def current_scope(m,project,witness,policy):
     # Use only current recorded metadata, never decode/copy mixed media here.
     import json
     d=json.loads(m.file(i).read_bytes())
-    need(d['format']==COMPLETE+'-1' and d['owner_release_required'] is True and d['production_release'] is False and d['all_rates_independently_reviewed'] is True and set(d['rates'])=={'24','48','60'},'foreign current all-rate complete evidence')
+    from film import scene_global_final_review as R
+    need(d['format']==R.rules(COMPLETE) and d['owner_release_required'] is True and d['production_release'] is False and d['all_rates_independently_reviewed'] is True and set(d['rates'])=={'24','48','60'},'foreign current all-rate complete evidence')
     def pin(j):
         a0=a[j];return {k:a0[k] for k in ('id','kind','version','fp','sha256')}
     for k,j in g['common_roles'].items():need(d['common_roles'][k]==pin(j),'foreign actual global selected common input '+k)

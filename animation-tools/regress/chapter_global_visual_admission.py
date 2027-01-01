@@ -8,14 +8,14 @@ from film import scene_global_visual_admission as V,scene_global_visual_review a
 from regress.chapter_global_source_scope import numeric,G
 from regress.scene_global_visual_admission import docpin,pin
 
-def fixture(h,label,who,places,props):
-    args=numeric(h,label,who,places,props);cg=G.scope(*args);cg['scope_sha256']=V.X.sha({k:v for k,v in cg.items() if k!='scope_sha256'});sp=docpin('scope',G.KIND,cg);out=[]
+def fixture(h,label,who,places,props,*,timed=False,details=False):
+    args=numeric(h,label,who,places,props,timed=timed);cg=G.scope(*args);cg['scope_sha256']=V.X.sha({k:v for k,v in cg.items() if k!='scope_sha256'});sp=docpin('scope',G.KIND,cg);out=[]
     for ix,(a,x) in enumerate(zip(cg['scenes'],args[-1])):
         sid=a['scene'];lo,hi=a['global_native_range'];n=hi-lo;tag=f'{label}-local{ix}-';rp=x['runtime'];pp=a['runtime'];P=x['plan'];pi=a['plan']
         motion=dict(format='motion-3',hz=[240,1],samples_n=n+1,samples=[dict(i=i) for i in range(n+1)])
         camera=dict(format='camera-1',hz=[240,1],samples_n=n+1,width=1280,height=720,samples={q['local_shot']:[] for q in a['source_shots']})
         mi=docpin(tag+'motion','motion',motion);ci=docpin(tag+'camera','camera',camera)
-        shots=dict(format='shots-1',shots=[dict(id=q['local_shot'],i=[10*k for k in q['local_frames']]) for q in a['source_shots']],narration=[],dialogue=[],local_audio_scope=dict(scene=sid,source_event=cg['source_event'],local_samples=[0,n*200],global_samples=[lo*200,hi*200],global_narration='wordless',local_voice_authorized=False));sh=docpin(tag+'shots','shot-plan',shots)
+        shots=dict(format='shots-1',shots=[dict(id=q['local_shot'],i=[10*k for k in q['local_frames']]) for q in a['source_shots']],narration=[],dialogue=[],local_audio_scope=dict(scene=sid,source_event=cg['source_event'],local_samples=[0,n*200],global_samples=[lo*200,hi*200],global_narration='spoken' if timed else 'wordless',local_voice_authorized=False));sh=docpin(tag+'shots','shot-plan',shots)
         noi=dict(format=V.NOI.RULES,authority='NATIVE_EXPECTED_OBLIGATIONS_ONLY_NOT_MEASURED_OUTPUT',production_release=False,roles=dict(plan=pi,motion=mi,picture=pin(tag+'picture','picture-plan')),rates={})
         b=dict(format=V.CAB.RULES,origin=cg['origin'],series=cg['series'],chapter=cg['chapter'],chapter_record=cg['chapter_record'],source_panels=a['source_panels'],scene=sid,plan=pi,runtime_plan=pp,source_event=cg['source_event'],work=cg['source_work'],global_frames=a['global_frames'],native_range=[0,n],source_units=a['source_units'],source_events=a['source_events'],production_release=False);bp=docpin(tag+'binding',V.CAB.KIND,b)
         canvas=[1280,720];Q=dict(size=canvas,inputs=dict(movement=mi,camera=ci,layerplan=noi['roles']['picture']),rates={});C=dict(format=V.RPO.FORMAT,authority=V.RPO.CA,size=canvas,rates={});rend=dict(format='rendered-2',rates={});clips={}
@@ -29,7 +29,7 @@ def fixture(h,label,who,places,props):
             Q['rates'][r]=dict(fps=[rate,1],frames_n=len(ticks),frames=fr);C['rates'][r]=rows;clip=pin(tag+'clip'+r,'video',V.W.sha((tag+r).encode()));path=tag+r+'.mov';clips[r]=dict(pin=clip,path=path);rend['rates'][r]=dict(video=dict(path=path,sha256=clip['sha256']),frames=obs)
         qp=docpin(tag+'request','renderrequest',Q);C['request']=dict(request_id=qp['id'],request_sha256=qp['sha256'],request_fp=qp['fp']);cp=docpin(tag+'candidate','bloodshot-render-candidate',C);rp0=docpin(tag+'observed','rendered',rend);np=docpin(tag+'obligation',V.NOI.KIND,noi)
         out.append(dict(scene=sid,pins=dict(runtime=pp,plan=pi,motion=mi,camera=ci,shots=sh,intent=np,rendered=rp0,binding=bp),runtime=rp,plan=P,motion=motion,camera=camera,shots=shots,intent=noi,rendered=rend,candidate=C,request=Q,clips=clips,candidate_pin=cp,request_pin=qp,binding=b))
-    return cg,sp,out
+    return (cg,sp,out,args) if details else (cg,sp,out)
 
 class Tests(unittest.TestCase):
     def test_two_origin_distinct_chapter_numeric_visual_scopes(self):
@@ -58,4 +58,11 @@ class Tests(unittest.TestCase):
                     if f in ('wrong-origin','wrong-panel','wrong-clock','foreign-shot','foreign-grant'):
                         cg['scope_sha256']=V.X.sha({k:x for k,x in cg.items() if k!='scope_sha256'});sp['sha256']=V.W.sha(V.W.canon(cg)+b'\n')
                     with self.subTest(f=f):self.assertRaises((ValueError,KeyError),V.chapter_scope,*z)
+    def test_reviewed_timing_binding_preserved_in_actual_visual_metadata(self):
+        with tempfile.TemporaryDirectory() as t:
+            for label,who,places,props in [('elm','Mira',['gallery'],['clock']),('cedar','Ivo',['station','yard'],['cup','pail'])]:
+                h=Path(t).resolve()/label;h.mkdir();cg,sp,ls=fixture(h,label,who,places,props,timed=True)
+                v=V.chapter_scope(cg,sp,ls);self.assertEqual(v['narration_timing'],cg['narration_timing']);self.assertEqual(v['narration_clock_binding'],cg['narration_clock_binding']);self.assertFalse(v['original_narrator_clock_verified'])
+                for x in V.RATES:self.assertEqual(v['rates'][str(x)]['frames'],cg['exports'][str(x)])
+                bad=copy.deepcopy(ls);bad[0]['shots']['local_audio_scope']['global_narration']='wordless';self.assertRaises(ValueError,V.chapter_scope,cg,sp,bad)
 if __name__=='__main__':unittest.main(verbosity=2)

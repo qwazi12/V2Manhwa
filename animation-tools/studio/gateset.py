@@ -1003,7 +1003,7 @@ def run_gates(m,i,policy,ctx):
         out[g]=v if not was or was['verdict']==v else f"{v} (the record said {was['verdict']} by {was.get('tool') or 'an unnamed tool'}; it did not match the check and was replaced)"
     return out
 
-_tsgf_code=list(dict.fromkeys(ROUTES[GMUX.DECODED]['global-av-mux-decoded'][1]+[TSGF.WORKER,'film/semantic_manual_review.py','film/finished_review.py','studio/scene_runtime_receipts.py']))
+_tsgf_code=list(dict.fromkeys(ROUTES[GMUX.DECODED]['global-av-mux-decoded'][1]+_cgss_code+ROUTES['approved-chapter-global-state-admission']['chapter-global-state-admission'][1]+[TSGF.WORKER,'film/semantic_manual_review.py','film/finished_review.py','studio/scene_runtime_receipts.py']))
 ROUTES[TSGF.REVIEW]={'global-final-playback-review':(TSGF.gate,_tsgf_code)}
 ROUTES[TSGF.COMPLETE]={'global-final-playback-complete':(TSGF.gate,_tsgf_code)}
 
