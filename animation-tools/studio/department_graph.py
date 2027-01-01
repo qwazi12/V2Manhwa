@@ -238,6 +238,10 @@ def declaration(mode,sid,params):
         if mode in N.MODES:return N.WORKER,'sound',[N.declaration(mode,params['output_id'])]
         if mode in M.MODES:return M.WORKER,'sound',[M.declaration(mode,params['output_id'])]
         return A.WORKER,'sound',[A.declaration(params['output_id'])]
+    if mode==RUN.SCENE_GLOBAL_VISUAL_ADMISSION_MODE:
+        from film import scene_global_visual_admission as A
+        need(set(params)=={'output_id'},'exact whole-source visual admission identity')
+        return A.WORKER,'final',[A.declaration(params['output_id'])]
     if mode==RUN.SCENE_GLOBAL_AUDIO_ASSEMBLY_MODE:
         from finish import scene_global_audio_assembly as A
         need(set(params)=={'output_id'},'exact diagnostic global audio assembly identity')
@@ -686,12 +690,14 @@ def declaration(mode,sid,params):
         o=dict(id=params['output_id'],kind=mode,path=RO.scoped(params['output_id'],mode+'.json'),fps=params['fps'],shot=params['shot'],frames=[params['i'],params['i']+1]);NRA.declaration(mode,o);return RUN.NATIVE_OBS_WORKER,'visual-qc',[o]
     if mode=='visual-video':
         from film import visual_video as VV
-        need(set(params)=={'output_id','fps'},'exact visual clip rate')
-        o=dict(id=params['output_id'],kind='video',path=f"visual-{params['fps']}.mov",fps=params['fps']);VV.declaration(o);return RUN.VISUAL_VIDEO_WORKER,'render',[o]
+        from studio import role_output as RO
+        need(set(params)=={'output_id','fps'} or set(params)=={'output_id','fps','scoped'} and params['scoped'] is True,'exact visual clip rate or explicit artifact scope')
+        path=f"visual-{params['fps']}.mov";o=dict(id=params['output_id'],kind='video',path=RO.scoped(params['output_id'],path) if params.get('scoped') is True else path,fps=params['fps']);VV.declaration(o);return RUN.VISUAL_VIDEO_WORKER,'render',[o]
     if mode=='observed-render':
         from render import observed_render as OR
-        need(set(params)=={'output_id'},'exact observed render output')
-        o=dict(id=params['output_id'],kind='rendered',path='observed-render.json');OR.declaration(o);return RUN.OBSERVED_RENDER_WORKER,'visual-qc',[o]
+        from studio import role_output as RO
+        need(set(params)=={'output_id'} or set(params)=={'output_id','scoped'} and params['scoped'] is True,'exact observed render output or explicit artifact scope')
+        path='observed-render.json';o=dict(id=params['output_id'],kind='rendered',path=RO.scoped(params['output_id'],path) if params.get('scoped') is True else path);OR.declaration(o);return RUN.OBSERVED_RENDER_WORKER,'visual-qc',[o]
     if mode in RUN.PREVIEW_VISUAL_MODES:
         from motion import preview_visual as PV
         from studio import role_output as RO
@@ -1145,6 +1151,8 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             ks=[kinds[i] for i in selected]
             ok=(N.roles(mode,ks) and (mode!=N.NARRATOR or ks==[N.REQUEST,N.AUDIO])) if mode in N.MODES else M.roles(mode,ks) if mode in M.MODES else A.roles(ks)
             need(ok and set(selected)==available,'exact current approved source-global audio/narrator roles only')
+        if mode==RUN.SCENE_GLOBAL_VISUAL_ADMISSION_MODE:
+            need(RUN.scene_global_visual_admission_inputs(q,list(by.values()),selected) and set(selected)==available,'exact all-source native local visual producers required')
         if mode==RUN.SCENE_GLOBAL_AUDIO_ASSEMBLY_MODE:
             from finish import scene_global_audio_assembly as A
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}

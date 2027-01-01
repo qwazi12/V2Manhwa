@@ -15,7 +15,7 @@ MODE='observed-render';KIND='native-render-frame-observation';RULES='observed-re
 def need(ok,msg):
     if not ok:raise ValueError(msg)
 def declaration(o):
-    need(o==dict(id=o.get('id'),kind='rendered',path='observed-render.json'),'exact observed-render output');return o
+    need(isinstance(o,dict) and PC.AD.ident(o.get('id')) and RO.matches(o,dict(id=o['id'],kind='rendered',path='observed-render.json')),'exact observed-render output');return o
 def group(rec,ids):
     D={}
     for i in ids:D.setdefault(rec[i][1]['kind'],[]).append(i)
@@ -124,7 +124,7 @@ def stage(m,root,project,selected,guards,output,declared,*,approved_media=False)
     d=declaration(declared);p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
     result=derive(c,live,rec,selected,guards)
     CW.snapshot_same(live,c,rec,selected,guards);MA.active(MODE)
-    out=MC.target(p,d);raw=RPO.canonical(result)
+    out=MC.target(p,d);MC.create_parent(p,out);raw=RPO.canonical(result)
     with out.open('xb') as f:f.write(raw)
     MC.assert_only(p,out)
     return dict(format=RULES,mode=MODE,release=False,provider_authorized=False,selected=MC.selected_pins(rec,selected),guards=MC.selected_pins(rec,guards),output=dict(declared,sha256=RPO.sha(raw),bytes=len(raw)))

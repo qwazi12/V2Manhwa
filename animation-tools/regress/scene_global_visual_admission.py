@@ -77,6 +77,48 @@ class Tests(unittest.TestCase):
                     elif fault=='wrong-obligation':q['intent']['rates']['60']['frames']-=1
                     else:q['shots']['local_audio_scope']['global_samples'][0]+=200
                     with self.subTest(fault=fault):self.assertRaises(ValueError,V.scope,*x)
+    def test_ordinary_registered_route(self):
+        from studio import run as RUN,department_graph as DG,scene_runtime_receipts as R,policy as PL,studio_app as APP
+        import gateset as GS
+        o=V.declaration('global');st=dict(id='global',run=['{py}',V.WORKER,V.MODE],makes=[o],inputs=['x'+str(i) for i in range(19)])
+        self.assertEqual(RUN.coordinator_mode(st),V.MODE);self.assertTrue(RUN.media_stage(st));self.assertEqual(RUN.coordinator_execution(V.MODE),R.EXECUTION)
+        self.assertIn(V.MODE,V.MA.ORDINARY_SCENE_PRIVATE);self.assertIn(V.MODE,RUN.PRIVATE_GATE_READ_MODES);self.assertIn(V.MODE,RUN.CODE_GUARD_MODES)
+        self.assertEqual(DG.declaration(V.MODE,'global',{'output_id':'global'})[2],[o]);self.assertIs(GS.ROUTES[V.KIND]['global-visual-admission'][0],V.gate);self.assertEqual(PL.POLICY['gates'][V.KIND]['global-visual-admission'],V.RULES)
+        self.assertRaises(APP.Held,APP.verify_data_graph,{'stages':[st]})
+        self.assertEqual(V.MA.roster({'stages':[st]},['global'],RUN.coordinator_mode,RUN.MEDIA_MODES)[0]['mode'],V.MODE)
+        for wrong in (dict(st,diagnostic=True),dict(st,guard_inputs=['foreign']),dict(st,inputs=st['inputs'][:-1]),dict(st,inputs=['x']*19)):
+            self.assertRaises(ValueError,RUN.coordinator_mode,wrong)
+        # Actual pre-load refuses before private file hashing even for a
+        # typed source scope containing a future visual artifact.
+        with tempfile.TemporaryDirectory() as t:
+            f=Path(t)/'project.json';f.write_bytes(V.W.canon(dict(name='private source',stages=[st])))
+            with patch.object(RUN,'load',side_effect=AssertionError('source read before authorization')) as read:
+                for flag in (False,True):
+                    d,status=RUN.run(f,Path(t)/'out',approved_media=flag);self.assertEqual(status,3);self.assertEqual(d['release']['problems'][0]['code'],'MEDIA_AUTHORITY_BLOCKED')
+                read.assert_not_called()
+    def test_two_local_visual_output_paths_are_reproducible_and_scoped(self):
+        from studio import run as RUN,department_graph as DG,role_output as RO
+        from render import observed_render as OR
+        # Actual RUN.load, not a mock or media producer. Predecessor bodies
+        # are inert structural declarations, never executed or accepted.
+        with tempfile.TemporaryDirectory() as t:
+            h=Path(t);p=h/'project.json'
+            for mode,ks in [('visual-video',['bloodshot-render-candidate','motion','shot-plan']),('observed-render',['bloodshot-render-candidate','motion','camera','picture-plan','bloodshotlayers','video','native-render-frame-observation'])]:
+                for scoped in (False,True):
+                    stages=[];decls=[]
+                    for i in range(2):
+                        ids=[f'in{i}-{j}' for j in range(len(ks))]
+                        stages.append(dict(id=f'inputs{i}',run=['{py}','motion/worker.py','--fixture'],makes=[dict(id=id,kind=k,path=id+'.json') for id,k in zip(ids,ks)]))
+                        params=dict(output_id=f'output{i}',**(dict(fps=24) if mode=='visual-video' else {}),**(dict(scoped=True) if scoped else {}));wk,_,o=DG.declaration(mode,f'stage{i}',params);decls.append(o[0])
+                        stages.append(dict(id=f'stage{i}',run=['{py}',wk,mode],needs=[f'inputs{i}'],inputs=ids,makes=o))
+                    p.write_bytes(V.W.canon(dict(name='two source scenes',stages=stages,fps=[24,48,60])))
+                    if scoped:RUN.load(p,h/'out')
+                    else:
+                        with self.assertRaises(RUN.Invalid) as err:RUN.load(p,h/'out')
+                        self.assertEqual(len(err.exception.args[0]),1);self.assertIn('are the same file',err.exception.args[0][0])
+                    checker=V.VV.declaration if mode=='visual-video' else OR.declaration
+                    for d in decls: self.assertEqual(checker(d),d)
+                    self.assertRaises(ValueError,checker,dict(decls[0],path=RO.scoped('foreign',Path(decls[0]['path']).name)))
     def test_no_private_scope(self):
         c=NS(m=NS(d={'artifacts':{'test':dict(kind=V.KIND,draft=False,version=1,sha256='a'*64,fp='b'*64)}}),id='test')
         with patch.object(V.MA,'active',side_effect=V.MA.Refused('no current private scope')),patch.object(V.PC,'exact',side_effect=AssertionError('private source read')) as read,patch.object(V.TREE,'selected_tree',side_effect=AssertionError('private selected scope read')) as tree:

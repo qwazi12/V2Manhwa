@@ -19,6 +19,7 @@ def kinds(mode,n):
     return {
         'chapter-scene-local-metric-work-orders':['chapter-scene-design-work-orders','approved-chapter-scene-actor-intrinsic-binding','approved-chapter-environment-documentary-binding']+(['approved-chapter-scene-prop-intrinsic-binding'] if n>1 else []),
         'approved-scene-ordinary-actor-binding':['plan-2','metric-layout','stage','approved-typed-scene-intrinsic-asset-binding']+list(R.module('assets/scene_ordinary_actor_binding.py').ROLES.values())*n,
+        'approved-scene-global-visual-admission':['typed-scene-local-metric-work-orders']+['plan-2','motion','camera','shot-plan','native-obligation-intent','rendered','video','video','video']*n,
         'approved-scene-ordinary-plan':[R.PLAN],
         'approved-global-narrator-request':['story-source','story-reading','audio-intent','scene-narration-alignment-metadata'],
         'approved-global-original-narrator':['approved-global-narrator-request','narration-source-audio'],

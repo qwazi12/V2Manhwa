@@ -16,7 +16,7 @@ def need(ok,msg):
     if not ok:raise ValueError(msg)
 def sha(b):return hashlib.sha256(b).hexdigest()
 def declaration(o):
-    need(set(o)=={'id','kind','path','fps'} and o['kind']=='video' and type(o['fps']) is int and o['fps'] in (24,48,60) and o['path']==f"visual-{o['fps']}.mov" and isinstance(o['id'],str),'exact visual-only output declaration')
+    need(isinstance(o,dict) and type(o.get('fps')) is int and o['fps'] in (24,48,60) and PC.AD.ident(o.get('id')) and RO.matches(o,dict(id=o['id'],kind='video',path=f"visual-{o['fps']}.mov",fps=o['fps'])),'exact visual-only output declaration')
     return o
 def roles(rec,ids):
     got={rec[i][1]['kind']:i for i in ids}
@@ -113,6 +113,7 @@ def stage(m,root,project,selected,guards,output,declared,*,approved_media=False,
         CW.snapshot_same(live,c,rec,selected,guards);MA.active(MODE)
         for row in rows:source(folder,row,size)
         import shutil
+        MC.create_parent(p,out) # exact fixed or artifact-ID-scoped output only
         with out.open('xb') as dst,movie.open('rb') as src:shutil.copyfileobj(src,dst)
     MC.assert_only(p,out);need(MC.MW._file_identity(out)==identity,'published visual clip differs from decoded bytes')
     return MC.result(MODE,rec,selected,guards,d,MC.MW._file_identity(out))

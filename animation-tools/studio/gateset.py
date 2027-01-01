@@ -891,6 +891,9 @@ for _routes in ROUTES.values():
 from plan import chapter_scene_intrinsic_metric_work as CILM
 _cilm_code=list(dict.fromkeys(ROUTES[CSAS.WORK]['chapter-scene-design-work'][1]+ROUTES[CSAI.BIND]['chapter-actor-intrinsic-binding'][1]+ROUTES[CSPI.BIND]['chapter-prop-intrinsic-binding'][1]+ROUTES['approved-chapter-environment-documentary-binding']['chapter-env-documentary-binding'][1]+[CILM.WORKER,'plan/chapter_scene_metric_scope.py','plan/chapter_scene_native.py','plan/chapter_scene_assembly.py','series/chapter_coverage_record.py','motion/layout_requirements.py','studio/scene_runtime_receipts.py','studio/media_authority.py','world/precipitation_coordinator.py']))
 ROUTES[CILM.KIND]={'chapter-intrinsic-metric-work':(CILM.gate,_cilm_code)}
+from film import scene_global_visual_admission as TSGVA
+_tsgva_code=list(dict.fromkeys(ROUTES['rendered']['rendered'][1]+ROUTES['video']['delivered'][1]+ROUTES['native-obligation-intent']['native-obligations'][1]+ROUTES['plan-2']['plan'][1]+ROUTES['typed-scene-local-metric-work-orders']['local-metric-work'][1]+ROUTES[TSOA.KIND]['ordinary-local-actor-binding'][1]+[TSGVA.WORKER,'plan/story_scene_join.py','studio/scene_runtime_receipts.py','film/visual_video.py','render/observed_render.py']))
+ROUTES[TSGVA.KIND]={'global-visual-admission':(TSGVA.gate,_tsgva_code)}
 def routed(kind,gate): return ROUTES.get(kind,{}).get(gate)
 def run_gates(m,i,policy,ctx):
     """answer every routed gate the policy requires of this file. Every gate is run every time: a verdict already on record is never taken
