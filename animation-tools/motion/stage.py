@@ -222,8 +222,41 @@ def from_plan(plan, layout=None):
                 un.append(dict(field=f'things.{v}.at',why='initial held prop has no exact source-bound physical hand; semantic slot only, approved prop/rig/mass grip evidence required'))
                 dec.append(dict(field=f'things.{v}.source_holds',value=[list(owners[0])],reason='semantic slot is not a physical grip'))
             else:held[v]=owners[0]
+    # Exact supported reach source relation from the planner plus separately
+    # authored metric support polygon. A fixed support is an object, not a
+    # movable prop that the renderer may later attach to a hand.
+    supported={};fixed=set();surface_records=[]
+    supplied=L.get('supported_surfaces') or {}
+    if not isinstance(supplied,dict):
+        un.append(dict(field='supported_surfaces',why='exact source support mapping must be an object'));supplied={}
+    if supplied:
+        try:
+            from plan.approach import supported_reach
+        except ImportError:
+            sys.path.insert(0,str(HERE.parent/'plan'));from approach import supported_reach
+        objects=list((L.get('objects') or {}).values()) if isinstance(L.get('objects'),dict) else L.get('objects') or []
+        by={o['id']:o for o in objects}
+        for a in plan['actions']:
+            if a.get('verb')!='reach':continue
+            witness,why=supported_reach(plan,a['id'])
+            if witness is None:continue
+            support=witness['support'];obj=witness['target'];metric=supplied.get(support)
+            try:
+                if not isinstance(metric,dict) or set(metric)!={'id','object','local','friction','source'} or metric['object']!=support or support not in by or by[support].get('static') is not True or not isinstance(metric['source'],str) or not metric['source'].strip():
+                    raise ValueError('exact independently authored fixed support object and finite polygon required')
+                target=(L.get('things') or {}).get(obj) or {};place=target.get('at') or {}
+                g=(L.get('requests') or {}).get(witness['grip']) or {};mc=(g.get('params') or {}).get('supported_contact')
+                if place.get('surface')!=metric['id'] or not isinstance(mc,dict) or set(mc)!={'surface','face','source','reason'} or mc['surface']!=metric['id'] or type(mc['face'])is not int:
+                    raise ValueError('grip/prop layout is not bound to exact named support face')
+                if support in fixed or any(q['id']==metric['id'] for q in surface_records):raise ValueError('ambiguous repeated supported material acquisition or support polygon')
+                supported[witness['grip']]=dict(mc,source_relation=witness)
+                fixed.add(support);surface_records.append(dict(id=metric['id'],object=support,local=metric['local'],friction=metric['friction'],material='not stated'))
+                dec.append(dict(field=f"requests.{witness['grip']}.supported_contact",value=dict(witness=witness,metric_source=metric['source'],surface=metric['id']),reason='exact source placement relation plus authored finite support; mechanical feasibility remains independent'))
+            except (ValueError,KeyError,TypeError) as exc:un.append(dict(field=f"requests.{a['id']}.supported_contact",why=str(exc)))
+        if set(supplied)!=fixed:un.append(dict(field='supported_surfaces',why='metric support has no exact source-bound fixed support relation'))
     things = []
     for p in plan['props']:
+        if p['id'] in fixed:continue
         place = dict(held_by=held[p['id']][0], hand=held[p['id']][1]) if p['id'] in held else take('things', p['id'], 'at', 'a plan gives no position for a prop')
         things.append(dict(id=p['id'], shape=take('things', p['id'], 'shape', 'a plan gives no size or shape'), mass=amount('things', p['id'], 'mass', 'a plan gives no mass'), at=place))
     surfaces = []
@@ -231,6 +264,7 @@ def from_plan(plan, layout=None):
         for s in pl['surfaces']:
             surfaces.append(dict(id=s['id'], object=take('surfaces', s['id'], 'object', 'a plan names no object'), material=s.get('material'), friction=amount('surfaces', s['id'], 'friction', 'a plan gives no friction'),
                                  local=take('surfaces', s['id'], 'local', 'a plan gives no polygon: there is no endless floor')))
+    surfaces+=surface_records
     requests = []
     for a in plan['actions']:
         T = plan['timing']['actions'].get(a['id']); extra = (L.get('requests') or {}).get(a['id']) or {}
@@ -295,8 +329,11 @@ def from_plan(plan, layout=None):
         authored={k:[at(v[0]),at(v[1])] for k,v in (T.get('phases') or {}).items()}
         engine_phases=extra.get('motion_phases') or {}
         if authored and not engine_phases:dec.append(dict(field=f"requests.{a['id']}.phases",value=authored,reason='generic plan phases are retained; solver chooses its own action phases within the exact authored action window; requires phase review'))
+        params=dict(extra.get('params') or {})
+        if a['id'] in supported:params['supported_contact']=supported[a['id']]
+        elif 'supported_contact' in params:un.append(dict(field=f"requests.{a['id']}.supported_contact",why='supported prop contact lacks exact source placement/hand witness and fixed metric support'))
         requests.append(dict(id=a['id'], actor=a['actor'], verb=engine, i=[at(T['f'][0]), at(T['f'][1])], phases=engine_phases, source_phases=authored,
-                             target=target, recipient=a.get('recipient'), part=part, params=extra.get('params') or {}))
+                             target=target, recipient=a.get('recipient'), part=part, params=params))
     shots = [dict(id=s['id'], i=[at(s['f'][0]), at(s['f'][1])], size=s['size'], angle=s['angle'], move=s['move'], lens=s['lens'], subject=[s['focus']] + [x for x in s.get('extra') or [] if x != s['focus']],
                   axis=dict(left=s['axis'].get('left'), right=s['axis'].get('right')) if isinstance(s.get('axis'), dict) and s['axis'].get('left') and s['axis'].get('left')!=s['axis'].get('right') else None) for s in plan['shots']]
     for native,authored in zip(shots,plan['shots']):

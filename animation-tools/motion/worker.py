@@ -121,7 +121,7 @@ def plan_and_layout(entries,plan_id,layout_id,diagnostic):
     require(l['basis']=='rh-yup-m' and l['unit']=='m' and l['units']==UNITS,'metric layout has unsupported/unknown units or basis')
     require(isinstance(l['source'],str) and l['source'].strip(),'metric layout lacks source provenance')
     require(l['plan_sha256']==entries[plan_id]['sha256'] and l['plan_semantic_sha256']==seal,'metric layout bound to another plan artifact')
-    x=l['layout'];require(isinstance(x,dict) and set(x)<={'people','surfaces','objects','things','requests','wind','tracks','declared','seat_support'},'unsupported layout data')
+    x=l['layout'];require(isinstance(x,dict) and set(x)<={'people','surfaces','objects','things','requests','wind','tracks','declared','seat_support','supported_surfaces'},'unsupported layout data')
     actors={r['id'] for r in plan['characters']};props={r['id'] for r in plan['props']};surfaces={s['id'] for p in plan['places'] for s in p['surfaces']};actions={a['id'] for a in plan['actions']}
     for k,need in (('people',actors),('things',props),('surfaces',surfaces)):
         have=x.get(k,{})

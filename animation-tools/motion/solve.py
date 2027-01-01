@@ -30,10 +30,11 @@ import skeleton as SK          # noqa: E402
 import contact_wrench as CW    # noqa: E402
 import actions as A, stage as ST
 import hand_transition as HT
-import prop_grasp as PG          # noqa: E402
+import prop_grasp as PG
+import prop_acquisition as PA          # noqa: E402
 from actions import G, Refused, bump, ease, heading, left_of          # noqa: E402
 
-VERSION = 'mot-1.6'
+VERSION = 'mot-1.7'
 EXTEND = .985                 # share of a limb's length a target may lie from its root: past it the middle joint has no side      [engineering choice]
 BALANCE = .03                 # m the push of the ground may be asked outside the soles with nobody holding: gates/support.py STATIC
 RAMP = .12                    # s for weight to come onto a foot or leave it                                                     [engineering choice, as the checkers' controls]
@@ -612,6 +613,12 @@ class Solver:
     def hand_target(self, P, g, k, pose, Pj, Mj):
         """(wrist place, hand axes) that goal g asks at sample k, or a reason why not"""
         sk = P.sk; s = g['side']; sg = SK.sign_of(s); palm = sk.patches[s + 'palm']; c_p = np.array(palm['center']); n_p = np.array(palm['normal']); t = g['target']; away = float(g['away'][k]); W = self.W
+        if g.get('grip') and g['grip'].get('supported_contact'):
+            grip=g['grip'];T=W.things[grip['thing']];Rf,d=grip['fix']
+            # The source-bound prop stays on the support. The wrist follows
+            # the exact fitted transform, not a palm-center proxy.
+            Mh=np.eye(3)@Rf.T;alpha=float(P.B.close[s][k]);off=PA.distance(grip['clearance'],alpha)
+            return T.start-Mh@d+T.normal(grip['supported_contact']['face'])*off,Mh
         if g.get('rel'):
             Ry = SK.root_matrix(pose['root']['yaw']); sh = Pj[s + 'shoulder']; M = P.M
             def place(mv):
@@ -787,6 +794,11 @@ class Solver:
     def thing_at(self, T, k):
         """where a thing is at sample k: in the hand that took it first and still holds it, else still, else falling"""
         W = self.W; act = [g for g in W.grips if g['thing'] == T.id and g['hold'][0] <= k and (g['hold'][1] is None or k <= g['hold'][1])]; owner = min(act, key=lambda g: g['hold'][0]) if act else None
+        # A source-authorized stationary grip never attaches its object's
+        # motion to the wrist or drops it after release.
+        if any(g['thing']==T.id and g.get('supported_contact') for g in W.grips):
+            T.p=T.start.copy();T.R=np.eye(3);T.fall=None;T.owner=owner['actor'] if owner else None
+            T.path[k]=T.p;T.rots[k]=T.R;return
         if owner is not None:
             P = self.people[owner['actor']]; s = owner['side']; fix = owner.get('fix')
             if fix is None:
@@ -830,7 +842,7 @@ class Solver:
         """bookkeeping at sample k: whoever now holds a thing alone keeps their hand where it is, in their own body's axes, and the thing goes with it"""
         for g in self.W.grips:
             goal = g['goal']; P = self.people[g['actor']]; s = g['side']
-            if g['thing'] and not goal.get('rel') and k > g['hold'][0]:
+            if g['thing'] and not g.get('supported_contact') and not goal.get('rel') and k > g['hold'][0]:
                 T = self.W.things[g['thing']]; act = [x for x in self.W.grips if x['thing'] == T.id and x['hold'][0] <= k and (x['hold'][1] is None or k <= x['hold'][1])]
                 alone = act and min(act, key=lambda x: x['hold'][0]) is g; done = g['hold'][1] is not None and k > g['hold'][1]
                 if alone or done:
@@ -873,8 +885,34 @@ class Solver:
                                 # Actual finite face center gaps, not the old
                                 # circular seed residual, for fitted props.
                                 miss=max((abs(v) for v in g['material_fit'].get('center_gap_m',{}).values()),default=miss)
+                            elif g.get('supported_contact'):
+                                mc=g['supported_contact'];face=mc['face'];nf=T.normal(face);sg=SK.sign_of(s)
+                                At=np.stack([nf,UP,np.cross(nf,UP)],1);Bh=np.array([[sg,0,0],[0,0,1.],[0,-sg,0]]).T;Rf=Bh@At.T
+                                cp=np.asarray(P.sk.patches[s+'palm']['center'])
+                                # A supported prop can be grasped above its
+                                # base; use central finite grip band, not the
+                                # lowest carrying band near the support plane.
+                                low=T.band(g,P.M['palm_w']);errors=[];seed=sh
+                                # Search finite axial grip bands, requiring
+                                # all closing/opening material hand geometry
+                                # above base (a conservative support clearance).
+                                for f in (1.,.75,.5,.25,0.):
+                                    level=low+(T.h/2-low)*f
+                                    p0=cp-Rf@(nf*(T.ap+GAP)+UP*level)
+                                    try:
+                                        trial,fix,meta=PG.fit_initial(P.sk,s,T.surfaces(),Rf,p0,seed,f'{T.id}_side{face}')
+                                        S=W.surfaces[mc['surface']];poly=S['poly']-T.start[[0,2]]
+                                        support_poly=np.column_stack([poly[:,0],np.zeros(len(poly)),poly[:,1]])
+                                        curve=PA.clearance_curve(P.sk,s,T.surfaces(),*fix,trial,support_polygon=support_poly)
+                                        sh,g['fix'],g['material_fit'],g['clearance']=trial,fix,meta,curve
+                                        break
+                                    except ValueError as exc:errors.append(str(exc))
+                                else:raise Refused(g['request'],'no feasible supported material grip band: '+'; '.join(errors),actor=P.id,sample=g['approach'])
+                                g['goal']['choice']=dict(face=face)
+                                miss=max(abs(v) for v in g['material_fit']['center_gap_m'].values())
+                                W.unknown(f"contacts.{g['id']}.material_wrench",'supported prop grip/release geometry only; no calibrated pressure, friction, external or normal loads')
                             else:
-                                raise Refused(g['request'],'rigid prop acquisition requires continuous finite-material fitted approach and release; not yet supported',actor=P.id)
+                                raise Refused(g['request'],'rigid prop acquisition requires explicit finite support, fitted approach and release; unsupported lift/transfer',actor=P.id)
                         else: R = P_[g['person']].sk.parts[g['target']['part']]['radius']; sh, miss = P.closed(s, R + GAP, R + GAP)
                         if P.hand[s] and P.hand[s] != sh: raise Refused(g['request'], f'{P.id}: the {s} hand is asked to close round two different sizes in one movement; one hand shape per hand is built', actor=P.id)
                         P.hand[s] = sh; g['fit'] = miss
@@ -1062,6 +1100,19 @@ class Solver:
         M['parents'] = dict(stage=self.stage_sha); M['state'] = {i: P.B.states for i, P in self.people.items()}; M['declared'] = W.declared; M['unknown'] = W.unknowns
         M['passed'] = {k: self.stage[k] for k in ('wind', 'tracks') if self.stage.get(k) is not None}          # other tools' records, carried unchanged: nothing here reads them
         M['things'] = {T.id: dict(events=T.events, mass_kg=T.mass, geometry='closed-convex') for T in W.things.values()}
+        M['supported_grips']={g['id']:dict(actor=g['actor'],side=g['side'],object=g['thing'],support=g['supported_contact'],hold=list(g['hold']),close_i=g['close_i'],open_i=g.get('open_i'),release=g['release'],curve=g['clearance'],pressure='unmeasured') for g in W.grips if g.get('supported_contact')}
+        for g in W.grips:
+            if not g.get('supported_contact'):continue
+            a,b=g['hold'];b=n-1 if b is None else b;surf=g['supported_contact']['surface']
+            states=[]
+            if a>0:states.append(dict(i=[0,a-1],holder=None,hand=None,support=surf))
+            states.append(dict(i=[a,b],holder=g['actor'],hand=g['side'],support=surf))
+            if b<n-1:states.append(dict(i=[b+1,n-1],holder=None,hand=None,support=surf))
+            M['things'][g['thing']]['grip_state']=states
+            # Physical contact ownership only, not a source change in legal
+            # ownership or a claimed load transfer.
+            M['things'][g['thing']]['events'] += [dict(kind='grasp_acquired',i=a,actor=g['actor'],hand=g['side'],support=surf)]
+            if b<n-1:M['things'][g['thing']]['events'].append(dict(kind='grasp_released',i=b+1,actor=g['actor'],hand=g['side'],support=surf))
         # The producer must explicitly name each independently measurable
         # digital contact, never infer it from the palm claim or duplicate
         # the object's weight. Unknown/deep/tiny/away-facing contacts remain
@@ -1088,13 +1139,23 @@ class Solver:
                             mask[:first]=False;mask[end+1:]=False
                             for a,b in Tcheck.runs(mask):
                                 contacts.append(dict(id=f"{g['id']}_{name}_{face.id}_{a}",a=dict(actor=who,part=part,patch=name),b=dict(object=obj,surface=face.id,patch=None),mode='touch',i=dict(approach=None,acquire=int(a),hold=[int(a),int(b)],release=None if b==n-1 else int(b)),load=dict(claim=None,unit='N'),reason='actual independently measurable finger pad on finite prop face; no duplicated load'))
+                    if g.get('supported_contact'):
+                        for phase,interval in (('close',g['close_i']),('open',g.get('open_i'))):
+                            if interval is None:continue
+                            for name in [s+'palm']+[s+f+'_pad' for f in SK.FINGERS]:
+                                part=obs.patch(who,name)['part']
+                                for face in K.solids[obj].faces:
+                                    z=K.rows[who,name,face.id];mask=z['known'] & (z['on']>0) & (z['normal_dot']< -1e-6)
+                                    mask[:interval[0]]=False;mask[interval[1]+1:]=False;mask[first:end+1]=False
+                                    for a,b in Tcheck.runs(mask):
+                                        contacts.append(dict(id=f"{g['id']}_{phase}_{name}_{face.id}_{a}",a=dict(actor=who,part=part,patch=name),b=dict(object=obj,surface=face.id,patch=None),mode='touch',contact_kind='grasp_transition',contact_parent=g['id'],phase=phase,i=dict(approach=None,acquire=int(a),hold=[int(a),int(b)],release=None if b==n-1 else int(b)),load=dict(claim=None,unit='N'),reason='actual finite shallow material proximity during fitted finger transition; no grip or load credit'))
                     # Adjacent finite-face edge brushes are different from
                     # full-pad bearing contacts. Emit only when an exact
                     # concurrent same-patch primary contact already exists.
                     faces={f.id:f for f in K.solids[obj].faces}
                     for primary in list(contacts):
                         x,y=primary['a'],primary['b']
-                        if x.get('actor')!=who or y.get('object')!=obj or x.get('patch') not in [s+'palm']+[s+f+'_pad' for f in SK.FINGERS]:continue
+                        if primary.get('contact_kind') is not None or x.get('actor')!=who or y.get('object')!=obj or x.get('patch') not in [s+'palm']+[s+f+'_pad' for f in SK.FINGERS]:continue
                         name=x['patch'];part=x['part'];orig=faces[y['surface']]
                         verts={tuple(np.round(v,6)) for v in orig.points}
                         r0=K.rows[who,name,orig.id];a0,b0=primary['i']['hold']

@@ -347,6 +347,12 @@ def grab(B, W, rq):
         raise Refused(rq['id'],f'{B.id}: {s} hand already holds a target',actor=B.id)
     g['c'] = g['d'] = None; ramp(g['away'], k0, k1, -g['away0']); ramp(B.close[s], k0, k1, 1.)
     grip = dict(id=f"grip_{rq['id']}", actor=B.id, side=s, target=t, thing=t.get('thing'), person=t.get('person'), approach=g['a'], hold=[k1, None], release=None, request=rq['id'], goal=g, load=None); g['grip'] = grip; B.grips.append(grip)
+    if t.get('thing') and (rq.get('params') or {}).get('supported_contact') is not None:
+        m=rq['params']['supported_contact'];T=W.things[t['thing']]
+        if not isinstance(m,dict) or set(m) not in ({'surface','face','source','reason'},{'surface','face','source','reason','source_relation'}) or m['surface']!=T.raw.get('at',{}).get('surface') or T.start is None or type(m['face']) is not int or not 0<=m['face']<T.m or any(not isinstance(m[k],str) or not m[k].strip() for k in ('source','reason')):
+            raise Refused(rq['id'],'stationary supported grip requires exact initial finite support surface, material face and authored evidence',actor=B.id)
+        if any(x is not grip and x.get('thing')==T.id for x in W.grips):raise Refused(rq['id'],'supported acquisition cannot share or transfer an object',actor=B.id)
+        grip['supported_contact']=dict(m);grip['close_i']=[k0,k1]
     if t.get('person'): W.bodies[t['person']].holds_me.append(grip)
     W.grips.append(grip); B.events.append(dict(kind='grab', i=[k0, k1], request=rq['id'])); B.state(rq, 'takes hold', t)
 
@@ -360,7 +366,12 @@ def release(B, W, rq):
         O=W.bodies[grip['person']]
         if not O.spans or O.spans[-1]['kind']!='regain' or O.spans[-1]['b']>a:
             raise Refused(rq['id'],'cannot release a loaded person before recovery completes',actor=B.id)
-    k0, k1 = ph['open']; k1 = min(k1, k0 + round(.2 * B.hz)); s = grip['side']; g = grip['goal']; grip['hold'][1] = k0; grip['release'] = k0 + 1
+    k0, k1 = ph['open']
+    if grip.get('supported_contact'):
+        if (k1-k0)/B.hz<.1:raise Refused(rq['id'],'supported grip release requires at least 0.1 s actual opening',actor=B.id)
+        grip['open_i']=[k0,k1]
+    else:k1 = min(k1, k0 + round(.2 * B.hz))
+    s = grip['side']; g = grip['goal']; grip['hold'][1] = k0; grip['release'] = k0 + 1
     ramp(B.close[s], k0, k1, -1.); ramp(g['away'], k0, k1, B.M['standoff']); g['c'], g['d'] = ph['withdraw'][0], rq['i'][1]
     B.events.append(dict(kind='release', i=[k0, k1], request=rq['id'])); B.state(rq, 'lets go', grip['target'])
 
@@ -369,6 +380,7 @@ def carry(B, W, rq, pose='carry'):
     """lift: the hand that holds the thing brings it to the carrying place in front of the body. hold: it stays there, with the body, until asked otherwise."""
     ph = phases(rq); a = rq['i'][0]; grip = _held_thing(B, W, a, rq)
     if grip is None: raise Refused(rq['id'], f'{B.id}: nothing is in a hand to {rq["verb"]} at sample {a}', actor=B.id)
+    if grip.get('supported_contact'):raise Refused(rq['id'],'moving a supported gripped prop requires independently solved lift/load transition',actor=B.id)
     if W.things[grip['thing']].mass is None: W.unknown(f"things.{grip['thing']}.mass", f"{B.id} carries {grip['thing']}, whose mass is not known: its weight on the body is left out, and the load of the hold is not stated")
     first = ph['lift' if pose == 'carry' else 'offer']; to = None
     if pose == 'offer':

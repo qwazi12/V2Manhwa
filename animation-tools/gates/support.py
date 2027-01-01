@@ -35,7 +35,7 @@ import grasp, temporal as T
 from convex_solid import Solid
 from temporal import finding, judge, norm, dot, unit, steps, runs, number
 
-RULES = VERSION = 'sup-5'; T.VERSIONS['SUP'] = VERSION
+RULES = VERSION = 'sup-6'; T.VERSIONS['SUP'] = VERSION
 G = 9.81
 TOUCH = .006                     # m: a sole this near counts as down (the 6 mm of the audited sample)                  [engineering choice]
 RESTS = .002                     # m: nearer than this without a claim is an undeclared contact                         [engineering choice]
@@ -275,6 +275,24 @@ def claims(M, K):
             R.append(finding(M,'SUP-03','FAIL',e,'bearing patch and support surface face toward each other',
                              f'{n}: patch outward normal points along support normal at {reversed_.size} samples, first {reversed_[0]}',
                              grasp.only(M,i[np.isfinite(faces[i])]),need,at=(reversed_[0],reversed_[-1]),about=n+' opposing normal'))
+        if c.get('contact_kind')=='grasp_transition':
+            # Named exact close/open lifecycle, finite shallow digital or
+            # palm proximity, no actual grasp/pressure/weight claim.
+            parent=next((d for d in M.contacts if d.get('id')==c.get('contact_parent')),None)
+            rec=(M.data.get('supported_grips') or {}).get(c.get('contact_parent'))
+            ok=np.zeros(M.n,bool)
+            if parent and isinstance(rec,dict) and parent.get('mode')=='grip' and c.get('mode')=='touch' and (c.get('load') or {}).get('claim') is None:
+                side=rec.get('side');life=rec.get('close_i') if c.get('phase')=='close' else rec.get('open_i') if c.get('phase')=='open' else None
+                if side in ('L','R') and a['patch'] in [side+'palm']+[side+f+'_pad' for f in ('thumb','index','middle','ring','little')] and parent['a']['actor']==w and parent['b']['object']==s.object and rec.get('actor')==w and rec.get('object')==s.object and T.span(life) and life[1]<M.n:
+                    ok[life[0]:life[1]+1]=True
+                    hold=parent['i']['hold'];ok[hold[0]:hold[1]+1]=False
+                    ok &= K.down(w,a['patch'],s.id) & (row['on']>0) & (row['normal_dot']< -1e-6) & row['known']
+            miss=i[~ok[i]]
+            R.append(finding(M,'SUP-03','FAIL' if miss.size else 'PASS',e,'measured finite nonbearing transitional contact only during exact fitted grip close/open',f'{miss.size} samples lack justified transitional contact' if miss.size else f'{len(i)} measured shallow transition samples; no grip or force credit',need,need,at=(int(miss[0]),int(miss[-1])) if miss.size else None,about=n+' transition'))
+            # Transitional contacts may slide as fingers close/open. No
+            # planted-patch witness is claimed. F3 temporal and solid
+            # penetration are independently evaluated throughout.
+            continue
         if c.get('contact_kind')=='edge_brush':
             # An independently measured small secondary material subpatch is
             # not a planted/gripping load-bearing contact. It does not make
@@ -285,7 +303,7 @@ def claims(M, K):
             if c.get('mode')=='touch' and s.object in K.solids and (c.get('load') or {}).get('claim') is None:
                 vertices={tuple(np.round(v,6)) for v in s.points}
                 for parent,x,y in ground_claims(M):
-                    if parent is c or parent.get('mode') not in ('grip','touch') or parent.get('contact_kind')=='edge_brush' or x.get('actor')!=w or x.get('patch')!=a['patch'] or y.get('object')!=s.object or y.get('surface')==s.id:continue
+                    if parent is c or parent.get('mode') not in ('grip','touch') or parent.get('contact_kind') is not None or x.get('actor')!=w or x.get('patch')!=a['patch'] or y.get('object')!=s.object or y.get('surface')==s.id:continue
                     other=ids.get(y['surface']);r2=K.rows.get((w,a['patch'],y['surface']))
                     if other is None or r2 is None or len(vertices&{tuple(np.round(v,6)) for v in other.points})<2:continue
                     err,ticks=grasp.times(M,parent)
@@ -323,7 +341,7 @@ def solid_grips(M,K):
         for name in ('thumb','index','middle','ring','little'):
             patch=side+name+'_pad';contacts=[]
             for c,x,y in ground_claims(M):
-                if c.get('mode')!='touch' or c.get('contact_kind')=='edge_brush' or x.get('actor')!=who or x.get('patch')!=patch or y.get('object')!=obj:continue
+                if c.get('mode')!='touch' or c.get('contact_kind') is not None or x.get('actor')!=who or x.get('patch')!=patch or y.get('object')!=obj:continue
                 z=K.rows.get((who,patch,y['surface']));p=M.patch(who,patch);face=next((f for f in K.solids[obj].faces if f.id==y['surface']),None)
                 err,ticks=grasp.times(M,c);load=(c.get('load') or {}).get('claim')
                 if err or z is None or p is None or x.get('part')!=p['part'] or face is None or load is not None:continue
@@ -351,6 +369,77 @@ def solid_grips(M,K):
     return R
 
 
+def supported_material_lifecycle(M,K):
+    """Verify supported acquisition/release against actual native geometry.
+    Object remains static on finite authored support; no grip load is inferred.
+    Source records alone cannot prove closing/opening."""
+    R=[];rows=M.data.get('supported_grips') or {}
+    if not isinstance(rows,dict):return [finding(M,'SUP-03','FAIL','all','typed supported prop lifecycle','invalid lifecycle records')]
+    expected={c['id']:(c,a,b) for c,a,b in ground_claims(M) if c.get('mode')=='grip' and b['object'] in K.solids and c['i'].get('approach') is not None}
+    for n in set(expected)|set(rows):
+        if n not in expected or n not in rows:
+            R.append(finding(M,'SUP-03','FAIL',n,'one exact supported acquisition lifecycle per acquired rigid grip','missing or extra lifecycle record'));continue
+        c,a,b=expected[n];r=rows[n];who=a['actor'];obj=b['object'];entity=f'{who}|{obj}';need=M.need.get(who,np.zeros(M.n,bool))
+        def say(verdict,text):
+            return finding(M,'SUP-03',verdict,entity,'native fitted stationary supported rigid grip acquisition and release',text,need,need,about=n+' lifecycle')
+        try:
+            side=r['side'];hold=c['i']['hold'];close=r['close_i'];open_=r['open_i'];release=c['i'].get('release')
+            if r['actor']!=who or r['object']!=obj or side not in ('L','R') or a['part']!=side+'hand' or r['hold']!=[hold[0],None if hold[1]==M.n-1 else hold[1]] or r['release']!=release or not T.span(close) or close[1]!=hold[0] or close[1]>=M.n or close[0]<c['i']['approach'] or (close[1]-close[0])/M.hz<.1:
+                raise ValueError('lifecycle identity/timing differs from actual native grip')
+            if release is not None and (not T.span(open_) or open_[0]!=hold[1] or open_[1]>=M.n or (open_[1]-open_[0])/M.hz<.1):raise ValueError('release opening not a complete native interval')
+            if release is None and open_ is not None:raise ValueError('opening without release')
+            support_id=r['support']['surface'];states=[]
+            if hold[0]>0:states.append(dict(i=[0,hold[0]-1],holder=None,hand=None,support=support_id))
+            states.append(dict(i=hold,holder=who,hand=side,support=support_id))
+            if hold[1]<M.n-1:states.append(dict(i=[hold[1]+1,M.n-1],holder=None,hand=None,support=support_id))
+            if M.data['things'][obj].get('grip_state')!=states:raise ValueError('actual physical actor grip state differs from exact material contact lifecycle')
+            events=M.data['things'][obj].get('events') or []
+            required=[dict(kind='grasp_acquired',i=hold[0],actor=who,hand=side,support=support_id)]
+            if release is not None:required.append(dict(kind='grasp_released',i=release,actor=who,hand=side,support=support_id))
+            if any(e not in events for e in required):raise ValueError('actual actor grip acquisition/release event missing')
+            o=next(q for q in M.data['objects'] if q['id']==obj)
+            if o['static'] is not True or len(o['transforms'])!=1:raise ValueError('supported prop moved; dynamic lift/drop unsupported')
+            support=r['support'];surf=next(x for x in K.good if x.id==support['surface'])
+            f=next(x for x in K.solids[obj].faces if x.id==b['surface'])
+            if len(surf.p)!=1 or np.linalg.norm(surf.up(M)[0]-[0.,1.,0.])>1e-6 or f.id!=f"{obj}_side{support['face']}":raise ValueError('supported prop surface/face differs')
+            relation=support.get('source_relation')
+            if relation is not None and (not isinstance(relation,dict) or relation.get('format')!='supported-reach-source-1' or relation.get('actor')!=who or relation.get('target')!=obj or relation.get('support')!=surf.object or relation.get('hand')!=side+'hand' or relation.get('grip')!=c['id'].removeprefix('grip_')):
+                raise ValueError('native material identity differs from exact source relation')
+            if relation is not None:
+                authored=(M.data.get('state') or {}).get(who) or []
+                for key,verb,interval in (('reach','reach',[c['i']['approach'],c['i']['approach']]),('grip','grab',close),('release','release',open_)):
+                    if interval is None:continue
+                    matching=[v for v in authored if v.get('request')==relation.get(key) and v.get('action')==verb and T.span(v.get('i')) and v['i'][0]<=interval[0]<=interval[1]<=v['i'][1]]
+                    if len(matching)!=1:raise ValueError('native action state does not cover exact source '+key+' interval')
+            bases=[q for q in K.solids[obj].faces if np.linalg.norm(q.up(M)[0]+[0.,1.,0.])<1e-6]
+            if len(bases)!=1:raise ValueError('prop has no exact downward base')
+            base=bases[0];vertices=base.points@base.R[0].T+base.p[0];q=(vertices-surf.p[0])@surf.R[0]
+            if np.max(np.abs(surf.height(q)))>.001+2*M.q:raise ValueError('prop base does not lie on actual support plane')
+            overlap=q
+            for p,e in zip(surf.points,surf.edges):overlap=clip(overlap,-e,-e@p)
+            if area_of(overlap)<.5*area_of(q):raise ValueError('prop lacks finite half-base support')
+            # Real local digit movement, not a declared closure value.
+            sk=M.skeleton[who];names=[side+f+str(k) for f in ('index','middle','ring','little') for k in (1,2,3)]
+            def curl(i):
+                local=M.data['samples'][i]['actors'][who]['local']
+                sys.path.insert(0,str(HERE.parent/'character'))
+                import skeleton as Anatomy
+                return np.array([Anatomy.movements(j,Anatomy.from_quaternion(local[j]))[0]['flex'] for j in names]).reshape(4,3).sum(1)
+            if np.count_nonzero(curl(close[1])-curl(close[0])>=20)<2:raise ValueError('actual fingers did not close around material')
+            palm=M.patch(who,side+'palm');P=M.place(who,palm,[np.mean(palm['points'],axis=0)])[:,0];q=f.into(M,P[:,None])[:,0];h=f.height(q)
+            if h[close[0]]-h[close[1]]<.015 or abs(h[close[1]])>.006:raise ValueError('actual palm approaches neither named material face nor finite final distance')
+            speed=norm(np.diff(P,axis=0))*M.hz
+            approach=int(c['i']['approach']);arrive=close[1]-1
+            if (close[1]-approach)/M.hz<grasp.APPROACH or speed[arrive]>grasp.ARRIVE or speed[arrive]>max(.01,float(speed[approach:close[1]].max())*.5):
+                raise ValueError('actual palm did not slow for supported material acquisition')
+            if open_ is not None and float(speed[open_[0]:open_[1]].max())>grasp.LEAVE:raise ValueError('actual supported release exceeds hand withdrawal speed limit')
+            if open_ is not None:
+                if np.count_nonzero(curl(open_[0])-curl(open_[1])>=20)<2 or h[open_[1]]-h[open_[0]]<.015:raise ValueError('actual fingers/hand do not withdraw from named material')
+            R.append(say('PASS','static supported base, actual approach/close'+(' and opening/withdrawal' if open_ else '')+' measured from native joints; no force claimed'))
+        except (ValueError,TypeError,KeyError,StopIteration,AttributeError) as exc:R.append(say('FAIL',str(exc)))
+    return R
+
+
 def moves(M, s, row, i):
     """(samples, points, 3) of a patch along the surface, not-a-number for corners that are up"""
     q = row['points'][i]; q = q - s.height(q)[..., None] * s.n; return np.where((np.abs(row['height'][i]) <= TOUCH)[..., None], q, np.nan)
@@ -374,7 +463,7 @@ def landed(M, K, c, w, patch, sid, start):
             same_plane=(ref is not None and other is not None and ref.object==other.object and
                         np.linalg.norm(ref.n-other.n)<1e-6 and abs((ref.points[0]-other.points[0])@ref.n)<SINK)
             contiguous_pad=pad if str(b.get('surface'))==sid else 0
-            if d is not c and d.get('mode') != 'slide' and a.get('actor') == w and a.get('patch') == patch and same_plane and not grasp.times(M,d)[0]:
+            if d is not c and d.get('mode') != 'slide' and d.get('contact_kind')!='grasp_transition' and a.get('actor') == w and a.get('patch') == patch and same_plane and not grasp.times(M,d)[0]:
                 h = d['i']['hold']
                 if h[0] < start <= h[1] + 1 + contiguous_pad: start = h[0]; again = True
     return start
@@ -723,7 +812,7 @@ def check(data, base=None):
     if not [c for c in C if c.get('mode') != 'slide']: none['SUP-05'] = 'nothing is claimed to stay in place on a surface'
     if not [c for c in C if c.get('mode') == 'slide']: none['SUP-06'] = 'no slide is claimed'
     if not [c for c in C if c.get('mode') in ('plant', 'slide')] and not [c for c in grasp.people(M) if c.get('mode') == 'grip']: none['SUP-11'] = 'no plant, slide or hold is claimed'
-    R = T.guarded(M, [('SUP-01', lambda: shapes(M, K)), ('SUP-02', lambda: sinking(M, K)), ('SUP-03', lambda: claims(M, K)+solid_grips(M,K)), ('SUP-04', lambda: unclaimed(M, K)), ('SUP-07', lambda: forces(M, K, U)), ('SUP-10', lambda: stopping(M, K)), ('SUP-11', lambda: loads(M, K, U))])
+    R = T.guarded(M, [('SUP-01', lambda: shapes(M, K)), ('SUP-02', lambda: sinking(M, K)), ('SUP-03', lambda: claims(M, K)+solid_grips(M,K)+supported_material_lifecycle(M,K)), ('SUP-04', lambda: unclaimed(M, K)), ('SUP-07', lambda: forces(M, K, U)), ('SUP-10', lambda: stopping(M, K)), ('SUP-11', lambda: loads(M, K, U))])
     return T.doubted(T.answered(M, R, REGISTRY, none, ('SUP-05', 'SUP-06', 'SUP-11') if any(f['rule'] == 'SUP-03' and f['verdict'] == 'FAIL' for f in R) else ()), asks)
 
 
