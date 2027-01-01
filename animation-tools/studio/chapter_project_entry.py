@@ -206,6 +206,16 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
                             adapted=None;visual=dict(format=CI.FORMAT,status='BLOCKED',holds=[dict(code='CANONICAL_CHAPTER_INTENT_REFUSED',why=str(e))],production_blocking=True)
                         write('chapter-shot-intent.json',visual)
                         if adapted is None:
+                            # Multiple canonical locations have an independent
+                            # editorial plan, never a shared metric world. The
+                            # ordinary single-scene factory remains blocked.
+                            if visual.get('scenes') and len(visual['scenes'])>1:
+                                from plan import chapter_scene_assembly as CSA
+                                try:
+                                    assembly=CSA.compile(plan,q)
+                                    write('chapter-scene-assembly.json',assembly)
+                                    hold('scene-assembly','exact source scene/edit plan available; independent metric scene layouts, measured narration and physical continuity still required')
+                                except (CSA.Refused,CI.Refused,planner.PlanError) as e:hold('scene-assembly',str(e))
                             hold('plan','canonical source panel/scene or camera intent requires independent resolution; no single metric scene invented');plan=None
                         else:plan=adapted;findings=X.check(plan)
                     if plan and package:
