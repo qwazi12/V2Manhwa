@@ -28,7 +28,7 @@ class Tests(unittest.TestCase):
         text='Rain falls in the courtyard. A guard runs across the courtyard.';r=self.probe(text,self.plan(text))
         self.has(r,'source-effect:precipitation','BLOCKED');self.has(r,'sky-event','BLOCKED');self.assertIn('precipitation',r['routes']);self.assertFalse(r['production_ready'])
     def test_source_and_native_stage_pin_and_target_mutation(self):
-        text='A man carries a cup. He gives the cup to a woman.';p=self.plan(text);s=ST.from_plan(p,{})
+        text='A clerk looks at a clock.';p=self.plan(text);s=ST.from_plan(p,{})
         r=self.probe(text,p,s);self.has(r,'stage-contract','BLOCKED');self.assertFalse(any(x['feature']=='foreign-native-stage' for x in r['demands']))
         s=copy.deepcopy(s);s['source']['plan_sha256']='0'*64;s['requests'][0]['target']={'thing':'other'};r=self.probe(text,p,s);self.has(r,'foreign-native-stage','BLOCKED');self.has(r,'native-action-target-mismatch','BLOCKED')
         raw=text.encode();with_bad=C.canonical(p)

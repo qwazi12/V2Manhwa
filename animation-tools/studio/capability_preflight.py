@@ -84,9 +84,9 @@ def probe(source_raw,source_sha256,source_mode,*,plan_raw=None,plan_sha256=None,
     def hold(scope,feature,why,**kw):add(scope,feature,'BLOCKED',why,**kw)
     def conditional(scope,feature,why,**kw):add(scope,feature,'CONDITIONAL',why,**kw)
     if pair is not None:
-        need(type(pair) is dict and set(pair)=={'responses','register'} and type(pair['responses']) is list and all(type(x) is bytes for x in pair['responses']),'exact independent reader response bytes and register required')
-        need(pair_sha256==sha(canonical(dict(responses=[sha(x) for x in pair['responses']],register=pair['register']))),'independent reader pair pin differs')
-        try:reading=RD.compare(text,pair['responses'],pair['register'],chapter_request=chapter)['reading']
+        need(type(pair) is dict and set(pair) in ({'responses','register'},{'responses','register','review'}) and type(pair['responses']) is list and all(type(x) is bytes for x in pair['responses']),'exact independent reader response bytes and register required')
+        need(pair_sha256==sha(canonical(dict(responses=[sha(x) for x in pair['responses']],register=pair['register'],**({'review':pair['review']} if 'review' in pair else {})))),'independent reader pair pin differs')
+        try:reading=RD.compare(text,pair['responses'],pair['register'],review=pair.get('review'),chapter_request=chapter)['reading']
         except (Exception,SystemExit) as e:hold('source','independent-readers','independent reader pair refused',detail=str(e)[:250])
     else:hold('source','independent-readers','offline grammar is not independent dual-reader production evidence')
     for u in reading.get('unresolved',[]):hold('source','unresolved-reading',u.get('why','unresolved source grammar/semantics'),source=u.get('unit'),detail=u.get('words'))
@@ -148,7 +148,8 @@ def probe(source_raw,source_sha256,source_mode,*,plan_raw=None,plan_sha256=None,
                 elif a['actor'] in cast and native in ACT.VERBS:conditional(a['id'],'inferred-native-action:'+native,'inferred action still requires native physical proof',group='motion',action=a['id'],entity=a['actor'])
                 elif a['actor'] in cast:hold(a['id'],'unimplemented-inferred-action:'+v,'inferred/connecting human action has no native handler',group='motion',action=a['id'],entity=a['actor'])
         try:
-            q=SSE.compile_obligations(source,plan,reading)
+            need({k:v for k,v in source.items() if k!='title'}=={k:v for k,v in plan['source'].items() if k!='title'},'source semantics differ')
+            q=SSE.compile_obligations(plan['source'],plan,reading)
             for row in q['obligations']:
                 hold(row['id'],'source-state:'+row['field'],row['compiler_hold'] or 'independent exact native state/continuation/physical implementation must be measured',group='source-effects',source=row['source'],action=row.get('action'),entity=row['entity'],detail=row['value'])
         except (Exception,SystemExit) as e:hold('world','source-state-compile','independent source state compiler refused',group='source-effects',detail=str(e)[:250])
@@ -159,7 +160,14 @@ def probe(source_raw,source_sha256,source_mode,*,plan_raw=None,plan_sha256=None,
         if type(c.get('count')) is int and c['count']>1:hold(id,'distinct-actor-roster','source group count exceeds one native actor identity; expand each person or prove distinct registered instance roster',group='actors',entity=id,detail=c['count'])
         if plan:
             op=plan['opening']['people'].get(id,{});post=op.get('posture');presence=plan.get('presence',{}).get(id,[])
-            if post not in ST.POSTURES:hold(id,'unsupported-initial-posture','native stage supports explicit standing/crouching or calibrated single-actor seated support; cannot silently turn unsupported sitting/lying into idle',group='motion',entity=id,detail=post)
+            seat=False
+            if post=='sitting' and stage_raw is not None:
+                try:
+                    from motion import posture_stage as PS
+                    seat=PS.validate(strict(stage_raw))['actor']==id
+                except (ValueError,TypeError,KeyError,AttributeError,StopIteration):seat=False
+            if post not in ST.POSTURES or post=='sitting' and not seat:hold(id,'unsupported-initial-posture','explicit initial seated posture requires finite current source-bound chair/support geometry and calibrated actor; no standing idle proxy',group='motion',entity=id,detail=post)
+            elif seat:conditional(id,'native-seated-support','actual bounded supported-posture handler and finite authored seat geometry present; measured contact, source calibration and physical record still required',group='motion',entity=id)
             if any(x.get('state')!='present' for x in presence):hold(id,'entry-exit-presence','current native solver requires continuous actor presence; actor arrival/departure must be physically represented',group='actors',entity=id,detail=presence)
     for id,o in props.items():conditional(id,'prop-identity','exact separate shape/material/mass/support/holder/interaction needed; no copied prop or arbitrary dimensions',group='props',entity=id,detail=dict(kind=o.get('kind') or o.get('sub'),owner=o.get('owner')))
     for id,p in places.items():

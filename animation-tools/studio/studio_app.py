@@ -17,7 +17,7 @@ from series import reader_bridge as RB
 RULES='studio-app-1'
 # Explicit implemented data-only stage entrypoints. Unknown additions are held,
 # not silently executed simply because an output has a JSON extension.
-DATA_WORKERS=frozenset(('studio/project_factory.py','studio/capability_record.py','motion/layout_author.py','motion/layout_author_record.py','motion/layout.py','motion/worker.py','motion/camera_intent_worker.py','world/plan_world.py','world/track_worker.py','world/visibility_worker.py','world/record_worker.py','world/wind_worker.py','world/precipitation_record.py','finish/shot_plan.py','finish/xsheet.py','finish/layerplan.py','finish/soundplan.py','finish/native_guides.py','narration/plan_timing_record.py','narration/timing_record.py'))
+DATA_WORKERS=frozenset(('studio/project_factory.py','studio/source_normalization.py','series/chapter_source_record.py','studio/capability_record.py','motion/layout_author.py','motion/layout_author_record.py','motion/layout.py','motion/worker.py','motion/camera_intent_worker.py','world/plan_world.py','world/track_worker.py','world/visibility_worker.py','world/record_worker.py','world/wind_worker.py','world/precipitation_record.py','finish/shot_plan.py','finish/xsheet.py','finish/layerplan.py','finish/soundplan.py','finish/native_guides.py','narration/plan_timing_record.py','narration/timing_record.py'))
 class Held(ValueError):pass
 def need(ok,why):
     if not ok:raise Held(why)
@@ -31,9 +31,13 @@ def verify_data_graph(project):
     need(type(project) is dict and isinstance(project.get('stages'),list) and project['stages'],'missing actual project graph')
     for st in project['stages']:
         if 'run' not in st:continue
-        cmd=st['run'];need(st.get('diagnostic') is True and isinstance(cmd,list) and len(cmd)>=2 and cmd[0]=='{py}' and cmd[1] in DATA_WORKERS,'stage is not a known data-only factory worker: '+st['id'])
+        cmd=st['run'];meta=(cmd in [['{py}','finish/sound_coordinator.py','sound-master'],['{py}','assets/design_job_worker.py','design-jobs'],['{py}','assets/design_dispatch.py','design-art-jobs']])
+        need(st.get('diagnostic') is True and isinstance(cmd,list) and len(cmd)>=2 and cmd[0]=='{py}' and (cmd[1] in DATA_WORKERS or meta),'stage is not a known data-only factory worker: '+st['id'])
+        if meta:
+            target={'sound-master':'sound-master','design-jobs':'design-job-set','design-art-jobs':'design-art-job-set'}[cmd[2]]
+            need(len(st['makes'])==1 and st['makes'][0]['kind']==target,'trusted metadata coordinator output mismatch')
         for o in st['makes']:
-            need(Path(o['path']).suffix.lower() in ('.json','.txt','.md','.csv') and o['kind'] not in ('film','video','soundtrack','plate','production-art-raw','production-cel','bloodshot-raster','native-preview-frame','rendered','sound-worker-pcm'),'data graph contains a media/production output')
+            need(Path(o['path']).suffix.lower() in ('.json','.txt','.md','.csv') and o['kind'] not in ('film','video','soundtrack','plate','production-art-raw','production-cel','bloodshot-raster','native-preview-frame','rendered','sound-worker-pcm','design-art-raw'),'data graph contains a media/production output')
     return True
 
 def prepared(entry_spec_path,entry_spec_sha,report_path,report_sha):

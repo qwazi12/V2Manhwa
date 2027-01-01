@@ -22,9 +22,11 @@ def derive(E,source,mode,plan=None,stage=None,readers=()):
         need(plan and E[stage]['kind']=='stage' and plan in {r['id'] for r in E[stage]['parents']},'stage lacks exact current selected plan');used.add(stage)
     pair=None;ph=None
     if readers:
-        need(len(readers)==3 and len(set(readers))==3 and all(i in E and E[i]['kind']=='data' for i in readers),'exact independent reader pair and register needed')
+        need(len(readers) in (3,4) and len(set(readers))==len(readers) and all(i in E and E[i]['kind']=='data' for i in readers),'exact independent reader pair and register needed')
         if plan:need(set(readers)<={r['id'] for r in E[plan]['parents']},'reader pair is not directly selected plan evidence')
-        pair=dict(responses=[raw(E,i) for i in readers[:2]],register=CP.strict(raw(E,readers[2])));ph=CP.sha(CP.canonical(dict(responses=[CP.sha(x) for x in pair['responses']],register=pair['register'])));used.update(readers)
+        pair=dict(responses=[raw(E,i) for i in readers[:2]],register=CP.strict(raw(E,readers[2])));
+        if len(readers)==4:pair['review']=CP.strict(raw(E,readers[3]))
+        ph=CP.sha(CP.canonical(dict(responses=[CP.sha(x) for x in pair['responses']],register=pair['register'],**({'review':pair['review']} if 'review' in pair else {}))));used.update(readers)
     need(all(i in used or a['kind'] in ('code','report') for i,a in E.items()),'unrelated selected capability input')
     d=CP.probe(raw(E,source),E[source]['sha256'],mode,plan_raw=raw(E,plan) if plan else None,plan_sha256=E[plan]['sha256'] if plan else None,pair=pair,pair_sha256=ph,stage_raw=raw(E,stage) if stage else None,stage_sha256=E[stage]['sha256'] if stage else None)
     return dict(format=KIND+'-record-1',mode=mode,selected=dict(source=source,plan=plan,stage=stage,readers=list(readers)),parents={i:REC.pin(i,E) for i in sorted(used)},report=d)
