@@ -6,7 +6,7 @@ import math
 import numpy as np
 import cv2
 RULE='RND-16'
-TOL=dict(socket_radius_width=.75,max_radius_px=64,min_radius_px=3,site_fraction=.80,temporal_px=2.,temporal_width=.25,drift_px=3.,drift_width=.5)
+TOL=dict(socket_radius_width=.75,max_radius_px=64,min_radius_px=3,site_core_fraction=.35,site_core_min_px=1.5,dominant_fraction=.50,major_fragment_fraction=.25,temporal_px=2.,temporal_width=.25,drift_px=3.,drift_width=.5)
 def need(ok,msg):
     if not ok:raise ValueError(msg)
 
@@ -29,25 +29,93 @@ def local_window(site,radius,shape):
     yy,xx=np.mgrid[y0:y1,x0:x1];circle=np.hypot(xx-x,yy-y)<=radius
     return np.s_[y0:y1,x0:x1],np.array([x0,y0]),circle
 
-def local_contact(site,radius,paint_a,paint_b,vis_a,vis_b,whole_a,whole_b,occluder,*,states):
+def support_components(mask):
+    """Bounding-box connected components of the independent visible part.
+
+    Computed once per part/frame, not once per joint. The renderer does not
+    provide component labels. A missing or disconnected primary silhouette
+    cannot be replaced by a tiny isolated fragment at a socket.
+    """
+    mask=np.asarray(mask);need(mask.ndim==2 and mask.dtype==np.bool_,'independent visible part mask required')
+    x0,y0,w,h=cv2.boundingRect(mask.view(np.uint8))
+    if not w or not h:return None
+    n,labels,stats,_=cv2.connectedComponentsWithStats(mask[y0:y0+h,x0:x0+w].view(np.uint8),connectivity=4)
+    area=stats[:,cv2.CC_STAT_AREA].astype(int);area[0]=0
+    return dict(offset=np.array([x0,y0]),labels=labels,area=area,largest=int(area.max()))
+
+def attached_support(component,points):
+    if component is None or len(points)==0:return False,False
+    xy=np.asarray(points,dtype=int)-component['offset'];labels=component['labels']
+    valid=(xy[:,0]>=0)&(xy[:,1]>=0)&(xy[:,0]<labels.shape[1])&(xy[:,1]<labels.shape[0])
+    if not valid.any():return False,False
+    ids=set(labels[xy[valid,1],xy[valid,0]])-{0}
+    if not ids:return False,False
+    area=component['area'];largest=component['largest']
+    # Only touching a substantial main visible component can establish an
+    # actual attachment. Other sizeable disconnected islands require review
+    # when the plan says the whole part is visible, not a false clean PASS.
+    attached=max(area[list(ids)])>=TOL['dominant_fraction']*largest
+    fragment=sum(a>=TOL['major_fragment_fraction']*largest for j,a in enumerate(area) if j)>1
+    return bool(attached),bool(fragment)
+
+def local_contact(site,radius,paint_a,paint_b,vis_a,vis_b,whole_a,whole_b,occluder,*,states,supports=None,frame_offset=None,check_support=(True,True)):
     """Pure local arrays; painted support comes from decoded actual picture."""
     arrays=[np.asarray(x) for x in (paint_a,paint_b,vis_a,vis_b,whole_a,whole_b,occluder)];shape=arrays[0].shape
     need(len(shape)==2 and all(x.shape==shape and x.dtype==np.bool_ for x in arrays),'wrong local actual mask evidence')
     if site is None:return dict(state='out',why='source socket outside projected frame')
     w,offset,circle=local_window(site,radius,shape);A,B,U,V,GA,GB,O=[x[w]&circle for x in arrays]
     need(not (A&~U).any() and not (B&~V).any() and not (U&V).any(),'actual local paint claims unsupported/doubly owned part')
+    need(not (U&~GA).any() and not (V&~GB).any(),'visible part not inside its own independent whole-part evidence')
     site_local=np.array(site)-offset;cx,cy=map(round,site_local)
     if not (0<=cy<circle.shape[0] and 0<=cx<circle.shape[1]):return dict(state='out',why='exact projected socket outside frame')
     K=cv2.getStructuringElement(cv2.MORPH_CROSS,(3,3));dil=lambda x:cv2.dilate(x.astype(np.uint8),K).astype(bool)
     touchA=A&dil(B);touchB=B&dil(A)
+    yy,xx=np.mgrid[:circle.shape[0],:circle.shape[1]]
+    core_radius=max(TOL['site_core_min_px'],radius*TOL['site_core_fraction'])
+    dist=np.hypot(xx-site_local[0],yy-site_local[1]);core=(dist<=core_radius)&circle
+    # Direct amodal adjacency at the canonical socket, actually obscured
+    # by independently observed occluder pixels. A single isolated speck
+    # or a merely dilated cross-gap is not reliable physical seam proof.
+    hidden_confirmed=False
+    if any(x in ('partial','occluded') for x in states):
+        amodal_contact=(GA&dil(GB))|(GB&dil(GA))
+        local_hidden=O&amodal_contact&core&((GA&~U)|(GB&~V))
+        if local_hidden.any():
+            _,_,hidden_stats,_=cv2.connectedComponentsWithStats(local_hidden.astype(np.uint8),connectivity=4)
+            hidden_confirmed=len(hidden_stats)>1 and int(hidden_stats[1:,cv2.CC_STAT_AREA].max())>=2
+    hidden_result=dict(state='hidden',why='actual independent occluder covers direct amodal contact at local socket')
     if touchA.any() and touchB.any():
-        y,x=np.nonzero(touchA|touchB);center=np.array([float(x.mean()),float(y.mean())])+offset;residual=center-site
-        if np.linalg.norm(residual)>radius*TOL['site_fraction']:return dict(state='fail',why='painted parts meet only away from canonical socket')
-        return dict(state='visible',residual=residual.tolist(),center=center.tolist(),radius=float(radius))
-    local_hidden=O&dil(GA)&dil(GB)
-    near_site=bool(local_hidden[max(0,cy-1):cy+2,max(0,cx-1):cx+2].any())
-    if near_site and GA.any() and GB.any() and bool((GA&dil(GB)).any()) and any(x in ('partial','occluded') for x in states):
-        return dict(state='hidden',why='independent declared occluder covers local socket')
+        # Never average disjoint touches. Two contacts on opposite edges of
+        # a detached joint can have a perfect mean at the socket.
+        n,labels=cv2.connectedComponents((touchA|touchB).astype(np.uint8),connectivity=4)
+        real=[]
+        for j in range(1,n):
+            connected=labels==j;near=connected&core
+            if near.any() and (connected&touchA).any() and (connected&touchB).any():
+                real.append((float(dist[near].min()),j,near))
+        if not real:
+            if hidden_confirmed:return hidden_result
+            return dict(state='fail' if all(x=='visible' for x in states) else 'unknown',why='no actual painted contact at the canonical socket; separated contacts cannot average into an attachment')
+        supplied=supports if supports is not None else tuple(support_components(x) if enabled else None for x,enabled in zip(arrays[2:4],check_support))
+        origin=np.zeros(2,dtype=int) if frame_offset is None else np.asarray(frame_offset,dtype=int)
+        rejected=[]
+        for _,j,near in sorted(real,key=lambda z:(z[0],z[1])):
+            connected=labels==j;ok=True;fragment=False
+            for side,(touch,enabled) in enumerate(zip((touchA,touchB),check_support)):
+                if not enabled:continue
+                y,x=np.nonzero(connected&touch);pts=np.column_stack((x,y))+offset+origin
+                primary,other=attached_support(supplied[side],pts)
+                if not primary:
+                    rejected.append('fail' if states[side]=='visible' else 'unknown');ok=False;break
+                if other and states[side]=='visible':fragment=True
+            if not ok:continue
+            if fragment:
+                rejected.append('unknown');continue
+            y,x=np.nonzero(near);pts=np.column_stack((x,y))+offset;center=pts.mean(axis=0);residual=center-site
+            return dict(state='visible',residual=residual.tolist(),center=center.tolist(),radius=float(radius),core_radius=float(core_radius),contact_points=pts.tolist())
+        if hidden_confirmed:return hidden_result
+        return dict(state='unknown' if 'unknown' in rejected else 'fail',why='local contact is attached only to an isolated mask fragment, or a separate sizeable visible fragment remains unresolved')
+    if hidden_confirmed:return hidden_result
     if U.any() and V.any() or all(x=='visible' for x in states):return dict(state='fail',why='actual visible decoded paint detached at canonical joint/patch')
     return dict(state='unknown',why='local socket visibility or independent paint unresolved')
 
@@ -89,7 +157,10 @@ def registered_skeletons(m,records,mi,motion,*,c=None):
 def frame(s,f,previous,*,whole_prop_contact=None):
     from gates import rendered as RD
     from character import skeleton as SK
-    P=s.P;shape=(P.h,P.w);zero=np.zeros(shape,bool);E={x['id']:x for x in f.d.get('expected',{}).get('parts',[])};current={}
+    P=s.P;shape=(P.h,P.w);zero=np.zeros(shape,bool);E={x['id']:x for x in f.d.get('expected',{}).get('parts',[])};current={};support_cache={}
+    def support(id,mask):
+        if id not in support_cache:support_cache[id]=support_components(mask)
+        return support_cache[id]
     def report(ent,result):
         state=result['state'];prev=previous.get(ent)
         if state in ('hidden','out'):
@@ -117,7 +188,8 @@ def frame(s,f,previous,*,whole_prop_contact=None):
         O=np.zeros(pa.shape,bool)
         for id in set(E[a].get('occluded_by',[])+E[b].get('occluded_by',[])):
             if id in f.vis:O|=f.vis[id][window]
-        res=local_contact(np.array(site)-off,radius,pa,pb,A[window],B[window],GA[window],GB[window],O,states=(E[a]['state'],E[b]['state']))
+        res=local_contact(np.array(site)-off,radius,pa,pb,A[window],B[window],GA[window],GB[window],O,states=(E[a]['state'],E[b]['state']),
+                          supports=(support(a,A),support(b,B) if not prop else None),frame_offset=off,check_support=(True,not prop))
         if res['state']=='visible' and joint is not None:
             for id in (a,b):
                 if joint not in P.parts[id].get('bone',[]):continue
@@ -125,8 +197,8 @@ def frame(s,f,previous,*,whole_prop_contact=None):
                 if mark is None:return report(ent,dict(state='unknown',why='expected visible joint lacks current independent actual landmark'))
                 xy=np.array(mark,float)
                 if xy.shape!=(2,) or not np.isfinite(xy).all() or np.linalg.norm(xy-site)>RD.landmark_limit(joint,P.h):return report(ent,dict(state='fail',why='independently observed joint diverges from exact approved drawn socket'))
-                if np.linalg.norm((xy-off)-np.array(res['center']))>radius:return report(ent,dict(state='fail',why='actual independent landmark not on local attachment'))
-        report(ent,res)
+                if float(np.linalg.norm(np.asarray(res['contact_points'])-(xy-off),axis=1).min())>res['core_radius']+1.:return report(ent,dict(state='fail',why='actual independent landmark not on the real local painted contact component'))
+        res.pop('contact_points',None);report(ent,res)
     if not f.drawn:s.none[RULE,f.r,'film',f.shot,'absent'].append(f.n)
     for actor,i in sorted(f.drawn.items()):
         joints=P.S[i]['actors'][actor]['joints']
