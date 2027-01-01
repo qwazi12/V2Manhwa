@@ -154,7 +154,8 @@ def opening(reading, people, props, places,ownership=None,issues=None,source=Non
     ground = places[0]['surfaces'][0]['id']; E = {e['id']: e for e in reading['entities']}; ev = reading['events']; P = {}
     for p in people:
         e = E[p['id']]; first = next((x for x in ev if x['actor'] == p['id']), None); P[p['id']] = X.person(ground, e['present'], e['posture'] or 'standing')
-        if first and first['target'] in E and (first['already'] or first['verb'] == 'wait'): P[p['id']]['near'] = first['target']
+        if first and first['target'] in E and (first['already'] or first['verb'] == 'wait') and (approach.proximity(first) or first['verb'] in ('hold','grip','carry')):
+            P[p['id']]['near'] = first['target']
     T = {t['id']: X.thing(t['owner'][0] if t['owner'] and t['kind'] == 'worn' else ground) for t in props}
     claims,explicit,hold=initial_holding(reading,people,props,source)
     if issues is not None:issues.extend(hold)
@@ -273,7 +274,7 @@ class Builder:
             ready=self.ready(dict(k, verb=verb, actor=who)) is not False; to = self.sim.people.get(k['recipient'])
             if ready and verb == 'give' and to and self.sim.free_hand(k['recipient']) is None:          # nobody can be handed a thing with both hands full
                 full = to['hands'][X.HANDS[0]]; self.between('put_down' if full in self.sim.things else 'release', k['recipient'], 'a hand has to be free to be given something', target=full)
-            if ready:self.lead_in(verb, who, k['target'])
+            if ready:self.lead_in(verb, who, k['target'],k.get('hand'))
         fall = (self.catches[e['id']] or self.tip_over(e)) if e['id'] in self.catches else None
         r = self.add(verb, who, 'told', e['prov'], self.join(e), event=e['id'], read_as=e['read_as'], **k); self.own[e['id']] = r
         parents=self.explicit_causes.get(e['id'],[])
@@ -289,10 +290,10 @@ class Builder:
         """the told relation to an earlier event, or simply after it"""
         to = self.own.get(e['join']['to'])
         return [] if e['already'] else self.follow(e['actor'], e['verb']) if to is None else [dict(type=e['join']['type'], to=to['id'])]
-    def lead_in(self, verb, who, t):
+    def lead_in(self, verb, who, t, hand=None):
         """a hand travels before it closes"""
         lead = ACTIONS[verb].get('lead_in'); last = self.A[-1] if self.A else None
-        if lead and t and not self.sim.holds(who, t) and not (last and (last['verb'], last['actor']) == (lead, who)): self.between(lead, who, f'the hand has to get to {self.names.get(t, t)} before it can {verb}', target=t)
+        if lead and t and not self.sim.holds(who, t) and not (last and (last['verb'], last['actor'],last['target']) == (lead, who,t) and (hand is None or last.get('hand')==hand)): self.between(lead, who, f'the hand has to get to {self.names.get(t, t)} before it can {verb}', target=t,hand=hand)
     def tip_over(self, e):
         """the last part of a lost footing: the drop, which ends in the hand that catches it"""
         who = e['target']; slip = self.fallen[who]; why = 'a caught fall has a drop before the catch; it ends when the hand closes'
