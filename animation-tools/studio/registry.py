@@ -257,6 +257,7 @@ SUITES = {
     'chapter_scene_design_dispatch':'regress/chapter_scene_design_dispatch.py',
     'chapter_scene_asset_source':'regress/chapter_scene_asset_source.py',
     'chapter_environment_intrinsic':'regress/chapter_environment_intrinsic.py',
+    'chapter_environment_native_material':'regress/chapter_environment_native_material.py',
     'chapter_scene_prop_intrinsic':'regress/chapter_scene_prop_intrinsic.py',
     'chapter_environment_scope':'regress/chapter_environment_scope.py',
     'chapter_scene_metric_scope':'regress/chapter_scene_metric_scope.py',
