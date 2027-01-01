@@ -69,8 +69,8 @@ class Tests(unittest.TestCase):
         ov=dict(by='owner',key_id='owner-key',event='owner-event',evidence=N.owner_evidence(pkt))
         rv=dict(by='reviewer',key_id='reviewer-key',event='reviewer-event',evidence=N.reviewer_evidence(pkt))
         mocked=(ctx,req['context'],{'plan':None},self.clock,self.units,self.first,self.shots,self.f.m,self.f.c,self.f.p,{})
-        with patch.object(N,'request',return_value=req),patch.object(N,'numeric_context',return_value=mocked),patch.object(N,'data',return_value=req),patch.object(N,'signed',side_effect=[ov,rv]),patch.object(N,'source_locations') as locations,patch.object(N,'source_weather') as weather:
-            d=N.approved_response(None,None,rec,'request');self.assertEqual(d['layout'],self.f.l);locations.assert_called_once();weather.assert_called_once()
+        with patch.object(N,'request',return_value=req),patch.object(N,'numeric_context',return_value=mocked),patch.object(N,'data',return_value=req),patch.object(N,'signed',side_effect=[ov,rv]),patch.object(N,'source_locations') as locations,patch.object(N,'source_weather') as weather,patch.object(N,'source_lighting',return_value=[]) as lighting:
+            d=N.approved_response(None,None,rec,'request');self.assertEqual(d['layout'],self.f.l);locations.assert_called_once();weather.assert_called_once();lighting.assert_called_once()
         bad={**rv,'key_id':ov['key_id']}
         with patch.object(N,'request',return_value=req),patch.object(N,'data',return_value=req),patch.object(N,'signed',side_effect=[ov,bad]):
             with self.assertRaisesRegex(ValueError,'independent'):N.approved_response(None,None,rec,'request')

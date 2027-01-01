@@ -298,7 +298,7 @@ SUITES = {
     'precipitation_contact':'regress/precipitation_contact.py',
     'sound_delivery_credit':'regress/sound_delivery_credit.py',
     'source_ambient_response':'regress/source_ambient_response.py',
-    'native_layout_weather':'regress/native_layout_weather.py',
+    'native_layout_weather':'regress/native_layout_weather.py','native_layout_lighting':'regress/native_layout_lighting.py',
     'sound_receiver_material':'regress/sound_receiver_material.py',
     'sound_contact_lifecycle':'regress/sound_contact_lifecycle.py',
     'sound_contact_owner':'regress/sound_contact_owner.py',

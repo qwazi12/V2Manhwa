@@ -9,7 +9,7 @@ from studio import role_output as RO
 from studio.art_terminal_verifier import signed
 from manifest import Manifest
 WORKER='world/native_layout_authoring.py';REQUEST='background-layout-authoring-request';RESULT='background-layout-authoring-result';MODES=(REQUEST,RESULT)
-RULES='native-layout-authoring-2';PACKET='native-layout-authoring-packet-1';OWNER='layout-authoring-owner';REVIEW='layout-source-review';OWNER_RULE=OWNER+'-1';REVIEW_RULE=REVIEW+'-1'
+RULES='native-layout-authoring-3';PACKET='native-layout-authoring-packet-1';OWNER='layout-authoring-owner';REVIEW='layout-source-review';OWNER_RULE=OWNER+'-1';REVIEW_RULE=REVIEW+'-1'
 CONTEXT_KINDS=('story-source','plan-2','stage','motion','camera','picture-plan','world-directives')
 SOURCE_KINDS=('original-story-source-record','chapter-source-record')
 class Hold(ValueError):pass
@@ -95,9 +95,9 @@ def numeric_context(m,c,rec,selected,guards):
     return ctx,C,values,clock,units,first,shots,M,Cam,Pic,by
 def request(m,c,rec,selected,guards):
     ctx,C,values,clock,units,first,shots,M,Cam,Pic,by=numeric_context(m,c,rec,selected,guards)
-    g=grant(m);return dict(format=REQUEST+'-1',inputs={k:PC.pin(rec[i][1]) for k,i in ctx.items()},context=C,source_grant=g,
+    g=grant(m);return dict(format=REQUEST+'-2',inputs={k:PC.pin(rec[i][1]) for k,i in ctx.items()},context=C,source_grant=g,
         clock=dict(hz=M['hz'],samples_n=M['samples_n'],rates=Pic['fps'],size=Pic['size']),
-        obligations=dict(objects=[x['id'] for x in M['objects']],surfaces=[dict(id=x['id'],object=x['object'],material=x.get('material')) for x in M['surfaces']],shots=shots,units=[dict(id=i,first_native_i=first[i],panel_source=by.get(i)) for i in sorted(first)]),
+        obligations=dict(lighting_transitions=source_light_transitions(values['plan'],clock),objects=[x['id'] for x in M['objects']],surfaces=[dict(id=x['id'],object=x['object'],material=x.get('material')) for x in M['surfaces']],shots=shots,units=[dict(id=i,first_native_i=first[i],panel_source=by.get(i)) for i in sorted(first)]),
         authority='CURRENT_AUTHORIZED_SOURCE_LAYOUT_AUTHORING_REQUEST_ONLY',production_release=False)
 def expected(layout,end,shots):
     """Compact state spans with actual whole exact per-tick typed values.
@@ -268,6 +268,75 @@ def source_weather(P,L,clock):
             wait(label is not None,'explicit precipitation state required after source event '+j)
             need(label==value,'authored precipitation state contradicts exact source effect '+j+' at native tick '+str(row['i']))
 
+def source_light_transitions(P,clock):
+    """Exact told world darkening obligations from the frozen reader/action
+    and world-fact ledger (not a guess from camera color or time of day).
+    The source language's `darken` expresses a relative change, not an
+    absolute night state, radiometric threshold, light emitter or material.
+    Native plan timing is a proposal clock, not measured from real footage.
+    """
+    from grey3d.motion3_clock import exact_index,rational
+    events=[r for r in P['reader']['events'] if r['verb']=='darken']
+    acts=[a for a in P['actions'] if a['role']=='told' and (a['verb']=='darken' or a.get('read_as')=='darken')]
+    facts=[f for f in P['world']['facts'] if f['what']=='weather or light changes' and f['value']=='darken']
+    wanted={r['id'] for r in events};need(len(wanted)==len(events)==len(acts)==len(facts) and {a['event'] for a in acts}==wanted and {f['id'] for f in facts}=={'fact_'+e for e in wanted},'missing/duplicate/foreign exact source darkening event/action/fact roster')
+    if not events:return []
+    step=exact_index(clock.hz/rational(P['timing']['hz'],positive=True),'source/native lighting frame')
+    need(clock.terminal_i==P['timing']['frames']*step,'source/native lighting duration differs')
+    units={r['id']:r for r in P['source']['units']};need(len(units)==len(P['source']['units']),'duplicate exact source unit')
+    by={a['event']:a for a in acts};fb={f['id']:f for f in facts};out=[]
+    for r in events:
+        a=by[r['id']];f=fb['fact_'+r['id']];p=a['prov'];unit=units.get(r['unit']);span=p.get('span')
+        need(r['actor']==a['actor']=='world' and r['verb']==a['verb']==a.get('read_as')=='darken' and r['target']==a['target'] and p==f['prov'] and p.get('kind')=='source' and p.get('unit')==r['unit'] and p.get('quote')==r['quote'],'foreign exact darkening event/action/source fact')
+        wait(r['target'] is None,'source light transition needs explicit spatial/receiver scope')
+        wait(unit is not None and isinstance(unit.get('text'),str) and isinstance(span,list) and len(span)==2 and all(type(i) is int for i in span),'exact documentary lighting source unit/span unavailable')
+        need(0<=span[0]<span[1]<=len(unit['text']) and unit['text'][span[0]:span[1]]==p['quote'],'source lighting quote/span differs')
+        t=P['timing']['actions'][a['id']];f0,f1=t['f'];effect=t['effect']
+        need(all(type(i) is int for i in (f0,f1,effect)) and 0<=f0<effect<=f1<=P['timing']['frames'],'invalid exact source light action/effect time')
+        if r['already']:wait(f0==0,'source ongoing darkening prehistory is not independently scoped')
+        h=W.sha(W.canon(dict(event=r['id'],action=a['id'],source=p)))
+        out.append(dict(event=r['id'],action=a['id'],source=p,start_i=f0*step,effect_i=effect*step,darkening='source-darkening:'+h,darkened_relative='source-darkened:'+h,authority='SYMBOLIC_RELATIVE_SOURCE_CHANGE_ONLY'))
+    wait(all(a['effect_i']<b['start_i'] for a,b in zip(out,out[1:])),'overlapping/reversed or unobservable separate source light transitions require an independent time/space disposition')
+    return out
+
+def source_lighting(P,L,clock):
+    """Keep relative source darkening live through later cuts/terminal tick.
+    A reviewed author may mark the relative state, but this is not a light
+    quantity, proof of scene-wide darkness or physical material change.
+    """
+    rows=source_light_transitions(P,clock);prefix=('source-darkening:','source-darkened:')
+    def reserved(r):return isinstance(r.get('lighting'),str) and r['lighting'].startswith(prefix)
+    if not rows:
+        # Non-source lighting remains independently authored, not inferred
+        # from source absence. Only reserved source claims need a real event.
+        need(not any(reserved(r) for x in L['locations'] for r in x['states']),'phantom source lighting transition without exact reader event');return rows
+    locs={s['location'] for s in L['shots']};wait(len(locs)==1,'source lighting change needs explicit spatial scope for multi-location native layout')
+    loc=next(iter(locs));z=[r for r in L['locations'] if r['id']==loc];need(len(z)==1,'foreign active source lighting location')
+    need(not any(reserved(r) for x in L['locations'] if x['id']!=loc for r in x['states']),'source lighting transition assigned to unrelated location')
+    states=z[0]['states'];need(len(states)==clock.samples_n and all(r['i']==i for i,r in enumerate(states)),'incomplete exact native source lighting state clock')
+    need(not any(reserved(r) for r in states[:rows[0]['start_i']]),'source darkening state begins before exact action')
+    for i,r in enumerate(rows):
+        end=rows[i+1]['start_i'] if i+1<len(rows) else clock.samples_n
+        for q in states[r['start_i']:end]:
+            want=r['darkening'] if q['i']<r['effect_i'] else r['darkened_relative']
+            wait(reserved(q),'explicit source-relative darkening state required at native tick '+str(q['i']))
+            need(q['lighting']==want,'authored lighting state contradicts exact source darkening event/clock at native tick '+str(q['i']))
+    return rows
+
+def source_lighting_claims(L,transitions,claims):
+    """Reserved event-specific light spans must cite the actual source
+    event's exact text, not a generic earlier source/palette author choice.
+    The state timeline is still an explicit engineering/author assumption;
+    neither a quote nor these metadata labels measure illumination."""
+    by={v:r for r in transitions for v in (r['darkening'],r['darkened_relative'])}
+    for path,row in claims.items():
+        parts=path.split('/')
+        if len(parts)!=5 or parts[1]!='locations' or parts[3]!='states':continue
+        lo,hi=row['scope'];z=L['locations'][int(parts[2])]['states'][lo]['lighting'];r=by.get(z)
+        if r is None:continue
+        e=row['evidence'];p=r['source']
+        need(row['relation']=='engineering-assumption' and all(e.get(k)==p[k] for k in ('unit','span','quote')),'source-relative lighting span must cite its exact current darkening event as authored timing, not unrelated source')
+
 def approved_response(m,c,rec,request_id):
     a=rec[request_id][1];need(a['kind']==REQUEST,'exact typed layout authoring request required')
     req=data(rec,request_id);s=PC.selected(a);g=PC.guarded(a)
@@ -283,8 +352,10 @@ def approved_response(m,c,rec,request_id):
     for rate in Pic['fps']:B.Layout(M,L,Pic,Cam,clock,B.export_rate(rate),*Pic['size'])
     source_locations(values['plan'],M,L,units,first,clock)
     source_weather(values['plan'],L,clock)
+    light_transitions=source_lighting(values['plan'],L,clock)
     panel_docs={u:dict(pin=r['record'],data=data(rec,r['record']['id'])) for u,r in by.items()}
     expected_,rows=claims(p,req,values,clock,units,first,shots,panel_docs)
+    source_lighting_claims(L,light_transitions,rows)
     return dict(format=RESULT+'-2',request=PC.pin(a),context=C,source_grant=req['source_grant'],layout=L,panel_units=by,claims=[rows[k] for k in sorted(rows)],owner_event=ov['event'],reviewer_event=rv['event'],packet_sha256=W.sha(W.canon(p)),authority='CURRENT_OWNER_AND_DISTINCT_REVIEWER_AUTHORED_LAYOUT_SOURCE_PROOF_ONLY',production_release=False)
 def result(m,c,rec,selected,guards):
     ids=[i for i in selected if rec[i][1]['kind']!='code'];ri=one(rec,ids,REQUEST);need(set(ids)=={ri},'exact selected current layout request only')
@@ -322,4 +393,4 @@ def gate(c):
     except (Hold,PC.Hold,SP.Hold) as e:return row('NEEDS REVIEW',str(e)[:240])
     except Exception as e:return row('FAIL',str(e)[:240])
 
-REGISTRY=[dict(id=r,family='native-layout-authoring',department='background',purpose=p,applies_to=['studio'],checker=WORKER+':gate',inputs=list(CONTEXT_KINDS),unit='artifact',tolerance='exact current source permission and all authored native state/geometry claims; distinct owner/reviewer',tolerance_source='current registered immutable source and native request scope',severity='blocking',controls=[],no_control_reason='actual signed source and independent actual owner/reviewer not authorized; data-only controls not live evidence',faults=f) for r,p,f in [('NLA-01','exact current layout authoring request no source root renewal',['f_native_layout_authoring:test_native_profile_closed_mode_no_late_raw','f_native_layout_authoring:test_existing_source_scope_does_not_expand_with_derived_metadata']),('NLA-02','exact signed current source layout response, complete scoped native field coverage',['f_native_layout_authoring:test_unknown_duplicate_and_omitted_claim','f_native_layout_authoring:test_native_state_span_future_and_gaps','f_native_layout_authoring:test_response_exact_review_identity_and_digest','f_native_layout_authoring:test_chapter_sentence_panel_exact_mapping','f_native_layout_authoring:test_chapter_panel_source_refs_bound','native_light_authoring:test_two_native_layouts_source_grant_lifecycle','native_light_authoring:test_named_room_transition_unresolved','native_layout_weather:test_two_source_weather_layout_states'])]]
+REGISTRY=[dict(id=r,family='native-layout-authoring',department='background',purpose=p,applies_to=['studio'],checker=WORKER+':gate',inputs=list(CONTEXT_KINDS),unit='artifact',tolerance='exact current source permission and all authored native state/geometry claims; distinct owner/reviewer',tolerance_source='current registered immutable source and native request scope',severity='blocking',controls=[],no_control_reason='actual signed source and independent actual owner/reviewer not authorized; data-only controls not live evidence',faults=f) for r,p,f in [('NLA-01','exact current layout authoring request no source root renewal',['f_native_layout_authoring:test_native_profile_closed_mode_no_late_raw','f_native_layout_authoring:test_existing_source_scope_does_not_expand_with_derived_metadata']),('NLA-02','exact signed current source layout response, complete scoped native field coverage',['f_native_layout_authoring:test_unknown_duplicate_and_omitted_claim','f_native_layout_authoring:test_native_state_span_future_and_gaps','f_native_layout_authoring:test_response_exact_review_identity_and_digest','f_native_layout_authoring:test_chapter_sentence_panel_exact_mapping','f_native_layout_authoring:test_chapter_panel_source_refs_bound','native_light_authoring:test_two_native_layouts_source_grant_lifecycle','native_light_authoring:test_named_room_transition_unresolved','native_layout_weather:test_two_source_weather_layout_states','native_layout_lighting:test_two_explicit_source_transitions_and_claims'])]]
