@@ -97,6 +97,7 @@ SUITES = {
     'sound_relative_slide':'regress/sound_relative_slide.py',
     'f6_gait_terminal_candidate':'regress/f6_gait_terminal_candidate.py',
     'native_obligation_intent':'regress/native_obligation_intent.py',
+    'typed_story_native_candidate':'regress/typed_story_native_candidate.py',
     'typed_story_scene_jobs':'regress/typed_story_scene_jobs.py',
     'typed_story_scene_join':'regress/typed_story_scene_join.py',
     'department_seat_conditional':'regress/department_seat_conditional.py','department_turn_conditional':'regress/department_turn_conditional.py','department_work_roster':'regress/department_work_roster.py',

@@ -145,6 +145,10 @@ def declaration(mode,sid,params):
         need(set(params)=={'output_id'},'exact terminal diagnostic identity');i=params['output_id']
         if mode=='terminal-diagnostic-stage':return 'motion/worker.py','layout',[dict(id=i,kind='stage',path=i+'/stage.json'),dict(id=i+'-report',kind='report',path=i+'/receipt.json')]
         return 'motion/terminal_route.py','motion',[dict(id=i,kind=mode,path=i+'/'+('proposal.json' if mode=='terminal-route-proposal' else 'proof.json'))]
+    if mode==RUN.TYPED_STORY_NATIVE_MODE:
+        from plan import story_scene_native_candidate as T
+        need(set(params)=={'output_id'},'exact native local scene candidate identity')
+        return T.WORKER,'motion',[T.declaration(params['output_id'])]
     if mode in (RUN.TYPED_STORY_JOBS_MODE,RUN.TYPED_STORY_JOIN_MODE,RUN.FINITE_FRACTURE_MODE):
         from plan import story_scene_jobs_record as SJ,story_scene_join_record as SC
         from world import finite_fracture as FF
@@ -721,6 +725,10 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
                 rig=counts.pop('skeleton',0);want=Counter({'plan-2':1,'metric-layout':1,'stage':1,'data':4})
                 if mode=='terminal-route-proof':want['terminal-route-proposal']=1
                 need(rig>0 and counts==want and all(kinds[i]=='report' for i in extra),'exact source/rig/model/phase/anchor/selection and optional stage report guard')
+        if mode==RUN.TYPED_STORY_NATIVE_MODE:
+            from plan import story_scene_native_candidate as T
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            need(T.roles(kinds[i] for i in selected) and set(selected)==available,'exact native local scene job/metric input/rig sources required')
         if mode in (RUN.TYPED_STORY_JOBS_MODE,RUN.TYPED_STORY_JOIN_MODE,RUN.FINITE_FRACTURE_MODE):
             from world import finite_fracture as FF
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
@@ -1049,7 +1057,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
 
         if mode==RUN.SEMANTIC_REVIEW_MODE:
             need(roles==['film'],'exact selected film for independent review roster');st['diagnostic']=True
-        if mode in (RUN.RENDERER_ADVICE_MODE,RUN.DEPARTMENT_ROSTER_MODE,RUN.WORLD_GEOMETRY_ROLE_MODE,RUN.FINITE_OCCLUSION_MODE,RUN.TYPED_STORY_JOBS_MODE,RUN.TYPED_STORY_JOIN_MODE,RUN.FINITE_FRACTURE_MODE,getattr(RUN,'TYPED_STORY_SCENE_MODE','typed-story-scene-assembly')):st['diagnostic']=True
+        if mode in (RUN.RENDERER_ADVICE_MODE,RUN.DEPARTMENT_ROSTER_MODE,RUN.WORLD_GEOMETRY_ROLE_MODE,RUN.FINITE_OCCLUSION_MODE,RUN.TYPED_STORY_JOBS_MODE,RUN.TYPED_STORY_JOIN_MODE,RUN.TYPED_STORY_NATIVE_MODE,RUN.FINITE_FRACTURE_MODE,getattr(RUN,'TYPED_STORY_SCENE_MODE','typed-story-scene-assembly')):st['diagnostic']=True
         if mode not in RUN.CONTINUITY_APPROVED_MODES and mode in (RUN.GROUND_JUMP_DIAG_MODE,RUN.GROUND_JUMP_FORCE_MODES[2])+RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','sound-delivery-credit-work',RUN.DUCK_MODE,RUN.QUAL_PRECIP_MODE,RUN.PRECIP_RETENTION_MODE,RUN.SOURCE_INTEGRITY_MODE,RUN.APERTURE_MODE,RUN.APERTURE_ADAPTER_MODE,RUN.COUPLED_APERTURE_MODE,'environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
         legacy=mode in ('prop-continuity-production','source-ambient-response','precipitation-contact-budget','terminal-diagnostic-stage','terminal-route-proposal','terminal-route-proof','grounded-turn-proof','seat-cycle-proof','seat-diagnostic-stage','seat-diagnostic-motion')
         if legacy:
