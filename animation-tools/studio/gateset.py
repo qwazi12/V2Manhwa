@@ -991,6 +991,10 @@ from studio import art_executor_runtime as RT
 for _start_kind in ['provider-process-start-attestation']:
     ROUTES.setdefault(_start_kind,{})[RT.GATE]=(RT.gate,list(dict.fromkeys(RT.CODE+PRD.CODE+PDRCODE)))
 
+from studio import provider_terminal_stage as PT
+for _terminal_kind in ['provider-terminal-delivery-evidence','provider-terminal-attestation']:
+    ROUTES.setdefault(_terminal_kind,{})[PT.GATE]=(PT.gate,list(dict.fromkeys(PT.CODE+PROVIDERLIVE)))
+
 def routed(kind,gate): return ROUTES.get(kind,{}).get(gate)
 def run_gates(m,i,policy,ctx):
     """answer every routed gate the policy requires of this file. Every gate is run every time: a verdict already on record is never taken

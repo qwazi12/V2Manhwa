@@ -1,7 +1,7 @@
 """Unsigned declaration and receipt-shape tests. Only temporary text and JSON.
 
 No registered returns, signing, media files, journal access or worker calls.
-Absent terminal producers are structural test doubles, never approved inputs.
+Absent billing and settlement producers are structural test doubles, never approved inputs.
 """
 from copy import deepcopy
 from pathlib import Path
@@ -26,7 +26,7 @@ def _base(test):
     budget,ledger = (added[k] for k in TD.POSITIONS)
     preflight = added[TD.PREFLIGHT]
 
-    def metadata(i,kind,parents,worker='absent-terminal-projection.py'):
+    def metadata(i,kind,parents,worker='absent-billing-projection.py'):
         # No stage is run. These approved-shape edges supply no file, authority
         # or witness and can never be consumed through the live entry point.
         p['stages'].append(dict(id=i,department=TD.DEPT,needs=parents,inputs=list(parents),
@@ -39,8 +39,7 @@ def _base(test):
     test.assertEqual(F.R.stage(p,auth)['inputs'],
                      [TD.JOB,request,budget,preflight,added['scene-design-readiness'],ledger])
     test.assertEqual(F.R.stage(p,added['scene-design-started'])['inputs'],[auth,executor])
-    content = metadata('delivery',DR.EVIDENCE['terminal_evidence'],[auth,TD.JOB])
-    terminal = metadata('terminal',DR.EVIDENCE['terminal_attestation'],[auth,content])
+    content,terminal = added['scene-design-terminal-content'],added['scene-design-terminal']
     record = metadata('billing-record','provider-billing-record',[auth])
     bill = metadata('billing','provider-charge-source',[auth,request,record])
     charge = metadata('charge',DR.EVIDENCE['charge_evidence'],[auth,terminal,bill])
@@ -110,10 +109,13 @@ class Tests(unittest.TestCase):
         self.assertEqual(list(selected[T.PACK]),[TD.JOB,T.BATCH])
         self.assertFalse(RUN.media_stage(by[T.BATCH]) or RUN.media_stage(by[T.PACK]))
         ids,owners,_ = T._selection(p,graph)
-        # No trusted terminal-content producer in this projection. Refuse
-        # independent start records without that real guard at live replay.
-        with self.assertRaises(ValueError):
-            T._start_guard(graph,ids,owners)
+        T._start_guard(graph,ids,owners)
+        for k in ('terminal_evidence','terminal_attestation'):
+            bad = deepcopy(p)
+            worker = F.R.stage(bad,owners[ids[k]])
+            worker['guard_inputs'] = []
+            with self.assertRaises(ValueError):
+                T.validate(bad,h,jobs)
         direct = [ids[k] for k in DR.EVIDENCE]
         raw = [T.raw_id(j['id']) for j in jobs['jobs']]
         self.assertEqual(list(selected[T.BATCH]),direct+raw)
@@ -156,8 +158,10 @@ class Tests(unittest.TestCase):
                 by['settled']['inputs'].remove('charge')
                 by['settled']['needs'].remove('charge')
             if change=='guard':
-                by[first]['inputs'].remove('terminal')
-                by[first]['guard_inputs'] = ['terminal']
+                terminal = next(i for i in by[first]['inputs'] if i in by and any(
+                    o['kind']==DR.EVIDENCE['terminal_attestation'] for o in by[i].get('makes',())))
+                by[first]['inputs'].remove(terminal)
+                by[first]['guard_inputs'] = [terminal]
             if change=='missing-start':
                 other['stages'].remove(by[started])
             if change=='missing-billing':

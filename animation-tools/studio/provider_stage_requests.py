@@ -322,7 +322,9 @@ def enrich(project,scope,req,graph,rows,*,manifest=None,home=None):
     eligibility={key for key,kind in kinds.items() if kind==AE.KIND}
     from studio import art_executor_runtime as RT
     start={key for key,kind in kinds.items() if kind in ['provider-process-start-attestation']}
-    supplied=sorted((kinds.keys() & bound.keys())-tools-requests-observations-positions-preflights-readiness-eligibility-start)
+    from studio import provider_terminal_stage as PT
+    terminal={key for key,kind in kinds.items() if kind in ['provider-terminal-delivery-evidence','provider-terminal-attestation']}
+    supplied=sorted((kinds.keys() & bound.keys())-tools-requests-observations-positions-preflights-readiness-eligibility-terminal-start)
     if supplied:
         raise PC.ContractError('No supported provider binding in automatic setup for '+', '.join(supplied))
     result = []
@@ -382,4 +384,5 @@ def enrich(project,scope,req,graph,rows,*,manifest=None,home=None):
     result.extend(TD.offers(project,scope,checked_req,checked_bound,graph,home,manifest=manifest))
     result=RD.enrich(project,scope,checked_req,checked_bound,graph,home,result,manifest=manifest)
     result=AE.enrich(project,scope,checked_req,checked_bound,graph,home,result,manifest=manifest)
-    return RT.enrich(project,scope,checked_req,checked_bound,graph,home,result,manifest=manifest)
+    result=RT.enrich(project,scope,checked_req,checked_bound,graph,home,result,manifest=manifest)
+    return PT.enrich(project,scope,checked_req,checked_bound,graph,home,result,manifest=manifest)

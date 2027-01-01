@@ -73,6 +73,8 @@ def _selection(project,graph):
          and RT.verify_declaration(project,by[start]),
          'no exact executor, readiness and process-start declarations')
     terminal = take('terminal_attestation',auth,[auth,content])
+    from studio import provider_terminal_stage as PT
+    need(PT.verify_declaration(project,by[owners[terminal]]),'foreign or stale terminal guard')
     _,bill = find('provider-billing-record',auth,[auth])
     _,source = find('provider-charge-source',auth,[auth,rid,bill])
     charge = take('charge_evidence',auth,[auth,terminal,source])
@@ -283,7 +285,12 @@ def _live(m,project,graph,*,run=None,packet=False):
         AT.signed(m,rec[ids[name]][1],gate,gate+'-1')
     charge,settled = read(ids['charge_evidence']),read(ids['settlement_attestation'])
     roster = _receipts(project,jobs,auth,read(ids['terminal_evidence']),charge)
-    head = _journal(m,auth,settled,charge,read(ids['terminal_attestation']),pins,ids)
+    from studio import provider_terminal_stage as PT
+    terminal = PT.verified(m,project,ids['terminal_attestation'])
+    need(PC.canon(terminal)==PC.canon(read(ids['terminal_attestation']))
+         and PC.canon(PT.verified(m,project,ids['terminal_evidence']))==PC.canon(read(ids['terminal_evidence'])),
+         'terminal record differs from current independently verified evidence')
+    head = _journal(m,auth,settled,charge,terminal,pins,ids)
     from studio.gateset import Ctx
     c = Ctx(PC.ROOT,project,m.file(TD.JOB),m=m,id=TD.JOB)
     # The existing origin worker rechecks the signed dispatch and exact

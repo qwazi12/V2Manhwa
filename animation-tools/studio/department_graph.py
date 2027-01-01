@@ -129,6 +129,9 @@ def declaration(mode,sid,params):
     if mode==RUN.PROVIDER_START_MODE:
         from studio import art_executor_runtime as V
         return V.dg_declaration(mode,sid,params)
+    if mode==RUN.PROVIDER_TERMINAL_MODE:
+        from studio import provider_terminal_stage as V
+        return V.dg_declaration(mode,sid,params)
     if mode==RUN.PROVIDER_ATTEST_MODE:
         from studio import provider_attestation as V
         return V.dg_declaration(mode,sid,params)
@@ -1921,6 +1924,9 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             V.validate_inputs(st,doc['stages'],selected,home)
         if mode==RUN.PROVIDER_START_MODE:
             from studio import art_executor_runtime as V
+            V.validate_inputs(st,doc['stages'],selected,home)
+        if mode==RUN.PROVIDER_TERMINAL_MODE:
+            from studio import provider_terminal_stage as V
             V.validate_inputs(st,doc['stages'],selected,home)
         if mode==RUN.PROVIDER_ATTEST_MODE:
             from studio import provider_attestation as V

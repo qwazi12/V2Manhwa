@@ -659,6 +659,8 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     RD.bind_contract(Q)
     from studio import art_executor_runtime as RT
     RT.bind_contract(Q)
+    from studio import provider_terminal_stage as PT
+    PT.bind_contract(Q)
     # Check the canonical dependency graph itself for omissions/cycles.
     for v in Q.values():need(set(v.direct+v.ancestors+v.any_direct+v.any_ancestors+v.guard_direct+v.per_request)<=set(Q),'canonical role graph missing predecessor')
     closure(Q,{i:set(v.direct+v.ancestors+v.any_direct+v.any_ancestors+v.guard_direct+v.per_request) for i,v in Q.items()})
@@ -752,7 +754,7 @@ GATE_FLOOR={
  'native-guide-numerical-record':{'native-guides'},'native-preview-backend':{'backend-record','preview-backend-isolation'},'native-preview-technical-plan':{'preview-technical-plan','preview-technical-owner'},'native-preview-render-execution':{'actual-renderer-execution'},'native-preview-rgba':{'actual-readback'},'native-preview-label-map':{'actual-readback'},'native-preview-depth-map':{'actual-readback'},'native-preview-joint-readback':{'actual-readback'},'native-preview-alignment':{'preview-alignment'},'native-preview-acceptance':{'preview-acceptance','preview-scene-review'},
  'native-guides':{'native-guides','renderer'},'native-preview-plan':{'preview-plan','preview-render','visual'},'native-preview-frame':{'identity'},'native-preview-proof':{'proof'},
  'production-cel-job-set':{'cel-jobs'},'art-execution-authorization':{'live-authority'},'provider-request':{'source-record','provider-request-stage'},'provider-billing-record':{'source-record'},
- 'provider-executor-attestation':{'executor-isolation','provider-readiness-stage'},'provider-process-start-attestation':{'executor-started','provider-start-stage'},'provider-terminal-delivery-evidence':{'executor-delivery-content','live-provider-content'},'provider-terminal-attestation':{'executor-terminal','live-executor-attestation'},'provider-charge-source':{'provider-charge-source'},'provider-charge-attestation':{'provider-art-charge','live-provider-charge'},'provider-settlement-attestation':{'executor-settlement'},
+ 'provider-executor-attestation':{'executor-isolation','provider-readiness-stage'},'provider-process-start-attestation':{'executor-started','provider-start-stage'},'provider-terminal-delivery-evidence':{'executor-delivery-content','live-provider-content','provider-terminal-stage'},'provider-terminal-attestation':{'executor-terminal','live-executor-attestation','provider-terminal-stage'},'provider-charge-source':{'provider-charge-source'},'provider-charge-attestation':{'provider-art-charge','live-provider-charge'},'provider-settlement-attestation':{'executor-settlement'},
  'native-cel-observer-capability':{'cel-observer-capability','cel-observer-capability-review'},'native-cel-picture-observation':{'cel-picture-observation'},'native-cel-sequence-observation':{'cel-sequence-observation'},
  'production-art-raw':{'raw-delivery','live-delivery'},'production-cel-delivery':{'delivery','live-delivery'},'production-cel':{'visual-art'},'production-cel-return-set':{'visual-art'},
  'plate':{'plate','migration','environment-art-owner'},'environment-surface-package':{'environment-source','production-visual'},'background-layout-authoring-request':{'layout-authoring-request','layout-authoring-owner','layout-source-review'},'background-layout-authoring-result':{'layout-authoring-result'},'environment-art-intent-request':{'environment-intent-request','environment-intent-owner','environment-intent-review'},'environment-art-dispatch-intent':{'environment-intent-result'},'environment-art-work-orders':{'environment-art-jobs'},'environment-art-observation':{'environment-art-observation'},'environment-prop-rgba':{'source-art','environment-art-owner'},'background-layout':{'layout','source-proof'},'background-plate-catalog':{'catalog','visual-art'},'background-requests':{'background-plan','visual'},'background-observation':{'background-observation','production-visual'},
@@ -771,7 +773,7 @@ GATE_FLOOR.update(NC.GATES)
 from studio import optical_profile as OPT
 GATE_FLOOR.update({k:set(v) for k,v in OPT.GATES.items()})
 OWNER_FLOOR=NC.OWNERS|OPT.OWNERS|{'provider-spending-envelope','provider-request-input','supplied-background-source-owner','supplied-background-observed-owner','supplied-projection-model-owner','supplied-projection-target-owner','grounded-turn-force-owner','ordinary-prop-master-owner','historical-env-prior-owner','historical-env-current-owner','prop-render-owner','aperture-kinematic-owner','adaptive-metric-owner','environment-art-owner','ordinary-auxiliary-authority','preview-technical-owner','source-rights','playback','render','bloodshot-art','master-mux','preview-render','art-dispatch','bloodshot-execute'}
-REVIEWER_FLOOR=NC.REVIEWERS|OPT.REVIEWERS|{'provider-quote-input','provider-attestation-input','provider-preflight-input','provider-readiness-input','provider-start-input','supplied-background-source-review','supplied-projection-model-review','supplied-projection-target-review','grounded-turn-force-reviewer','ordinary-prop-audiovisual-review','typed-scene-editorial-review','historical-env-prior-reviewer','historical-env-current-reviewer','ordinary-prop-whole-visual-review','prop-isolation-review','aperture-kinematic-reviewer','adaptive-metric-source-review','semantic-review-queue-ack','ordinary-auxiliary-design-review','ordinary-auxiliary-art-review','native-render-capability-review','native-amodal-packet-review','preview-observer-capability-review','preview-backend-isolation','preview-scene-review','narration-witness','source-listening',*(k + '-review' for k in ('provider-auth-attestation', 'provider-billing-attestation', 'provider-quota-attestation', 'studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation','cel-sequence-review','cel-observer-capability-review'}
+REVIEWER_FLOOR=NC.REVIEWERS|OPT.REVIEWERS|{'provider-quote-input','provider-attestation-input','provider-preflight-input','provider-readiness-input','provider-start-input','provider-terminal-input','supplied-background-source-review','supplied-projection-model-review','supplied-projection-target-review','grounded-turn-force-reviewer','ordinary-prop-audiovisual-review','typed-scene-editorial-review','historical-env-prior-reviewer','historical-env-current-reviewer','ordinary-prop-whole-visual-review','prop-isolation-review','aperture-kinematic-reviewer','adaptive-metric-source-review','semantic-review-queue-ack','ordinary-auxiliary-design-review','ordinary-auxiliary-art-review','native-render-capability-review','native-amodal-packet-review','preview-observer-capability-review','preview-backend-isolation','preview-scene-review','narration-witness','source-listening',*(k + '-review' for k in ('provider-auth-attestation', 'provider-billing-attestation', 'provider-quota-attestation', 'studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation','cel-sequence-review','cel-observer-capability-review'}
 def finishing_gate_versions():
     """Use actual shipped implementations, not old hardcoded rule strings.
     Static scope still cannot confer machine/reviewer/owner approval."""
@@ -918,6 +920,8 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if RD.matches(role):return RD.MODE
     from finish import art_execution as AE
     if AE.lane(role):return AE.MODE
+    from studio import provider_terminal_stage as PT
+    if PT.matches(role):return PT.MODE
     from studio import art_executor_runtime as RT
     if RT.lane(role):return RT.MODE
     from studio import provider_position as PP
@@ -1235,6 +1239,9 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
     from finish import art_execution as AE
     for role,why in AE.faults(req,bound,(by,outs,edges,anc,selected,guards),home):
         issue('PROVIDER_ELIGIBILITY_SCOPE',role,why)
+    from studio import provider_terminal_stage as PT
+    for role,why in PT.faults(req,bound,(by,outs,edges,anc,selected,guards),home):
+        issue('PROVIDER_TERMINAL_SCOPE',role,why)
     from studio import art_executor_runtime as RT
     for role,why in RT.faults(req,bound,(by,outs,edges,anc,selected,guards),home):
         issue('PROVIDER_START_SCOPE',role,why)

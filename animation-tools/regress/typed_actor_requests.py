@@ -98,7 +98,7 @@ class Tests(unittest.TestCase):
             self.assertIn(one('c2-sheet-signature'),by[one('character-sheet')]['inputs'])
             self.assertNotIn('design-adoption@'+target['source_entity'],rows)
         self.assertEqual(sum(o['kind']==DR.PACK_KIND for st in by.values() for o in st.get('makes',[])),1)
-        # No trusted terminal producers exist in this synthetic base. Exercise
+        # No trusted billing producers exist in this synthetic base. Exercise
         # real compose and check the runner reports only those original faults.
         a = D.F.ref(h,'actor-project.json',p)
         b = D.F.ref(h,'actor-requests.json',dict(format=T.DG.RULES,requests=result['requests']))
@@ -107,7 +107,7 @@ class Tests(unittest.TestCase):
                 T.RUN.load(item['path'],None,expected_project_sha=item['sha256'])
             return caught.exception.args[0]
         faults = refusals(a)
-        self.assertTrue(any('delivery:' in reason and 'selected direct inputs' in reason for reason in faults))
+        self.assertTrue(any('billing-record:' in reason and 'selected direct inputs' in reason for reason in faults),faults)
         doc = result['project']
         self.assertEqual(refusals(D.F.ref(h,'actor-graph.json',doc)),faults)
         target = h/'actor-proposal.json'
