@@ -27,6 +27,7 @@ _DESIGN = {
 }
 _FINISH = {'playback', 'production-optical-final-owner', 'bloodshot-art'}
 _START = {
+    'provider-request-input',
     'source-rights', 'chapter-scene-runtime-source-owner', 'scene-runtime-source-owner',
     'chapter-scene-local-metric-owner', 'scene-local-metric-owner',
     'chapter-environment-documentary-owner', 'chapter-scene-prop-intrinsic-owner',
