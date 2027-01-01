@@ -50,3 +50,41 @@ cannot authorize a full film until complete independently verified segment-union
 support is built. Legacy supplied workflow remains unchanged. Actual media
 execution, readback acquisition, enrollment and full-length segment receipts
 remain separate explicit holds, not generic review overrides.
+
+### Actual isolated worker (code built; live host enrollment untested)
+
+The new private `native-preview-render-execution` mode requires independently
+signed exact MA stage/source/project scope plus current signed preview owner and
+**distinct registered reviewer** isolation scope. Isolation binds actual
+canonical Blender app executable and whole bounded read-only app resource tree,
+Seatbelt/OpenSSH binary hashes, child/supervisor/alignment code and actual host.
+`isolation_request` is a reviewer template, not a test result or signature.
+The fixed parent supervisor launches only the approved Blender Cycles CPU
+binary using macOS Seatbelt, a readonly job packet, private HOME/TMPDIR, exact
+literal output paths, no network/host-home access or arbitrary process exec;
+OpenSSH signature verification inside the child is the only other permitted
+executable. The whole bounded process group must terminate/reap. The child
+independently verifies actual MA and preview owner/reviewer signatures against
+pinned enrollment before importing Blender or touching outputs. Old historical
+preview entry remains retired. No direct unsigned child command works.
+
+Actual `RGBA` is the rendered Cycles PNG; integer IDs and forward-depth metres
+are read from **Blender's evaluated scene ray_cast**, each pixel-center ray,
+explicitly geometric renderer-scene readback, not a claimed anti-aliased raster
+segmentation or independent image-model result. Named joints are independently
+projected with Blender `world_to_camera_view` and actual camera-world transforms.
+The parent checks actual PNG decoding, NPY headers/shape, named-joint roster,
+clock and every output hash before ordinary immutable generation publication.
+The execution receipt binds output artifact IDs/kinds/content hashes without a
+future readback fingerprint cycle; a distinct MA-scoped exact materialization
+stage for each typed readback copies only the sealed original bytes, with plan
+and execution directly selected. Same-process independent actual supervisor
+witness is required, never a detached receipt. Expired historical authorization
+is not a new execution grant. Actual whole-scene **independent reviewer** and
+pixel/source observer still must clear the alignment/acceptance scope before
+native production cels; actual render output does not approve final art.
+
+No actual Blender process, picture or codec was invoked during implementation.
+The signed fixture tests use disposable keys only; actual isolated host behavior,
+resource compatibility, enrollment and performance remain unverified until the
+owner permits a separate media run.

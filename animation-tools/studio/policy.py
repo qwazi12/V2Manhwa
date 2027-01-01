@@ -25,7 +25,7 @@ from render import worker as RW, proof_on_record as RPO, raster_provenance as RP
 sys.path.insert(0,str(R/'film')); import final_on_record as FIN, mux_worker as MUX, semantic_on_record as SEM; sys.path.remove(str(R/'film'))
 
 PDR_EVIDENCE_GATES={k:k+'-review' for k in PDR.EVIDENCE}
-from motion import preview_technical as PVT
+from motion import preview_technical as PVT,preview_execution as PVX
 POLICY=dict(
  human={PVT.OWNER:'owner',PVT.ISOLATION:'reviewer',PVT.REVIEW:'reviewer',ND.GATE:'reviewer',MCL.REVIEW:'reviewer',CSR.AMI_PACKET_REVIEW:'reviewer',CSR.AMODAL_REVIEW:'reviewer',NRW.GATE:'reviewer',CSR.C2_DESIGN_OWNER:'owner',CSR.C2_SHEET_OWNER:'owner','source-rights':'owner','source-listening':'reviewer','component-observation-review':'reviewer','multiview-component-owner':'owner',CSR.ODI_OWNER:'owner','design-observation-review':'reviewer',IB.REVIEW:'reviewer',IB.OWNER:'owner',**{g:'reviewer' for g in PDR_EVIDENCE_GATES.values()},'playback':'owner','review':'reviewer','design':'owner','render':'owner','bloodshot-art':'owner','master-mux':'owner','preview-render':'owner','art-dispatch':'owner','executor-isolation':'reviewer','executor-started':'reviewer','executor-terminal':'reviewer','provider-art-charge':'reviewer','provider-charge-source':'reviewer','executor-delivery-content':'reviewer','executor-settlement':'reviewer'},   # gates only a person answers, and the role that may: verdicts on them count only when signed (studio/signer.py)
  given=[OSP.INTENT,PVT.BACKEND,'articulation-amodal-review-packet',NEG.INTENT,EFP.INTENT,'local-sfx-source',IB.EXE_KIND,'narration-source-audio','design','character-sheet','coverage','cel','audio-intent'],   # kinds a project is GIVEN as files (not made by a command) that still have gates: a model sheet is given, and the owner approves it
@@ -37,8 +37,8 @@ POLICY=dict(
  gates={
   PVT.BACKEND:{'backend-record':PVT.BACKEND_RULE,PVT.ISOLATION:PVT.ISOLATION_RULE},
   PVT.KIND:{'preview-technical-plan':PVT.RULES,PVT.OWNER:PVT.OWNER_RULE},
-  PVT.RENDER:{'actual-renderer-execution':'not-built'},
-  PVT.RGBA:{'actual-readback':'not-built'},PVT.LABEL:{'actual-readback':'not-built'},PVT.DEPTH:{'actual-readback':'not-built'},PVT.JOINTS:{'actual-readback':'not-built'},
+  PVT.RENDER:{'actual-renderer-execution':PVX.RULES},
+  PVT.RGBA:{'actual-readback':PVX.READ_RULE},PVT.LABEL:{'actual-readback':PVX.READ_RULE},PVT.DEPTH:{'actual-readback':PVX.READ_RULE},PVT.JOINTS:{'actual-readback':PVX.READ_RULE},
   PVT.ALIGN:{'preview-alignment':PVT.ALIGN_RULE},PVT.ACCEPT:{'preview-acceptance':PVT.ACCEPT_RULE,PVT.REVIEW:PVT.REVIEW_RULE},
   ND.BODY:{ND.GATE:ND.RULES},
   ND.KIND:{'narrator-disposition':ND.RULES,'physical-visual-audio':'not-built'},

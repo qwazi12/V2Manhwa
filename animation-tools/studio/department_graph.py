@@ -93,6 +93,14 @@ def declaration(mode,sid,params):
         need(set(params)=={'output_id','shot','i','fps'},'exact optical recipe rate/native tick required')
         o=dict(id=params['output_id'],kind=NOR.KIND,path=f"native-optical-recipes/{params['output_id']}-{params['fps']}-{params['i']}.json",shot=params['shot'],frames=[params['i'],params['i']],fps=params['fps'])
         NOR.declaration(o);return RUN.OPTICAL_RECIPE_WORKER,'effects',[o]
+    if mode in RUN.PREVIEW_EXEC_MODES:
+        from motion import preview_execution as PVX
+        from studio import role_output as RO
+        if mode==PVX.MODE:
+            need(set(params)=={'output_id','fps'},'exact preview execution rate');o=dict(id=params['output_id'],kind=mode,path=RO.scoped(params['output_id'],PVX.PATH),fps=params['fps'])
+        else:
+            need(set(params)=={'output_id','fps','shot','frame'},'exact preview readback rate/shot/delivered frame');o=dict(id=params['output_id'],kind=mode,path=RO.scoped(params['output_id'],'preview-'+PVX.C.SUFFIX[mode]),fps=params['fps'],shot=params['shot'],frames=[params['frame'],params['frame']])
+        PVX.declaration(mode,o);return RUN.PREVIEW_EXEC_WORKER,'layout',[o]
     if mode in RUN.PREVIEW_TECH_MODES:
         from motion import preview_technical as PVT
         from studio import role_output as RO

@@ -149,8 +149,8 @@ RCCODE=['render/ranked_candidate.py','render/candidate_coordinator.py','render/i
 LSPCODE=['finish/sound_review_handoff.py','finish/local_sfx_package.py','finish/local_sfx_mix.py','finish/sound_assets.py','finish/sound_editorial.py','finish/sound_world_events.py','finish/sound_worker.py','finish/sound_master.py','studio/manifest.py','studio/signer.py','gates/soundtrack.py']
 CCCODE=['assets/component_catalog.py','assets/component_jobs.py','assets/design_adoption.py','assets/design_returns.py','assets/design_dispatch.py','studio/source_routes.py']+PRODUCTIONCEL+PACK+CSRCODE
 CONT_CODE=['world/continuity_record.py','world/continuity_adoption.py','world/continuity_directives.py','world/continuity_channels.py','plan/continuity_obligations.py','world/plan_world.py','world/actor_state.py','grey3d/motion3_clock.py','studio/manifest.py']
-from motion import preview_technical as PVT
-PREVIEWTECH=['motion/preview_technical.py','motion/preview_alignment.py','motion/blender_preview_worker.py','motion/preview_proof.py','finish/native_guide_worker.py','finish/native_guides.py','finish/production_cels.py','finish/production_cel_worker.py','studio/media_authority.py','studio/manifest.py','studio/signer.py']
+from motion import preview_technical as PVT,preview_execution as PVX
+PREVIEWTECH=['motion/preview_execution.py','motion/preview_child.py','motion/preview_technical.py','motion/preview_alignment.py','motion/blender_preview_worker.py','motion/preview_proof.py','finish/native_guide_worker.py','finish/native_guides.py','finish/production_cels.py','finish/production_cel_worker.py','studio/media_authority.py','studio/manifest.py','studio/signer.py']
 ROUTES={
  SPQ.KIND:{'procurement':(SPQ.gate,['finish/sound_procurement.py','finish/sound_editorial.py','finish/sound_assets.py','finish/reviewed_sound.py','finish/sound_world_events.py','finish/sound_master.py','finish/narrator_inputs.py','studio/manifest.py','world/state_gate.py'])},
  RSB.KIND:{'reviewed-binding':(RSB.gate,['finish/sound_review_handoff.py','finish/reviewed_sound.py','finish/sound_assets.py','finish/sound_editorial.py','finish/sound_world_events.py','finish/local_sfx_mix.py','studio/manifest.py','studio/signer.py'])},
@@ -296,6 +296,8 @@ ROUTES={
  'native-preview-plan':{'preview-plan':(BP.gate,['motion/blender_preview_worker.py','finish/native_guides.py','finish/cel_on_record.py','grey3d/motion3_clock.py','studio/manifest.py']),'visual':(PRV.plan_visual_gate,PREVIEW)},
  'native-preview-frame':{'identity':(PRV.frame_gate,PREVIEW)},
  'native-preview-proof':{'proof':(PRV.gate,PREVIEW)},
+ PVT.RENDER:{'actual-renderer-execution':(PVX.execution_gate,PREVIEWTECH)},
+ PVT.RGBA:{'actual-readback':(PVX.readback_gate,PREVIEWTECH)},PVT.LABEL:{'actual-readback':(PVX.readback_gate,PREVIEWTECH)},PVT.DEPTH:{'actual-readback':(PVX.readback_gate,PREVIEWTECH)},PVT.JOINTS:{'actual-readback':(PVX.readback_gate,PREVIEWTECH)},
  PVT.BACKEND:{'backend-record':(PVT.backend_gate,PREVIEWTECH)},
  PVT.KIND:{'preview-technical-plan':(PVT.gate,PREVIEWTECH)},
  PVT.ALIGN:{'preview-alignment':(PVT.alignment_gate,PREVIEWTECH)},

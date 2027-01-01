@@ -78,3 +78,19 @@ def active(*modes):
     live=Manifest(path,project=project_name,trust=SG.PINNED)
     require(live,project,mode,declared)
     return mode
+
+def isolated_child_scope(mode):
+    """Export only the already verified signed scope to a private, read-only
+    isolated child. The child independently verifies the same owner signature
+    against pinned enrollment. No new authority, credentials or signing.
+    """
+    active(mode)
+    import base64
+    doc,raw,tools,mode_fn,media_modes,project_path=_CTX.get()
+    current=_ACTIVE.get();_,path,project_name,project,declared=current
+    from manifest import Manifest
+    live=Manifest(path,project=project_name,trust=SG.PINNED);p=require(live,project,mode,declared)
+    wants=declared if isinstance(declared,list) else [declared]
+    st=[s for s in project['stages'] if s.get('makes')==wants and mode_fn(s)==mode]
+    need(len(st)==1,'wrong isolated child stage scope')
+    return dict(document=doc,project_raw_base64=base64.b64encode(raw).decode('ascii'),stage_id=st[0]['id'],stage_sha256=SG.digest(st[0]),tools=tools,source_scope_sha256=p['source_scope_sha256'],source_scope=live.source_scope())

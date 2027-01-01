@@ -150,10 +150,10 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
             for pose in ('physical','drawing'):
                 t=f'@{f}:{pose}';req=r('preview-request'+t,'layout','data',mode='source')
                 p=r('preview-technical-plan'+t,'layout','native-preview-technical-plan',direct=('guides',req,backend),rate=f,workers=('motion/preview_technical.py',))
-                er=r('preview-render-execution'+t,'layout','native-preview-render-execution',direct=(p,backend),rate=f,workers=())
+                er=r('preview-render-execution'+t,'layout','native-preview-render-execution',direct=(p,backend),rate=f,workers=('motion/preview_execution.py',))
                 rb=[]
                 for name,kind in (('rgba','native-preview-rgba'),('labels','native-preview-label-map'),('depth','native-preview-depth-map'),('joints','native-preview-joint-readback')):
-                    rb.append(r('preview-'+name+t,'layout',kind,direct=(p,er),rate=f,many=True,workers=()))
+                    rb.append(r('preview-'+name+t,'layout',kind,direct=(p,er),rate=f,many=True,workers=('motion/preview_execution.py',)))
                 al=r('preview-alignment'+t,'visual-qc','native-preview-alignment',direct=(p,er),any_=tuple(rb),many=True,rate=f,workers=('motion/preview_technical.py',),exact_parents={'native-preview-technical-plan':1,'native-preview-render-execution':1,**{kind:1 for kind in ('native-preview-rgba','native-preview-label-map','native-preview-depth-map','native-preview-joint-readback')}})
                 preview_accepts.append(r('preview-acceptance'+t,'visual-qc','native-preview-acceptance',direct=(p,al),rate=f,workers=('motion/preview_technical.py',)))
     else:
@@ -394,8 +394,8 @@ def project_structure(p,policy,root,home):
 def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',character_mode='supplied',source_mode='typed-text'):
     if character_mode!='supplied' and role=='guides':return 'native-guide-numerical-record'
     if character_mode!='supplied':
-        for mode in ('preview-technical-plan','preview-alignment','preview-acceptance'):
-            if role.startswith(mode+'@'):return 'native-'+mode
+        for mode in ('preview-technical-plan','preview-alignment','preview-acceptance','preview-render-execution','preview-rgba','preview-labels','preview-depth','preview-joints'):
+            if role.startswith(mode+'@'):return {'preview-labels':'native-preview-label-map','preview-depth':'native-preview-depth-map','preview-joints':'native-preview-joint-readback'}.get(mode,'native-'+mode)
     if character_mode=='native-reuse' and role=='design-work-orders':return 'design-jobs'
     if character_mode=='native-reuse' and role.startswith('character-reuse-proof@'):return 'native-character-reuse-proof'
     if character_mode=='native-generated':
@@ -596,7 +596,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
         # Closed runtime downstream guard verification exists; it cannot make
         # the two actual diagnostic-only worker modes production-ready.
         issue('LAYOUT_PRODUCTION_WORKER_HELD','layout','The current metric layout CLI emits diagnostic-only geometry. A source-authorized production successor must independently verify exact metric geometry; rig articulation guards now work but do not grant that authority.',hold=True)
-        issue('ACTUAL_PREVIEW_RENDERER_PROOF_HELD','guides','Distinct numerical guide successor is source-approved metadata only. Native production drawing requires every rate and both physical/held-drawing independently approved preview acceptance. Actual isolated Blender execution and readback kinds remain held; full-length segment-union remains unresolved.',hold=True)
+        issue('ACTUAL_PREVIEW_RENDERER_PROOF_HELD','guides','Distinct numerical guide successor is source-approved metadata only. Native production drawing requires every rate and both physical/held-drawing independently approved preview acceptance. Actual isolated Blender worker and readback proof code is built, but independent real backend isolation enrollment, actual owner MA execution and current observed readback are not yet evidenced; full-length segment-union remains unresolved.',hold=True)
         issue('NATIVE_CHARACTER_TRANSPORT_UNPROVEN','design-work-orders','Actual isolated provider authorization, candidate return bytes, independent observations, signed view/component/pose reviews and current source scope all remain mandatory; static inventory cannot grant them.',hold=True)
     if character_mode=='native-reuse':
         for a in s['cast']:

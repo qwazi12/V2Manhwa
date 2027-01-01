@@ -14,7 +14,7 @@ RULES='native-preview-technical-1';MODE='native-preview-technical-plan';KIND=MOD
 COMMAND='motion/preview_technical.py';PATH='native-preview-technical-plan.json'
 FORMAT='native-preview-technical-plan-1';BACKEND='native-preview-backend';BACKEND_RULE='native-preview-backend-1'
 OWNER='preview-technical-owner';OWNER_RULE='preview-technical-owner-1'
-ISOLATION='preview-backend-isolation';ISOLATION_RULE='preview-backend-isolation-1'
+ISOLATION='preview-backend-isolation';ISOLATION_RULE='preview-backend-isolation-2'
 ACCEPT='native-preview-acceptance';ACCEPT_RULE='native-preview-acceptance-1'
 
 def need(ok,msg):
@@ -99,7 +99,7 @@ REGISTRY=[dict(id=i,family='preview-technical',purpose=p,applies_to=['studio'],i
 # These are explicit future execution/readback roles, never ordinary raw data.
 # Independent actual backend enrollment/source provenance is still missing.
 RENDER='native-preview-render-execution';RGBA='native-preview-rgba';LABEL='native-preview-label-map';DEPTH='native-preview-depth-map';JOINTS='native-preview-joint-readback';ALIGN='native-preview-alignment'
-ALIGN_RULE='native-preview-alignment-record-1'
+ALIGN_RULE='native-preview-alignment-record-2'
 
 def future_media_scope(c):
     """Exact signed owner decision for a future MA-authorized render. Return
@@ -138,7 +138,7 @@ def exact_alignment(c,m,rec,a):
     PC.approved(c,m,[*PC.selected(a),*PC.guarded(a)])
     st=evidence_stage(c,a,rec,ALIGN);plan=NG.CEL.read(rec[ids[KIND]][0]);need(st['makes'][0]['fps']==plan['scene']['rate'],'alignment stage rate differs from exact plan');execution=NG.CEL.read(rec[ids[RENDER]][0]);need(execution.get('format')=='native-preview-render-execution-1' and execution.get('plan')==PC.pin(rec[ids[KIND]][1]),'execution does not bind current plan')
     need(ids[KIND] in m._upstream(ids[RENDER]),'render execution lacks exact plan ancestry')
-    joint=NG.CEL.read(rec[ids[JOINTS]][0]);need(set(joint)=={'format','plan','execution','n','i','shot','joints','depth_convention','roster'} and joint['format']=='native-preview-joint-readback-1' and joint['plan']==PC.pin(rec[ids[KIND]][1]) and joint['execution']==PC.pin(rec[ids[RENDER]][1]),'wrong joint readback scope')
+    joint=NG.CEL.read(rec[ids[JOINTS]][0]);need(set(joint)=={'format','plan','n','i','shot','joints','depth_convention','roster'} and joint['format']=='native-preview-joint-readback-1' and joint['plan']==PC.pin(rec[ids[KIND]][1]),'wrong joint readback scope')
     samples=[x for x in plan['alignment_scope'] if x['n']==joint['n']]
     need(len(samples)==1 and samples[0]['i']==joint['i'] and samples[0]['shot']==joint['shot'],'wrong exact preview frame clock');s=samples[0]
     frames=[x for x in plan['scene']['frames'] if x['n']==joint['n']];need(len(frames)==1 and BP.digest(frames[0])==s['geometry_sha256'],'preview geometry changed');f=frames[0];W0,H0=plan['scene']['canvas']
