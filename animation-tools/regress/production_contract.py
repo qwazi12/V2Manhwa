@@ -114,6 +114,15 @@ class Tests(unittest.TestCase):
         self.has(r,'LIVE_EXECUTOR_UNPROVEN','art-authorization',held=True)
         self.has(r,'NATIVE_RASTER_MATERIALIZATION_UNPROVEN','native-raster-plan',held=True)
         self.assertTrue({'prop-continuity','background-observation','observed-render','film@48'}<=set(x['id'] for x in r['canonical_roles']))
+    def test_editorial_optional_review_not_master_authority(self):
+        for mode in ('procedural','local-sfx'):
+            r=P.requirements('typed-text','spoken',['hero','friend'],[24,48,60],sound_mode=mode)
+            e=r['sound-editorial'];self.assertTrue(e.optional);self.assertEqual(e.mode,'diagnostic')
+            self.assertTrue({'source-normalized','reading-comparison','plan','stage','motion','shots','audio-intent','sound-plan','wind-field'}<=set(e.direct))
+            self.assertEqual(dict(e.kinds),{'sound-editorial':1})
+            self.assertFalse(any('sound-editorial' in x.direct+x.ancestors+x.any_direct+x.any_ancestors+x.guard_direct for x in r.values()))
+        self.assertEqual(P.GATE_FLOOR['sound-editorial'],{'editorial','acoustic-review'})
+        self.assertEqual(self.policy['gates']['sound-editorial']['acoustic-review'],'not-built')
     def test_local_sound_roles_never_mixed_with_procedural(self):
         local=P.requirements('typed-text','spoken',['hero','friend'],[24,48,60],sound_mode='local-sfx')
         self.assertEqual(dict(local['sound-worker'].kinds),{'local-sfx-stem-pcm':3,'local-sfx-stem-report':1})

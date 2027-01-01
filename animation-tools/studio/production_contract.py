@@ -221,10 +221,13 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     r('background-observation','visual-qc','background-observation',direct=('background-requests',),anc=('background-plates','background-layout'),workers=('finish/background_observation.py',))
     r('background-projection','background','background-projection-preflight',direct=('background-requests','background-observation'),mode='diagnostic',workers=('finish/background_projection_preflight.py',))
     r('sound-plan','sound','sound-plan',direct=('motion','shots',*rigs,'wind-source','wind-contract','wind-pin','wind-field'),guards=tuple(arts) if native else (),workers=('finish/soundplan.py',))
+    native_sound=('source-normalized','reading-comparison','plan','stage','motion','shots','audio-intent','sound-plan','wind-source','wind-contract','wind-pin','wind-field',*rigs)
+    # Advisory source/acoustic work-order coverage only. Neither mode may
+    # consume this held draft as approval or substitute it for cue rights.
+    r('sound-editorial','sound','sound-editorial',direct=native_sound,mode='diagnostic',optional=True,workers=('finish/sound_editorial.py',))
     if sound_mode=='local-sfx':
         r('local-sfx-sources','sound','local-sfx-source',mode='supplied',many=True,optional=True)
         r('local-sfx-rights-documents','sound','data',mode='source',many=True,optional=True)
-        native_sound=('source-normalized','reading-comparison','plan','stage','motion','shots','audio-intent','sound-plan','wind-source','wind-contract','wind-pin','wind-field',*rigs)
         r('local-sfx-procurement-inventory','sound','data',mode='source',optional=True)
         r('sound-procurement','sound','sound-procurement-draft',direct=(*native_sound,'local-sfx-sources','local-sfx-rights-documents','local-sfx-procurement-inventory'),mode='diagnostic',optional=True,workers=('finish/sound_coordinator.py',))
         # Late exact signed manifest request + independent semantic decisions
@@ -318,7 +321,7 @@ GATE_FLOOR={
  'production-art-raw':{'raw-delivery','live-delivery'},'production-cel-delivery':{'delivery','live-delivery'},'production-cel':{'visual-art'},'production-cel-return-set':{'visual-art'},
  'background-layout':{'layout','source-proof'},'background-plate-catalog':{'catalog','visual-art'},'background-requests':{'background-plan','visual'},'background-observation':{'background-observation','production-visual'},
  'story-source':{'normalize-source'},'story-reading':{'normalize-reading'},
- 'sound-procurement-draft':{'procurement','source-asset-clearance'},'reviewed-sfx-binding':{'reviewed-binding'},'local-sfx-mix-plan':{'mix-intent'},'local-sfx-source':{'source','source-rights','source-listening','rights-listening'},'local-sfx-stem-pcm':{'pcm'},'local-sfx-stem-report':{'package','listening'},'local-sfx-master':{'master'},
+ 'sound-editorial':{'editorial','acoustic-review'},'sound-procurement-draft':{'procurement','source-asset-clearance'},'reviewed-sfx-binding':{'reviewed-binding'},'local-sfx-mix-plan':{'mix-intent'},'local-sfx-source':{'source','source-rights','source-listening','rights-listening'},'local-sfx-stem-pcm':{'pcm'},'local-sfx-stem-report':{'package','listening'},'local-sfx-master':{'master'},
  'sound-plan':{'soundplan'},'sound-worker-pcm':{'sound-worker-pcm'},'sound-worker-report':{'sound-worker-report','listening'},'sound-master':{'sound-master'},'soundtrack':{'soundtrack'},
  'renderrequest':{'request','render'},'bloodshot-executable':{'source-record'},'bloodshot-backend':{'backend','bloodshot-isolation','bloodshot-execute'},'bloodshot-raster':{'bloodshot-raster'},'bloodshotlayers':{'bloodshot-pixels','bloodshot-art','raster-provenance'},'bloodshot-render-candidate':{'bloodshot-render-worker','render-proof','render-raster-provenance','isolated-execution'},
  'video':{'delivered'},'rendered':{'rendered'},'native-render-observer-capability':{'native-render-capability','native-render-capability-review'},'native-render-visible-acquisition':{'native-visible-acquisition'},'native-render-frame-observation':{'independent-observation'},'native-render-visible-mask':{'observer-delivery'},'native-render-amodal-mask':{'independent-amodal'},'native-render-empty-plate':{'plate-replay'},'final-mux-intent':{'master-intent','master-mux'},'film':{'timeline','final-decoded','sequence','shot','playback'},
