@@ -9,7 +9,7 @@ from world import plan_world as PW,source_proof as SP,motion3_air as AIR
 from finish import production_cels as PC,production_cel_worker as CW
 from motion import worker as W
 from studio import role_output as RO
-RULES='approved-native-world-compile-1'
+RULES='approved-native-world-compile-2'
 WORKER='world/approved_world_compile.py'
 MODES={k:'approved-'+k for k in ('actor-state-plan','air-roster','air-spec','world-compile')}
 OUTPUTS={v:k for k,v in MODES.items()}
@@ -74,7 +74,33 @@ def material_verifier(D,source,records,clock):
         return cov.get(i)==W.canon(r) if e is None else pair.get(i)==(W.canon(r),W.canon(e))
     return verify
 
-def approved_output(raw,pins,source,records,kind,roster=None):
+def classify_numeric_reviews(out,motion):
+    """Only named supported downstream observations may remain unapproved.
+    Unknown geometry, missing samples/joints, unsupported conditions, and
+    unexpected review reasons remain a blocking source/numeric hold.
+    """
+    clock=AIR.MotionClock.from_motion(motion);owed=[]
+    allowed={
+      ('ACT-05','inert-body external force/load is not independently verified here'):'external-force-and-load',
+      ('ACT-05','condition has source record but is not independently diagnosed by joints'):'independent-condition-perception',
+      ('ACT-05','action semantics not independently demonstrated by this module'):'independent-source-action-performance',
+      ('ACT-PROP','ownership/anchor transition is recorded; actual hand/material contact and force not proved here'):'independent-prop-contact-load',
+    }
+    for lane in ('actor','air'):
+        findings=out['tracks'].get(lane+'_findings')
+        wait(findings,'actual native '+lane+' numerical replay missing')
+        for f in findings:
+            need(f.get('verdict') in ('PASS','FAIL','NEEDS REVIEW'),'unexpected native finding verdict')
+            need(f['verdict']!='FAIL','actual native '+lane+' numerical contradiction')
+            if f['verdict']=='PASS':continue
+            scope=f.get('i');msg=f.get('observed','');r=f.get('rule');entity=f.get('entity');kind=allowed.get((r,msg)) if lane=='actor' else None
+            if lane=='actor' and r=='ACT-04' and msg.endswith(' lifecycle transition explicit; entry/exit visual causality not witnessed'):kind='independent-entry-exit-visual-causality'
+            if lane=='actor' and r=='ACT-03' and msg.endswith(' deliberate nonresponse has authored reason; causality not measured'):kind='independent-perception-causality'
+            wait(kind is not None and type(scope) is list and len(scope)==2 and all(type(x) is int for x in scope) and 0<=scope[0]<=scope[1]<=clock.terminal_i and type(entity) is str and entity,'unresolved native '+lane+' numeric coverage: '+str(f)[:250])
+            owed.append(dict(lane=lane,rule=r,entity=entity,i=list(scope),reason=msg,review_kind=kind,finding_sha256=W.sha(W.canon(f)),approved=False))
+    return owed
+
+def approved_output(raw,pins,source,records,kind,roster=None,*,return_review=False):
     """Pure numerical replay with already independently verified source.
     This function is not a manifest approval or a public worker entrypoint.
     """
@@ -86,16 +112,15 @@ def approved_output(raw,pins,source,records,kind,roster=None):
     need(not any(f['verdict']=='FAIL' for lane in ('actor','air') for f in out['tracks'].get(lane+'_findings',[])),'actual native world numerical contradiction')
     wait(out['status']!='BLOCKED','approved numeric world/material/source coverage unresolved '+str(out['unresolved'][:3]))
     need(all(out.get(k) is not None for k in ('actor_state_plan','air_roster','air_spec')),'incomplete approved source model')
-    for lane in ('actor','air'):
-        findings=out['tracks'].get(lane+'_findings')
-        wait(findings,'actual native '+lane+' numerical replay missing')
-        need(not any(f['verdict']=='FAIL' for f in findings),'actual native '+lane+' numerical contradiction')
+    M=PW.pin(raw['motion'],pins['motion'],'motion')
+    reviews=classify_numeric_reviews(out,M)
+    out['downstream_review']=dict(rows=reviews,sha256=W.sha(W.canon(reviews)),approved=False,physical_visual_release=False)
     if kind=='air-spec':
         wait(roster is not None,'independently current typed roster required')
         pin,b=roster;need(W.sha(b)==pin['sha256'] and b==PW.canon(out['air_roster'])+b'\n','foreign/stale independently approved roster bytes')
         out['registered_roster']=dict(id=pin['id'],sha256=pin['sha256'],version=pin['version'],fingerprint=pin['fp'])
     else:need(roster is None,'foreign roster input')
-    return PW.serialized_outputs(out,kind)[kind+'.json']
+    b=PW.serialized_outputs(out,kind)[kind+'.json'];return (b,out['downstream_review']) if return_review else b
 
 def derive(m,c,rec,selected,guards,kind):
     from gateset import Ctx
@@ -116,6 +141,7 @@ def derive(m,c,rec,selected,guards,kind):
     need(all(ctx[k]==PC.pin(rec[ids[k]][1]) for k in ('plan','stage')) and ('motion' not in ctx or ctx['motion']==PC.pin(rec[ids['motion']][1])),'foreign exact current WSP plan/stage/motion')
     need(ids['stage'] in PC.selected(rec[ids['motion']][1]) and ids['plan'] in PC.selected(rec[ids['stage']][1]),'native stage/motion detached from source')
     co=[i for i in PC.guarded(b) if rec[i][1]['kind']==ACC.KIND]
+    if source['ledger'].get('format')==SP.NATIVE_FORMAT:wait(len(co)==1,'native approved world requires exact approved continuity compile guard')
     if co:
         need(len(co)==1 and SP.CEL.read(rec[co[0]][0])['roles']['motion']==PC.pin(rec[ids['motion']][1]),'approved continuity directives derived from another native motion')
     raw={k:Path(rec[i][0]).read_bytes() for k,i in ids.items() if k!='roster'}
@@ -125,7 +151,8 @@ def derive(m,c,rec,selected,guards,kind):
     if 'roster' in ids:
         rp,ra=rec[ids['roster']];need(set(i for i in PC.selected(ra) if rec[i][1]['kind']!='code')=={ids[k] for k in ('plan','stage','motion','directives')},'roster has foreign selected source scope')
         roster=(PC.pin(ra),Path(rp).read_bytes())
-    return approved_output(raw,pins,source,rec,kind,roster),source
+    result,review=approved_output(raw,pins,source,rec,kind,roster,return_review=True)
+    return result,{**source,'numeric_review':review}
 
 def stage_declared(c,a,kind):
     hits=[s for s in c.project['stages'] if a['id'] in [o['id'] for o in s.get('makes',[])]]

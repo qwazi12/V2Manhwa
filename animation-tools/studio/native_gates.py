@@ -154,8 +154,8 @@ def world_compile(c):
         from finish import production_cels as PC
         try:
             m,rec,a,p=SP.assert_live(c)
-            AWC.approved_replay(c,m,rec,a,p);SP.unchanged(c,m,rec)
-            return [row(c,'NAT-WORLD-COMPILE','PASS','exact current independent source-approved actual numeric world replay; physical material and visual evidence remain separately required')]
+            proof=AWC.approved_replay(c,m,rec,a,p);SP.unchanged(c,m,rec)
+            f=row(c,'NAT-WORLD-COMPILE','PASS','exact current independent source-approved actual numeric world replay; physical material and visual evidence remain separately required');f['evidence']['downstream_review']=proof['numeric_review'];return [f]
         except (PC.Hold,SP.Hold) as e:return [row(c,'NAT-WORLD-COMPILE','NEEDS REVIEW',str(e),kind='declared')]
         except (Exception,SystemExit) as e:return [row(c,'NAT-WORLD-COMPILE','FAIL',str(e))]
     def go():

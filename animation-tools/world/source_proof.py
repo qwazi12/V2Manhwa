@@ -20,8 +20,9 @@ from plan import schema as PLAN
 from world import plan_world as PW,wind_adapter as WIND
 from grey3d.motion3_clock import MotionClock,export_rate
 
-RULES='world-source-4'
-FORMAT='world-source-evidence-1'
+RULES='world-source-5'
+FORMAT='world-source-evidence-1';NATIVE_FORMAT='world-source-evidence-2'
+MODE='world-source-evidence-adopt';WORKER='world/source_proof.py';PATH='world-source-evidence.json'
 KIND='world-source-evidence'
 ASSUMPTION='world-engineering-assumption-1'
 TARGETS={'world-directives':'world-directives-1','background-layout':'background-layout-1',
@@ -270,33 +271,75 @@ def field_units(path,value):
 
 def approval_facts(ledger):
     r=ledger['raw']
-    return dict(action='approve-world-source-evidence',artifact=r['id'],version=r['version'],fingerprint=r['fp'],sha256=r['sha256'],
+    out=dict(action='approve-world-source-evidence',artifact=r['id'],version=r['version'],fingerprint=r['fp'],sha256=r['sha256'],
                 gate='source-proof',rule_version=RULES,unit='typed-world-fields',units=[x['path'] for x in ledger['claims']],decision='source-proof-approved',
                 evidence=digest({k:v for k,v in ledger.items() if k!='approval'}))
+    # Project identity is stable before the signed packet itself becomes an
+    # owner-authorized raw input. Binding the grant event into packet bytes
+    # would make the source grant circular. Current exact grant must still
+    # authorize all actual roots and is checked on every native replay.
+    if ledger.get('format')==NATIVE_FORMAT:out['project']=ledger['project_identity']['project']
+    return out
 def literal(value,quote_text):
     if isinstance(value,str):return value==quote_text
     try:return same(value,json.loads(quote_text))
     except ValueError:return False
 
-def ledger_inspect(c):
-    m,rec,a,p=assert_live(c,KIND);d=CEL.read(p)
-    need(set(d)=={'format','raw','context','author','claims','approval'} and d['format']==FORMAT and text(d['author']) and isinstance(d['claims'],list),'invalid source ledger format')
+def native_context(c,m,rec,a,d):
+    from studio import source_normalization as SN
+    from finish import production_cels as PC
+    from gateset import Ctx
+    C=d['context'];p=C['plan']['id'];st=C['story']['id']
+    need(all(z.get('draft') is False for _,z in rec.values()),'draft lineage cannot supply native source proof')
+    wait_native(m.source_ok(),'current signed owner source grant required')
+    need(d['project_identity']==m.source_scope()['identity'],'native source ledger from foreign physical project scope')
+    _,r=selected(rec,d['reading'],{SN.READING},'canonical independent reading')
+    ri=r['id'];need(direct(a,ri) and direct(rec[p][1],ri) and direct(r,st),'native source ledger reading not exact selected plan/normalized source ancestor')
+    need([i for i in PC.selected(rec[p][1]) if rec[i][1]['kind']==SN.SOURCE]==[st] and [i for i in PC.selected(rec[p][1]) if rec[i][1]['kind']==SN.READING]==[ri],'native plan has foreign or ambiguous selected source/reading')
+    # Raw and independent reader accountability are rederived by existing
+    # actual normalizer gates; current whole plan/stage/motion witnesses remain
+    # mandatory. A byte-identical raw data alias is not a story-source.
+    ids=[C[k]['id'] for k in ('story','plan','stage','motion') if k in C]+[ri]
+    PC.approved(c,m,ids)
+    for i,fn in ((st,SN.source_gate),(ri,SN.reading_gate)):
+        f=fn(Ctx(c.root,c.project,rec[i][0],m=m,id=i))
+        need(f and all(q['verdict']=='PASS' for q in f),'actual independent normalized source/reading replay failed '+i)
+    return ri
+
+def wait_native(ok,msg):
+    if not ok:raise Hold(msg)
+
+def inspect_ledger(c,m,rec,a,d,packet=None):
+    native=d.get('format')==NATIVE_FORMAT
+    base={'format','raw','context','author','claims','approval'}
+    need(set(d)==base|({'project_identity','reading'} if native else set()) and d['format'] in (FORMAT,NATIVE_FORMAT) and text(d['author']) and isinstance(d['claims'],list),'invalid source ledger format')
+    # Never select legacy raw-alias path for a canonical typed plan, even if
+    # a data file contains byte-identical normalized story JSON.
+    pi=d['context']['plan']['id'];planrec=rec[pi][1]
+    is_native=any(rec[j['id']][1]['kind'] in ('story-source','story-reading') for j in planrec['parents'])
+    need(native==is_native,'canonical typed plan requires native source ledger and exact normalized story/reading, legacy data alias refused')
+    reading=None
+    if native:
+        need(packet is not None and a.get('draft') is False,'native source proof requires distinct ordinary signed packet adoption')
+        _,pr=selected(rec,pin(rec[packet][1]),{'data'},'independent signed packet')
+        need(direct(a,packet) and CEL.read(rec[packet][0])==d,'native source proof packet differs')
+        reading=native_context(c,m,rec,a,d)
     rawpath,rawa=selected(rec,d['raw'],{'data','wind-source','wind-contract','wind-authoring'},'raw authored target')
     require_direct(a,[rawa['id']],'raw authored candidate')
-    payload=CEL.read(rawpath);values,clock,by,first,shots=context(d,rec,a);P=values['plan'];S=values['stage']
+    payload=CEL.read(rawpath);values,clock,by,first,shots=context(d,rec,a,native_story=native);P=values['plan'];S=values['stage']
     need(payload.get('format') in ROOTFIELDS,'unsupported source ledger target')
     if payload['format']=='world-directives-1':
         need(payload.get('plan_sha256')==d['context']['plan']['sha256'] and payload.get('stage_sha256')==d['context']['stage']['sha256'],'authored directive plan/stage hash differs')
     if payload['format'] in ('wind-adapter-contract-1','wind-authoring-1'):
         need('motion' in d['context'] and payload.get('motion_sha256')==WIND.digest(values['motion']),'wind contract motion mismatch')
     expected,missing=slots(payload,clock.terminal_i,shots);missing+=completeness(payload,S,P,clock)
-    claims={};used={rawa['id'],*[r['id'] for r in d['context'].values()]};owner=False;verified_design=set()
+    claims={};used={rawa['id'],*[r['id'] for r in d['context'].values()]};used.update([packet,reading] if native else []);owner=False;verified_design=set()
     source_pins=set();independent_checked=set()
     for r in d['claims']:
         need(set(r)=={'path','scope','value_sha256','relation','evidence'} and r['path'] in expected and r['path'] not in claims,'foreign/duplicate authored field claim')
         want=expected[r['path']];need(r['scope']==want['scope'] and r['value_sha256']==want['value_sha256'],'claim scope or typed value differs')
         value=pointer(payload,r['path']);E=r['evidence'];ref=E.get('artifact') or {};relation=r['relation']
-        ep,ea=selected(rec,ref,{'data','character-sheet','asset-catalog'},'field evidence')
+        ep,ea=selected(rec,ref,{'data','character-sheet','asset-catalog'}|({'story-source'} if native else set()),'field evidence')
         need(ea['id']!=rawa['id'] and ea['id']!=a['id'] and direct(a,ea['id']),'source is not independent registered direct evidence')
         if ea['id'] not in independent_checked:
             ancestors=PG._closure(m,ea['id'],PG._declared(c))
@@ -373,9 +416,71 @@ def ledger_inspect(c):
         facts=approval_facts(d);form=SG.facts(**facts)
         need(isinstance(sig,dict) and set(sig)==set(SG.FORM)|{'sig'} and all(same(sig.get(k),v) for k,v in form.items() if k not in ('signer','key_id','event','time')),'stale/foreign source approval facts')
         need(sig.get('signer')!=d['author'],'source evidence author cannot approve own ledger')
-        need(not signature_problem(sig,'owner' if owner else 'reviewer',m.trust,m.ledger()),'invalid independent source approval or role')
-    unchanged(c,m,rec)
+        role='owner' if owner else 'reviewer'
+        need(not signature_problem(sig,role,m.trust,m.ledger()),'invalid independent source approval or role')
+        if native:need(SG.verify({k:v for k,v in sig.items() if k!='sig'},sig['sig'],m.trust,role)==role,'native source approval requires exact enrolled role, not owner acting as independent reviewer')
     return dict(ledger=d,raw=rawa,expected=expected,claims=claims,missing=missing,source_count=len(source_pins),owner_required=owner)
+
+def declaration(mode,i):
+    from finish import production_cels as PC
+    need(mode==MODE and PC.AD.ident(i),'exact native WSP adoption mode')
+    return dict(id=i,kind=KIND,path=PATH)
+
+def stage_declared(c,a):
+    hits=[s for s in c.project.get('stages',[]) if a['id'] in [o['id'] for o in s.get('makes',[])]]
+    need(len(hits)==1 and hits[0].get('diagnostic',False) is False and hits[0].get('run')==['{py}',WORKER,MODE] and hits[0].get('makes')==[declaration(MODE,a['id'])],'native WSP ledger requires exact trusted signed-packet adoption')
+    return hits[0]
+
+def packet_input(rec,ids):
+    hits=[]
+    for i in ids:
+        p,a=rec[i]
+        if a['kind']!='data' or p.suffix.lower()!='.json':continue
+        d=CEL.read(p)
+        if isinstance(d,dict) and d.get('format')==NATIVE_FORMAT:hits.append(i)
+    need(len(hits)==1,'exact one selected independently signed native WSP packet')
+    return hits[0]
+
+def ledger_inspect(c):
+    from studio import source_normalization as SN
+    from finish import production_cels as PC
+    m,rec,a,p=assert_live(c,KIND);d=CEL.read(p);packet=None
+    if d.get('format')==NATIVE_FORMAT:
+        st=stage_declared(c,a);s=PC.selected(a)
+        need(set(st['inputs'])=={i for i in s if rec[i][1]['kind']!='code'} and not [i for i in PC.guarded(a) if rec[i][1]['kind']!='code'],'native WSP direct scope/guard mismatch')
+        packet=packet_input(rec,s)
+        need(Path(rec[packet][0]).read_bytes()==p.read_bytes(),'typed native WSP ledger is not byte-identical signed packet adoption')
+    out=inspect_ledger(c,m,rec,a,d,packet)
+    unchanged(c,m,rec)
+    if packet:
+        # Preserve actual independent signed event replay protection.
+        now=Manifest(m.path,project=m.project,trust=m.trust)
+        wait_native(now.source_ok() and now.d['source']==m.d['source'],'exact source grant changed during native WSP replay')
+        SN._merge_ledger(c,m)
+    return out
+
+def stage_metadata(m,root,project,selected_ids,guards,output,declared,*,mode,code_only=True):
+    from finish import production_cels as PC,production_cel_worker as CW
+    from motion import worker as MW
+    from studio import source_normalization as SN,role_output as RO
+    need(mode==MODE and type(code_only) is bool,'exact native WSP mode')
+    if code_only:
+        need(output is None,'code-only cannot write source ledger');return dict(mode=mode,production_release=False)
+    need(RO.matches(declared,declaration(mode,declared['id'])),'wrong native WSP output declaration')
+    p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected_ids,guards)
+    st=stage_declared(c,declared);need(set(st['inputs'])=={i for i in selected_ids if rec[i][1]['kind']!='code'} and not [i for i in guards if rec[i][1]['kind']!='code'],'wrong exact native WSP selected roles')
+    PC.approved(c,live,[*selected_ids,*guards]);packet=packet_input(rec,selected_ids);raw=Path(rec[packet][0]).read_bytes();d=CEL.read(rec[packet][0])
+    a=dict(id=declared['id'],draft=False,parents=[{'id':i} for i in selected_ids])
+    proof=inspect_ledger(c,live,rec,a,d,packet);wait_native(not proof['missing'],'independent native WSP claims/signature incomplete')
+    CW.snapshot_same(live,c,rec,selected_ids,guards);MW.atomic_output(p,{declared['path']:raw});f=p/declared['path']
+    try:
+        now=CW.snapshot_same(live,c,rec,selected_ids,guards);wait_native(now.d['source']==live.d['source'],'source grant changed during signed WSP staging')
+        need(MW.sha(f.read_bytes())==MW.sha(raw),'staged native WSP packet changed')
+        live.keep_events()
+    except Exception:
+        if f.is_file() and not f.is_symlink() and MW.sha(f.read_bytes())==MW.sha(raw):f.unlink()
+        raise
+    return dict(format=RULES,mode=mode,output={**declared,'sha256':MW.sha(raw)},physical_verified=False,visual_verified=False,production_release=False)
 
 def authored(c,m,rec,a,p):
     if a['kind']=='background-layout' and any(rec[q['id']][1]['kind']=='background-layout-authoring-result' for q in a['parents']):
@@ -487,7 +592,8 @@ def result(c,mode):
             return [row(c,'WSP-01','NEEDS REVIEW',f'{len(missing)} source evidence gaps: '+str(missing[:4]),[k for k,v in missing],'declared')]
         rows=[row(c,'WSP-01','PASS',f'{len(units)} exact scoped authored source/approved engineering fields, no physical or visual approval',units)]
         if wind_qualified:rows.append(row(c,'WSP-04','PASS','exact current independently approved wind source transitions and actual AIR numeric replay; physical force/material and visual review remain independently owed',[c.id],'measured'))
-        if qualified:rows.append(row(c,'WSP-03','PASS','current exact approved source/material inventory and native numeric compiler replay; physical material and visual measurements remain owed',[c.id],'measured'))
+        if qualified:
+            f=row(c,'WSP-03','PASS','current exact approved source/material inventory and native numeric compiler replay; physical material and visual measurements remain owed',[c.id],'measured');f['evidence']['downstream_review']=out['numeric_review'];rows.append(f)
         if mode!='ledger' and c.m.d['artifacts'][c.id]['kind'] in (set(DERIVED)|{'wind-field'}) and not (qualified or wind_qualified):
             rows.append(row(c,'WSP-02','NEEDS REVIEW','derived diagnostic compiler/field: source provenance is not measured physical or visual approval',[c.id],'declared'))
         return rows
@@ -496,7 +602,7 @@ def result(c,mode):
 def ledger_gate(c):return result(c,'ledger')
 def gate(c):return result(c,'target')
 REGISTRY=[
- dict(id='WSP-01',family='world-source',purpose='exhaustive exact scoped source/approved assumption evidence and owner/reviewer decision',applies_to=['studio'],inputs=['world-source-evidence','story-source-1','world-directives','background-layout','wind-field'],unit='field',tolerance='exact',tolerance_source='registered source/field hashes and native scope',department='world',severity='blocking',controls=['world_source_proof:test_control'],faults=['world_source_proof:test_stale_scope','world_source_proof:test_future_source','world_source_proof:test_missing_claim'],checker='world/source_proof.py:result'),
+ dict(id='WSP-01',family='world-source',purpose='exhaustive exact scoped source/approved assumption evidence and owner/reviewer decision',applies_to=['studio'],inputs=['world-source-evidence','story-source-1','world-directives','background-layout','wind-field'],unit='field',tolerance='exact',tolerance_source='registered source/field hashes and native scope',department='world',severity='blocking',controls=['world_source_proof:test_control','native_world_source_proof:test_actual_wind_ledger_adoption'],faults=['world_source_proof:test_stale_scope','world_source_proof:test_future_source','world_source_proof:test_missing_claim','native_world_source_proof:test_wrong_source_alias_and_guard','native_world_source_proof:test_stale_packet_and_source_grant'],checker='world/source_proof.py:result'),
  dict(id='WSP-02',family='world-source',purpose='derived source proof does not approve physical or visual output',applies_to=['studio'],inputs=['world-compile','actor-state-plan','air-roster','air-spec','wind-field'],unit='field',tolerance='not measured',tolerance_source='independent physical/art gate required',department='world',severity='blocking',controls=['world_source_proof:test_wind_typed_authority_replay'],faults=['world_source_proof:test_wind_typed_authority_replay'],checker='world/source_proof.py:result')]
 
 REGISTRY.append(dict(id='WSP-03',family='world-source',purpose='independent current material source model and approved native numeric world replay, no physical or visual approval',applies_to=['studio'],inputs=['world-compile','actor-state-plan','air-roster','air-spec','world-source-evidence'],unit='field',tolerance='exact source and numerical replay',tolerance_source='current independent signed authored source fields',department='world',severity='blocking',controls=['approved_world_compile:test_actual_two_numeric_worlds'],faults=['approved_world_compile:test_missing_foreign_or_fixture_material','approved_world_compile:test_wrong_or_unrelated_material_subject'],checker='world/source_proof.py:result'))

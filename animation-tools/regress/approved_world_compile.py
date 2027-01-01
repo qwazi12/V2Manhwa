@@ -70,11 +70,43 @@ class Tests(unittest.TestCase):
             approve.assert_not_called()
         c=Mock();c.project={'stages':[{'id':'x','makes':[A.declaration('approved-air-roster','x')],'diagnostic':True,'run':['{py}',A.WORKER,'approved-air-roster']}]}
         with self.assertRaisesRegex(ValueError,'trusted approved'):A.stage_declared(c,dict(id='x'),'air-roster')
+    def test_missing_numeric_coverage_vs_explicit_downstream_review(self):
+        from world.actor_state import finding
+        m=dict(format='motion-3',basis='rh-yup-m',hz=240,samples_n=3,samples=[dict(i=k,actors={'a':{'joints':{'chest':[0,1,0]}}}) for k in range(3)])
+        x=finding('ACT-02','NEEDS REVIEW','a','brief calm span lacks measurable chest-motion proxy',[0,2])
+        out={'tracks':{'actor_findings':[x],'air_findings':[dict(verdict='PASS')]}}
+        with self.assertRaisesRegex(PC.Hold,'numeric coverage'):A.classify_numeric_reviews(out,m)
+        m['samples'][1]['actors']['a']['joints'].clear()
+        with self.assertRaisesRegex(PC.Hold,'numeric coverage'):A.classify_numeric_reviews(out,m)
+        out['tracks']['actor_findings']=[finding('ACT-05','NEEDS REVIEW','a','condition has source record but is not independently diagnosed by joints',[0,2])]
+        rows=A.classify_numeric_reviews(out,m);self.assertEqual(rows[0]['review_kind'],'independent-condition-perception');self.assertFalse(rows[0]['approved']);self.assertTrue(PC.hx(rows[0]['finding_sha256']))
+        out['tracks']['actor_findings']=[finding('ACT-05','NEEDS REVIEW','a','unsupported condition/posture/action',[0,2])]
+        with self.assertRaisesRegex(PC.Hold,'numeric coverage'):A.classify_numeric_reviews(out,m)
+        out['tracks']['actor_findings']=[dict(verdict='PASS')];out['tracks']['air_findings']=[finding('AIR3-01','NEEDS REVIEW','all','missing native field')]
+        with self.assertRaisesRegex(PC.Hold,'numeric coverage'):A.classify_numeric_reviews(out,m)
+    def test_native_directive_requires_approved_continuity_guard(self):
+        records={}
+        for i,k,parents in [('p','plan-2',[]),('s','stage',['p']),('m','motion',['s']),('d','world-directives',[])]:
+            records[i]=(str(i),dict(id=i,kind=k,draft=False,version=1,fp='a'*64,sha256='b'*64,parents=[dict(id=j) for j in parents],guard_parents=[]))
+        m=Mock();m.source_ok.return_value=True;c=Mock();c.root=R;c.project={}
+        source={'missing':[],'ledger':{'format':SP.NATIVE_FORMAT,'context':{'plan':PC.pin(records['p'][1]),'stage':PC.pin(records['s'][1]),'motion':PC.pin(records['m'][1])}}}
+        with patch.object(PC,'approved'),patch.object(SP,'authored',return_value=source):
+            with self.assertRaisesRegex(PC.Hold,'requires exact approved continuity'):A.derive(m,c,records,['p','s','m','d'],[],'world-compile')
     def test_actual_two_numeric_worlds(self):
         with tempfile.TemporaryDirectory() as t:
             paths={n:numeric_skeleton(Path(t),n) for n in ('tall','small')}
             for k in (0,1):
-                p,s,d,c,proof,records=self.fixture(k)
+                _,_,d,_,proof,records=self.fixture(k)
+                from plan import planner,story
+                from f5_generality import contract
+                from motion import layout,stage
+                text,who,size=(('In a station, a guard waits.','guard','tall') if k==0 else ('In a yard, a clerk waits.','clerk','small'))
+                p=planner.make(story.text_source(text),delivery_rates=(24,48,60));pb,ct,ss=contract(p,dict(actors={who:(size,0,0,0)},props={}),paths)
+                s=stage.from_plan(p,layout.generate(pb,ct,ss)['layout']);c=AIR.MotionClock(s['hz'],s['samples_n'])
+                d['plan_sha256']=PW.raw_sha(PW.canon(p));d['stage_sha256']=PW.raw_sha(PW.canon(s))
+                d['actors']={who:[dict(i=[0,c.terminal_i],condition='healthy',intent='waits in place',attention=dict(kind='point',point_m=[0,1.45,4]),breathing=True,still_reason='source wait',source='test authored intent only')]};d['props']={}
+                ar=d['air'];eid=who+'-hair';ar['scope'][0].update(id=eid,anchor=dict(actor=who,joint='head'));ar['entities'][0].update(id=eid,anchor=dict(actor=who,joint='head'));ar['entities'][0]['exposure']['samples']=[dict(i=i,factor=1.) for i in range(c.samples_n)];ar['field']['samples']=[dict(i=i,velocity_mps=[0,0,0]) for i in range(c.samples_n)]
+                ar['coverage']=[dict(id=x['id'],effects=[eid] if x['id']==who else [],source='explicit test inventory',none_reason='no additional authored effects') for x in s['people']+s['things']+s['objects']]
                 m,cam,err=S.solve_bundle(s,paths);self.assertIsNotNone(m,err)
                 who=p['characters'][0]['id'];a=m['samples'][0]['actors'][who]['joints']['head'];b=m['samples'][1]['actors'][who]['joints']['head']
                 d['air']['entities'][0]['initial_tip_velocity_mps']=[(y-x)*240 for x,y in zip(a,b)]
