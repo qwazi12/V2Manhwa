@@ -17,7 +17,7 @@ CHAPTER_ENV='world/chapter_environment_intrinsic.py'
 CHAPTER_PROP='world/chapter_scene_prop_intrinsic.py'
 SCENE_ORDINARY_GEOMETRY='motion/scene_ordinary_geometry.py'
 SCENE_ORDINARY_MOTION='motion/scene_ordinary_motion.py'
-MULTI_MODE_WORKERS=(SCENE_ORDINARY_MOTION,SCENE_ORDINARY_GEOMETRY,RT,CHAPTER_ASSET,CHAPTER_DESIGN,CHAPTER_INTRINSIC,CHAPTER_PROP,CHAPTER_ENV)
+MULTI_MODE_WORKERS=('narration/global_narrator_production.py','finish/scene_global_audio_mix.py',SCENE_ORDINARY_MOTION,SCENE_ORDINARY_GEOMETRY,RT,CHAPTER_ASSET,CHAPTER_DESIGN,CHAPTER_INTRINSIC,CHAPTER_PROP,CHAPTER_ENV)
 MOTION='typed-scene-runtime-motion-candidate'
 CAMERA='typed-scene-runtime-camera-world-candidate'
 ENV='typed-scene-local-environment-input'
@@ -33,6 +33,11 @@ SPECS={
  'approved-scene-ordinary-camera':(SCENE_ORDINARY_MOTION,False,()),
  'approved-scene-ordinary-layout':(SCENE_ORDINARY_GEOMETRY,False,()),
  'approved-scene-ordinary-stage':(SCENE_ORDINARY_GEOMETRY,False,()),
+ 'approved-global-narrator-request':('narration/global_narrator_production.py',False,()),
+ 'approved-global-original-narrator':('narration/global_narrator_production.py',False,()),
+ 'approved-scene-global-audio-admission':('finish/scene_global_audio_production.py',False,()),
+ 'approved-scene-global-audio-pcm':('finish/scene_global_audio_mix.py',False,()),
+ 'approved-scene-global-audio-master':('finish/scene_global_audio_mix.py',False,()),
  'typed-scene-global-audio-assembly':('finish/scene_global_audio_assembly.py',True,('typed-scene-runtime-sound-roster','scene-narration-reviewed-global')),
  'approved-scene-local-effects-master':('finish/scene_local_effects_master.py',False,()),
  'approved-scene-local-audio-intent':('finish/scene_local_audio_intent.py',False,()),

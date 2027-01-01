@@ -20,6 +20,11 @@ def kinds(mode,n):
         'chapter-scene-local-metric-work-orders':['chapter-scene-design-work-orders','approved-chapter-scene-actor-intrinsic-binding','approved-chapter-environment-documentary-binding']+(['approved-chapter-scene-prop-intrinsic-binding'] if n>1 else []),
         'approved-scene-ordinary-actor-binding':['plan-2','metric-layout','stage','approved-typed-scene-intrinsic-asset-binding']+list(R.module('assets/scene_ordinary_actor_binding.py').ROLES.values())*n,
         'approved-scene-ordinary-plan':[R.PLAN],
+        'approved-global-narrator-request':['story-source','story-reading','audio-intent','scene-narration-alignment-metadata'],
+        'approved-global-original-narrator':['approved-global-narrator-request','narration-source-audio'],
+        'approved-scene-global-audio-admission':['story-source','story-reading','audio-intent']+['approved-scene-local-audio-intent','approved-scene-local-effects-master']*n,
+        'approved-scene-global-audio-pcm':['approved-scene-global-audio-admission']+['sound-worker-pcm']*n,
+        'approved-scene-global-audio-master':['approved-scene-global-audio-admission','approved-scene-global-audio-pcm'],
         'typed-scene-global-audio-assembly':['typed-scene-runtime-sound-roster']+['approved-scene-local-audio-intent','approved-scene-local-effects-master']*n,
         'approved-scene-local-effects-master':['approved-scene-local-audio-intent','motion','shot-plan','sound-plan','sound-worker-report','soundtrack','sound-worker-pcm','sound-worker-pcm','sound-worker-pcm'],
         'approved-scene-local-audio-intent':[R.PLAN,'audio-intent'],
@@ -88,6 +93,10 @@ class Case:
             elif mode=='chapter-local-metric-scope':q.enter_context(patch.object(self.u,'registered',return_value=fixture))
             else:q.enter_context(patch.object(self.u,'derive',return_value=fixture))
             if mode in RUN.SCENE_ORDINARY_MOTION_MODES:q.enter_context(patch.object(self.u,'refresh_authority')) # inert receipt fixture only, actual source/physical authority deliberately absent
+            if mode in ('approved-global-narrator-request','approved-global-original-narrator','approved-scene-global-audio-master'):
+                q.enter_context(patch.object(self.u,'preflight'))
+            if mode=='approved-scene-global-audio-master':
+                q.enter_context(patch.object(self.u,'derive',return_value=self.u.W.canon(fixture)+b'\n'))
             if mode=='approved-scene-local-effects-master':
                 # This matrix tests only metadata receipt writer with inert
                 # source pins. Actual before-read/PCM gate remains separately
@@ -117,6 +126,7 @@ class Tests(unittest.TestCase):
     def each(self):
         for story,n in [('station',1),('orchard',2)]:
             for mode in R.SPECS:
+                if mode=='approved-scene-global-audio-pcm':continue # separate in-memory receipt test; no media file created
                 with self.subTest(story=story,mode=mode),tempfile.TemporaryDirectory() as t:
                     c=Case(t,mode,story,n)
                     try:yield c
@@ -145,7 +155,7 @@ class Tests(unittest.TestCase):
             else:
                 findings=c.u.gate(ctx);self.assertTrue(findings);self.assertTrue(all(f['verdict']!='PASS' for f in findings),findings)
             count+=1
-        self.assertEqual(count,2*len(R.SPECS))
+        self.assertEqual(count,2*(len(R.SPECS)-1))
     def test_exact_receipt_faults_rejected(self):
         for c in self.each():
             old={k:c.w[k] for k in ('mode','diagnostic','output','production_release')}

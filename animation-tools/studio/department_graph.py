@@ -231,6 +231,13 @@ def declaration(mode,sid,params):
         from finish import scene_runtime_sound_roster as A
         need(set(params)=={'output_id'},'exact runtime sound roster identity')
         return A.WORKER,'sound',[A.declaration(params['output_id'])]
+    if mode in RUN.GLOBAL_NARRATOR_MODES+RUN.GLOBAL_AUDIO_MIX_MODES+(RUN.GLOBAL_AUDIO_ADMISSION_MODE,):
+        from narration import global_narrator_production as N
+        from finish import scene_global_audio_production as A,scene_global_audio_mix as M
+        need(set(params)=={'output_id'},'exact global approved source/audio identity')
+        if mode in N.MODES:return N.WORKER,'sound',[N.declaration(mode,params['output_id'])]
+        if mode in M.MODES:return M.WORKER,'sound',[M.declaration(mode,params['output_id'])]
+        return A.WORKER,'sound',[A.declaration(params['output_id'])]
     if mode==RUN.SCENE_GLOBAL_AUDIO_ASSEMBLY_MODE:
         from finish import scene_global_audio_assembly as A
         need(set(params)=={'output_id'},'exact diagnostic global audio assembly identity')
@@ -1131,6 +1138,13 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from finish import scene_runtime_sound_roster as A
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
             need(A.roles(kinds[i] for i in selected) and set(selected)==available,'exact all ordered runtime sound work roles required')
+        if mode in RUN.GLOBAL_NARRATOR_MODES+RUN.GLOBAL_AUDIO_MIX_MODES+(RUN.GLOBAL_AUDIO_ADMISSION_MODE,):
+            from narration import global_narrator_production as N
+            from finish import scene_global_audio_production as A,scene_global_audio_mix as M
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            ks=[kinds[i] for i in selected]
+            ok=(N.roles(mode,ks) and (mode!=N.NARRATOR or ks==[N.REQUEST,N.AUDIO])) if mode in N.MODES else M.roles(mode,ks) if mode in M.MODES else A.roles(ks)
+            need(ok and set(selected)==available,'exact current approved source-global audio/narrator roles only')
         if mode==RUN.SCENE_GLOBAL_AUDIO_ASSEMBLY_MODE:
             from finish import scene_global_audio_assembly as A
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}

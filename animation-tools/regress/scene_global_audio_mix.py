@@ -44,4 +44,23 @@ class Tests(unittest.TestCase):
                 self.assertRaises(ValueError,M.stage_metadata,c.m,None,{},[],[],None,M.declaration(mode,'x'),mode=mode,approved_media=True)
                 self.assertRaises(ValueError,M.compose,c.m,{},M.declaration(M.PCM,'x'),{}, {}, [])
                 for fn in (tree,exact,raw,decode,write):fn.assert_not_called()
+    def test_exact_five_private_routes(self):
+        from studio import run as RUN,department_graph as DG,media_authority as MA,studio_app as APP,scene_runtime_receipts as RR
+        import tempfile
+        cases=[(M.G,M.G.REQUEST,['story-source','story-reading','audio-intent',M.G.R.SOURCE]),(M.G,M.G.NARRATOR,[M.G.REQUEST,M.G.AUDIO]),(M.A,M.A.KIND,['story-source','story-reading','audio-intent',M.A.I.KIND,M.A.LM.KIND,M.G.NARRATOR]),(M,M.PCM,[M.A.KIND,'sound-worker-pcm',M.G.AUDIO]),(M,M.MASTER,[M.A.KIND,M.PCM])]
+        for module,mode,kinds in cases:
+            ids=['a'+str(i) for i in range(len(kinds))];o=module.declaration('o') if module is M.A else module.declaration(mode,'o')
+            st=dict(id='global-audio',run=['{py}',module.WORKER,mode],inputs=ids,makes=[o])
+            self.assertEqual(RUN.coordinator_mode(st),mode);self.assertTrue(RUN.media_stage(st));self.assertIn(mode,RUN.PRIVATE_GATE_READ_MODES);self.assertEqual(DG.declaration(mode,st['id'],{'output_id':'o'})[2],st['makes'])
+            graph=dict(name='source',stages=[st]);self.assertEqual(MA.roster(graph,[st['id']],RUN.coordinator_mode,RUN.MEDIA_MODES)[0]['mode'],mode)
+            with self.assertRaises(APP.Held):APP.verify_data_graph(graph)
+            with tempfile.TemporaryDirectory() as td:
+                path=Path(td)/'project.json';path.write_bytes(M.W.canon(graph))
+                with patch.object(RUN,'load',side_effect=AssertionError('private input accessed')),patch.object(RUN,'_run',side_effect=AssertionError('unauthorized global audio')):
+                    for args in ({},{'approved_media':True},{'approved_media':True,'media_authorization':{}}):
+                        report,status=RUN.run(path,quiet=True,**args);self.assertEqual(status,3);self.assertTrue(report['release']['blocked'])
+            rec={i:{**pin(i,k),'draft':False} for i,k in zip(ids,kinds)};guards=['src:'+module.WORKER,'src:studio/scene_runtime_receipts.py'];rec.update({i:{**pin(i,'code'),'draft':False} for i in guards})
+            actual={i:(None,v) for i,v in rec.items()};raw=b'INERT METADATA NOT MEDIA';receipt=RR.build(mode,False,o,raw,actual,ids,guards);files={o['path']:dict(sha256=M.W.sha(raw),bytes=len(raw))}
+            self.assertTrue(RR.matches(st,receipt,files,receipt['selected'],receipt['guards'],rec))
+            for bad in (dict(st,diagnostic=True),dict(st,guard_inputs=['foreign']),dict(st,inputs=[])):self.assertRaises(ValueError,RUN.coordinator_mode,bad)
 if __name__=='__main__':unittest.main(verbosity=2)

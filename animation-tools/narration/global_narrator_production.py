@@ -28,7 +28,7 @@ def declaration(mode,i):
     return dict(id=i,kind=mode,path=RO.scoped(i,mode+'.json'))
 def roles(mode,kinds):
     if mode==REQUEST:return Counter(kinds)==Counter({'story-source':1,'story-reading':1,'audio-intent':1,R.SOURCE:1})
-    return mode==NARRATOR and list(kinds)==[REQUEST,AUDIO]
+    return mode==NARRATOR and Counter(kinds)==Counter({REQUEST:1,AUDIO:1})
 def pin_shape(p,k):
     need(type(p) is dict and set(p)=={'id','kind','version','fp','sha256'} and p['kind']==k and PC.AD.ident(p['id']) and type(p['version']) is int and p['version']>0 and W.ishex(p['fp']) and W.ishex(p['sha256']),'invalid exact current global narrator role pin')
     return p
@@ -82,6 +82,7 @@ def declared_scope(project,mode,o,s,g,rec):
     ids=[i for i in s if rec[i][1]['kind']!='code']
     hits=[st for st in project['stages'] if st.get('run')==['{py}',WORKER,mode] and st.get('makes')==[o]]
     need(len(hits)==1 and not hits[0].get('diagnostic') and hits[0]['inputs']==ids and not hits[0].get('guard_inputs') and not any(rec[i][1]['kind']!='code' for i in g) and roles(mode,[rec[i][1]['kind'] for i in ids]),'exact nondraft global narrator selected roles required')
+    if mode==NARRATOR:need([rec[i][1]['kind'] for i in ids]==[REQUEST,AUDIO],'original narrator request must precede exact given audio in selected stage')
     return hits[0]
 def derive(m,c,rec,s,g,mode,declared):
     MA.active(mode);MA.require(m,c.project,mode,declared);declared_scope(c.project,mode,declared,s,g,rec)
@@ -120,6 +121,7 @@ def preflight(m,project,mode,declared,selected):
     A=m.d['artifacts'];ids=[i for i in selected if A[i]['kind']!='code']
     need(roles(mode,[A[i]['kind'] for i in ids]) and all(not A[i]['draft'] for i in ids),'wrong non-draft current global narrator roles')
     if mode==NARRATOR:
+        need([A[i]['kind'] for i in ids]==[REQUEST,AUDIO],'original narrator requires request first, given audio second')
         q=m.verdict(ids[0],REVIEW,REVIEW_RULES)
         PC.wait(q is not None and q['verdict']=='PASS' and len(q['evidence'])==1,'independent original narrator review is required before original audio access')
 def stage_metadata(m,root,project,selected,guards,output,declared,*,mode,approved_media=False):
