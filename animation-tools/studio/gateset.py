@@ -216,6 +216,9 @@ from world import approved_continuity_compile as ACC
 def duck_intent_gate(c):
     from finish import local_sfx_ducking as D
     return D.gate(c)
+def chapter_source_integrity_gate(c):
+    from series import source_integrity as SI
+    return SI.gate(c)
 def precipitation_retention_gate(c):
     from world import precipitation_retention as PRM
     return PRM.gate(c)
@@ -248,6 +251,7 @@ def approved_render_request_gate(c):
     from render import request_production as ARQ
     return ARQ.gate(c)
 ROUTES={
+ 'chapter-source-integrity':{'source-integrity':(chapter_source_integrity_gate,['series/source_integrity.py','series/chapter_source_record.py','series/catalog.py','series/reader_bridge.py','series/source_text.py','studio/signer.py','studio/manifest.py'])},
  SERSEARCH.KIND:{'series-research':(SERSEARCH.gate,['series/research_record.py','series/chapter_source_record.py','series/source_text.py','plan/chapter_intent.py','world/state_gate.py']+CSRCODE)},
  SERHIST.KIND:{'series-research-continuity':(SERHIST.gate,['series/research_continuity.py','series/research_record.py','series/chapter_source_record.py','series/source_text.py','plan/chapter_intent.py','world/state_gate.py','series/catalog.py']+CSRCODE)},
  NTURN.AUTHOR:{'turn-author':(NTURN.author,NATIVE+['motion/solve.py','motion/stage.py','motion/worker.py','world/loaded_turn_transport.py','world/state_gate.py','gates/support.py','gates/prop_transport_gate.py'])},

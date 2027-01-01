@@ -86,6 +86,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         # authorize a current chapter. Every production profile requires
         # the same independently replayed source and current research roles.
         NC.add_source(r,source_mode)
+        r('chapter-source-integrity','intake','chapter-source-integrity',direct=('source','chapter-source-spec','chapter-source-archives','chapter-panels'),mode='diagnostic',optional=True,workers=('series/source_integrity.py',))
         r('series-research','intake','series-research',direct=('source','character-source-context'),anc=('chapter-panels',),workers=('series/research_record.py',),exact_parents={'data':1,'chapter-source-record':1})
     if native and chapter:
         # Optional predecessor source roles are needed only after chapter one;
@@ -469,6 +470,7 @@ GATE_FLOOR={
  **{k:{'source-record',k+'-review'} for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')},
  **{k:{'document'} for k in ('provider-budget','provider-preflight','provider-readiness','provider-ledger')},
  'precipitation-retention-model':{'precipitation-retention-model'},
+ 'chapter-source-integrity':{'source-integrity'},
  'qualified-precipitation-work':{'qualified-precipitation-work'},
  'precipitation-model-request':{'precipitation-model-request'},'precipitation-model-qualification':{'precipitation-model-qualification'},
  'precipitation-contact-budget':{'contact-budget'},
@@ -630,6 +632,7 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if role=='source-normalized':return 'normalize-source'
     if role=='reader-work-orders':return 'reader-work-orders'
     if role=='prior-chapter-source-context':return 'chapter-current-source-replay'
+    if role=='chapter-source-integrity':return role
     if role=='prior-series-research':return 'series-research'
     if role=='series-research-continuity':return role
     if role=='reading-comparison':return 'normalize-reading'

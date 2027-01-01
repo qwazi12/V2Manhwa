@@ -41,6 +41,7 @@ SINGLE={
  'c2-sheet-signature':(RUN.C2_METADATA_WORKER,'character-design','c2-sheet-signature','character-sheet-signature.json'),
  'c2-sheet-approved':(RUN.C2_METADATA_WORKER,'character-design','character-sheet','character-sheet.json'),
  'rank-provider':(RUN.CANDIDATE_WORKER,'render','depth-ranked-candidate-provider','ranked-provider.json'),
+ RUN.SOURCE_INTEGRITY_MODE:(RUN.SOURCE_INTEGRITY_WORKER,'intake','chapter-source-integrity','chapter-source-integrity.json'),
  RUN.SERIES_CONTINUITY_MODE:(RUN.SERIES_RESEARCH_WORKER,'intake','series-research-continuity','series-research-continuity.json'),
  RUN.SERIES_RESEARCH_MODE:(RUN.SERIES_RESEARCH_WORKER,'intake','series-research','series-research.json'),
  RUN.NARRATOR_BODY_CANDIDATE:(RUN.NARRATOR_BODY_WORKER,'planning','narrator-body-review','narrator-body-review.json'),
@@ -560,6 +561,9 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             else:
                 base=Counter({'data':6,'story-source':1,'story-reading':1});native=base+Counter({'reader-work-orders':1});chapter=Counter({'chapter-source-record':1,'series-research':1})
                 need(cnt in (base,base+chapter,native,native+chapter+Counter({'series-research-continuity':1})) and not guards,'exact normalized source/reader, native work order, and current chapter history selected')
+        if mode==RUN.SOURCE_INTEGRITY_MODE:
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};roles=[kinds[i] for i in selected]
+            need(len(roles)>=3 and roles[:2]==['data','data'] and all(k in ('panel','data') for k in roles[2:]) and set(selected)==available,'exact raw chapter package/replay spec/original evidence only')
         if mode==RUN.SERIES_CONTINUITY_MODE:
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need(len(selected) in (1,2) and all(kinds[i]=='series-research' for i in selected) and set(selected)==available,'exact current and optional immediate prior selected research, no guard alias')
         if mode==RUN.SERIES_RESEARCH_MODE:
@@ -700,7 +704,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
 
         if mode==RUN.SEMANTIC_REVIEW_MODE:
             need(roles==['film'],'exact selected film for independent review roster');st['diagnostic']=True
-        if mode not in RUN.CONTINUITY_APPROVED_MODES and mode in RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','sound-delivery-credit-work',RUN.DUCK_MODE,RUN.QUAL_PRECIP_MODE,RUN.PRECIP_RETENTION_MODE,'environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
+        if mode not in RUN.CONTINUITY_APPROVED_MODES and mode in RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','sound-delivery-credit-work',RUN.DUCK_MODE,RUN.QUAL_PRECIP_MODE,RUN.PRECIP_RETENTION_MODE,RUN.SOURCE_INTEGRITY_MODE,'environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
         need(RUN.coordinator_mode(st)==(None if mode in ('prop-continuity-production','source-ambient-response','precipitation-contact-budget') else mode),'declaration does not match actual trusted runner')
         doc['stages'].append(st)
         by[sid]=st;out[sid]=PC.source_outputs(st,home,policy,root)
