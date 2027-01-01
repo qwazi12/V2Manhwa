@@ -10,7 +10,7 @@ from fractions import Fraction
 from manifest import Manifest
 from render import proof_on_record as P,raster_provenance as RPV,request as RQ,bloodshot_layers as BL
 from finish import production_cels as PC,cel_visual_review as CVR,cel_on_record as CEL
-RULES='native-layer-provenance-1'
+RULES='native-layer-provenance-2'
 
 class Hold(ValueError):pass
 def need(ok,msg):
@@ -113,7 +113,7 @@ def live(c,plan_path,motion_path,camera_path):
             key=(r,x['n']);e=out.get(key);need(e is not None and key not in seen and x['i']==e['i'] and x['shot']==e['shot'] and x['path']==f"{r}/f{x['n']}.png" and P.validhex(x['image_sha256']),'candidate actual frame roster differs')
             f=base/x['path'];need(f.resolve()==f and f.is_relative_to(base) and not any(z.is_symlink() for z in [f,*f.parents]),'candidate frame path escapes immutable generation')
             raw=P.safe_bytes(f,P.MAX_PNG);need(len(raw)==x['bytes'] and P.sha(raw)==x['image_sha256'],'candidate actual frame bytes changed')
-            seen.add(key);readback[f]=x['image_sha256'];e['candidate_image']=dict(sha256=x['image_sha256'],width=x['width'],height=x['height'])
+            seen.add(key);readback[f]=x['image_sha256'];e['candidate_image']=dict(path=f.relative_to(m.root).as_posix(),sha256=x['image_sha256'],width=x['width'],height=x['height']);e['candidate']=pin(ca);e['ledger_id']=lid
     need(seen==set(out),'candidate image identity coverage incomplete')
     if any(x.get('unproven_role') for e in out.values() for x in e['logical'].values()):raise Hold('native shadow/set/effects typed source provenance not built; no complete observed frame mapping')
     fresh=Manifest(m.path,project=m.project,trust=m.trust);need(RPV.closure(fresh,c.id,c.project,c.root)==rec and all(P.sha(P.safe_bytes(f,P.MAX_PNG))==h for f,h in readback.items()),'native layer source/candidate bytes changed while scoping')
@@ -134,6 +134,8 @@ def binding(scope,frame):
     for x in observed:
         lid=x.get('id');info=scope['logical'].get(lid)
         if info is None or info['kind']!='part':continue
-        if x.get('visible') or x.get('amodal') or x.get('layer') is not None:
-            need(x.get('layer')==info['raster']['id'],'observed part names foreign native raster')
+        # A blind enrolled observer cannot know renderer artifact IDs.
+        # Independent native scope supplies that association outside its raw
+        # signed receipt. Any actual label it does supply must be exact.
+        if x.get('layer') is not None:need(x['layer']==info['raster']['id'],'observed part names foreign native raster')
     return scope

@@ -53,7 +53,7 @@ from exposure import CADENCE
 import observer as OB
 if Path(OB.__file__).resolve()!=ROOT/'studio'/'observer.py': raise ImportError('another module called observer was loaded first (qa/observer.py has the same name): trust in observers cannot be judged')
 
-VERSION=RULES='rnd-2.3'
+VERSION=RULES='rnd-2.4'
 TOL=dict(
  min_px=12,                   # pixels: a part (or what is left of it) smaller than this cannot be judged
  background=8,                # levels: a pixel this near the empty plate shows the background
@@ -258,15 +258,20 @@ class Frame:
     def __init__(s,**k): s.__dict__.update(k)
 
 class Judge:
-    def __init__(s,bundle,plan,motion,camera,base,bound,layers,artifact,native_layers=None):
-        s.b=bundle; s.P=Plan(plan,motion,camera); s.base=Path(base); s.bound=bound; s.layers=layers; s.artifact=artifact; s.native_layers=native_layers; s.raw=[]; s.done=defaultdict(set); s.need=defaultdict(set); s.cache={}; s.images={}; s.paint={}; s.none=defaultdict(list)
+    def __init__(s,bundle,plan,motion,camera,base,bound,layers,artifact,native_layers=None,native_assets=None):
+        s.b=bundle; s.P=Plan(plan,motion,camera); s.base=Path(base); s.bound=bound; s.layers=layers; s.artifact=artifact; s.native_layers=native_layers; s.native_assets=native_assets; s.raw=[]; s.done=defaultdict(set); s.need=defaultdict(set); s.cache={}; s.images={}; s.paint={}; s.none=defaultdict(list)
     # ---- keeping score
     def tick(s,rule,rate,ent,n,judged=True):
         s.need[rule,rate,ent].add(n)
         if judged: s.done[rule,rate,ent].add(n)
     def say(s,rule,verdict,fault,rate,entity,shot,n,text,kind='measured'): s.raw.append((rule,rate,entity,shot,verdict,fault,n,text,kind))
+    def path(s,ref,what):
+        if s.native_layers is None:return s.base/ref['path'] # legacy
+        f=(s.native_assets or {}).get('paths',{}).get((ref.get('path'),ref.get('sha256')))
+        if f is None:raise Bad(f'{what} is not an exact independently scoped registered native asset')
+        return f
     def picture(s,ref,what,flag):
-        f=s.base/ref['path']
+        f=s.path(ref,what)
         if not f.is_file(): raise Bad(f'{what} is missing')
         raw=steady(f); h=hashlib.sha256(raw).hexdigest()
         if h!=ref.get('sha256'): raise Bad(f'{what} is not the file on record')
@@ -378,7 +383,7 @@ class Judge:
         bad=[]; ask=[]; m=z.get('made_from'); B=f.d.get('bound_to') or {}
         try: im=s.picture(z,'the empty plate',cv2.IMREAD_COLOR)
         except (Bad,KeyError,TypeError) as x: f.say('RND-11','FAIL','plate','film',str(x)); f.no_plate='the empty plate cannot be used'; return
-        a,b=(space(steady(s.base/r['path'])) for r in(z,f.d['image']))
+        a,b=(space(steady(s.path(r,'native plate/picture'))) for r in(z,f.d['image']))
         if a is None or b is None: ask.append('its colour space cannot be read')
         elif a!=b: bad.append('it has another size, depth or colour space than the picture')
         if not isinstance(m,dict): ask.append('it does not say what it was made from'); m={}
@@ -702,7 +707,7 @@ class Judge:
     def video(s,r,N,ref):
         s.need['RND-12',r,'film']|=set(range(N)); say=lambda v,n,t,kind='measured':s.say('RND-12',v,'video',r,'film','all',n,t,kind)
         if not ref: say('NEEDS REVIEW',0,'no delivered video is named, so these frames are not tied to what is delivered',kind='declared'); return
-        f=s.base/ref['path']; z=s.P.w*s.P.h*3
+        f=s.path(ref,'the delivered video'); z=s.P.w*s.P.h*3
         if not f.is_file() or sha(f)!=ref.get('sha256'): say('FAIL',0,'the delivered video is missing or is not the file on record'); return
         p=subprocess.run(['ffmpeg','-v','error','-i',str(f),'-map','0:v:0','-fps_mode','passthrough','-f','rawvideo','-pix_fmt','bgr24','-'],capture_output=True)
         q=json.loads(subprocess.run(['ffprobe','-v','error','-select_streams','v:0','-show_entries','stream=width,height,time_base:frame=best_effort_timestamp','-of','json',str(f)],capture_output=True,text=True).stdout or '{}'); V=(q.get('streams') or [{}])[0]; got=len(p.stdout)//z
@@ -732,14 +737,14 @@ class Judge:
             if not any(x['rule']==r for x in out): out.append(finding(r,'NEEDS REVIEW','nothing in this film called for this rule, or it could not be applied',what[r],entity='film',unit='film',kind='declared',fault='not-applied',**common))
         return out
 
-def check(bundle,plan,motion,camera,base,*,hashes=None,layers=None,artifact=None,reviews=(),trust=None,project='',native_layers=None):
+def check(bundle,plan,motion,camera,base,*,hashes=None,layers=None,artifact=None,reviews=(),trust=None,project='',native_layers=None,native_assets=None):
     """The four files as read; base: the folder the bundle's paths start from. hashes: sha256 of the plan, motion and camera files really given.
     layers: what is on record as an input of this picture, {id: {version, fingerprint, sha256}}. A plain set of hashes is accepted and settles less. artifact: (id, sha256) of the file judged.
     reviews: signed reviews (studio/observer.py review_of, sign_review); each settles only the units and pictures it names, and never a FAIL."""
     artifact=artifact or ('rendered',digest(bundle)); bad=lambda t:finding('RND-01','FAIL',t,'readable evidence, plan, movement and camera',entity='film',unit='film',artifact=artifact,fault='input')
     for k,x,want in (('evidence',bundle,'rendered-2'),('plan',plan,'picture-plan-2'),('movement',motion,'motion-3'),('camera',camera,'camera-1')):
         if not isinstance(x,dict) or x.get('format')!=want: return [bad(f'the {k} is not in the format {want}')]
-    if ('expected' in plan or 'xsheet' in plan) and native_layers is None:return [finding('RND-13','NEEDS REVIEW','native picture plan requires the actual studio-verified per-frame raster provenance; direct legacy layer claims do not establish it',entity='film',unit='film',kind='declared',artifact=artifact,fault='unbound')]
+    if ('expected' in plan or 'xsheet' in plan) and (native_layers is None or native_assets is None):return [finding('RND-13','NEEDS REVIEW','native picture plan requires the actual studio-verified per-frame raster provenance; direct legacy layer claims do not establish it',entity='film',unit='film',kind='declared',artifact=artifact,fault='unbound')]
     if not motion.get('samples') or not plan.get('actors') or not plan.get('shots'): return [bad('the plan or the movement is empty')]
     F=[]; h=hashes or {}
     for k in('motion','camera'):
@@ -748,7 +753,7 @@ def check(bundle,plan,motion,camera,base,*,hashes=None,layers=None,artifact=None
         elif want!=h[k]: F.append(finding('RND-13','FAIL',f'the picture plan was made for another {k} file',entity='film',unit='plan',artifact=artifact,at=f'plan:{k}',fault='plan-binding'))
     bound=dict(motion=h.get('motion'),camera=h.get('camera'),plan=h.get('plan'),skeleton={a:x['sha256'] for a,x in motion.get('skeletons',{}).items()})
     try:
-        J=Judge(bundle,plan,motion,camera,base,bound,layers,artifact,native_layers); J.declared()
+        J=Judge(bundle,plan,motion,camera,base,bound,layers,artifact,native_layers,native_assets); J.declared()
         for r in plan.get('fps',[]): J.rate(str(rate_of(r)))
         return OB.attest(stamp_all(F+J.report(),artifact),reviews,trust,project)
     except (Bad,KeyError,TypeError,IndexError,AttributeError,OSError) as x: return F+[bad(f'the check could not be carried out: {type(x).__name__}: {x}')]
