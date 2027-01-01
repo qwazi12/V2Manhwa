@@ -183,6 +183,8 @@ def continuation(project, home, inputs, current_pins, *, root=SP.ROOT):
                 scene = value['intent']['scene']
                 need(scene not in packets, 'duplicate local scene packet')
                 packets[scene] = i
+        from studio import typed_layout_inputs as TLI
+        TLI.verify_selection(graph,docs)
         assembly = SP.SA.compile(source,reading)
         for job, local in zip(work['scenes'],assembly['scenes']):
             scene = job['scene']
