@@ -41,6 +41,14 @@ class Tests(unittest.TestCase):
         self.assertEqual(len(set(ids)),1)
         # Held same actor drawing at a different camera/tick is a different job.
         self.assertNotEqual(d['rates']['48'][0]['layers'][1]['job'],d['rates']['48'][1]['layers'][1]['job'])
+    def test_actual_materialization_scope(self):
+        d=N.compile_recipe(*fixture());l=dict(request=d['request'],mode='FULL_CANVAS_PREMATTED',rates={})
+        for r,rows in d['rates'].items():
+            l['rates'][r]=[dict(n=f['n'],i=f['i'],shot=f['shot'],show=f['show'],layers=[dict(id=x['id'],raster={'id':f'{r}-{f["n"]}-{x["id"]}','sha256':H},**({'drawn_i':x['drawn_i']} if x['kind']=='part' else {})) for x in f['layers']]) for f in rows]
+        self.assertEqual(len(N.materialization_roster(d,l)),d['uses_n'])
+        for mut in (lambda a:a['rates']['24'].pop(),lambda a:a['rates']['24'][0]['layers'].pop(),lambda a:a['rates']['24'][0].update(i=999),lambda a:a.update(request='foreign')):
+            bad=copy.deepcopy(l);mut(bad)
+            with self.assertRaises(ValueError):N.materialization_roster(d,bad)
     def test_missing_returns(self):
         a=list(fixture());a[6]=[];a[7]=None;d=N.compile_recipe(*a)
         self.assertEqual(d['blocked_uses'],52)

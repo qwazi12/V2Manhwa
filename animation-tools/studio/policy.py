@@ -203,7 +203,7 @@ POLICY=dict(
   'adaptive-constraints':{'author':LAR.RULES,'source-authority':'not-built'},
   'metric-layout':{'layout':NG.RULES,'review':'review-1'},
   'stage':{'stage':NG.RULES},
-  'native-raster-plan':{'native-raster-plan':NRP.RULES,'materialization':'not-built'},
+  'native-raster-plan':{'native-raster-plan':NRP.RULES,'materialization':NRP.MATERIAL_RULE},
   'precipitation-spec':{'spec':PREC.RULES,'source-authority':'not-built'},
   'precipitation-tracks':{'transport':PREC.RULES,'physical-execution':'not-built'},
   'source-state-effects':{'source-state-effects':SSE.RULES,'physical-execution':'not-built'},

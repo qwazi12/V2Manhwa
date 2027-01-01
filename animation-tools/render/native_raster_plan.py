@@ -220,3 +220,65 @@ def gate(c):
         return [f('PASS',f"{d['uses_n']} exact layer uses and {d['blocked_uses']} blocked roles"),f('NEEDS REVIEW','actual independently verified raster materialization and RPV remain required')]
     except PC.Hold as x:return [f('NEEDS REVIEW',str(x)[:300])]
     except (Exception,SystemExit) as x:return [f('FAIL',str(x)[:300])]
+
+MATERIAL_RULE='native-raster-materialization-1'
+
+def materialization_roster(d,l):
+    """Pure exact planned-vs-actual-ledger scope; no pixels or authority.
+    Any previously held auxiliary is owed in the complete actual ledger too."""
+    need(d['format']==KIND+'-1' and d['authority']=='DATA_ONLY_RASTER_WORK_ROSTER' and d['raster_execution_verified'] is False,'wrong current diagnostic work roster')
+    need(l['request']==d['request'] and l['mode']=='FULL_CANVAS_PREMATTED' and set(l['rates'])==set(d['rates']),'foreign ledger/request or rate')
+    out=[]
+    for r,rows in d['rates'].items():
+        got=l['rates'][r];need(len(got)==len(rows),'incomplete materialization frame roster')
+        for p,a in zip(rows,got):
+            need(all(p[k]==a[k] for k in ('n','i','shot','show')),'wrong current native frame/shot/exposure')
+            need([x['id'] for x in a['layers']]==[x['id'] for x in p['layers']],'omitted or foreign layer')
+            for x,y in zip(p['layers'],a['layers']):
+                need(type(y.get('raster')) is dict and set(y['raster'])=={'id','sha256'} and P.validhex(y['raster']['sha256']),'missing actual registered raster identity')
+                if x['kind']=='part':need(x['drawn_i']==y.get('drawn_i'),'held drawing differs from exact planned exposure')
+                out.append(dict(rate=r,n=p['n'],i=p['i'],shot=p['shot'],layer=x['id'],kind=x['kind'],raster=y['raster'],source=x['source']))
+    need(len(out)==d['uses_n'],'materialization use roster differs');return out
+
+def materialization_gate(c):
+    """Post-stage read-only current proof. The planning record remains a
+    diagnostic sibling; no dependency cycle or implied raster approval."""
+    from gateset import witness_rows
+    from policy import POLICY
+    a=c.m.d['artifacts'].get(c.id,{})
+    def row(v,msg,units=(),missing=()):
+        return dict(rule='NRP-02',verdict=v,entity=c.id,shot='all',unit='native-layer-use',units=list(units),missing_units=list(missing),observed=str(msg)[:400],expected='complete current actual registered raster ledger, matching native uses and independent pixel/provenance witnesses',evidence=dict(kind='declared' if v=='NEEDS REVIEW' else 'measured',source='actual independent current ledger source witness',checker='render/native_raster_plan.py',checker_version=MATERIAL_RULE,artifact=c.id,version=a.get('version'),fingerprint=a.get('fp'),sha256=a.get('sha256')))
+    try:
+        m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust)
+        if not m.source_ok():return [row('NEEDS REVIEW','source scope not current; no materialization approval',missing=['source permission'])]
+        need(m.d['artifacts'][c.id]==a and a['kind']==KIND and a.get('draft') is True,'wrong current diagnostic work roster')
+        raw_plan=P.safe_bytes(m.file(c.id),P.MAX_JSON);d=P.json_bytes(raw_plan);need(P.sha(raw_plan)==a['sha256'],'plan bytes changed')
+        A=m.d['artifacts'];refs=[x for x in d.get('inputs',[]) if x.get('kind')=='renderrequest'];need(len(refs)==1,'exact planned request required')
+        q=refs[0];qid=q['id'];need(qid in RPV.ids(a) and qid in A and pin(A[qid])==q,'stale/guard-only planned request')
+        ids=[i for i,v in A.items() if v['kind']=='bloodshotlayers' and v.get('draft') is False and qid in RPV.ids(v)]
+        if not ids:return [row('NEEDS REVIEW','no current non-draft exact request raster ledger',missing=['ledger'])]
+        need(len(ids)==1,'ambiguous registered ledger for exact planned request');lid=ids[0];b=A[lid]
+        wl={}
+        for g in ('raster-provenance','bloodshot-pixels'):
+            rv=POLICY['gates']['bloodshotlayers'][g];ev=witness_rows(m,lid,b['version'],b['fp'],g,rv)
+            if not ev or not any(x.get('verdict')=='PASS' for x in ev) or any(x.get('verdict') not in ('PASS','NOT APPLICABLE') for x in ev):return [row('NEEDS REVIEW','current actual independently witnessed ledger gate missing: '+g,missing=[g])]
+            wl[g]=ev
+        raw=P.safe_bytes(m.file(lid),P.MAX_JSON);need(P.sha(raw)==b['sha256'],'ledger bytes changed')
+        uses=materialization_roster(d,P.json_bytes(raw))
+        selected=set(RPV.ids(b));units=[]
+        for u in uses:
+            rid=u['raster']['id'];need(rid in selected and rid in A and A[rid]['kind']=='bloodshot-raster' and not A[rid].get('draft') and A[rid]['sha256']==u['raster']['sha256'],'foreign/draft/stale registered raster')
+            src=u['source']
+            if src:
+                roles=('cel','return_set') if src['kind']=='part' else ('plate','catalog')
+                for k in roles:
+                    x=src[k];need(x['id'] in RPV.ids(A[rid]) and x['id'] in A and pin(A[x['id']])==x,'actual raster selected source differs from exact planned source')
+            units.append(f"{u['rate']}:{u['n']}:{u['layer']}")
+        need(len(set(units))==len(units),'duplicate actual use')
+        need(not m.problems([lid],POLICY),'current ledger selected/guard approval no longer complete')
+        fresh=Manifest(m.path,project=m.project,trust=m.trust)
+        need(fresh.d['rev']==m.d['rev'] and fresh.source_ok(),'materialization scope changed during readback')
+        return [row('PASS',f'{len(units)} exact native source layer uses independently witnessed in current actual ledger',units)]
+    except (Exception,SystemExit) as e:return [row('FAIL',e,missing=[c.id])]
+
+REGISTRY.append(dict(id='NRP-02',family='raster-plan',purpose='independent complete actual current native layer materialization readback',applies_to=['studio'],inputs=[KIND,'bloodshotlayers','bloodshot-raster'],unit='native-layer-use',tolerance='exact per-rate native layer/source identity and current RPV and pixel proof',tolerance_source='actual independent registered ledger/source witness',department='visual-qc',severity='blocking',checker='render/native_raster_plan.py:materialization_gate',controls=[],no_control_reason='live raster output and current independent actual witness unavailable under code-only hold',faults=['native_raster_plan:test_actual_materialization_scope']))
