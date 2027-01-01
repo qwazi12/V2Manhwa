@@ -24,6 +24,12 @@ class Tests(unittest.TestCase):
             out=dict(id=mode,kind=mode,path=RC.PATHS[mode]);s=dict(id=mode,run=['{py}',RUN.READER_PROTOCOL_WORKER,mode],inputs=[f'source-{i}' for i in range(n)],makes=[out])
             self.assertEqual(RUN.coordinator_mode(s),mode);self.assertFalse(RUN.media_stage(s));self.assertTrue(APP.verify_data_graph({'stages':[s]}))
             with self.assertRaises(APP.Held):APP.verify_data_graph({'stages':[dict(s,diagnostic=True)]})
+    def test_exact_source_wave_data_only_operator(self):
+        for name,folder in [('hand-wave-proof','hand-wave'),('hand-wave-proof','hand-wave-proof'),('other-wave','other-wave')]:
+            s=dict(id=name,diagnostic=True,run=['{py}','motion/hand_wave_record.py','--inputs','{inputs}','--output','{stage}/'+folder,'--diagnostic'],makes=[dict(id=name,kind='hand-wave-proof',path=folder+'/proof.json')])
+            self.assertTrue(APP.verify_data_graph({'stages':[s]}))
+            for bad in (dict(s,diagnostic=False),dict(s,run=s['run'][:-1]),dict(s,run=s['run'][:-2]+['{stage}/../other','--diagnostic']),dict(s,makes=[dict(s['makes'][0],kind='film')])):
+                with self.assertRaises(APP.Held):APP.verify_data_graph({'stages':[bad]})
     def test_manual_design_owner_cli_exact_forward(self):
         # The actual handler, not the app, is solely responsible for
         # explicit independent request/owner decision pins and signing.

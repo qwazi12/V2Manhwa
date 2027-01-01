@@ -53,6 +53,12 @@ def verify_data_graph(project):
             need(st.get('diagnostic') is True,'performance/world continuity/rank coordinator is diagnostic metadata only')
         elif mode is not None:
             need(mode in metadata and not st.get('diagnostic'),'only closed non-diagnostic metadata coordinators are supported: '+st['id'])
+        elif cmd[1]=='motion/hand_wave_record.py':
+            # Closed metadata-only native wave diagnostic. Do not permit generic
+            # script arguments, output names, media or a non-diagnostic privilege.
+            outs=st.get('makes');o=outs[0] if isinstance(outs,list) and len(outs)==1 and isinstance(outs[0],dict) else {}
+            i=o.get('id','');folders=[i]+(['hand-wave'] if i=='hand-wave-proof' else [])
+            need(st.get('diagnostic') is True and isinstance(i,str) and FACTORY.ID.fullmatch(i) and any(cmd==['{py}','motion/hand_wave_record.py','--inputs','{inputs}','--output','{stage}/'+folder,'--diagnostic'] and o==dict(id=i,kind='hand-wave-proof',path=folder+'/proof.json') for folder in folders),'invalid exact hand wave diagnostic declaration')
         else:
             need(st.get('diagnostic') is True and cmd[1] in DATA_WORKERS,'stage is not a known diagnostic data-only worker: '+st['id'])
         for o in st['makes']:
