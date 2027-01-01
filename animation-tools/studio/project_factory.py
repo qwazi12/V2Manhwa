@@ -132,10 +132,15 @@ def create(spec_bytes,spec_sha256,home):
     fields={'format','name','source','plan','derive_plan','scene_plan','scene_native_plan','chapter_scene_pipeline','chapter_scene_source_authority','scene_native_metrics','scene_native_world','scene_native_transition','typed_scene_assets','typed_scene_pipeline','typed_scene_source_authority','typed_scene_design_choices','typed_scene_design_dispatch','chapter_coverage','reader_pair','reading_review','reader_attestations','reader_roster','reader_protocol','chapter_source','source_integrity_only','population_work_orders','panel_state_work_orders','recurring_state_work_orders','prior_chapter','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
     from studio import provider_tool_inputs as PTI
     from studio import typed_layout_inputs as TLI
-    fields.update({PTI.FIELD,TLI.FIELD,'design_work_inputs','chapter_design_tools','typed_scene_design_profile','department_profile','preview_requests'})
+    from studio import typed_component_requests as TC
+    fields.update({PTI.FIELD,TLI.FIELD,TC.FIELD,'design_work_inputs','chapter_design_tools','typed_scene_design_profile','department_profile','preview_requests'})
     need('preview_requests' not in s or 'department_profile' in s,'preview requests require current department orders')
     need(type(s) is dict and set(s)<=fields and s.get('format')==FORMAT and isinstance(s.get('name'),str) and ID.fullmatch(s['name']),'invalid factory spec/name')
     PTI.validate_spec(s)
+    need(TC.FIELD not in s or (s.get('typed_scene_source_authority') is True
+         and s.get('typed_scene_pipeline') is True and s.get('source',{}).get('format')=='typed-text'
+         and all(s.get(k) is not None for k in ('typed_scene_design_profile','typed_scene_design_choices',
+                 'typed_scene_design_dispatch'))),'component inputs require a complete original design setup')
     TLI.check_spec(s)
     if 'reader_protocol' in s:
         from studio import reader_stage_requests as RS
@@ -397,6 +402,7 @@ def create(spec_bytes,spec_sha256,home):
                     need(type(profile) is dict,'typed design profile object required')
                     setup,expected=CS.typed(text,sr['sha256'],R,raw,profile,rates=fps)
                     need(dispatch==expected,'candidate work differs from the exact derived character roster')
+                    if TC.FIELD in s:TC.attach(setup,dispatch,s[TC.FIELD],source_stage,home)
                 if dispatch is not None:
                     stage('scene-design-art-jobs','character-design',[SAS.WORK,SI.MODE,sr['stage'],di['stage']],['assets/design_dispatch.py','design-art-jobs'],[dict(id='scene-design-art-jobs',kind=DD.JOB_KIND,path=RO.scoped('scene-design-art-jobs','design-art-jobs.json'))]);stages[-1]['diagnostic']=False;stages[-1]['inputs']=[SAS.WORK,SI.MODE,sr['id'],di['id']]
                 hold(SAS.WORK,'source authority only after actual owner-signed original typed source grant and current independent reader evidence; actual owner creative intent, design/rig and prop material calibration required')

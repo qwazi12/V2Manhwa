@@ -62,6 +62,8 @@ def prepared_scope(project_raw, work, home):
     bindings.update(preview)
     from studio import design_work_inputs as DWI
     bindings.update(DWI.bindings(by,out,home))
+    from studio import typed_component_requests as TC
+    bindings.update(TC.bindings(project,by,out,home,roles))
     from studio import typed_audio_intent as TAI
     bindings.update(TAI.bindings(project,by,out,home,profile))
     from studio import provider_tool_inputs as PTI
@@ -103,6 +105,8 @@ def propose(project_raw,scope_raw,scope_sha,home,*,manifest=None):
         seen.update(TP.verify_scope(p,s,home,graph,manifest=manifest))
     from studio import provider_tool_inputs as PTI
     PTI.verify(p,s,by,out,home,req)
+    from studio import typed_component_requests as TC
+    TC.verify_scope(p,s,home,by,out,req)
     need(set(bound)<=set(req),'unknown canonical role binding')
     for role,ids in bound.items():
         need(isinstance(ids,list) and ids and (req[role].many or len(ids)==1) and not seen.intersection(ids) and all(i in by for i in ids),'duplicate or foreign role/stage binding')

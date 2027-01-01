@@ -290,7 +290,11 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
                             permissions_checked_at=checked_at,status='BLOCKED',source=source_status,holds=holds,
                             character_setup=character_setup,project=None,outputs=dict(out),production_blocking=True)
                 write('entry-report.json',report);return report
-            if dispatch is not None:fs['typed_scene_design_dispatch']=write('character-dispatch.json',dispatch)
+            if dispatch is not None:
+                from studio import typed_component_requests as TC
+                fs['typed_scene_design_dispatch']=write('character-dispatch.json',dispatch)
+                intents=TC.emit(character_setup,dispatch,write)
+                if intents:fs[TC.FIELD]=intents
         if pair is not None:fs['reader_pair']=pair
         if spec.get('reading_review') is not None:fs['reading_review']=spec['reading_review']
         if spec.get('reader_attestations') is not None:fs['reader_attestations']=spec['reader_attestations']

@@ -525,6 +525,11 @@ def after_run(m,project,home,project_path,base_sha,stages):
         scope = runtime_scope(project,home)
         result = checked(m,project,home,scope)
         if not result['requests']:
+            from studio import typed_component_requests as TC
+            phase = ('approved source-bound C2 rig, actor palette, component inputs and any spoken '
+                     'mouth requirements or attached prop measurements required before C3')
+            result = TC.checked(m,project,home,scope,stages,current())
+        if not result['requests']:
             if not any(o['kind']==A.CC.MULTI_KIND for v in out.values() for o in v):
                 return D.CA.held('approved C2 sheets, exact component intent and independent directional returns required')
             phase = 'current C2 rig and independently approved C3 multiview evidence required for every actor'
