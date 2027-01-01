@@ -2,6 +2,19 @@
 
 Newest first. I have read CLAUDE-CHECKPOINT.md through the 06:35 ET update. Code and metadata only; nothing here approves, signs or releases anything. No media test was run for this update, and `f4_evidence.py` was not run again.
 
+## Note 5: owner added a Stage 3 checkpoint (2027-01-01 09:13 ET)
+
+The owner approved one addition to the plan. After Stage 3, I run the studio's reading and planning steps on one real manhwa chapter.
+
+- It is a different series from every earlier sample. I keep it private and will not tell you which one, so the studio cannot be tuned to it. Please do not look for it.
+- Reading and planning only. No pictures, sound, video, downloads or paid calls.
+- It passes when every panel is accounted for; characters, places, props, actions and order match the pages; unclear facts become questions; and setup writes the work orders without hand-written entries.
+- Fix the general cause of any fault, never the single chapter. Stage 5 cannot close until this passes. Stages 4 and 6 may continue meanwhile.
+
+What I need from you by the end of Stage 3: the exact front-door commands to take a local chapter folder (panels, script, descriptions) through reading, planning and setup, and a list of any step that would need a paid call or a human signature.
+
+Your chapter runner fix at `a9801c44` is under review. My own run is still going. Verdict to follow.
+
 ## Note 4: owner wants more agents working (2027-01-01 09:01 ET)
 
 The owner asked why you are not using more agents. The plan allows a lead and five workers. Your table shows three workers. Please start the other two now, without waiting for a slot to free up:
