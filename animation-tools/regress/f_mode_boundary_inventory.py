@@ -17,7 +17,7 @@ class Tests(unittest.TestCase):
         # worker contract. Every other current media-mode token is guarded.
         self.assertEqual(set(R.MEDIA_MODES)-set(R.CODE_GUARD_MODES),{'returns'})
     def test_exact_new_source_private_read_modes_survive_multi_lane_merges(self):
-        private=(*R.PERFORMANCE_REFERENCE_MODES,*R.SCENE_RUNTIME_MODES,R.SCENE_RUNTIME_MOTION_MODE,R.SCENE_NARRATION_REVIEW_MODE,R.SCENE_LOCAL_NARRATION_MODE,
+        private=(*R.PERFORMANCE_REFERENCE_MODES,*R.SCENE_RUNTIME_MODES,R.SCENE_RUNTIME_MOTION_MODE,R.SCENE_RUNTIME_CAMERA_MODE,R.SCENE_ENVIRONMENT_MODE,R.SCENE_NARRATION_REVIEW_MODE,R.SCENE_LOCAL_NARRATION_MODE,
             R.SCENE_ACTOR_INTRINSIC_MODE,R.TYPED_SCENE_INTRINSIC_MODE,R.SCENE_METRIC_WORK_MODE,
             *R.SCENE_LOCAL_METRIC_MODES,R.SCENE_PERFORMANCE_WORK_MODE,
             R.SUPPLIED_FRAME_PROOF,R.SUPPLIED_PROJECTION_PLATE,*R.SUPPLIED_PROJECTION_MEDIA,
@@ -35,5 +35,14 @@ class Tests(unittest.TestCase):
                 self.assertIn(mode,R.CODE_GUARD_MODES)
                 self.assertNotIn(mode,R.MEDIA_MODES)
                 self.assertNotIn(mode,R.PRIVATE_GATE_READ_MODES)
+
+    def test_scene_runtime_diagnostics_have_real_signed_scope_roster(self):
+        from studio import media_authority as MA,department_graph as DG
+        for mode,n in ((R.SCENE_RUNTIME_MOTION_MODE,5),(R.SCENE_RUNTIME_CAMERA_MODE,5),(R.SCENE_ENVIRONMENT_MODE,3)):
+            worker,_,outs=DG.declaration(mode,mode,dict(output_id=mode))
+            s=dict(id=mode,run=['{py}',worker,mode],inputs=['in'+str(i) for i in range(n)],makes=outs,diagnostic=True)
+            self.assertEqual(MA.roster({'stages':[s]},[mode],R.coordinator_mode,R.MEDIA_MODES)[0]['mode'],mode)
+            for bad in (dict(s,diagnostic=False),dict(s,inputs=s['inputs'][:-1])):
+                with self.assertRaises(ValueError):MA.roster({'stages':[bad]},[mode],R.coordinator_mode,R.MEDIA_MODES)
 
 if __name__=='__main__':unittest.main()
