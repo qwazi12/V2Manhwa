@@ -193,6 +193,15 @@ def wind_source_links(plan,motion,events,actions,field,cues,slots):
         onset=min([x['at_i']-1 for x in tr]+[x['i'][0] for x in ramps]+[C.terminal_i+1])
         if not (start==effect==onset<end<=hi):
             rows.append(dict(base,reason='candidate field transition/window differs from exact source effect clock'));continue
+        # Canonical wind contracts assign every changed tick to exactly
+        # one transition. An overlapping event envelope is not ownership:
+        # another event's speed rise/settle cannot satisfy this source gust.
+        ramp_owner={x['id']:x['event_id'] for x in F['ramps']}
+        ownership={x['i']:x['id'] if x['kind']=='gust' else ramp_owner[x['id']] for x in F['changes']}
+        need(len(ownership)==len(F['changes']),'duplicate canonical native wind transition ownership')
+        foreign=sorted(i for i,owner in ownership.items() if start<i<=end and owner!=ev['id'])
+        if foreign:
+            rows.append(dict(base,reason='overlapping foreign native wind transition cannot satisfy exact source event',foreign_transition_ticks=foreign));continue
         V=field['samples'];velocity=[x['velocity_mps'] for x in V[start:end+1]]
         if e['verb']=='calm':
             # A calm transition is field evidence, not proof of quiet audio.

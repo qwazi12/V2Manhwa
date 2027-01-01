@@ -43,6 +43,40 @@ class Cases(unittest.TestCase):
         for fault in ('quote','early','late','repeat'):
             q=W.wind_source_links(*control(wrong=fault));self.assertTrue(all(not r['cue_links'] for r in q['source_links']),fault)
             self.assertTrue(q['unbound_bed_cues']);self.assertFalse(q['quiet_verified'])
+    def test_foreign_transition_cannot_supply_source_gust_or_settle(self):
+        # Actual independent source parser/planner and exact canonical
+        # numeric wind adapter. No actual audio, sound synthesis or listening.
+        for k,text,verb,kind in [(0,'A guard waits in a yard. The wind blows.','gust','gust'),(1,'A sailor waits on a deck. The wind calms.','calm','settle')]:
+            src=story.text_source(text);reading=story.OfflineReader().read(src);p=planner.make(src,seconds=6)
+            _,es,ac,_=SSE.event_map(src,p,reading);e=next(x for x in es.values() if x['verb']==verb);t=p['timing']['actions'][ac[e['id']]['id']]
+            M,_=fixture(120,6,wind=False,moving=False);a=t['effect']*5;z=a+4
+            self.assertLessEqual(z,t['f'][1]*5)
+            sid='source-wind';other='unrelated-model';N=M['samples_n']-1
+            events=[dict(id=sid,kind=kind,i=[a,z],source=e['quote'],reason='authored candidate'),dict(id=other,kind='wind',i=[a+2,z],source='separate author event',reason='unrelated speed change')]
+            gusts=[dict(at_i=a+1,event_id=sid,source='direction-only source transition')]
+            ramps=[]
+            spans=[span('before',0,a,2,[1,0,0]),span('direction-only',a+1,a+2,2,[0,0,1])]
+            if k==0:
+                spans.append(span('foreign-increase',a+3,N,4,[0,0,1]))
+                gusts.append(dict(at_i=a+3,event_id=other,source='foreign speed rise'))
+            else:
+                spans.extend([span('foreign-ramp-mid',a+3,a+3,1,[0,0,1]),span('foreign-calm',z,N,0,[0,0,1])])
+                ramps=[dict(id='foreign-ramp',i=[a+2,z],event_id=other,source='foreign speed decrease',start_velocity_mps=[0,0,2],end_velocity_mps=[0,0,0])]
+            def run(own):
+                md=dict(events=copy.deepcopy(events),gusts=copy.deepcopy(gusts),ramps=copy.deepcopy(ramps))
+                if own:
+                    md['events'].pop()
+                    for x in md['gusts']+md['ramps']:x['event_id']=sid
+                raw,wp,c=pin(M,dict(format='wind-1',spans=spans),metadata=md);field=WA.adapt(M,raw,wp,c)
+                C=W.MotionClock.from_motion(M);cues=[dict(id='wind:'+r['id'],kind='wind',cause=dict(type='wind',id=r['id']),samples=[W.sample(C,i) for i in r['i']]) for r in E.SP.wind_beds(field)]
+                return W.wind_source_links(p,M,es,ac,field,cues,[])
+            wrong=run(False);row=wrong['source_links'][0]
+            self.assertEqual(row['status'],'HOLD_UNBOUND_SOURCE_WIND');self.assertIsNone(row['field_event']);self.assertEqual(row['cue_links'],[])
+            self.assertIn('foreign native wind transition',row['reason']);self.assertEqual(row['foreign_transition_ticks'],[a+3] if k==0 else [a+3,z])
+            self.assertTrue(wrong['unbound_bed_cues']);self.assertFalse(wrong['quiet_verified'])
+            good=run(True);row=good['source_links'][0]
+            self.assertEqual(row['status'],'HOLD_EXACT_MODEL_TRANSITION_NOT_ACOUSTIC');self.assertEqual(row['field_event'],sid)
+            self.assertFalse(good['production_eligible']);self.assertFalse(good['quiet_verified'])
     def test_exact_voice_protection_and_no_quiet_claim(self):
         w=W.protect_candidate_window([100,300],[dict(id='a',kind='narration',samples=[0,150]),dict(id='b',kind='dialogue',samples=[200,400])],400)
         self.assertEqual(w['outside_declared_voice_slots'],[[150,200]])
