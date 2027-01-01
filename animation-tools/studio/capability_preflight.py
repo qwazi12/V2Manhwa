@@ -17,7 +17,7 @@ from plan import schema as P,story as STORY,planner as PL,readings as RD
 from motion import stage as ST,actions as ACT
 from world import actor_state as AS,source_state_effects as SSE
 from studio import project_factory as PF
-FORMAT='native-capability-preflight-1';RULES='native-capability-preflight-5'
+FORMAT='native-capability-preflight-1';RULES='native-capability-preflight-6'
 class Refused(ValueError):pass
 def need(x,msg):
     if not x:raise Refused(msg)
@@ -226,6 +226,17 @@ def probe(source_raw,source_sha256,source_mode,*,plan_raw=None,plan_sha256=None,
         for sh in plan['shots']:
             if sh.get('move') not in ST.MOVES or sh.get('size') not in ST.SIZES or sh.get('angle') not in ST.ANGLES:hold(sh['id'],'unsupported-camera','shot not representable by actual native camera vocabulary',group='camera')
             else:conditional(sh['id'],'native-camera','camera move/angle handler exists; finite world projections and independently measured framing still required',group='camera')
+    # Symbolic room membership can be exact even while the global metric
+    # planner refuses a cross-location transition. Never adopt its origin
+    # floor as destination support, or invent a transport/cut.
+    from plan import source_location_state as LS
+    try:
+        location_scope=LS.derive(source,reading,plan)
+        for q in location_scope['holds']:
+            hold(q['event'],'source-location-transition',q['why'],group='world',entity=q['actor'])
+    except (ValueError,KeyError,TypeError) as e:
+        location_scope=dict(format=LS.FORMAT,authority='SOURCE_LOCATION_SCOPE_UNRESOLVED',holds=[str(e)],physical_transport_verified=False,production_ready=False)
+        hold('source','source-location-transition','symbolic source location unresolved: '+str(e),group='world')
     ordinary=AE.roster(plan,reading,st)
     for row in ordinary['actions']:
         fn=conditional if row['ordinary_status']=='CONDITIONAL_EXACT_REQUEST' else hold
@@ -240,7 +251,7 @@ def probe(source_raw,source_sha256,source_mode,*,plan_raw=None,plan_sha256=None,
         for r in rows:
             if r['state'] in ('UNBUILT','MISSING_ROUTE','MISSING_CHECKER_SOURCE'):hold('route',r['kind']+':'+r['gate'],'actual current required gate unavailable: '+r['state'],group=g,detail=r['rule_version'])
     handlers=[dict(source_verb=v,native_handler=ST.VERB.get(v),implemented=bool(ST.VERB.get(v) in ACT.VERBS and callable(ACT.VERBS.get(ST.VERB.get(v)))),channel=P.ACTIONS[v].get('channel')) for v in sorted(P.ACTIONS)]
-    counts=Counter(d['status'] for d in demands);return dict(format=FORMAT,version=RULES,source_sha256=source_sha256,normalized_source_sha256=source['sha256'],plan_sha256=plan_sha256,pair_sha256=pair_sha256,stage_sha256=stage_sha256,reading='independent-pair' if pair is not None and reading is not offline else 'deterministic-offline-diagnostic',status='BLOCKED' if counts['BLOCKED'] else 'CONDITIONAL_ONLY',production_ready=False,provider_invoked=False,media_generated=False,counts=dict(counts),demands=demands,handlers=handlers,ordinary_action_envelope=ordinary,routes=route_rows,authority='DATA_ONLY_CAPABILITY_INVENTORY_NOT_PHYSICAL_OR_RELEASE_PROOF')
+    counts=Counter(d['status'] for d in demands);return dict(format=FORMAT,version=RULES,source_sha256=source_sha256,normalized_source_sha256=source['sha256'],plan_sha256=plan_sha256,pair_sha256=pair_sha256,stage_sha256=stage_sha256,reading='independent-pair' if pair is not None and reading is not offline else 'deterministic-offline-diagnostic',status='BLOCKED' if counts['BLOCKED'] else 'CONDITIONAL_ONLY',production_ready=False,provider_invoked=False,media_generated=False,counts=dict(counts),demands=demands,handlers=handlers,ordinary_action_envelope=ordinary,source_location_scope=location_scope,routes=route_rows,authority='DATA_ONLY_CAPABILITY_INVENTORY_NOT_PHYSICAL_OR_RELEASE_PROOF')
 
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--source',required=True);p.add_argument('--source-sha256',required=True);p.add_argument('--source-mode',choices=('typed-text','chapter-package'),required=True);p.add_argument('--plan');p.add_argument('--plan-sha256');p.add_argument('--stage');p.add_argument('--stage-sha256');a=p.parse_args();doc=probe(Path(a.source).read_bytes(),a.source_sha256,a.source_mode,plan_raw=Path(a.plan).read_bytes() if a.plan else None,plan_sha256=a.plan_sha256,stage_raw=Path(a.stage).read_bytes() if a.stage else None,stage_sha256=a.stage_sha256);print(canonical(doc).decode());sys.exit(3 if doc['status']=='BLOCKED' else 0)
