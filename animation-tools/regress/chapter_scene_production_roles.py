@@ -231,4 +231,34 @@ class Tests(unittest.TestCase):
                 staged('master',VM.declaration(VM.MASTER,'master',48),['va','clip'],VM.WORKER,VM.MASTER);m.d['source']={'event':w['source_event']}
                 st=dict(id='visual-review',run=['{py}',VR.WORKER,VR.MODE],makes=[VR.declaration('review',48)],inputs=['va','clip','master'],diagnostic=False);P['stages'].append(st)
                 z=select(st);self.assertEqual(z['scope'],'whole-source-construction',z['problems']);self.assertFalse(any(r['direct_selected'] for r in z['global_constructor']['scenes']));self.assertFalse(z['global_composition_verified'])
+    def test_exact_chapter_global_state_one_join_per_canonical_scene(self):
+        from world import chapter_global_state_admission as G,approved_native_state_join as J
+        with tempfile.TemporaryDirectory() as t:
+            for label,who,places,props in [('elm','Mira',['gallery'],['clock']),('cedar','Ivo',['station','yard'],['cup','pail'])]:
+                h=Path(t).resolve()/label;h.mkdir();m,P,w,d=chapter_scope_fixture(h,label,who,places,props)
+                # Inert independently registered local role shapes only.
+                # Actual local physical/world gates are not granted here.
+                def local_join(i,j):
+                    pi=f'plan-{j}';parents=[]
+                    for role,k in J.ROLES.items():
+                        if role=='plan':rid=pi
+                        elif role=='source':rid='normalized'
+                        elif role=='reading':rid='reading'
+                        else:
+                            rid=i+'-'+role;f=h/(rid+'.json');f.write_bytes(b'{}');m.register(rid,k,f.name,parents=[pi],draft=False)
+                        parents.append(rid)
+                    rig=i+'-rig';f=h/(rig+'.json');f.write_bytes(b'{}');m.register(rig,'skeleton',f.name,draft=False);parents.append(rig)
+                    o=J.declaration(i,scoped=True);st=dict(id='s-'+i,run=['{py}',J.WORKER,J.KIND],inputs=parents,makes=[o],diagnostic=False)
+                    f=h/'.store'/st['id']/'fixture-attempt'/o['path'];f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(b'{}');m.register(i,J.KIND,str(f.relative_to(h)),parents=parents,draft=False);P['stages'].append(st)
+                joins=[f'join-{j}' for j in range(len(w['scenes']))]
+                for j,i in enumerate(joins):local_join(i,j)
+                m.d['source']={'event':w['source_event']}
+                st=dict(id='global-state',run=['{py}',G.WORKER,G.MODE],inputs=['cgss']+joins,makes=[G.declaration('chapter-global-state')],diagnostic=False);P['stages'].append(st)
+                def select():
+                    with patch.object(m,'source_ok',return_value=True):return S.select(m,P,OB.files_now(m),inputs=st['inputs'],guards=[],construction=G.MODE,stage_id=st['id'],witness=lambda *x:True)
+                self.assertEqual(RUN.coordinator_mode(st),G.MODE)
+                z=select();self.assertEqual(z['scope'],'whole-source-construction',z['problems']);self.assertEqual(z['global_constructor']['source']['chapter_scope'],S.pin(m,'cgss'));self.assertEqual([[r['id'] for r in x['direct_selected']] for x in z['global_constructor']['scenes']],[[j] for j in joins]);self.assertFalse(z['global_composition_verified']);self.assertFalse(z['production_release'])
+                if len(joins)>1:
+                    local_join('another-join-0',0);m.d['source']={'event':w['source_event']};st['inputs']=['cgss',joins[0],'another-join-0'];z=select();self.assertIsNone(z['scope']);self.assertTrue(z['problems']);st['inputs']=['cgss']+joins
+                f=m.file(joins[0]);f.write_bytes(b'{"stale":true}');z=select();self.assertIsNone(z['scope']);self.assertIn('not exact current',str(z['problems']))
 if __name__=='__main__':unittest.main(verbosity=2)

@@ -35,6 +35,7 @@ GLOBAL_ADMISSION_MODES={
  'approved-scene-global-visual-admission':'film/scene_global_visual_admission.py',
  'approved-scene-global-state-admission':'world/scene_global_state_admission.py',
  'approved-chapter-global-source-scope':'studio/chapter_global_source_scope.py',
+ 'approved-chapter-global-state-admission':'world/chapter_global_state_admission.py',
  'scene-global-visual-clip':'film/scene_global_visual_master.py',
  'approved-scene-global-visual-master':'film/scene_global_visual_master.py',
  'approved-scene-global-visual-review':'film/scene_global_visual_review.py',
@@ -286,6 +287,28 @@ def chapter_global_audio_diagnostic(m,project,files,D,st,si,gi,pd,lanes,work,ass
     rows=[dict(r,direct_selected=[]) for r in base['scenes']]
     source=dict(base['source'],chapter_scope=cp,join_sha256=doc['scope_sha256'])
     return dict(mode=A.MODE,constructor=st['id'],source=source,selected=sorted(si),guards=[],scenes=rows,shared=[cp,pin(m,ai)],diagnostic=True,actual_audio_verified=False,actual_narrator_verified=False,global_composition_verified=False,production_release=False)
+
+def chapter_whole_state(m,project,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage):
+    from world import chapter_global_state_admission as G,approved_native_state_join as J
+    from studio import chapter_global_source_scope as C
+    need(global_mode(st)==G.MODE and not gi and assembly.get('origin')==CH.ORIGIN,'exact canonical chapter whole-source state constructor required')
+    global_roles(G.MODE,m,si)
+    A=m.d['artifacts'];ci=one_exact({i for i in si if A[i]['kind']==C.KIND},'direct current canonical chapter global source')
+    cp,doc,base=chapter_current_source_predecessor(m,project,files,D,ci,pd,lanes,work,assembly,wit,require_lineage)
+    ordered=[r['scene'] for r in base['scenes']];current={lanes[s]['plan_id'] for s in ordered};local={}
+    for i in si-{ci}:
+        need(A[i]['kind']==J.KIND and i in D and mode(D[i][0])==J.KIND,'exact current chapter local native state join producer required')
+        exact_current(m,files,D,i,wit,'native-state-join',require_lineage)
+        scope=({i}|actual_ancestors(m,i))&current
+        pi=one_exact(scope,'exact ordinary chapter plan of local state join')
+        sid=one_exact([s for s in ordered if lanes[s]['plan_id']==pi],'canonical chapter state scene')
+        need(sid not in local and pi in semantic(m,i),'duplicate scene or guard-only local state ordinary plan')
+        exact_lane_ancestry(m,[i],lanes[sid])
+        local[sid]=pin(m,i)
+    need(set(local)==set(ordered),'missing independent current chapter local state joins')
+    rows=[dict(r,direct_selected=[local[r['scene']]]) for r in base['scenes']]
+    source=dict(base['source'],chapter_scope=cp,join_sha256=doc['scope_sha256'])
+    return dict(mode=G.MODE,constructor=st['id'],source=source,selected=sorted(si),guards=[],scenes=rows,shared=[cp],global_composition_verified=False,production_release=False)
 
 def chapter_whole_visual(m,project,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage):
     from film import scene_global_visual_admission as V,scene_global_visual_master as VM,scene_global_visual_review as VR
@@ -551,6 +574,8 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
         if whole_mode in GLOBAL_ADMISSION_MODES:
             if whole_mode=='approved-chapter-global-source-scope':
                 out['global_constructor']=chapter_whole_source(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage)
+            elif origin==CH.ORIGIN and whole_mode=='approved-chapter-global-state-admission':
+                out['global_constructor']=chapter_whole_state(m,project,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage)
             elif origin==CH.ORIGIN and whole_mode in ('approved-scene-global-visual-admission','scene-global-visual-clip','approved-scene-global-visual-master','approved-scene-global-visual-review'):
                 out['global_constructor']=chapter_whole_visual(m,project,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage)
             else:
