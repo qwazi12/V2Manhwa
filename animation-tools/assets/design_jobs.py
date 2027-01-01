@@ -18,7 +18,7 @@ from series import reader_bridge as RB
 from assets import pack as PACK
 from character import sheet as SH,skeleton as SK
 
-FORMAT='design-job-set-1';RULES='design-job-set-2';INTENT='design-authoring-intent-1';SELECTION='design-job-selection-1'
+FORMAT='design-job-set-1';RULES='design-job-set-3';INTENT='design-authoring-intent-1';SELECTION='design-job-selection-1'
 KIND='design-job-set'
 class Invalid(ValueError):pass
 def need(ok,msg):
@@ -78,8 +78,10 @@ def _refs(facts):
 def _requirements(kind,row,P,entity,statefacts):
     if kind=='character':
         acts=[a for a in P['actions'] if a['actor']==row['id']]
-        expressions=sorted(set(SH.HEAD)|{a['expression'] for a in acts if type(a.get('expression')) is str and a['expression']})
-        return dict(views=list(SH.VIEWS),expressions=expressions,canonical_joint_ids=list(SK.JOINTS),width_roles=list(SK.WIDTHS),
+        from finish import performance_exposure as PE
+        expressions=PE.source_role_keys(P,row['id'])
+        unresolved_expressions=[dict(action=a['id'],expression_sha256=W.sha(W.canon(a['expression']))) for a in acts if a.get('expression') and PE.expression_role(a['expression']) is None]
+        return dict(views=list(SH.VIEWS),expressions=expressions,unresolved_expression_roles=unresolved_expressions,attention='exact head/eye target and state from source/performance exposure; head direction alone is not eye evidence',canonical_joint_ids=list(SK.JOINTS),width_roles=list(SK.WIDTHS),
                     hand_views=[dict(side=s,face=f,landmarks=list(SH.HAND_MARKS)) for s in 'LR' for f in ('palm','back')],
                     foot_views=[dict(side=s,view=v) for s in 'LR' for v in ('sole','profile')],
                     palette='source-sampled neutral/material palette and lighting variants; unseen colors review',
@@ -163,6 +165,7 @@ def build(m,plan_id,source_id,*,source_mode,source_record_id=None,reader_ids=(),
         if ctx is not None and not authorized:holds.append('CURRENT_SOURCE_AUTHORITY_NOT_WITNESSED')
         if ctx is None:holds.append('TYPED_STORY_SOURCE_AUTHORITY_NOT_ENROLLED')
         if kind=='character' and not any(f['field'] in ('state','costume') for f in facts):holds.append('COSTUME_STATE_UNRESOLVED')
+        if kind=='character' and req['unresolved_expression_roles']:holds.append('UNMAPPED_SOURCE_EXPRESSION_ROLE')
         if any(x.get('subject')==entity for x in asof.get('conflicts',[])):holds.append('CANON_CONFLICT')
         reuse=None
         if kind=='character' and entity and authorized and not holds:

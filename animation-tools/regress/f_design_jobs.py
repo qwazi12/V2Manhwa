@@ -27,6 +27,14 @@ class Tests(unittest.TestCase):
         d=self.build();self.assertEqual(len(d['jobs']),len(P['characters'])+len(P['props'])+len(P['places']))
         self.assertTrue(any(x['scope']['kind']=='prop' for x in d['jobs']))
         self.assertEqual({x['scope']['plan_subject'] for x in d['jobs']},{x['id'] for k in ('characters','props','places') for x in P[k]})
+    def test_canonical_source_expression_roles(self):
+        from plan import schema as X
+        P=self.base('A cook waits in a kitchen.');a=P['characters'][0]
+        source_expr=X.LEX['expressions']['relieved'];P['actions'][0]['expression']=source_expr
+        req=D._requirements('character',a,P,None,[])
+        self.assertIn('relief',req['expressions']);self.assertIn('eyes-open',req['expressions']);self.assertNotIn(source_expr,req['expressions']);self.assertFalse(req['unresolved_expression_roles'])
+        P['actions'][0]['expression']='unmapped expressive prose';req=D._requirements('character',a,P,None,[])
+        self.assertTrue(req['unresolved_expression_roles']);self.assertNotIn('unmapped expressive prose',req['expressions'])
     def test_intent_no_dispatch(self):
         self.base('A cook waits in a kitchen.')
         self.give('intent','data',dict(format=D.INTENT,departments={k:dict(tool='future-tool',model='explicit-model',tool_sha256='a'*64) for k in ('character','prop','location')}))
