@@ -17,6 +17,11 @@ import policy as PL
 # evidence of ownership. Scope the specific declared rule to the exact
 # routed callback and declared source closure; no positive receipt invented.
 LOCALIZED={
+    'design-job-set/design-jobs':('assets/design_jobs.py','DJ-01'),
+    'grounded-turn-force-diagnostic-work-order/grounded-turn-force-diagnostic-work':('motion/grounded_turn_force_authority.py','GTRF-DIAG-01'),
+    'grounded-turn-force-work-order/grounded-turn-force-work':('motion/grounded_turn_force_authority.py','GTRF-WORK-01'),
+    'grounded-turn-force-source-review/grounded-turn-force-review':('motion/grounded_turn_force_authority.py','GTRF-REVIEW-01'),
+    'grounded-turn-force-authority/grounded-turn-force-authority':('motion/grounded_turn_force_authority.py','GTRF-AUTH-01'),
     'renderer-profile-recommendation/renderer-advice':('studio/renderer_profile_advice.py',('RENDERER-ADVICE-01','RENDERER-ADVICE-02')),
     'department-work-roster/department-roster':('studio/department_work_roster_record.py',('DWR-01','DWR-02')),
     'ordinary-prop-playback-jobs/playback-jobs':('film/ordinary_prop_playback.py','OPAV-01'),
