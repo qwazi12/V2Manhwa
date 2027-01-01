@@ -616,6 +616,10 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         need(not tools.intersection(rule.any_direct+rule.guard_direct),'ambiguous tool scope')
         direct = tuple(k+'-input' if k in tools else k for k in rule.direct)
         proof = used if rule.kinds==(('provider-request',1),) else ()
+        if rule.kinds==(('provider-request',1),):
+            from studio import provider_request_stage as PRQ
+            need(not rule.workers and set(proof)==set(PRQ.profile(key).tools),'unexpected provider request scope')
+            rule=replace(rule,workers=(PRQ.WORKER,))
         Q[key] = replace(rule,direct=direct,guard_direct=rule.guard_direct+proof)
     for key in sorted(tools):
         dept,kind=V.ROLES[key]
@@ -717,7 +721,7 @@ GATE_FLOOR={
  'native-preview-observer-capability':{'preview-observer-capability','preview-observer-capability-review'},'native-preview-visual-job':{'preview-visual-job'},'native-preview-visual-observation':{'preview-visual-observation'},'native-preview-visual-judgement':{'preview-visual-judgement'},
  'native-guide-numerical-record':{'native-guides'},'native-preview-backend':{'backend-record','preview-backend-isolation'},'native-preview-technical-plan':{'preview-technical-plan','preview-technical-owner'},'native-preview-render-execution':{'actual-renderer-execution'},'native-preview-rgba':{'actual-readback'},'native-preview-label-map':{'actual-readback'},'native-preview-depth-map':{'actual-readback'},'native-preview-joint-readback':{'actual-readback'},'native-preview-alignment':{'preview-alignment'},'native-preview-acceptance':{'preview-acceptance','preview-scene-review'},
  'native-guides':{'native-guides','renderer'},'native-preview-plan':{'preview-plan','preview-render','visual'},'native-preview-frame':{'identity'},'native-preview-proof':{'proof'},
- 'production-cel-job-set':{'cel-jobs'},'art-execution-authorization':{'live-authority'},'provider-request':{'source-record'},'provider-billing-record':{'source-record'},
+ 'production-cel-job-set':{'cel-jobs'},'art-execution-authorization':{'live-authority'},'provider-request':{'source-record','provider-request-stage'},'provider-billing-record':{'source-record'},
  'provider-executor-attestation':{'executor-isolation'},'provider-process-start-attestation':{'executor-started'},'provider-terminal-delivery-evidence':{'executor-delivery-content','live-provider-content'},'provider-terminal-attestation':{'executor-terminal','live-executor-attestation'},'provider-charge-source':{'provider-charge-source'},'provider-charge-attestation':{'provider-art-charge','live-provider-charge'},'provider-settlement-attestation':{'executor-settlement'},
  'native-cel-observer-capability':{'cel-observer-capability','cel-observer-capability-review'},'native-cel-picture-observation':{'cel-picture-observation'},'native-cel-sequence-observation':{'cel-sequence-observation'},
  'production-art-raw':{'raw-delivery','live-delivery'},'production-cel-delivery':{'delivery','live-delivery'},'production-cel':{'visual-art'},'production-cel-return-set':{'visual-art'},
@@ -873,6 +877,10 @@ def seat_diagnostic_shape(role,st,selected):
 def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',character_mode='supplied',source_mode='typed-text',render_mode='bloodshot',environment_mode=None):
     from studio import provider_tool_validation as V
     if role in V.ROLES:return V.MODE
+    if role in ('art-provider-request','environment-provider-request') or role.startswith(('design-provider-request@','component-provider-request@')):
+        from studio import provider_request_stage as PRQ
+        PRQ.profile(role)
+        return PRQ.MODE
     if environment_mode=='supplied-source':
         from studio import native_environment_contract as NEC
         from world import supplied_background_frame_proof as SBFP
@@ -1167,6 +1175,8 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
     from studio import provider_stage_requests as PS
     for role,why in PS.tool_faults(req,bound,by,outs,selected,home):
         issue('PROVIDER_TOOL_SCOPE',role,why)
+    for role,why in PS.request_faults(req,bound,(by,outs,edges,anc,selected,guards),home):
+        issue('PROVIDER_REQUEST_SCOPE',role,why)
     for role,v in req.items():
         for i in bound.get(role,[]):
             st=by[i];o=outs[i];ks=Counter(x['kind'] for x in o);expected=dict(v.kinds)

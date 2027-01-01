@@ -111,6 +111,9 @@ SINGLE={
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 NATIVE_TRACK_MODES={'actor-visibility':('world/visibility_worker.py',None,'actor-visibility.json'),'actor-state-tracks':('world/track_worker.py','actors','actor-state-tracks.json'),'air-tracks':('world/track_worker.py','air','air-tracks.json')}
 def declaration(mode,sid,params):
+    if mode==RUN.PROVIDER_REQUEST_MODE:
+        from studio import provider_request_stage as V
+        return V.dg_declaration(mode,sid,params)
     if mode==RUN.PROVIDER_TOOL_MODE:
         from studio import provider_tool_validation as V
         return V.dg_declaration(mode,sid,params)
@@ -1883,6 +1886,9 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             # are not a privilege of legacy commands.
             st.pop('guard_inputs',None)
         need(RUN.coordinator_mode(st)==(None if legacy or mode in NATIVE_TRACK_MODES else mode),'declaration does not match actual trusted runner')
+        if mode==RUN.PROVIDER_REQUEST_MODE:
+            from studio import provider_request_stage as V
+            V.validate_inputs(st,doc['stages'],selected,home)
         if mode==RUN.PROVIDER_TOOL_MODE:
             from studio import provider_tool_validation as V
             V.validate_inputs(st,doc['stages'],selected,home)

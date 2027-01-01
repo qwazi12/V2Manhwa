@@ -907,6 +907,11 @@ def write_receipt(m,st,key,run,attempt,inputs,folder,command,started,guard_ids=(
     if execution=='in-process-component-materialization' and not component_materialization_matches(st,worker_proof,o['files']):raise ValueError('exact materialized component receipt missing or wrong')
     if execution=='in-process-design-return' and not design_return_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[])):raise ValueError('exact derived design-return receipt missing or wrong')
     if execution=='in-process-sound' and not sound_proof_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[])):raise ValueError('exact sound package receipt missing or wrong')
+    if mode==RUN.PROVIDER_REQUEST_MODE:
+        from studio import provider_request_stage as V
+        if (execution!=RUN.coordinator_execution(mode) or o['ran']!=['in-process',st['run'][1],mode]
+                or not V.receipt_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):
+            raise ValueError('wrong provider request receipt')
     if mode==RUN.PROVIDER_TOOL_MODE:
         from studio import provider_tool_validation as V
         if (execution!=RUN.coordinator_execution(mode) or o['ran']!=['in-process',st['run'][1],mode]
@@ -962,6 +967,10 @@ def broken(m,i,st):
     mode=RUN.coordinator_mode(st);expected=RUN.coordinator_execution(mode)
     if r.get('execution','subprocess')!=expected:return 'broken','receipt execution mode differs from declared worker'
     if mode and r.get('ran')!=['in-process',st['run'][1],mode]:return 'broken','internal worker identity differs'
+    if mode==RUN.PROVIDER_REQUEST_MODE:
+        from studio import provider_request_stage as V
+        if a.get('draft') or not V.receipt_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[])):
+            return 'broken','wrong provider request receipt'
     if mode==RUN.PROVIDER_TOOL_MODE:
         from studio import provider_tool_validation as V
         if a.get('draft') or not V.receipt_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[])):

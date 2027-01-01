@@ -70,6 +70,7 @@ def pin(i,kind):
 class Tests(unittest.TestCase):
     def test_roles_and_gates(self):
         req = PC.requirements('typed-text','wordless',['actor'],[24,48,60],character_mode='native-generated')
+        self.assertIn('jobs',RUN.CODE_GUARD_MODES)
         self.assertIs(GS.routed(S.KIND,'source-record')[0],S.PSR.request_gate)
         self.assertIs(GS.routed(S.KIND,S.GATE)[0],S.gate)
         self.assertEqual(RUN.PL.POLICY['gates'][S.KIND]['source-record'],S.PSR.RULES)
@@ -77,6 +78,8 @@ class Tests(unittest.TestCase):
         for role in ROLES:
             p = S.profile(role)
             self.assertEqual(set(req[role].guard_direct),set(p.tools))
+            self.assertEqual(req[role].workers,(S.WORKER,))
+            self.assertEqual(PC.expected_coordinator(role),S.MODE)
             self.assertTrue({k+'-input' for k in p.tools}<=set(req[role].direct))
             self.assertIn(p.job,req[role].direct+req[role].any_direct)
             self.assertEqual(p.department,req[role].department)
@@ -111,6 +114,14 @@ class Tests(unittest.TestCase):
                 bound[key+'-input'] = ['original-'+str(n)]
             req = PC.requirements('typed-text','wordless',['actor'],p['fps'],character_mode='native-generated')
             self.assertTrue(S.validate_binding(role,st,req,bound,graph,ROOT))
+            from studio import provider_stage_requests as PS
+            base=PC.project_structure(p,RUN.PL.POLICY,ROOT,ROOT)
+            row,=PS.enrich(p,dict(bindings=bound),req,base,[dict(role=role)],home=ROOT)
+            self.assertEqual(row['status'],'DECLARATION_SET_READY_NOT_APPROVED')
+            self.assertEqual(row['proposals'][0]['inputs'],q['inputs'])
+            self.assertFalse(row['provider_authorized'] or row['execution_authorized'])
+            self.assertTrue(list(PS.request_faults(req,bound,graph,ROOT)))
+            self.assertFalse(list(PS.request_faults(req,dict(bound,**{role:['request']}),graph,ROOT)))
             bound[S.profile(role).tools[0]] = ['proof-3']
             with self.assertRaises(ValueError):S.validate_binding(role,st,req,bound,graph,ROOT)
 

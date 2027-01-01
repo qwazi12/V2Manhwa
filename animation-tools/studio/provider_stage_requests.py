@@ -10,7 +10,7 @@ REQUEST = 'provider-request'
 # contracts. Unknown lifecycle evidence must never become an automatic stage.
 HOLDS = {
     REQUEST: ('PROVIDER_REQUEST_PRODUCER_REQUIRED',
-              'The request checker requires an existing job and its exact selected inputs. No request producer is registered.'),
+              'The request needs the current job, each selected parent and four original tools with validation guards.'),
     **{kind: ('PROVIDER_ATTESTATION_PRODUCER_REQUIRED',
               'A current independent attestation and review are required. The source checker cannot produce them.')
        for kind in PDR.EVIDENCE[:3]},
@@ -175,6 +175,57 @@ def tool_faults(req,bound,by,out,selected,home):
             yield key,'missing, aliased or substituted original input or validation '+key
 
 
+def request_faults(req,bound,graph,home):
+    """Exactly one request for each current job, in bound order, with no hidden jobs."""
+    from studio import provider_request_stage as PRQ
+    by=graph[0]
+    mapped={}
+    for key in sorted(bound.keys() & req.keys()):
+        if req[key].kinds!=((REQUEST,1),):continue
+        try:
+            jobs=bound[PRQ.profile(key).job]
+            ids=bound[key]
+            PC.need(jobs and len(ids)==len(set(ids))==len(jobs),'request roster differs')
+            for sid,job in zip(ids,jobs):
+                st=by[sid]
+                PC.need(sid not in mapped and graph[4][sid][st['inputs'][0]][0]==job
+                        and PRQ.validate_binding(key,st,req,bound,graph,home),'wrong provider request binding')
+                mapped[sid]=key
+        except (KeyError,AttributeError,ValueError,TypeError,IndexError):
+            yield key,'missing or substituted job, selected inputs or validation proofs for '+key
+    for sid,st in by.items():
+        if sid not in mapped and (st.get('kind')==REQUEST or any(o['kind']==REQUEST for o in st.get('makes',[]))):
+            yield REQUEST,'unbound or foreign provider request stage '+sid
+
+
+def _requests(item,project,scope,req,graph,home,manifest):
+    from studio import department_graph as DG,provider_request_stage as PRQ,run as RUN
+    role=item['role']
+    bound=scope['bindings']
+    p=PRQ.profile(role)
+    if not bound.get(p.job) or any(k not in bound for t in p.tools for k in (t,t+'-input')):
+        return
+    batch=[PRQ.proposal(role,req,bound,graph,job_stage=s) for s in bound[p.job]]
+    successor=DG.extend(project,batch,home,render_mode=scope.get('render_mode'))['project']
+    added=successor['stages'][len(project['stages']):]
+    PC.need([s['id'] for s in added]==[q['id'] for q in batch]
+            and all(not RUN.media_stage(s) and RUN.coordinator_mode(s)==PRQ.MODE for s in added),
+            'request declaration mismatch')
+    if manifest is not None:
+        # Live setup must not infer a decision from the job or a declared proof.
+        for st in added:
+            from finish import production_cels as CEL
+            from studio import lineage as LN
+            PRQ.I.verified(manifest,project,st['inputs'][0],st['inputs'])
+            CEL.approved(None,manifest,st['guard_inputs'])
+            PC.need(not LN.unproven(manifest,st['guard_inputs'],project['stages']),
+                    'unproven provider tool guards')
+    item.update(status='DECLARATION_SET_READY_NOT_APPROVED',proposals=batch,
+                binding_stage_ids=[q['id'] for q in batch],
+                detail='Declaration only. Current approved job, independent decision and verified tool guards required.')
+    del item['blocker']
+
+
 def enrich(project,scope,req,graph,rows,*,manifest=None,home=None):
     """Plan validation only. All execution and lifecycle authority remains separate."""
     from studio import department_graph as DG,run as RUN
@@ -184,7 +235,10 @@ def enrich(project,scope,req,graph,rows,*,manifest=None,home=None):
     tools = V.ROLES.keys() & req.keys()
     for key,why in tool_faults(req,bound,by,out,selected,home):
         raise PC.ContractError(why)
-    supplied=sorted((kinds.keys() & bound.keys())-tools)
+    for key,why in request_faults(req,bound,graph,home):
+        raise PC.ContractError(why)
+    requests={key for key,kind in kinds.items() if kind==REQUEST}
+    supplied=sorted((kinds.keys() & bound.keys())-tools-requests)
     if supplied:
         raise PC.ContractError('No supported provider binding in automatic setup for '+', '.join(supplied))
     result = []
@@ -216,5 +270,11 @@ def enrich(project,scope,req,graph,rows,*,manifest=None,home=None):
                             source_state='SIGNED_DECLARATION_ONLY' if manifest is not None else 'UNVERIFIED_DECLARATION')
         else:
             item['blocker'],item['detail'] = HOLDS[kind]
+            if kind==REQUEST and not missing:
+                try:
+                    _requests(item,project,scope,req,graph,home or PC.ROOT,manifest)
+                except (ValueError,KeyError,IndexError,TypeError,AttributeError,OSError,RUN.Invalid):
+                    item.update(blocker='PROVIDER_REQUEST_SCOPE_REQUIRED',
+                                detail='Current exact approved job, ordered parents and independently verified tools required.')
         result.append(item)
     return result

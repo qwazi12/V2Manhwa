@@ -497,7 +497,7 @@ POLICY=dict(
   'provider-charge-attestation':{'provider-art-charge':'provider-art-charge-1','live-provider-charge':PLG.RULES},
   'provider-charge-source':{'provider-charge-source':'provider-charge-source-1'},
   'provider-settlement-attestation':{'executor-settlement':'executor-settlement-1'},
-  'provider-request':{'source-record':PSR.RULES},
+  'provider-request':{'source-record':PSR.RULES,'provider-request-stage':'provider-request-stage-1'},
   'provider-billing-record':{'source-record':PSR.RULES},
   'background-layout':{'layout':BGC.RULES,'source-proof':WSP.RULES},
   'background-plate-catalog':{'catalog':BGC.RULES,'visual-art':'environment-native-plate-catalog-1'},
