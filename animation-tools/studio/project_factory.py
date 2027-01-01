@@ -153,7 +153,7 @@ def create(spec_bytes,spec_sha256,home):
     if q and (q.get('chapter_context') or {}).get('unresolved'):hold('source','chapter context contains unresolved source evidence')
     source_replay=None;chapter_cov=s.get('chapter_coverage',False)
     need(type(chapter_cov) is bool,'chapter coverage flag must be explicit boolean')
-    if chapter_cov:need(q is not None and s.get('chapter_source') is not None and s.get('reader_pair') is not None and (s.get('plan') is not None or s.get('scene_plan') is not None) and s.get('retime_narration') is not True,'chapter coverage requires exact current chapter, independent reading, unretimed source plan')
+    if chapter_cov:need(q is not None and s.get('chapter_source') is not None and s.get('reader_pair') is not None and (s.get('plan') is not None or s.get('scene_plan') is not None) and not (s.get('scene_plan') is not None and s.get('retime_narration') is True),'chapter coverage requires exact current chapter, independent reading, and original source plan; multi-scene retime remains held')
     need(not (s.get('scene_plan') is not None and s.get('plan') is not None),'scene-only candidate cannot also be ordinary plan-2')
     if s.get('chapter_source') is not None:
         need(src['format']=='chapter-package','chapter replay supplied for non-chapter source')
@@ -206,8 +206,8 @@ def create(spec_bytes,spec_sha256,home):
         if plan.get('unresolved'):hold('plan','frozen plan contains unresolved semantic obligations')
     if chapter_cov:
         from series import chapter_coverage_record as COV
-        multi=s.get('scene_plan') is not None;deps=[sr['stage'],source_replay,'series-research']+(['chapter-scene-source-plan','chapter-scene-assembly'] if multi else ['plan'])
-        stage(COV.KIND,'planning',deps,['series/chapter_coverage_record.py',COV.KIND],[output(COV.KIND,COV.KIND,COV.PATH)]);stages[-1]['inputs']=[sr['id'],'chapter-source-record','series-research']+(['chapter-scene-source-plan','chapter-scene-assembly'] if multi else ['plan'])
+        multi=s.get('scene_plan') is not None;original='original-plan' if s.get('retime_narration') is True else 'plan';deps=[sr['stage'],source_replay,'series-research']+(['chapter-scene-source-plan','chapter-scene-assembly'] if multi else [original])
+        stage(COV.KIND,'planning',deps,['series/chapter_coverage_record.py',COV.KIND],[output(COV.KIND,COV.KIND,COV.PATH)]);stages[-1]['inputs']=[sr['id'],'chapter-source-record','series-research']+(['chapter-scene-source-plan','chapter-scene-assembly'] if multi else [original])
         hold('chapter-coverage','exact catalog coverage is diagnostic; source visual and narration checks still required')
     # Existing narration bytes are staged before motion only when explicitly
     # requested. No synthesis, alignment inference or stale metric rebinding.

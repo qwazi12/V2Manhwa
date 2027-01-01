@@ -96,6 +96,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     else:r('plan','planning','plan-2',direct=source_plan_roles,workers=('studio/project_factory.py','plan/planner.py'))
     if source_mode=='chapter-package':
         r('coverage','planning','coverage',anc=('plan','chapter-panels'))
+        if native:r('chapter-coverage','planning','chapter-coverage',direct=('source','character-source-context','series-research','original-plan' if audio_mode=='spoken' else 'plan'),mode='diagnostic',workers=('series/chapter_coverage_record.py',),exact_parents={'data':1,'chapter-source-record':1,'series-research':1,'plan-2':1})
     if character_mode=='native-generated':sheets,rigs,arts,packs=NC.build(r,source_mode,cast)
     elif character_mode=='native-reuse':sheets,rigs,arts,packs=NC.build_reuse(r,source_mode,cast)
     else:
@@ -326,7 +327,7 @@ GATE_FLOOR={
  'sound-plan':{'soundplan'},'sound-worker-pcm':{'sound-worker-pcm'},'sound-worker-report':{'sound-worker-report','listening'},'sound-master':{'sound-master'},'soundtrack':{'soundtrack'},
  'renderrequest':{'request','render'},'bloodshot-executable':{'source-record'},'bloodshot-backend':{'backend','bloodshot-isolation','bloodshot-execute'},'bloodshot-raster':{'bloodshot-raster'},'bloodshotlayers':{'bloodshot-pixels','bloodshot-art','raster-provenance'},'bloodshot-render-candidate':{'bloodshot-render-worker','render-proof','render-raster-provenance','isolated-execution'},
  'video':{'delivered'},'rendered':{'rendered'},'native-render-observer-capability':{'native-render-capability','native-render-capability-review'},'native-render-visible-acquisition':{'native-visible-acquisition'},'native-render-frame-observation':{'independent-observation'},'native-render-visible-mask':{'observer-delivery'},'native-render-amodal-job':{'amodal-work-order','native-amodal-packet-review'},'native-render-amodal-mask':{'independent-amodal'},'native-render-empty-plate':{'plate-replay'},'final-mux-intent':{'master-intent','master-mux'},'film':{'timeline','final-decoded','sequence','shot','playback'},
- 'coverage':{'coverage-file'},
+ 'coverage':{'coverage-file'},'chapter-coverage':{'chapter-coverage-replay'},
 }
 from studio import native_character_contract as NC
 GATE_FLOOR.update(NC.GATES)
@@ -415,7 +416,7 @@ def project_structure(p,policy,root,home):
     return by,out,edges,closure(by,edges),selected,guards
 
 def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',character_mode='supplied',source_mode='typed-text'):
-    if character_mode!='supplied' and role=='series-research':return 'series-research'
+    if character_mode!='supplied' and role in ('series-research','chapter-coverage'):return role
     if character_mode!='supplied' and role=='guides':return 'native-guide-numerical-record'
     if character_mode!='supplied':
         for mode in ('preview-technical-plan','preview-alignment','preview-acceptance','preview-render-execution','preview-rgba','preview-labels','preview-depth','preview-joints','preview-visual-job','preview-visual-observation','preview-visual-judgement'):

@@ -18,6 +18,18 @@ class Tests(unittest.TestCase):
             m=Manifest(out/'manifest.json',project=args[0],trust=f.trust);write=m.file(C.KIND);d=json.loads(write.read_bytes());self.assertTrue(m.d['artifacts'][C.KIND]['draft']);self.assertEqual(d['coverage']['counts']['covered'],len(args[3]));self.assertEqual(d['coverage']['counts']['MISSING'],0);self.assertTrue(d['production_blocking'])
             rows=C.gate(GS.Ctx(ROOT,{},write,m=m,id=C.KIND));self.assertEqual([x['verdict'] for x in rows],['PASS','PASS','NEEDS REVIEW'],rows)
             self.assertEqual(d['assembly_sha256'] is not None,len(set(args[3]))>1)
+    def test_spoken_preretime_coverage_graph(self):
+        from unittest.mock import patch
+        f=F.Tests('test_actual_factory_two_chapters');f.setUp();self.addCleanup(f.doCleanups)
+        original=F.E.entry
+        def retime(raw,digest,home,**kwargs):
+            a=json.loads(raw);a['factory']['retime_narration']=True;raw=F.RB.canon(a);return original(raw,F.RB.sha(raw),home,**kwargs)
+        with patch.object(F.E,'entry',side_effect=retime):
+            h,r=f.entry('maple','Kara','walks',['hall','hall'],['book','chair'])
+        p,_,_=F.RUN.load(r['project']['path'],h/'retime-run')
+        stages={s['id']:s for s in p['stages']}
+        self.assertIn('original-plan',stages);self.assertNotIn('plan',stages)
+        cov=stages[C.KIND];self.assertIn('original-plan',cov['inputs']);self.assertNotIn('plan',cov['inputs']);self.assertTrue(cov['diagnostic'])
     def test_planted_coverage_faults(self):
         # A second immutable source graph is shared among all actual attacks.
         f=F.Tests('test_bad_or_guard_only_scene_source');f.setUp();self.addCleanup(f.doCleanups)

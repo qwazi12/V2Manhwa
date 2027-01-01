@@ -236,7 +236,7 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
         if chapter_replay is not None:fs['chapter_source']=chapter_replay
         if plan_ref is not None:fs['plan']=plan_ref
         if scene_plan_ref is not None:fs['scene_plan']=scene_plan_ref
-        if package is not None and (scene_plan_ref is not None or plan_ref is not None) and not f.get('retime_narration'):fs['chapter_coverage']=True
+        if package is not None and (scene_plan_ref is not None or plan_ref is not None) and not (scene_plan_ref is not None and f.get('retime_narration')):fs['chapter_coverage']=True
         fs_raw=PF.canon(fs);fs_ref=publish('factory-spec.json',fs_raw)
         freport=PF.create(fs_raw,fs_ref['sha256'],home);P=freport['project']
         pr=write('project.json',P)

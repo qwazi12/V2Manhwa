@@ -249,6 +249,13 @@ class Tests(unittest.TestCase):
         q=P.requirements('chapter-package','wordless',['hero'],[24])
         self.assertTrue({'chapter-panels','series-research','coverage','film@24'}<=set(q));self.assertNotIn('narration',q);self.assertNotIn('film@48',q)
         self.assertEqual(q['film@24'].rate,24)
+        for mode in ('wordless','spoken'):
+            t=P.requirements('chapter-package',mode,['hero'],[24],character_mode='native-generated')
+            self.assertIn('coverage',t);self.assertIn('chapter-coverage',t)
+            v=t['chapter-coverage'];self.assertEqual(v.mode,'diagnostic')
+            self.assertEqual(set(v.direct),{'source','character-source-context','series-research','original-plan' if mode=='spoken' else 'plan'})
+            self.assertEqual(P.expected_coordinator('chapter-coverage',character_mode='native-generated'),'chapter-coverage')
+
     def test_artifact_selection_direct_guard_and_exact_mux(self):
         def selected(st):
             allout=[o for d in st['needs'] for z in self.project['stages'] if z['id']==d for o in z['makes']]
