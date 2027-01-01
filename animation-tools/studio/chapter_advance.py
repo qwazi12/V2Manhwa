@@ -46,7 +46,7 @@ def store_next(path,project,base_sha):
 
 def setup_status(continuation):
     """Report only per-scene progress. Signed records stay in the private scope."""
-    names=('lighting','prop_render_setup','prop_frame_setup')
+    names=('lighting','environment_return_setup','prop_render_setup','prop_frame_setup')
     scenes=[z['scene'] for z in continuation.get('scenes',[])]
     if len(scenes)!=len(set(scenes)):
         raise ValueError('duplicate chapter scene in setup')
@@ -69,6 +69,19 @@ def setup_status(continuation):
                 for k in ('declaration_count','reused'):
                     if type(r[k]) is not int or r[k]<0:raise ValueError('invalid declaration count')
                     row[k]=r[k]
+                if name=='environment_return_setup':
+                    roles=r['roles']
+                    groups=('environment_observations','background_plates','environment_props')
+                    singleton=('background_catalog','background_requests','background_observation')
+                    if set(roles)!=set(groups+singleton) or any(type(roles[k]) is not list for k in groups):
+                        raise ValueError('invalid environment return roles')
+                    ids=[roles[k] for k in singleton]+[i for k in groups for i in roles[k]]
+                    if (not roles['environment_observations'] or not roles['background_plates']
+                            or not all(type(i) is str and i for i in ids) or len(ids)!=len(set(ids))
+                            or len(ids)>row['declaration_count']+row['reused']):
+                        raise ValueError('inconsistent environment return declarations')
+                    for k in groups:row[k]=len(roles[k])
+                    continue
                 if name=='prop_render_setup':
                     if type(r['roles']) is not dict:raise ValueError('invalid prop role map')
                     ids=list(r['roles'].values())

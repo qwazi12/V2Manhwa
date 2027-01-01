@@ -449,6 +449,8 @@ def discover(m,project,home,*,root=CP.ROOT):
             plan=DB.registered(plan,home,work,pins,json_roots,R,envelope,unique_source)
             from studio import chapter_light_requests as LR
             plan=LR.registered(m,project,plan,work,pins,envelope)
+            from studio import chapter_environment_returns as CER
+            plan=CER.registered(m,project,plan,home,pins,envelope,unique_source)
             from studio import chapter_prop_requests as PRQ
             plan=PRQ.registered(m,project,plan,home,pins,envelope)
             from studio import chapter_frame_requests as FR
