@@ -45,6 +45,8 @@ STUDIO = 'studio'                                       # applies_to for a rule 
 # checker file/function, but a finding of one role cannot qualify another.
 # Rule coverage still requires genuine current regression receipt evidence.
 SCENE_SOURCE_EMITTERS={
+    'film/continuity':('film/finished_review.py',('FIN-CONT',)),
+    'film/audiovisual-review':('film/finished_review.py',('FIN-AV',)),
     'approved-scene-local-audio-intent/scene-local-audio-intent':('finish/scene_local_audio_intent.py',('TSLAI-01',)),
     'typed-scene-local-finishing-work/scene-finishing-work':('finish/scene_finishing_work.py',('TSFW-01','TSFW-02')),
     'chapter-environment-documentary-review/chapter-env-documentary-review':('world/chapter_environment_intrinsic.py',('CEI-01',)),
