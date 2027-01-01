@@ -94,12 +94,16 @@ def select(m,project,files,*,witness=None,inputs=None,construction=None):
     def issue(role,about,why,code='NOT ON RECORD'):
         out['problems'].append(dict(code=code,about=about,detail=str(why)[:300],role=role))
     try:
+        # Establish native intent before parsing unique declarations: a
+        # duplicate ID in a malformed canonical project must not fall back
+        # to legacy arbitrary role selection.
+        out['applicable']=any(isinstance(s,dict) and not s.get('diagnostic') and (tuple(s.get('run',[])) in (*PLAN_WORKERS,NOI_WORKER) or project.get('render_mode') in ('bloodshot','optical','ordinary-prop') and any(isinstance(o,dict) and o.get('kind') in ('plan-2','native-obligation-intent') for o in s.get('makes',[]))) for s in project.get('stages',[]))
         D=declarations(project);plan_decls={i:p for i,p in D.items() if p[1]['kind']=='plan-2' and tuple(p[0].get('run',[])) in PLAN_WORKERS and not p[0].get('diagnostic')}
         noi_decls={i:p for i,p in D.items() if p[1]['kind']=='native-obligation-intent' and tuple(p[0].get('run',[]))==NOI_WORKER and not p[0].get('diagnostic')}
         declared_plans={i for i,p in D.items() if p[1]['kind'] in ('plan','plan-2') and not p[0].get('diagnostic')}
         declared_noi={i for i,p in D.items() if p[1]['kind']=='native-obligation-intent' and not p[0].get('diagnostic')}
         intended=bool(declared_noi or project.get('render_mode') in ('bloodshot','optical','ordinary-prop') and any(D[i][1]['kind']=='plan-2' for i in declared_plans))
-        if not plan_decls and not noi_decls and not intended:return out
+        if not plan_decls and not noi_decls and not intended and not out['applicable']:return out
         out['applicable']=True
         need(declared_plans==set(plan_decls) and declared_noi==set(noi_decls),'foreign/mixed canonical plan or expected-intent declaration')
         need(m.source_ok(),'current exact owner source permission required for canonical projection')

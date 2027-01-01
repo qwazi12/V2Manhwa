@@ -132,6 +132,7 @@ class Tests(unittest.TestCase):
         m,p,live,select=self.fixture('bloodshot',False,48)
         bad=copy.deepcopy(p);bad['stages'].append(dict(id='foreign',run=['untrusted'],makes=[dict(id='other-plan',kind='plan-2',path='other.json')],diagnostic=False))
         q=select(bad);self.assertTrue(q['applicable']);self.assertNotIn('plan',q['roles']);self.assertTrue(q['problems'])
+        bad=copy.deepcopy(p);bad['stages'].append(copy.deepcopy(bad['stages'][0]));q=select(bad);self.assertTrue(q['applicable']);self.assertNotIn('plan',q['roles']);self.assertTrue(q['problems'])
         bad=copy.deepcopy(p);bad['stages']=[x for x in bad['stages'] if x['id']=='worker-final-plan'];bad['stages'][0]['run']=['untrusted'];q=select(bad);self.assertTrue(q['applicable']);self.assertNotIn('plan',q['roles'])
     def test_current_actual_witness_required_not_mocked_by_default(self):
         m,p,live,_=self.fixture('bloodshot',False,24);q=S.select(m,p,O.files_now(m));self.assertNotIn('plan',q['roles']);self.assertNotIn('film',q['roles'])
