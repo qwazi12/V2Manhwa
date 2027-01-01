@@ -54,7 +54,13 @@ class Tests(unittest.TestCase):
             from studio import department_graph as DG
             worker,dept,makes=DG.declaration('speech-mouth-work','mouth',{'output_id':'mouth'})
             stage=dict(id='mouth',department=dept,run=['{py}',worker,'speech-mouth-work'],inputs=['source'],makes=makes,diagnostic=True)
-            self.assertEqual(RUN.coordinator_mode(stage),'speech-mouth-work');self.assertFalse(RUN.media_stage(stage))
+            self.assertEqual(RUN.coordinator_mode(stage),'speech-mouth-work');self.assertTrue(RUN.media_stage(stage));self.assertIn('speech-mouth-work',RUN.PRIVATE_GATE_READ_MODES)
+            # Current diagnostic performance reads are private; code-only
+            # callers cannot execute even the metadata worker.
+            from unittest.mock import patch
+            with patch.object(RUN,'_coordinator_call',side_effect=AssertionError('unauthorized private worker invoked')) as invoke:
+                with self.assertRaisesRegex(ValueError,'code-only'):RUN.coordinator_call('speech-mouth-work',m,{'stages':[stage]},['source'],[],None,declared=makes[0])
+                invoke.assert_not_called()
             stage['diagnostic']=False
             with self.assertRaises(ValueError):RUN.coordinator_mode(stage)
 if __name__=='__main__':unittest.main(verbosity=2)

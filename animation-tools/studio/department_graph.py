@@ -167,6 +167,10 @@ def declaration(mode,sid,params):
         from motion import scene_local_metric as A
         need(set(params)=={'output_id'},'exact scene-local metric review/return identity')
         return A.WORKER,'layout',[A.declaration(mode,params['output_id'])]
+    if mode in RUN.PERFORMANCE_REFERENCE_MODES:
+        from assets import performance_reference_assets as A
+        need(set(params)==({"output_id"} if mode in (A.REQUEST,A.JOBS) else {"output_id","job"}),"exact supplemental performance reference output identity")
+        return A.WORKER,"character-design",[A.declaration(mode,params["output_id"],params.get("job"))]
     if mode==RUN.SCENE_PERFORMANCE_WORK_MODE:
         from assets import scene_performance_work as A
         need(set(params)=={"output_id"},"exact scene performance work identity")
@@ -915,6 +919,15 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from motion import scene_local_metric as A
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
             need(A.roles(mode,(kinds[i] for i in selected)) and set(selected)==available,'exact local metric source work, rigs, articulations and calibrated roots or review required')
+        if mode in RUN.PERFORMANCE_REFERENCE_MODES:
+            from assets import performance_reference_assets as A
+            kinds={o["id"]:o["kind"] for n in q["needs"] for o in out[n]};producers={o["id"]:by[n] for n in q["needs"] for o in out[n]}
+            guards=available-set(selected);need(A.roles(mode,(kinds[i] for i in selected)) and all(not producers[i].get("diagnostic") for i in available),"exact current non-draft source work and supplemental reference roles required")
+            need(not guards or mode==A.JOBS and all(kinds[i]==A.DD.JOB_KIND and RUN.coordinator_mode(producers[i])==A.JOBS for i in guards),"only exact prior supplemental design jobsets may be guarded for duplicate-work reconciliation")
+            for i in selected:
+                expected={A.P.KIND:RUN.SCENE_PERFORMANCE_WORK_MODE,A.REQUEST:A.REQUEST,A.OBS:A.OBS,A.APPROVED:A.APPROVED}.get(kinds[i])
+                if expected is not None:need(RUN.coordinator_mode(producers[i])==expected,"foreign supplemental source producer")
+                if mode==A.OBS and kinds[i]==A.DD.JOB_KIND:need(RUN.coordinator_mode(producers[i])==A.JOBS,"only exact supplemental candidate jobset")
         if mode==RUN.SCENE_PERFORMANCE_WORK_MODE:
             from assets import scene_performance_work as A
             kinds={o["id"]:o["kind"] for n in q["needs"] for o in out[n]}

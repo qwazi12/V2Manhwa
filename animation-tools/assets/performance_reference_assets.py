@@ -179,6 +179,24 @@ def context(m,c,rec,s,g):
     rows=group(works,assets,event)
     return dict(format=REQUEST+'-1',works=sorted([p for p,_ in works],key=lambda x:x['id']),source_event=event,tools=tp,model=model,rows=rows,authority='EXACT_SHARED_SOURCE_APPEARANCE_WORK_ONLY',provider_authorized=False,production_release=False)
 
+def verify_review_current(m,rec,obs):
+    """Recheck both current independently signed packets before approval/reuse.
+    Optional raw-review signatures are not covered by a file hash alone."""
+    from studio.art_terminal_verifier import signed
+    from assets import generated_design_observation as GO
+    from assets.design_review_identity import independent_generated
+    ji,ci,ri,sh=(obs['job_set']['id'],obs['candidate_pack']['id'],obs['raw']['id'],obs['appearance']['sheet']['id'])
+    need(all(i in rec for i in (ji,ci,ri,sh)) and all(obs[k]==pin(rec,i) for k,i in [('job_set',ji),('candidate_pack',ci),('raw',ri)]) and obs['appearance']['sheet']==pin(rec,sh),'foreign current supplemental raw-review pins')
+    J=read(rec,ji);C=read(rec,ci);iv=signed(m,rec[ci][1],GO.GATE,GO.RULES,'reviewer')
+    need(iv['evidence']==intake_evidence(J,C,pin(rec,ji),pin(rec,ci)),'independent candidate intake changed')
+    for item in J['jobs']:
+        sp=item['component']['appearance']['sheet'];s0=exact_ancestor(m,rec,ji,sp,'character-sheet','character-sheet')
+        independent_generated(m,iv,rec,[ji,s0],ji,sheet_id=s0)
+    rv=signed(m,rec[ri][1],RAW_REVIEW,RAW_RULE,'reviewer')
+    need(rv['event']==obs['reviewer_event'] and len(rv['evidence'])==1 and rv['evidence'][0].get('packet')==obs['measurement'],'raw independent source observation signature changed')
+    independent_generated(m,rv,rec,[ji,sh],ji,sheet_id=sh)
+    return rv
+
 def current_approved(m,rec,i):
     a=rec[i][1];need(a['kind']==APPROVED and not a['draft'] and DA.approved_live(m,i,'approved-reference'),'actual independent current supplemental approval required')
     d=read(rec,i);need(d['appearance']['source_event']==m.d['source']['event'] and d['appearance_sha256']==digest(d['appearance']) and not d['base_asset_replacement'] and not d['production_release'],'stale supplemental source appearance')
@@ -186,15 +204,16 @@ def current_approved(m,rec,i):
     from assets.design_review_identity import source_owner
     v=source_owner(m,rec[oi][1],OWNER_GATE,OWNER_RULE);need(v['evidence']==owner_evidence(obs,pin(rec,oi)) and d==approval_record(obs,pin(rec,oi),obs['raw'],owner_event=v['event']),'current owner exact supplemental acceptance differs')
     need(d['raw']['id'] in m._upstream(oi) and d['raw']==pin(rec,d['raw']['id']),'stale exact approved raw reference')
-    from studio.art_terminal_verifier import signed
-    from assets.design_review_identity import independent_generated
-    ri=d['raw']['id'];rv=signed(m,rec[ri][1],RAW_REVIEW,RAW_RULE,'reviewer');ji=obs['job_set']['id'];sh=d['appearance']['sheet']['id']
-    need(rv['event']==d['reviewer_event'] and len(rv['evidence'])==1 and rv['evidence'][0].get('packet')==obs['measurement'] and obs['job_set']==pin(rec,ji) and d['appearance']['sheet']==pin(rec,sh),'raw independent source observation signature changed')
-    independent_generated(m,rv,rec,[ji,sh],ji,sheet_id=sh)
+    verify_review_current(m,rec,obs)
     return dict(d,pin=pin(rec,i))
 
+def prior_guards(m,rec,g):
+    ids=selected(rec,g)
+    need(all(rec[i][1]['kind']==DD.JOB_KIND and any(m.d['artifacts'].get(p['id'],{}).get('kind')==REQUEST for p in rec[i][1]['parents']) for i in ids),'only current previous supplemental candidate jobset guard roles allowed')
+    return ids
+
 def dispatch(m,c,rec,s,g):
-    MA.active(JOBS);ids=selected(rec,s);need(roles(JOBS,(rec[i][1]['kind'] for i in ids)) and not selected(rec,g) and all(not a['draft'] for _,a in rec.values()),'exact current supplemental jobs roles')
+    MA.active(JOBS);ids=selected(rec,s);need(roles(JOBS,(rec[i][1]['kind'] for i in ids)) and all(not a['draft'] for _,a in rec.values()),'exact current supplemental jobs roles');prior_guards(m,rec,g)
     ri=exact_role(rec,ids,REQUEST);req=read(rec,ri);need(DA.approved_live(m,ri,'reference-request') and req['source_event']==m.d['source']['event'],'current exact supplemental request missing');PC.approved(c,m,[*s,*g])
     from assets.design_review_identity import source_owner
     v=source_owner(m,rec[ri][1],INTENT_GATE,INTENT_RULE);e=v['evidence'];need(len(e)==1 and set(e[0])=={'rule','verdict','observed','packet'} and e[0]['rule']==INTENT_GATE and e[0]['verdict']=='PASS' and isinstance(e[0]['observed'],str) and len(e[0]['observed'])>=8,'exact actual source owner supplemental scope missing')
@@ -219,6 +238,20 @@ def job_scope(m,project,i):
 def owner_evidence(obs,op):
     return [dict(rule=OWNER_GATE,verdict='PASS',observed='Owner approved exact independently observed supplemental reference; not base design or performance approval',scope=dict(observation=op,appearance_sha256=obs['appearance_sha256'],raw=obs['raw'],reviewer_event=obs['reviewer_event']))]
 
+def intake_evidence(jobs,pack,jobpin,packpin):
+    """Exact metadata roster for the existing independent candidate pack intake
+    signature. No copied C2/C3 draft observation or artwork approval."""
+    from assets import generated_design_observation as GO
+    need(jobs['authority']=='SOURCE_PERFORMANCE_CANDIDATE_WORK_ORDER_ONLY' and pack['format']==DR.PACK_FORMAT and pack['job_set']==jobpin and pack['art_approved'] is False and pack['production_release'] is False,'foreign exact supplemental candidate intake')
+    J={j['id']:j for j in jobs['jobs']};C={r['job']:r for r in pack['items']}
+    need(J and set(J)==set(C) and len(J)==len(jobs['jobs'])==len(pack['items']),'incomplete exact supplemental candidate intake roster')
+    rows=[]
+    for i,j in sorted(J.items()):
+        r=C[i];need(r['role']==j['role'] and r['subject']==j['subject'] and r['state']==j['state'] and r['raw']['kind']==DD.RAW_KIND and r['raw']['sha256']==r['measurement']['sha256'],'foreign candidate role/identity/raw at intake')
+        rows.append(dict(job=i,appearance_sha256=j['work_job'],raw=r['raw'],role=j['role'],subject=j['subject'],state=j['state'],canvas=r['measurement']['canvas'],decoded_pixel_sha256=r['measurement']['decoded_pixel_sha256']))
+    need(len({r['raw']['id'] for r in rows})==len(rows) and len({r['decoded_pixel_sha256'] for r in rows})==len(rows),'candidate role alias at intake')
+    return [dict(rule=GO.GATE,verdict='PASS',observed='Independent reviewer accepted exact complete supplemental candidate intake roster for separate raw measurements, not artwork approval',scope=dict(job_set=jobpin,candidate_pack=packpin,rows=rows,authority='PERFORMANCE_REFERENCE_INTAKE_ONLY'))]
+
 def observed(m,c,rec,s,g,job):
     MA.active(OBS);ids=selected(rec,s);need(roles(OBS,(rec[i][1]['kind'] for i in ids)) and not selected(rec,g),'exact independent candidate receipt/raw roles')
     ji,ci,ri=[exact_role(rec,ids,k) for k in (DD.JOB_KIND,DR.PACK_KIND,DD.RAW_KIND)]
@@ -226,6 +259,13 @@ def observed(m,c,rec,s,g,job):
     J=read(rec,ji);C=read(rec,ci);need(J['authority']=='SOURCE_PERFORMANCE_CANDIDATE_WORK_ORDER_ONLY' and C['job_set']==pin(rec,ji) and ji in m._upstream(ci) and ri in m._upstream(ci),'foreign performance candidate return')
     j=DR.job_for(J,job);hit=[x for x in C['items'] if x['job']==job];need(len(hit)==1 and hit[0]['raw']==pin(rec,ri) and hit[0]['role']==j['role'] and rec[ri][1]['draws']==DR.draws(j),'foreign exact candidate job/role/raw')
     from studio.art_terminal_verifier import signed
+    from assets import generated_design_observation as GO
+    from assets.design_review_identity import independent_generated
+    iv=signed(m,rec[ci][1],GO.GATE,GO.RULES,'reviewer')
+    need(iv['evidence']==intake_evidence(J,C,pin(rec,ji),pin(rec,ci)),'foreign or incomplete independent supplemental candidate intake signature')
+    for item in J['jobs']:
+        sp=item['component']['appearance']['sheet'];sh=exact_ancestor(m,rec,ji,sp,'character-sheet','character-sheet')
+        independent_generated(m,iv,rec,[ji,sh],ji,sheet_id=sh)
     v=signed(m,rec[ri][1],RAW_REVIEW,RAW_RULE,'reviewer');d=j['component']['appearance'];sheet=d['sheet']['id'];need(sheet in rec and sheet in m._upstream(ji) and pin(rec,sheet)==d['sheet'],'foreign exact approved current base sheet')
     from assets.design_review_identity import independent_generated
     independent_generated(m,v,rec,[*ids,sheet],ji,sheet_id=sheet);e=v['evidence'];need(len(e)==1 and set(e[0])=={'rule','verdict','observed','packet'} and e[0]['rule']==RAW_REVIEW and e[0]['verdict']=='PASS','independent current exact raw observation required')
@@ -246,7 +286,7 @@ def approve(m,c,rec,s,g,job):
     oi=ids[0];obs=read(rec,oi);need(obs['job']==job and obs['appearance']['source_event']==m.d['source']['event'] and DA.approved_live(m,oi,'reference-observation'),'current independent measured supplemental source observation required')
     PC.approved(c,m,[*s,*g])
     from assets.design_review_identity import source_owner
-    v=source_owner(m,rec[oi][1],OWNER_GATE,OWNER_RULE);need(v['evidence']==owner_evidence(obs,pin(rec,oi)),'owner decision not exact independent current observation');return approval_record(obs,pin(rec,oi),obs['raw'],owner_event=v['event'])
+    v=source_owner(m,rec[oi][1],OWNER_GATE,OWNER_RULE);need(v['evidence']==owner_evidence(obs,pin(rec,oi)),'owner decision not exact independent current observation');verify_review_current(m,rec,obs);return approval_record(obs,pin(rec,oi),obs['raw'],owner_event=v['event'])
 
 def reuse_current(m,c,rec,s,g,job):
     MA.active(REUSE);ids=selected(rec,s);need(roles(REUSE,(rec[i][1]['kind'] for i in ids)) and not selected(rec,g),'exact current source request and approved supplemental reference required')
@@ -259,7 +299,7 @@ def derive(m,c,rec,s,g,mode,job=None):
 
 def declared_scope(project,o,s,g,rec,mode):
     hits=[a for a in project['stages'] if a.get('run')==['{py}',WORKER,mode] and a.get('makes')==[o]]
-    need(len(hits)==1 and not hits[0].get('diagnostic') and set(hits[0]['inputs'])==set(selected(rec,s)) and not hits[0].get('guard_inputs') and not selected(rec,g),'exact selected current supplemental producer scope')
+    need(len(hits)==1 and not hits[0].get('diagnostic') and set(hits[0]['inputs'])==set(selected(rec,s)) and set(hits[0].get('guard_inputs',[]))==set(selected(rec,g)) and (mode==JOBS or not selected(rec,g)),'exact selected current supplemental producer scope')
     return hits[0]
 
 def stage(m,root,project,s,g,output,declared,*,mode,approved_media=False):
@@ -287,4 +327,4 @@ def gate(c):
     except (PC.Hold,MA.Refused,HA.Hold) as e:return row('NEEDS REVIEW',e)
     except (Exception,SystemExit) as e:return row('FAIL',e)
 
-REGISTRY=[dict(id=i,family='source-performance-reference',department='character-design',purpose=p,applies_to=['studio'],inputs=list(MODES)+[DD.JOB_KIND,DD.RAW_KIND,DR.PACK_KIND],unit='artifact',tolerance='exact current source appearance and separately approved reference',tolerance_source='current independent local source work, shared design terminal/raw evidence and owner approval',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='actual provider/observer/reference media and independent approval not authorized',faults=['performance_reference_assets:test_two_source_groups','performance_reference_assets:test_no_private_scope']) for i,p in [('PRA-01','exact scene work grouping by approved source appearance'),('PRA-02','exact independently observed candidate artwork and local measurement'),('PRA-03','exact owner approved independent supplemental reference'),('PRA-04','exact independently approved same appearance reuse across source scenes')]]
+REGISTRY=[dict(id=i,family='source-performance-reference',department='character-design',purpose=p,applies_to=['studio'],inputs=list(MODES)+[DD.JOB_KIND,DD.RAW_KIND,DR.PACK_KIND],unit='artifact',tolerance='exact current source appearance and separately approved reference',tolerance_source='current independent local source work, shared design terminal/raw evidence and owner approval',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='actual provider/observer/reference media and independent approval not authorized',faults=['performance_reference_assets:test_two_source_groups','performance_reference_assets:test_no_private_scope','performance_reference_assets:test_actual_route_and_optional_intent_never_bypasses']) for i,p in [('PRA-01','exact scene work grouping by approved source appearance'),('PRA-02','exact independently observed candidate artwork and local measurement'),('PRA-03','exact owner approved independent supplemental reference'),('PRA-04','exact independently approved same appearance reuse across source scenes')]]
