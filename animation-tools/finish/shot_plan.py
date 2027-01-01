@@ -12,7 +12,7 @@ from motion import worker as W
 from grey3d.motion3_clock import MotionClock,ShotClock,validate_partition,exact_index,rational
 from narration import align as AL
 from rendered import finding,on_record
-RULES=VERSION='native-shots-3'
+RULES=VERSION='native-shots-4'
 FORMAT='shots-1'
 RATES=(24,48,60)
 ROLES={'plan':('plan-2','plan-2'),'stage':('stage','stage-1'),'motion':('motion','motion-3'),'intent':('audio-intent','audio-intent-1')}
@@ -120,7 +120,14 @@ def picks(E):
 def gate(c):
     def row(v,msg,kind='measured'):return finding('NATIVE-SHOTS',v,msg,'exact registered plan/stage/motion, native cuts, explicit audio intent and narration source',entity=c.id,units=[c.id] if v=='PASS' else [],required=[c.id],unit='artifact',kind=kind,source='independent shot replay',checker=('finish/shot_plan.py',RULES),artifact=on_record(c.m,c.id,c.file),fault='input' if v=='FAIL' else '')
     try:
-        E=registered(c);ids,n=picks(E);d,al=compile_entries(E,ids,n)
+        E=registered(c);ids,n=picks(E)
+        from motion import grounded_turn_force_authority as GTRF
+        a=c.m.d['artifacts'][c.id]
+        guards=[q['id'] for q in a.get('guard_parents',[])]
+        if any(c.m.d['artifacts'][j]['kind']==GTRF.KIND for j in guards):GTRF.verified_qualification_guards(c.m,list(E),guards)
+        if not a['draft'] and GTRF.production_hold(c.m,[ids['motion']],['shot-plan'],qualification_scope=list(c.m._all_upstream(c.id))):
+            return [row('NEEDS REVIEW','exact current measured source turn force qualification is missing for this native shot plan','declared')]
+        d,al=compile_entries(E,ids,n)
         need(canon(d)==canon(W.exact_json(c.file.read_bytes(),c.id)),'shot plan differs from exact registered replay')
         result=[row('PASS','exact registered shot IDs, all 24/48/60 cuts and source intent replayed')]
         if al:
