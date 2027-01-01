@@ -48,6 +48,11 @@ LOCALIZED={
     'native-cel-observer-capability/cel-observer-capability':('finish/cel_independent_observer.py','CCO-03'),
     'native-cel-picture-observation/cel-picture-observation':('finish/cel_independent_observer.py','CCO-04'),
     'native-cel-sequence-observation/cel-sequence-observation':('finish/cel_independent_observer.py','CCO-05'),
+    'provider-terminal-delivery-evidence/live-provider-content':('studio/provider_live_gates.py','PLC-01'),
+    'provider-terminal-attestation/live-executor-attestation':('studio/provider_live_gates.py','PLC-02'),
+    'provider-charge-attestation/live-provider-charge':('studio/provider_live_gates.py','PLC-03'),
+    'production-art-raw/live-delivery':('studio/provider_live_gates.py','PLD-01'),
+    'production-cel-delivery/live-delivery':('studio/provider_live_gates.py','PLD-02'),
     'production-optical-part-observation/optical-rnd':('gates/rendered.py',tuple(f'RND-{i:02d}' for i in range(1,16))+('BND-06',)),
 
 }

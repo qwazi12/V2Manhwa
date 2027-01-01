@@ -33,6 +33,7 @@ from film import visual_video as VV
 from render import observed_render as OBR
 from render import native_render_acquisition as NRA
 from render import ordinary_auxiliary as OA
+from studio import provider_live_gates as PLG
 POLICY=dict(
  human={SJR.ACK:'reviewer','production-optical-delivery-owner':'owner','production-optical-source-owner':'owner','production-optical-source-reviewer':'reviewer','production-optical-execution-owner':'owner','production-optical-execution-reviewer':'reviewer',PVO.REVIEW:'reviewer','cel-picture-review':'reviewer','design-measurement-intake':'reviewer',PVT.OWNER:'owner',PVT.ISOLATION:'reviewer',PVT.REVIEW:'reviewer',ND.GATE:'reviewer',MCL.REVIEW:'reviewer',CSR.AMI_PACKET_REVIEW:'reviewer',CSR.AMODAL_REVIEW:'reviewer',NRW.GATE:'reviewer',CSR.C2_DESIGN_OWNER:'owner',CSR.C2_SHEET_OWNER:'owner','source-rights':'owner','source-listening':'reviewer','component-observation-review':'reviewer','multiview-component-owner':'owner',CSR.ODI_OWNER:'owner','design-observation-review':'reviewer',IB.REVIEW:'reviewer',IB.OWNER:'owner',**{g: 'reviewer' for g in PDR_EVIDENCE_GATES.values()},'playback':'owner','review':'reviewer','design':'owner','render':'owner','bloodshot-art':'owner','master-mux':'owner','preview-render':'owner','art-dispatch':'owner','executor-isolation':'reviewer','executor-started':'reviewer','executor-terminal':'reviewer','provider-art-charge':'reviewer','provider-charge-source':'reviewer','executor-delivery-content':'reviewer','executor-settlement':'reviewer','production-optical-final-owner':'owner','production-optical-final-reviewer':'reviewer','production-optical-admission-owner':'owner','cel-sequence-review':'reviewer','cel-observer-capability-review':'reviewer','production-optical-master-owner':'owner',NRA.REVIEW:'reviewer','native-amodal-packet-review':'reviewer','optical-mask-delivery-owner':'owner',OA.OWNER:'owner',OA.REVIEW:'reviewer',OA.ART:'reviewer','environment-art-owner':'owner'},
  given=['production-optical-source-delivery','production-optical-frame-attestation','production-optical-backend-intent',PVO.CAP,'optical-backend-intent',OSP.INTENT,PVT.BACKEND,'articulation-amodal-review-packet',NEG.INTENT,EFP.INTENT,'local-sfx-source',IB.EXE_KIND,'narration-source-audio','design','character-sheet','coverage','cel','audio-intent','production-optical-independent-review-intent','native-cel-observer-capability',NRA.CAP,'production-optical-part-intent','production-optical-mask-delivery',OA.DESIGN,'production-optical-empty-plate-intent','optical-metric-observation-intent'],
@@ -229,16 +230,16 @@ POLICY=dict(
   'native-cel-observer-capability':{'cel-observer-capability':'native-cel-observer-capability-1','cel-observer-capability-review':'cel-observer-capability-review-1'},
   'native-cel-picture-observation':{'cel-picture-observation':'native-cel-picture-observation-1'},
   'native-cel-sequence-observation':{'cel-sequence-observation':'native-cel-sequence-observation-1','cel-sequence-review':'cel-sequence-review-1'},
-  'production-art-raw':{'raw-delivery':PCR.RULES,'live-delivery':'not-built'},
-  'production-cel-delivery':{'delivery':PCR.RULES,'live-delivery':'not-built'},
+  'production-art-raw':{'raw-delivery':PCR.RULES,'live-delivery':PLG.RULES},
+  'production-cel-delivery':{'delivery':PCR.RULES,'live-delivery':PLG.RULES},
   'production-cel':{'visual-art':PCR.RULES},
   'production-cel-return-set':{'visual-art':PCR.RULES},
   'art-execution-authorization':{'live-authority':AEX.LIVE_RULE},
   'provider-executor-attestation':{'executor-isolation':'executor-isolation-1'},
   'provider-process-start-attestation':{'executor-started':'executor-started-1'},
-  'provider-terminal-delivery-evidence':{'executor-delivery-content':'executor-delivery-content-1'},
-  'provider-terminal-attestation':{'executor-terminal':'executor-terminal-1'},
-  'provider-charge-attestation':{'provider-art-charge':'provider-art-charge-1'},
+  'provider-terminal-delivery-evidence':{'executor-delivery-content':'executor-delivery-content-1','live-provider-content':PLG.RULES},
+  'provider-terminal-attestation':{'executor-terminal':'executor-terminal-1','live-executor-attestation':PLG.RULES},
+  'provider-charge-attestation':{'provider-art-charge':'provider-art-charge-1','live-provider-charge':PLG.RULES},
   'provider-charge-source':{'provider-charge-source':'provider-charge-source-1'},
   'provider-settlement-attestation':{'executor-settlement':'executor-settlement-1'},
   'provider-request':{'source-record':PSR.RULES},

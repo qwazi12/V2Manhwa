@@ -133,6 +133,13 @@ def cel_independent_observer_gate(c):
     from finish import cel_independent_observer as CIO
     return CIO.gate(c)
 CEL_OBSERVER_CODE=['finish/cel_independent_observer.py','motion/preview_visual.py','studio/observer.py','observer/cel_rgba_topology.py','studio/media_authority.py']
+def provider_live_gate(c):
+    from studio import provider_live_gates as PLG
+    return PLG.gate(c)
+def provider_cel_live_gate(c):
+    from studio import provider_live_gates as PLG
+    return PLG.cel_delivery_gate(c)
+PROVIDERLIVE=['studio/provider_live_gates.py','studio/art_terminal_verifier.py','studio/art_executor_runtime.py','studio/provider_guard.py','studio/manifest.py','studio/signer.py','studio/manager.py','finish/art_execution.py','finish/art_dispatch_store.py','finish/art_dispatch.py','finish/production_cel_delivery.py','finish/production_cels.py']
 def native_render_media_gate(c):
     from render import native_render_media_worker as NRM
     return NRM.gate(c)
@@ -373,8 +380,11 @@ ROUTES={
  'native-render-amodal-job':{'amodal-work-order':(native_render_media_gate,NATIVE_RENDER_MEDIA_CODE)},
  'native-render-amodal-mask':{'independent-amodal':(native_render_media_gate,NATIVE_RENDER_MEDIA_CODE)},
  'native-render-empty-plate':{'plate-replay':(native_render_media_gate,NATIVE_RENDER_MEDIA_CODE)},
- 'production-art-raw':{'raw-delivery':(PCR.raw_gate,PRODUCTIONCEL)},
- 'production-cel-delivery':{'delivery':(PCR.delivery_gate,PRODUCTIONCEL)},
+ 'production-art-raw':{'raw-delivery':(PCR.raw_gate,PRODUCTIONCEL),'live-delivery':(provider_cel_live_gate,PROVIDERLIVE+PRODUCTIONCEL)},
+ 'production-cel-delivery':{'delivery':(PCR.delivery_gate,PRODUCTIONCEL),'live-delivery':(provider_cel_live_gate,PROVIDERLIVE+PRODUCTIONCEL)},
+ 'provider-terminal-delivery-evidence':{'live-provider-content':(provider_live_gate,PROVIDERLIVE)},
+ 'provider-terminal-attestation':{'live-executor-attestation':(provider_live_gate,PROVIDERLIVE)},
+ 'provider-charge-attestation':{'live-provider-charge':(provider_live_gate,PROVIDERLIVE)},
  'production-cel':{'visual-art':(PCR.candidate_gate,PRODUCTIONCEL)},
  'production-cel-return-set':{'visual-art':(PCR.returns_gate,PRODUCTIONCEL)},
  'native-preview-plan':{'preview-plan':(BP.gate,['motion/blender_preview_worker.py','finish/native_guides.py','finish/cel_on_record.py','grey3d/motion3_clock.py','studio/manifest.py']),'visual':(PRV.plan_visual_gate,PREVIEW)},
