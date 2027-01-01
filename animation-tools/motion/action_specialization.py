@@ -13,6 +13,8 @@ def source_role(P,V,a):
     i=a['id'];v=a['verb'];who=a['actor'];target=a.get('target')
     if who not in V.people:return None
     before=V.before[i];after=V.after[i];posture=before['people'][who]['posture']
+    if v in ('run','slip'):
+        return dict(lane='source-run-slip',expected_handler=v,scope=dict(actor=who,target=target,surface=before['people'][who]['support'],source_manner=a['manner']),required=['exact independent source verb/metric route or support and native source phases','actual measured source-window flight (run) or finite slide (slip), no walk proxy','independently calibrated athletic gait, contact force/friction/material and visual authority; generic run is not a proved sprint'])
     if v=='step' and target is not None and ('up' in a['manner'] or 'down' in a['manner']) and 'onto '+target in a['manner']:
         return dict(lane='elevated-step',expected_handler='elevated_step',scope=dict(actor=who,surface=target,prior_support=before['people'][who]['support'],source_manner=a['manner']),required=['exact independently calibrated finite lower/upper solid geometry and foot envelope','actual sole/support/pressure and native force replay','independent source-authority qualification; draft elevated-step-proof cannot approve'])
     if v=='turn' and (target in V.props or target is None):
@@ -34,6 +36,12 @@ def inspect(P,S,a,r,role,reading=None):
     """Verify only the exact source-bound stage metadata. No solve/execution."""
     lane=role['lane'];out={**role,'ordinary_authority':False,'physical_motion_verified':False,'source_calibration_verified':False,'production_ready':False}
     def ret(status,why,**more):return dict(out,binding_status=status,binding_reason=str(why)[:350],**more)
+    if lane=='source-run-slip':
+        from motion import run_source as RS
+        try:
+            proof=RS.derive(P,reading,S,a)
+            return ret('SOURCE_OR_STAGE_UNRESOLVED' if proof.get('source_or_stage_unresolved') else 'EXACT_DIAGNOSTIC_STAGE_BINDING' if S is not None else 'MISSING_EXACT_STAGE_BINDING','exact source run/slip request only; actual native flight/slide, athletic scope and calibrated force/material remain held',source_binding=proof)
+        except (Exception,SystemExit) as e:return ret('INVALID_EXACT_STAGE_BINDING',e)
     if lane in ('completed-handoff','offer-or-refusal'):
         from motion import handoff_source as HS
         try:

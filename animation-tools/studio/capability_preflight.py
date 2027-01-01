@@ -17,7 +17,7 @@ from plan import schema as P,story as STORY,planner as PL,readings as RD
 from motion import stage as ST,actions as ACT
 from world import actor_state as AS,source_state_effects as SSE
 from studio import project_factory as PF
-FORMAT='native-capability-preflight-1';RULES='native-capability-preflight-4'
+FORMAT='native-capability-preflight-1';RULES='native-capability-preflight-5'
 class Refused(ValueError):pass
 def need(x,msg):
     if not x:raise Refused(msg)
