@@ -90,6 +90,10 @@ class Controls(unittest.TestCase):
         self.assertEqual([x.name for x in path.iterdir()],['status.json'])
         status,_=self.launch(self.conf(mode='live'),job='deny',authorize_live=lambda scope:False)
         self.assertEqual(status['attempts'],[])
+        calls=[]
+        def fake(scope):calls.append(scope);return True
+        status,_=self.launch(self.conf(mode='live'),job='fake-approval',authorize_live=fake)
+        self.assertEqual(status['status'],'BLOCKED');self.assertFalse(status['attempts']);self.assertFalse(calls)
     def test_05_stale_source_config_command_pin_and_duplicate_identity(self):
         conf=self.conf();q=L.canon(conf)
         with self.assertRaises(L.LaunchError):

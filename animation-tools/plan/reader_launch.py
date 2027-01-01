@@ -218,8 +218,11 @@ def _run_one(reader,request_bytes,text,mode,chapter_request=None):
 def launch(source_bytes, source_sha256, config_bytes, config_sha256, output_root, job_id, *, authorize_live=None, chapter_request_bytes=None, chapter_request_sha256=None):
     """Trusted pinned caller artifacts -> atomically published job directory.
 
-    authorize_live must be supplied by a trusted integration and validate owner
-    approval against the exact source/config/mode; absent/False means no launch.
+    This legacy launcher runs only explicit local mock fixtures. A caller
+    callback is not live authority. Live dual-reader dispatch requires the
+    separate enrolled fixed provider transport, exact signed scope and billing
+    guard, durable independent process/receipt evidence. The old authorize_live
+    argument is accepted for compatibility but cannot invoke a provider.
     All statuses retain production_blocking=True: agreement still needs review.
     """
     _pin(source_bytes,source_sha256,'source');_pin(config_bytes,config_sha256,'command config')
@@ -250,11 +253,10 @@ def launch(source_bytes, source_sha256, config_bytes, config_sha256, output_root
             if chapter_request is not None:
                 status.update(chapter_context_sha256=chapter_request['chapter_context']['context_sha256'],sealed_request_sha256=chapter_request['request_sha256'])
             authorized=(c['mode']=='mock')
-            if c['mode']=='live' and callable(authorize_live):
-                try:authorized=authorize_live(dict(action='run-two-readers',source_sha256=source_sha256,config_sha256=config_sha256,mode='live',request_sha256=sha(request_bytes))) is True
-                except Exception:authorized=False
+            # No arbitrary caller callback may elevate mock/legacy code to
+            # real provider access, even if it returns True.
             if not authorized:
-                status['reason']='live provider commands require independent owner authorization; no command invoked'
+                status['reason']='live provider commands require independent owner authorization and a genuinely enrolled fixed isolated reader transport; no command invoked'
             else:
                 answers=[]
                 for reader in c['readers']:
