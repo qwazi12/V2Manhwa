@@ -93,6 +93,6 @@ class T(unittest.TestCase):
         for k,g in [(M.N.KIND,'production-depth'),(M.N.DEPTH,'independent-observer'),(M.EV.OBS_KIND,'independent-depth'),(M.ER.KIND,'production-visual')]:
             self.assertEqual(PL.POLICY['gates'][k][g],'optical-independent-metric-1')
         from render import optical_metric_proof as MP
-        self.assertFalse(MP.CAPABILITIES);self.assertFalse(MP.REFERENCE_CAPABILITIES);self.assertEqual(PL.POLICY['gates']['optical-calibrated-pose-view']['calibrated-source-acquisition'],'not-built')
+        self.assertFalse(MP.CAPABILITIES);self.assertFalse(MP.REFERENCE_CAPABILITIES);self.assertEqual(PL.POLICY['gates']['optical-calibrated-pose-view']['calibrated-source-acquisition'],'optical-calibrated-acquisition-1')
         for r in M.REGISTRY:self.assertFalse(REG.checker_problem(r))
 if __name__=='__main__':unittest.main()

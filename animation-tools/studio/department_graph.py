@@ -83,6 +83,13 @@ def declaration(mode,sid,params):
         from world import precipitation_coordinator as PP
         need(set(params)=={'output_id'} or set(params)=={'output_id','scoped'} and params['scoped'] is True,'exact diagnostic precipitation output declaration')
         return RUN.PRECIP_WORKER,'world',[PP.declaration(mode,params['output_id'],params.get('scoped',False))]
+    if mode in RUN.OPTICAL_CALIBRATION_MODES:
+        from render import optical_calibrated_acquisition as C
+        need(set(params)==({'output_id','fps','shot','i','logical','view'} if mode in (C.JOB,C.VIEW) else {'output_id','fps','shot','i','logical'}),'exact calibrated source scope')
+        id=params['output_id'];o=dict(id=id,kind=mode,path=f'optical-calibration/{id}'+('.png' if mode==C.VIEW else '.json'),fps=params['fps'],shot=params['shot'],frames=[params['i'],params['i']],logical=params['logical'])
+        if mode in (C.JOB,C.VIEW):o['view']=params['view']
+        C.declaration(mode,o);return C.WORKER,'visual-qc',[o]
+
     if mode in RUN.NATIVE_BG_MODES:
         from world import native_background_coverage as NB
         need(set(params)=={'output_id'},'exact native background coverage request')
@@ -395,6 +402,11 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from film import optical_master as OM
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};OM.typed_roles([kinds[i] for i in selected],mode)
             rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates];need(makes[0]['fps'] in rates,'optical master rate outside project')
+        if mode in RUN.OPTICAL_CALIBRATION_MODES:
+            from render import optical_calibrated_acquisition as C
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};C.roles(mode,[kinds[i] for i in selected])
+            rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates]
+            need(makes[0]['fps'] in rates,'calibrated source rate outside project')
         if mode in RUN.OPTICAL_METRIC_MODES:
             from render import optical_metric_worker as M
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};M.roles(mode,[kinds[i] for i in selected])

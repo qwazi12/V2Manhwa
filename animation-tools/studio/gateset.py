@@ -197,6 +197,7 @@ from film import optical_master as OM
 from render import optical_auxiliary as AUX
 from render import optical_metric_worker as OMW
 from render import optical_metric_proof as OMP
+from render import optical_calibrated_acquisition as OCA
 OSPCODE=list(dict.fromkeys(['render/optical_successor.py','render/ranked_candidate.py','render/bloodshot_scene.py','studio/lineage.py','studio/observer.py']+NCRCODE))
 ERCCODE=['render/environment_rank_consumer.py','studio/media_authority.py']+ERLCODE
 RCCODE=['render/ranked_candidate.py','render/candidate_coordinator.py','render/isolated_backend.py','render/worker.py','render/bloodshot_scene.py']+DRCCODE
@@ -300,7 +301,10 @@ ROUTES={
  EFP.KIND:{'environment-frame-plan':(EFP.gate,EFPCODE)},
  EV.RAW_KIND:{'source-art':(OMP.raw_visual,[OMP.WORKER,OMW.WORKER,'render/optical_review.py','studio/observer.py','render/environment_visual.py','render/native_occlusion_record.py']),'optical-metric-writer':(OMW.gate,[OMW.WORKER,'render/environment_visual.py','render/environment_recipe.py','render/native_occlusion_record.py'])},
  EV.OBS_KIND:{'independent-depth':(OMP.environment_depth,[OMP.WORKER,OMW.WORKER,'render/optical_review.py','studio/observer.py','render/environment_visual.py','render/native_occlusion_record.py']),'optical-metric-writer':(OMW.gate,[OMW.WORKER,'render/environment_visual.py','render/environment_recipe.py','render/native_occlusion_record.py'])},
- OMP.REFERENCE:{'calibrated-surface-proof':(OMP.reference_gate,[OMP.WORKER,'studio/observer.py','studio/signer.py'])},
+ OCA.JOB:{'calibrated-view-job':(OCA.gate,[OCA.WORKER,OMP.WORKER,'render/environment_recipe.py','studio/observer.py'])},
+ OCA.VIEW:{'calibrated-source-acquisition':(OCA.gate,[OCA.WORKER,OMP.WORKER,'render/optical_review.py','studio/observer.py'])},
+ OCA.REF:{'calibrated-surface-proof':(OCA.gate,[OCA.WORKER,OMP.WORKER,'studio/observer.py'])},
+ **{k:{'calibrated-source-input':(OCA.input_gate,[OCA.WORKER,OMP.WORKER])} for k in OCA.GIVEN},
  OMW.INTENT:{'optical-metric-input':(OMW.input_gate,[OMW.WORKER])},
  ENV.KIND:{'production-visual':(OMP.source_visual,[OMP.WORKER,OMW.WORKER,'render/optical_review.py','studio/observer.py','render/environment_visual.py','render/native_occlusion_record.py']),'optical-metric-writer':(OMW.gate,[OMW.WORKER,'render/environment_visual.py','render/environment_recipe.py','render/native_occlusion_record.py']),'environment-source':(ENV.gate,ENVART+PRODUCTIONCEL+['render/native_environment_package.py','render/environment_recipe.py','render/request.py','world/background_contracts.py','world/background_plan.py','studio/manifest.py','gates/rendered.py'])},
  EV.KIND:{'production-visual':(OMP.environment_aggregate,[OMP.WORKER,OMW.WORKER,'render/optical_review.py','studio/observer.py','render/environment_visual.py','render/native_occlusion_record.py']),'optical-metric-writer':(OMW.gate,[OMW.WORKER,'render/environment_visual.py','render/environment_recipe.py','render/native_occlusion_record.py']),'environment-visual':(EV.gate,['render/environment_visual.py','render/environment_recipe.py','render/request.py','studio/observer.py','studio/manifest.py','gates/rendered.py'])},

@@ -93,7 +93,7 @@ def observer_process(argv,folder,*,mode=REVIEW):
     or cwd. Independent capability enrollment is checked by the caller.
     Bounded logs, output and process group. No provider/network fallback.
     """
-    need(mode in (REVIEW,'production-optical-part-observation','environment-layer-measurement','environment-layer-observation','native-actor-coverage-observation','native-actor-depth-observation','native-occlusion-observation','production-optical-source-proof'),'foreign optical observer mode');MA.active(mode)
+    need(mode in (REVIEW,'production-optical-part-observation','environment-layer-measurement','environment-layer-observation','native-actor-coverage-observation','native-actor-depth-observation','native-occlusion-observation','production-optical-source-proof','optical-calibrated-pose-view'),'foreign optical observer mode');MA.active(mode)
     out=folder/'observed.json';stdout=folder/'stdout';stderr=folder/'stderr'
     env=dict(PATH='/usr/bin:/bin',HOME=str(folder),TMPDIR=str(folder),PYTHONDONTWRITEBYTECODE='1')
     start=time.monotonic()

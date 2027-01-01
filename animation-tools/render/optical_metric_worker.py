@@ -199,6 +199,16 @@ def gate(c):
     a=c.m.d['artifacts'][c.id];mode=a['kind']
     def f(v,msg):return [dict(rule='OMW-WRITER',verdict=v,entity=c.id,shot=a.get('shot') or 'all',frames=a.get('frames'),unit='item',units=[c.id] if v=='PASS' else [],missing=[] if v=='PASS' else [c.id],observed=msg,expected='exact current approved input/finite numeric measurement writer only',evidence=dict(kind='measured' if v!='NEEDS REVIEW' else 'declared',checker=WORKER,checker_version=RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))]
     try:
+        if mode==ER.KIND:
+            from render import native_environment_package as NEP
+            native=[s for s in c.project['stages'] if s.get('run')==['{py}',NEP.WORKER,NEP.MODE] and not s.get('diagnostic') and any(o['id']==c.id for o in s.get('makes',[]))]
+            if native:
+                need(len(native)==1,'ambiguous native source package producer');MA.active(NEP.MODE)
+                need(NEP.source_scope(c.m,c,c.id),'native package producer requires actual independently reviewed native plate source lineage')
+                # Actual native environment writer's own exact signed source
+                # replay; no imported optical intent or detached approval.
+                ER.load(c)
+                return f('PASS','exact current native independently reviewed source package writer replay; visual source proof separate')
         MA.active(mode);oo=[o for s in c.project['stages'] for o in s.get('makes',[]) if o['id']==c.id];need(len(oo)==1 and not a['draft'],'wrong native metric writer output')
         live,ctx,rec,raw=prepare(c.m,c.root,c.project,PC.selected(a),PC.guarded(a),oo[0]);p=Path(c.file).resolve();need(p==live.file(c.id).resolve() and P.sha(raw)==a['sha256'] and P.safe_bytes(p,P.MAX_PNG if mode==EV.RAW_KIND else P.MAX_JSON)==raw,'actual metric output differs from exact writer replay')
         return f('PASS','exact source/finite recipe bytes only; existing independent physical/visual observer gates remain mandatory')

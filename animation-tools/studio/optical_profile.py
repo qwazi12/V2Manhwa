@@ -7,7 +7,7 @@ Missing metric observation writers are explicit production role holds.
 from collections import Counter
 from render import optical_production as OP,optical_qualification as Q,optical_review as OR,optical_parts as O,optical_auxiliary as A,native_occlusion_record as N,environment_recipe as ER,environment_visual as EV
 from film import optical_master as OM
-from render import optical_metric_worker as M,optical_metric_proof as MP
+from render import optical_metric_worker as M,optical_metric_proof as MP,optical_calibrated_acquisition as CA
 
 MODES=('bloodshot','optical')
 WORKERS={
@@ -16,12 +16,13 @@ WORKERS={
  O.KIND:'render/optical_parts.py',O.MASK:'render/optical_parts.py',O.PLATE:'render/optical_parts.py',O.VIDEO:'render/optical_parts.py',
  OM.INTENT:'film/optical_master.py',OM.MASTER:'film/optical_master.py'}
 WORKERS.update({k:M.WORKER for k in M.MODES})
-SCOPED={OP.RAW,O.MASK,O.PLATE,N.KIND,N.COVER,N.DEPTH,EV.RAW_KIND,EV.OBS_KIND,EV.KIND}
+WORKERS.update({k:CA.WORKER for k in CA.MODES})
+SCOPED=set(CA.MODES)|{OP.RAW,O.MASK,O.PLATE,N.KIND,N.COVER,N.DEPTH,EV.RAW_KIND,EV.OBS_KIND,EV.KIND}
 # Concrete writer routes now exist, but actual independent metric/visual
 # evidence and current owner approval remain unproved.
 UNBUILT={ER.KIND,ER.PROP_KIND,EV.RAW_KIND,EV.OBS_KIND,EV.KIND,N.COVER,N.DEPTH,N.KIND}
 NONOPTICAL={'bloodshot-render-candidate','bloodshot-backend','native-render-frame-observation','native-render-visible-acquisition','native-render-visible-mask','native-render-amodal-job','native-render-amodal-mask','native-render-empty-plate','rendered','video','final-mux-intent'}
-OPTICAL=(set(WORKERS)-{OM.MASTER}-set(M.MODES))|{OP.DELIVERY,OP.INTENT,OP.BACKEND,OR.INTENT,O.INTENT,O.DELIVERY,A.INTENT,M.INTENT}
+OPTICAL=(set(WORKERS)-{OM.MASTER}-set(M.MODES))|{OP.DELIVERY,OP.INTENT,OP.BACKEND,OR.INTENT,O.INTENT,O.DELIVERY,A.INTENT,M.INTENT,*CA.GIVEN}
 
 def profile_issues(project):
     """Optional explicit project marker is a guard, not authority. Old
@@ -48,8 +49,17 @@ def add(r,rates,sound_mode):
     r('optical-environment-props','background',ER.PROP_KIND,direct=('background-layout',),many=True,optional=True)
     r('optical-environment-package-intent','quality',M.INTENT,mode='supplied')
     r('optical-environment-measurement-intent','quality',M.INTENT,mode='supplied',many=True)
-    r('optical-calibrated-pose-view','visual-qc','optical-calibrated-pose-view',many=True,optional=True)
-    r('optical-actor-reference','visual-qc',MP.REFERENCE,any_=('optical-calibrated-pose-view',),many=True,optional=True)
+    # Separate actual acquisition branch. It remains an input obligation
+    # when actor depth is owed; absent views are a hard runtime HOLD, not
+    # an invitation to synthesize unseen metric anatomy.
+    r('optical-camera-intent','quality',CA.CAMERA_INTENT,mode='supplied',many=True,optional=True)
+    r('optical-calibrated-view-delivery','quality',CA.DELIVERY,mode='supplied',many=True,optional=True)
+    r('optical-calibrated-view-intent','quality',CA.VIEW_INTENT,mode='supplied',many=True,optional=True)
+    r('optical-calibrated-reference-intent','quality',CA.REF_INTENT,mode='supplied',many=True,optional=True)
+    r('optical-calibrated-view-job','visual-qc',CA.JOB,direct=(p,'optical-environment-package','picture','camera','background-layout'),any_=('actor-raster','cel-painted','optical-camera-intent'),many=True,optional=True,workers=(CA.WORKER,))
+    r('optical-calibrated-pose-view','visual-qc',CA.VIEW,any_=('optical-calibrated-view-job','optical-calibrated-view-delivery','optical-calibrated-view-intent'),many=True,optional=True,workers=(CA.WORKER,),exact_parents=dict.fromkeys((CA.JOB,CA.DELIVERY,CA.VIEW_INTENT),1))
+    r('optical-actor-reference','visual-qc',CA.REF,direct=(p,'optical-environment-package','picture','camera'),any_=('actor-raster','cel-painted','optical-calibrated-pose-view','optical-calibrated-reference-intent'),many=True,optional=True,workers=(CA.WORKER,))
+
     r('optical-actor-coverage-intent','quality',M.INTENT,mode='supplied',many=True)
     r('optical-actor-depth-intent','quality',M.INTENT,mode='supplied',many=True)
     r('optical-environment-package','background',ER.KIND,direct=(p,'background-layout','background-catalog','optical-environment-package-intent'),any_=('source','optical-environment-props'),workers=(M.WORKER,))
@@ -85,13 +95,14 @@ def add(r,rates,sound_mode):
 
 def coordinator(role):
     stem=role.split('@',1)[0]
-    return {'optical-environment-package':ER.KIND,'optical-environment-layer':EV.RAW_KIND,'optical-environment-measurement':EV.OBS_KIND,'optical-environment-observation':EV.KIND,'optical-actor-coverage':N.COVER,'optical-actor-depth':N.DEPTH,'optical-occlusion':N.KIND,'optical-source-frame':OP.RAW,'optical-source-proof':Q.SOURCE,'optical-execution':Q.EXECUTION,'optical-review':Q.REVIEW,'optical-qualification':Q.KIND,'optical-mask':O.MASK,'optical-plate':O.PLATE,'optical-clip':O.VIDEO,'optical-parts':O.KIND,'optical-admission':OR.ADMISSION,'mux-intent':OM.INTENT,'film':OM.MASTER}.get(stem)
+    return {'optical-calibrated-view-job':CA.JOB,'optical-calibrated-pose-view':CA.VIEW,'optical-actor-reference':CA.REF,'optical-environment-package':ER.KIND,'optical-environment-layer':EV.RAW_KIND,'optical-environment-measurement':EV.OBS_KIND,'optical-environment-observation':EV.KIND,'optical-actor-coverage':N.COVER,'optical-actor-depth':N.DEPTH,'optical-occlusion':N.KIND,'optical-source-frame':OP.RAW,'optical-source-proof':Q.SOURCE,'optical-execution':Q.EXECUTION,'optical-review':Q.REVIEW,'optical-qualification':Q.KIND,'optical-mask':O.MASK,'optical-plate':O.PLATE,'optical-clip':O.VIDEO,'optical-parts':O.KIND,'optical-admission':OR.ADMISSION,'mux-intent':OM.INTENT,'film':OM.MASTER}.get(stem)
 
 def exact_roles(role,kinds):
     """Order is part of the shipped worker contract. Variable world/actor
     evidence is counted independently; source proof later checks every frame."""
     mode=coordinator(role)
     if mode in M.MODES:M.roles(mode,kinds);return True
+    if mode in CA.MODES:CA.roles(mode,kinds);return True
     if mode==OP.RAW:return kinds==['renderrequest','bloodshotlayers',N.KIND,'world-source-evidence',OP.DELIVERY]
     if mode==Q.SOURCE:OP.source_roles(kinds);return True
     if mode==Q.EXECUTION:return kinds==['renderrequest',Q.SOURCE,'bloodshot-executable',OP.BACKEND]
@@ -126,5 +137,8 @@ GATES[M.INTENT]={'optical-metric-input':M.RULES}
 for k in M.MODES:GATES[k]['optical-metric-writer']=M.RULES
 
 for k,g in [(ER.KIND,'production-visual'),(N.KIND,'production-depth'),(N.COVER,'independent-observer'),(N.DEPTH,'independent-observer'),(EV.KIND,'production-visual'),(EV.RAW_KIND,'source-art'),(EV.OBS_KIND,'independent-depth')]:GATES[k][g]=MP.RULES
-GATES[MP.REFERENCE]={'calibrated-surface-proof':MP.RULES}
-GATES['optical-calibrated-pose-view']={'calibrated-source-acquisition':'not-built'}
+GATES[CA.REF]={'calibrated-surface-proof':CA.RULES}
+GATES[CA.VIEW]={'calibrated-source-acquisition':CA.RULES}
+GATES[CA.JOB]={'calibrated-view-job':CA.RULES}
+for k in CA.GIVEN:GATES[k]={'calibrated-source-input':CA.RULES}
+GATES[CA.DELIVERY]['calibrated-view-delivery-owner']='owner-1';OWNERS.add('calibrated-view-delivery-owner')

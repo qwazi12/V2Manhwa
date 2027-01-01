@@ -65,6 +65,7 @@ class T(unittest.TestCase):
         self.assertFalse(M.CAPABILITIES);self.assertFalse(M.REFERENCE_CAPABILITIES)
         for k,g in [(M.ER.KIND,'production-visual'),(M.EV.RAW_KIND,'source-art'),(M.EV.OBS_KIND,'independent-depth'),(M.EV.KIND,'production-visual'),(M.N.COVER,'independent-observer'),(M.N.DEPTH,'independent-observer'),(M.N.KIND,'production-depth')]:
             self.assertEqual(PL.POLICY['gates'][k][g],M.RULES);self.assertTrue(GS.ROUTES[k][g])
-        self.assertEqual(PL.POLICY['gates']['optical-calibrated-pose-view']['calibrated-source-acquisition'],'not-built')
+        from render import optical_calibrated_acquisition as CA
+        self.assertEqual(PL.POLICY['gates']['optical-calibrated-pose-view']['calibrated-source-acquisition'],CA.RULES);self.assertFalse(CA.CAPABILITIES)
         for r in M.REGISTRY:self.assertFalse(REG.checker_problem(r))
 if __name__=='__main__':unittest.main()

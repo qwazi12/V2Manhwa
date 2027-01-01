@@ -554,7 +554,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
 
             if render_mode=='optical' and role.startswith('optical-') and v.mode=='supplied':
                 if 'files' not in st:issue('OPTICAL_INPUT_NOT_GIVEN',role,'independent typed supplied input cannot be self-produced by consuming stage',i)
-                elif any(Path(x['path']).suffix.lower()!=('.png' if x['kind'] in (OPT.OP.DELIVERY,OPT.O.DELIVERY) else '.json') for x in o):issue('OPTICAL_INPUT_FORMAT',role,'exact supplied optical source role path format required',i)
+                elif any(Path(x['path']).suffix.lower()!=('.png' if x['kind'] in (OPT.OP.DELIVERY,OPT.O.DELIVERY,OPT.CA.DELIVERY) else '.json') for x in o):issue('OPTICAL_INPUT_FORMAT',role,'exact supplied optical source role path format required',i)
             if v.mode=='source' and 'files' not in st:issue('SOURCE_NOT_GIVEN',role,'exact source must be declared file input',i)
             if v.mode in ('production','diagnostic') and 'run' not in st:issue('NO_EXECUTABLE_STAGE',role,'required generated evidence cannot be hand-registered source',i)
             if v.mode=='production' and st.get('diagnostic'):issue('DRAFT_ONLY_STAGE',role,'declared diagnostic output cannot enter production',i,hold=True)
@@ -699,6 +699,14 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
             return (x.get('fps'),x.get('shot'),f[0]) if isinstance(f,list) and len(f)==2 and type(f[0]) is int and f[0]==f[1] else None
         def scoped_selected(i,k):
             return [tick(declared(dep,x['id'])) for dep,x in selected[i].values() if x['kind']==k]
+        for i in ids('optical-calibrated-pose-view'):
+            own=by[i]['makes'][0];jobs=[declared(dep,x['id']) for dep,x in selected[i].values() if x['kind']==OPT.CA.JOB]
+            if len(jobs)!=1 or any(jobs[0].get(k)!=own.get(k) for k in ('fps','shot','frames','logical','view')):
+                issue('OPTICAL_CALIBRATED_VIEW_SCOPE','optical-calibrated-pose-view','acquired view must match exact current native posed camera work order',i)
+        for i in ids('optical-actor-reference'):
+            own=by[i]['makes'][0];views=[declared(dep,x['id']) for dep,x in selected[i].values() if x['kind']==OPT.CA.VIEW]
+            if len(views)<2 or len({v.get('view') for v in views})!=len(views) or any(any(v.get(k)!=own.get(k) for k in ('fps','shot','frames','logical')) for v in views):
+                issue('OPTICAL_CALIBRATED_VIEW_SCOPE','optical-actor-reference','reference requires distinct actual calibrated views of the exact same held pose/time and logical part',i)
         for role,kinds in (
             ('optical-source-frame',(OPT.N.KIND,)),('optical-environment-measurement',(OPT.EV.RAW_KIND,)),
             ('optical-environment-observation',(OPT.EV.RAW_KIND,OPT.EV.OBS_KIND)),
@@ -780,6 +788,11 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
     if bound.get('effect-raster'):
         issue('EFFECT_RASTER_TYPED_PROOF','effect-raster','Ordinary finite same-view auxiliary worker and distinct reviewed paint are built; actual independently signed source/geometry and pixels, full per-use proof, and authorized execution remain held. Unsupported crossings, unknown lighting/tethers/weather require optical successor.',hold=True)
     if render_mode=='optical':
+        # Calibration branch may be absent before independent pose source
+        # acquisition; required actor support/depth cannot then pass. Do
+        # not fabricate views or mark the absent branch as complete proof.
+        for role in ('optical-camera-intent','optical-calibrated-view-job','optical-calibrated-view-delivery','optical-calibrated-view-intent','optical-calibrated-pose-view','optical-calibrated-reference-intent','optical-actor-reference'):
+            if not ids(role):issue('OPTICAL_CALIBRATED_SOURCE_REQUIRED',role,'actual independently calibrated posed source/view/reference acquisition remains required wherever actor metric depth is owed',hold=True)
         issue('OPTICAL_PRODUCTION_LAYERPLAN_HELD','optical-source-proof','Current optical path consumes the exact approved native request and fixed baseline ledger. No independently approved optical-only effect/hidden receiver/metric geometry writer or calibrated observation currently exists; unsupported native layer obligations cannot be stripped or deferred into flattened source input.',hold=True)
         issue('OPTICAL_INDEPENDENT_WITNESS_HELD','optical-review','Real independent source, actual isolated executor, all-frame/sequence/part/empty-plate observers, per-rate video decode and mux permission still unproved. No static role mapping grants authority.',hold=True)
     if not routes.get('bloodshotlayers',{}).get('raster-provenance') or (render_mode=='bloodshot' and not routes.get('bloodshot-render-candidate',{}).get('render-raster-provenance')):

@@ -254,6 +254,10 @@ def environment_matches(st,w,files):
         from finish import native_effect_work as NEW,native_effect_geometry as NEG
         from render import native_optical_recipe as NOR,native_optical_proof as NOP,optical_successor as OSP
         o=st['makes'][0];f=files[o['path']];mode=st['run'][2]
+        from render import optical_calibrated_acquisition as OCA
+        if mode in OCA.MODES:
+            OCA.declaration(mode,o);OCA.roles(mode,[p['kind'] for p in w['selected']])
+            return not st.get('diagnostic') and w['format']==OCA.RULES and w['mode']==mode and w['production_eligible'] is False and w['authority']=='CALIBRATED_SOURCE_SCOPE_ONLY' and [p['id'] for p in w['selected']]==st['inputs'] and w['output']==o|{'sha256':f['sha256']}
         from render import optical_metric_worker as OMW
         if mode in OMW.MODES:
             OMW.declaration(mode,o);OMW.roles(mode,[p['kind'] for p in w['selected']])

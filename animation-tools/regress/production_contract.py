@@ -26,7 +26,7 @@ class Tests(unittest.TestCase):
             for d in v.direct+v.ancestors+v.any_direct+v.any_ancestors+v.guard_direct+extra.get(i,()):visit(d)
             seen.add(i);order.append(i)
         for role in self.req:visit(role)
-        stages=[];bindings={};source=P.sha(b'synthetic text');skip={'optical-calibrated-pose-view','optical-actor-reference'} if render_mode=='optical' else set()
+        stages=[];bindings={};source=P.sha(b'synthetic text');skip={'optical-camera-intent','optical-calibrated-view-job','optical-calibrated-view-delivery','optical-calibrated-view-intent','optical-calibrated-pose-view','optical-calibrated-reference-intent','optical-actor-reference'} if render_mode=='optical' else set()
         for role in order:
             if role in skip:continue
             v=self.req[role];i=ids[role];bindings[role]=[i]

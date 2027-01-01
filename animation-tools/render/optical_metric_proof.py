@@ -173,10 +173,11 @@ def current_reference(m,c,rec,refid,expected,clock,layer):
     a=rec[refid][1];need(a['kind']==REFERENCE and not a['draft'],'foreign or draft physical surface reference')
     d=actor_reference_shape(RPV.jd(rec,refid));need(all(PC.same(d[k],v) for k,v in expected.items()) and d['clock']==clock and d['layer']==layer,'foreign native actor/pose/reference scope')
     OP.signatures(m,d,reference_facts);calibration(d)
-    cap=REFERENCE_CAPABILITIES.get(d['capability'])
-    PC.wait(cap is not None,'no actual independently calibrated posed metric surface capability enrolled')
-    PC.keys(cap,'method code view_calibration_sha256','metric posed surface enrollment')
-    need(cap['method']=='independent-calibrated-multiview-surface' and PC.hx(cap['code']) and PC.hx(cap['view_calibration_sha256']),'foreign actual metric source acquisition enrollment')
+    from render import optical_calibrated_acquisition as CA
+    need(d['capability']==CA.RULES,'foreign unqualified calibrated acquisition proof')
+    # Actual current calibrated-view source gates and reference re-derivation
+    # are mandatory. A role label or geometry-only detached data never proves
+    # calibrated source acquisition.
     # Source views must be actual independent calibrated posed artifacts,
     # exact registered selected ancestry; not candidate renderer labels.
     views=[x['source'] for x in d['views']]
@@ -238,7 +239,13 @@ def checked(c,rule,call):
 
 def source_visual(c):
     def run():
-        MA.active(ER.KIND);loaded=ER.load(c);m,rec,a,q,layout_at,rows,catalog,obs,back,digests,faces=loaded
+        from render import native_environment_package as NEP
+        native=[s for s in getattr(c,'project',{}).get('stages',[]) if s.get('run')==['{py}',NEP.WORKER,NEP.MODE] and not s.get('diagnostic') and any(o['id']==c.id for o in s.get('makes',[]))]
+        if native:
+            need(len(native)==1,'ambiguous native source producer');MA.active(NEP.MODE)
+            need(NEP.source_scope(c.m,c,c.id),'native source producer lacks independently reviewed native source lineage')
+        else:MA.active(ER.KIND)
+        loaded=ER.load(c);m,rec,a,q,layout_at,rows,catalog,obs,back,digests,faces=loaded
         import numpy as np
         # Current independent source artwork only. Its signed per-surface
         # observation comes from approved input, never projected paint.
@@ -316,22 +323,7 @@ def occlusion_gate(c):
     return checked(c,'OMP-OCCLUSION',run)
 
 def reference_gate(c):
-    def run():
-        # No current source-view acquisition capability, even if a caller
-        # provides a beautifully matching mesh and signed prose. Actual
-        # calibrated posed source view acquisition is a distinct hard gate.
-        MA.active(REFERENCE)
-        from world import background_gate as G
-        m=G.Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=G.closure(m,c.id,G.declared_paths(c));a=rec[c.id][1]
-        need(a['kind']==REFERENCE and not a['draft'] and rec[c.id][0]==Path(c.file).resolve(),'wrong registered calibrated surface reference')
-        d=actor_reference_shape(RPV.jd(rec,c.id));OP.signatures(m,d,reference_facts);calibration(d)
-        views=[v['source'] for v in d['views']];parents=[d[k] for k in ('request','package','raster','cel','plan','camera')]+views
-        need({p['id'] for p in parents}==set(PC.noncode(a,rec)) and all(p['id'] in rec and ref(rec,p['id'])==p for p in parents),'missing/foreign exact independently calibrated pose/reference inputs')
-        PC.wait(d['capability'] in REFERENCE_CAPABILITIES,'actual independently calibrated posed source view acquisition unavailable')
-        PC.approved(c,m,[p['id'] for p in parents])
-        # No live calibrated-view acquisition verifier enrolled here. This
-        # cannot be substituted by numerical reprojection or fixture views.
-        raise PC.Hold('independent actual metric surface source acquisition not built')
-    return checked(c,'OMP-REFERENCE',run)
+    from render import optical_calibrated_acquisition as CA
+    return CA.gate(c)
 
-REGISTRY=[dict(id=r,family='render',department='quality',purpose='exact source or independently calibrated native metric observation',applies_to=['studio'],checker=WORKER+':'+f,inputs=[REFERENCE,N.COVER,N.DEPTH,EV.KIND,EV.OBS_KIND],unit='item',tolerance='approved source pixels, exact native scope, independent current observation and finite camera geometry',tolerance_source='registered source and actual calibrated independent observation',severity='blocking',controls=[],note='Pure finite numerical two-shape control is not an actual independently enrolled observer/source acquisition; no live positive coverage',faults=['optical_metric_proof:test_bad_calibration','optical_metric_proof:test_missing_observer']) for r,f in [('OMP-SOURCE','source_visual'),('OMP-RAW','raw_visual'),('OMP-ENV','environment_depth'),('OMP-ENV-ALL','environment_aggregate'),('OMP-ACTOR','actor_gate'),('OMP-OCCLUSION','occlusion_gate'),('OMP-REFERENCE','reference_gate')]]
+REGISTRY=[dict(id=r,family='render',department='quality',purpose='exact source or independently calibrated native metric observation',applies_to=['studio'],checker=WORKER+':'+f,inputs=[REFERENCE,N.COVER,N.DEPTH,EV.KIND,EV.OBS_KIND],unit='item',tolerance='approved source pixels, exact native scope, independent current observation and finite camera geometry',tolerance_source='registered source and actual calibrated independent observation',severity='blocking',controls=[],note='Pure finite numerical two-shape control is not an actual independently enrolled observer/source acquisition; no live positive coverage',faults=['optical_metric_proof:test_bad_calibration','optical_metric_proof:test_missing_observer']) for r,f in [('OMP-SOURCE','source_visual'),('OMP-RAW','raw_visual'),('OMP-ENV','environment_depth'),('OMP-ENV-ALL','environment_aggregate'),('OMP-ACTOR','actor_gate'),('OMP-OCCLUSION','occlusion_gate')]]

@@ -30,7 +30,7 @@ def ref(x,home):
 def verify_data_graph(project):
     need(type(project) is dict and isinstance(project.get('stages'),list) and project['stages'],'missing actual project graph')
     for st in project['stages']:
-        need(st.get('kind') not in (RUN.AMODAL_PACKET,'production-optical-source-delivery','production-optical-mask-delivery'),'private material source not code-only')
+        need(st.get('kind') not in (RUN.AMODAL_PACKET,'production-optical-source-delivery','production-optical-mask-delivery','optical-calibrated-view-delivery'),'private material source not code-only')
         if 'run' not in st:continue
         cmd=st['run']
         need(isinstance(cmd,list) and len(cmd)>=2 and cmd[0]=='{py}','invalid data graph command')
@@ -42,7 +42,8 @@ def verify_data_graph(project):
         need(mode not in RUN.ORDINARY_AUX_MODES+RUN.NATIVE_OBS_MODES+RUN.VISUAL_FINISH_MODES,'signed actual visual media scope required')
         need(mode not in RUN.PREVIEW_VISUAL_MODES,'independent image-only preview observation requires exact signed media stage')
         need(mode not in RUN.PREVIEW_EXEC_MODES,'actual isolated preview media requires signed media stage')
-        need(all(o.get('kind') not in ('optical-calibrated-pose-view','optical-actor-metric-surface-reference') for o in st.get('makes',[])),'actual calibrated pose/reference acquisition not built; no code-only media source')
+        need(all(o.get('kind') not in ('optical-calibrated-pose-view','optical-actor-metric-surface-reference') for o in st.get('makes',[])),'actual calibrated pose/reference acquisition requires signed media scope; no code-only source')
+        need(mode not in RUN.OPTICAL_CALIBRATION_MODES,'calibrated source acquisition requires actual signed independent source media scope')
         need(mode not in RUN.OPTICAL_METRIC_MODES,'approved optical metric source bytes require independent signed media scope')
         need(mode not in RUN.OPTICAL_PRODUCTION_MODES+(RUN.OPTICAL_QUALIFICATION_MODE,),'actual production optical source/execution requires signed media stage')
         need(mode not in RUN.GENERATED_PRIVATE_MODES,'actual generated source observations and recipe pixel checks require signed media stage')
