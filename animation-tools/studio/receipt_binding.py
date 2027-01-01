@@ -21,6 +21,7 @@ NO_ART=dict(NOT_RELEASED,art_approved=False)
 TYPED=('RULES',True,True,dict(release=False,provider_authorized=False))
 PROP=('RULES',True,False,NOT_RELEASED)
 WORKERS={
+ 'assets/original_design_intent_worker.py':('RULES',True,True,dict(NO_PROVIDER,art_approved=False,owner_approved=False)),
  'finish/mouth_frame_proof.py':TYPED,'finish/mouth_coverage.py':TYPED,'finish/mouth_calibration.py':TYPED,'finish/optical_mouth.py':TYPED,
  'finish/optical_face_hand.py':TYPED,'finish/face_hand_proof.py':TYPED,'finish/face_hand_coverage.py':TYPED,
  'finish/cel_independent_observer.py':(None,True,False,NO_ART),
@@ -54,7 +55,7 @@ def module(worker):return importlib.import_module(worker[:-3].replace('/','.'))
 def owns(mode):
     """-> does this file have to answer for the receipt? Decided by the mode alone: a caller cannot name another class to get past it."""
     from studio import run as RUN
-    return mode in FINISH or RUN.coordinator_execution(mode) in PRIVATE
+    return mode==RUN.ORIGINAL_INTENT_MODE or mode in FINISH or RUN.coordinator_execution(mode) in PRIVATE
 
 def expected(worker,mode):
     """-> (the fixed part of the receipt, does it state its inputs)"""

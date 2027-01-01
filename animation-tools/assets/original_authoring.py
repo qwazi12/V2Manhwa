@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT),str(ROOT/'studio')]
 from motion import worker as W
 from finish import production_cels as PC
-FORMAT='original-design-intent-1';KIND='original-design-intent';RULES='original-design-intent-2';OWNER_GATE='original-design-authority';OWNER_RULE='owner-original-design-intent-1'
+FORMAT='original-design-intent-1';KIND='original-design-intent';RULES='original-design-intent-3';OWNER_GATE='original-design-authority';OWNER_RULE='owner-original-design-intent-1'
 SCENE_FORMAT='original-scene-design-intent-1';SCENE_SOURCE='typed-scene-asset-source-authority';SCENE_WORK='typed-scene-design-work-orders'
 ORIGINAL_KINDS=('original-story-source-record',SCENE_SOURCE)
 class Refused(ValueError):pass
@@ -64,7 +64,10 @@ def gate(c):
             work=W.exact_json(rec[wi][0].read_bytes(),'current source design work');need(work['source_authority']==PC.pin(rec[r][1]) and work['source']==PC.pin(rec[s][1]) and work['source_event']==m.d['source']['event'],'foreign current source-first work ancestry');from assets import scene_design_intent_worker as SI
             o=SI.declaration(c.id);st=SI.declared_scope(c.project,o,rec,PC.selected(rec[c.id][1]),PC.guarded(rec[c.id][1]));rel=Path(rec[c.id][1]['path']);want=Path(o['path']);scoped=rel.parts==want.parts or (len(rel.parts)==len(want.parts)+3 and rel.parts[:2]==('.store',st['id']) and rel.parts[3:]==want.parts);need(not rel.is_absolute() and '..' not in rel.parts and scoped and rec[c.id][0]==m.root.resolve()/rel and rec[c.id][0]==Path(c.file).resolve(),'wrong exact source-first owner choices output path');need(d==SI.derive(m,c,rec,[r,s,wi,ch],PC.guarded(rec[c.id][1])),'exact current source-first owner choices derivation differs')
         else:
-            p=d['plan']['id'];need(ids=={r,s,p} and DJ.pin(m,p)[0]==d['plan'],'wrong selected native plan for original authoring')
+            from assets import original_design_intent_worker as OI
+            p=d['plan']['id']
+            need(len(ids)==4 and {r,s,p}<ids and DJ.pin(m,p)[0]==d['plan'] and OI.verify(c,m,rec,d),
+                 'wrong native plan, creative choices, source or producer for original authoring')
             need(rec[r][1]['kind']=='original-story-source-record' and osr['source']==d['source'] and osr['plan']==d['plan'] and osr['source_artwork'] is False and DJ.live(m,r,'source-context'),'current original text rights absent')
             validate(d,W.exact_json(rec[p][0].read_bytes(),'native plan'),d['source'],d['source_record'])
         return row('PASS','exact explicit owner creative authoring metadata; owner signature still required')

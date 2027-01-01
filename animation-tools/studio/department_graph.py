@@ -18,6 +18,7 @@ def identifier(x):
 # role schemas, current receipts and owner permissions are independently replayed
 # at runtime by their actual coordinators.
 SINGLE={
+ RUN.ORIGINAL_INTENT_MODE:(RUN.ORIGINAL_INTENT_WORKER,'character-design','original-design-intent','original-design-intent.json'),
  'reader-work-orders':(RUN.NORMALIZATION_WORKER,'intake','reader-work-orders','reader-work-orders.json'),
  'normalize-source':(RUN.NORMALIZATION_WORKER,'intake','story-source','story-source.json'),
  'normalize-reading':(RUN.NORMALIZATION_WORKER,'planning','story-reading','story-reading.json'),
@@ -897,7 +898,7 @@ def declaration(mode,sid,params):
         EF.declaration(out)
         return RUN.ENVIRONMENT_WORKER,'background',[out]
     if mode in SINGLE:
-        scopable=mode in ('environment-light-design',*RUN.PRECIP_MODEL_MODES,RUN.PRECIP_RETENTION_MODE,RUN.QUAL_PRECIP_MODE,*RUN.AIR_MODEL_MODES,*RUN.APPROVED_WIND_MODES,*RUN.CONTINUITY_APPROVED_MODES,*RUN.APPROVED_WORLD_MODES,RUN.NATIVE_WSP_MODE,RUN.APPROVED_DIRECTIVES_MODE,RUN.STATE_JOIN_MODE,RUN.CHAR_REUSE_MODE,*RUN.NATIVE_GUIDE_MODES,'approved-render-request','ledger','candidate','jobs','returns') or mode in RUN.ARTICULATION_MODES+RUN.RIG_SUCCESSOR_MODES+RUN.C2_METADATA_MODES+RUN.COMPONENT_META+RUN.DESIGN_METADATA+RUN.DESIGN_ADOPTION+('c2-unsigned-package','design-jobs','design-art-jobs')
+        scopable=mode in (RUN.ORIGINAL_INTENT_MODE,'environment-light-design',*RUN.PRECIP_MODEL_MODES,RUN.PRECIP_RETENTION_MODE,RUN.QUAL_PRECIP_MODE,*RUN.AIR_MODEL_MODES,*RUN.APPROVED_WIND_MODES,*RUN.CONTINUITY_APPROVED_MODES,*RUN.APPROVED_WORLD_MODES,RUN.NATIVE_WSP_MODE,RUN.APPROVED_DIRECTIVES_MODE,RUN.STATE_JOIN_MODE,RUN.CHAR_REUSE_MODE,*RUN.NATIVE_GUIDE_MODES,'approved-render-request','ledger','candidate','jobs','returns') or mode in RUN.ARTICULATION_MODES+RUN.RIG_SUCCESSOR_MODES+RUN.C2_METADATA_MODES+RUN.COMPONENT_META+RUN.DESIGN_METADATA+RUN.DESIGN_ADOPTION+('c2-unsigned-package','design-jobs','design-art-jobs')
         need(set(params)=={'output_id'} or scopable and set(params)=={'output_id','scoped'} and params['scoped'] is True,'exact metadata output identity or explicit artifact scope required')
         worker,dept,kind,path=SINGLE[mode]
         if params.get('scoped') is True:
@@ -1347,6 +1348,10 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from world import scene_prop_intrinsic as A
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
             need(A.roles(mode,(kinds[i] for i in selected)) and set(selected)==available,'exact current approved source work and independent prop calibration roots or review required')
+        if mode==RUN.ORIGINAL_INTENT_MODE:
+            from assets import original_design_intent_worker as A
+            need(set(selected)==available and A.graph(by,out,q['needs'],selected),
+                 'exact plan, source, owner choices and current original source record required')
         if mode==RUN.SCENE_DESIGN_INTENT_MODE:
             from assets import scene_design_intent_worker as A
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need(A.roles(kinds[i] for i in selected) and set(selected)==available,'exact source-first original owner choices roles')

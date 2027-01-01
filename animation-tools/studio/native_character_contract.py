@@ -18,6 +18,7 @@ def pose_slots():
 # Exact fixed coordinator modes; future source/provider/observer workers not
 # invented. None means no established closed worker mode for that role.
 MODES={
+ 'original-design-intent':'original-design-intent',
  'character-source-context':'original-source', # typed-text; chapter uses CLI
  'design-work-orders':'design-jobs','design-art-jobs':'design-art-jobs','component-art-jobs':'design-art-jobs',
  'design-return-bytes':'design-art-return-bytes','component-return-bytes':'design-art-return-bytes',
@@ -79,7 +80,11 @@ def build(r,source_mode,cast,*,mouth_source=()):
     original=source_mode=='typed-text'
     if original:
         r('character-source-context','intake','original-story-source-record',direct=('source','source-normalized','reading-comparison','plan'),workers=('series/original_source_record.py',),exact_parents=kind_counts('data','story-source','story-reading','plan-2'))
-        r('original-design-intent','character-design','original-design-intent',direct=('character-source-context','source','plan'),workers=(),exact_parents=kind_counts('original-story-source-record','data','plan-2'))
+        r('original-design-choices','intake','data',mode='source')
+        r('original-design-intent','character-design','original-design-intent',
+          direct=('character-source-context','source','plan','original-design-choices'),
+          workers=('assets/original_design_intent_worker.py',),
+          exact_parents=kind_counts('original-story-source-record','data','plan-2','data'))
     context=('character-source-context','source')+(('original-design-intent',) if original else ())
     ctxk=('original-story-source-record','data','original-design-intent') if original else ('chapter-source-record','data')
     r('design-selection','character-design','data',mode='source')
