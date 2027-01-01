@@ -19,14 +19,14 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'character'))
 import sheet as SH, skeleton as SK, common as CM, notmodelled as NM
 
-VERSION='c3-pack-4'
+VERSION='c3-pack-5'
 # Format controls and variation selectors are C/M categories. Hangul
 # fillers are letters (Lo), and the braille blank is a symbol (So).
 _BLANK_GLYPHS = '\u115f\u1160\u3164\uffa0\u2800'
 CATALOG='actor-asset-catalog-1'
 PACK='actor-asset-pack-1'
-PIN={'sheet.py':'3ccb3886f702c801d526e4fddc98a166bd27e5e5fc5b1b843a2349e4f751209b',
-     'skeleton.py':'1fb7c1208a93c017aba8fe7473a52c28013547efd92d34e84babbf480601d6fc',
+PIN={'sheet.py':'9eb1d56bf31444f9faed9db641be3b2cc9093dcfee0d8c3f0851b2a6b20af696',
+     'skeleton.py':'0e1c9395d2d61c85d8b0eb5958bbd7dc81f9206eba498e92856089d32baa083a',
      'common.py':'40541b8f5af3a3fae9a691b3758299018dfb018468b2c72decd3fb29c0b501e5',
      'notmodelled.py':'ee97bd9c065a17f8000aa30cea09fc095035cbe1a735f83f60eeb3c5d8a53cfd'}
 HEX=re.compile(r'[0-9a-f]{64}\Z')
@@ -89,7 +89,7 @@ def safe_file(base,ref,label):
 
 
 def compat():
-    require(SH.VERSION=='sht-2' and SK.VERSION=='skl-2' and NM.VERSION=='chr-1','unsupported character checker version; review adapter')
+    require(SH.VERSION=='sht-4' and SK.VERSION=='skl-3' and NM.VERSION=='chr-1','unsupported character checker version; review adapter')
     for f,want in PIN.items():
         require(sha((ROOT/'character'/f).read_bytes())==want,'unsupported character schema; review/update C3 adapter')
 
@@ -246,13 +246,13 @@ def collect_refs(s,d,base,sheet_dir,design_dir):
     return {'turnarounds':views,'expressions':expressions,'hands':hands}
 
 
-def derive(base,sheet_path,skeleton_path,catalog_path,*,panels_dir,trust,reviews_path=None,reviews_sha256=None):
+def derive(base,sheet_path,skeleton_path,catalog_path,*,panels_dir,trust,reviews_path=None,reviews_sha256=None,authored=None):
     """Verify current approved sources then derive a deterministic (unsigned) pack."""
     compat()
     origin=Path(base).absolute();base=origin.resolve()
     require(trust is not None and Path(trust).is_dir(),'caller must supply trusted external signer registry')
     require(not Path(trust).resolve().is_relative_to(base),'signer registry must be external to asset root')
-    require(panels_dir is not None and Path(panels_dir).is_dir(),'authorized source panel directory required')
+    require(authored is not None or (panels_dir is not None and Path(panels_dir).is_dir()),'authorized source panel directory or current original authored provenance required')
     sr,kr,cr=[binding(p,base,origin) for p in (sheet_path,skeleton_path,catalog_path)]
     s,k,c=[read_json(p) for p in (sheet_path,skeleton_path,catalog_path)]
     require(s.get('format')==SH.FORMAT and s.get('fixture') is False,'requires nonfixture character-sheet-1')
@@ -266,7 +266,7 @@ def derive(base,sheet_path,skeleton_path,catalog_path,*,panels_dir,trust,reviews
     require(d.get('fixture') is False and d.get('subject')==s['character'],'wrong/draft source design')
     require(decision_matches(s.get('approval'),SH.approval_facts(s)),
             'character sheet is not currently approved: stale or incorrectly scoped decision')
-    F,state=SH.state(sheet_path,panels_dir,trust)
+    F,state=SH.state(sheet_path,panels_dir,trust,authored=authored)
     review_binding=None
     require((reviews_path is None)==(reviews_sha256 is None),'SHT-10 review file and independent SHA required together')
     if reviews_path is not None:
@@ -284,7 +284,7 @@ def derive(base,sheet_path,skeleton_path,catalog_path,*,panels_dir,trust,reviews
             require(not CM.signature_problem(rev,'reviewer',trust),'invalid SHT-10 reviewer signature')
             used.add(matches[0]);events.add(event)
         require(len(used)==len(open_findings),'SHT-10 review coverage incomplete')
-        F,state=SH.state(sheet_path,panels_dir,trust,reviews)
+        F,state=SH.state(sheet_path,panels_dir,trust,reviews,authored=authored)
     require(state=='approved' and CM.verdict(F)=='PASS','character sheet is not currently approved: '+str(state))
     require(k.get('format')==SK.FORMAT and k.get('fixture') is False,'requires nonfixture canonical skeleton')
     integer(k.get('version'),'skeleton version')
@@ -384,11 +384,11 @@ def derive(base,sheet_path,skeleton_path,catalog_path,*,panels_dir,trust,reviews
                 verdict_scope='exact approved catalog bytes, source bindings, completeness and declared geometry only; no rendered approval')
 
 
-def verify(pack_path,base,*,panels_dir,trust,reviews_path=None,reviews_sha256=None):
+def verify(pack_path,base,*,panels_dir,trust,reviews_path=None,reviews_sha256=None,authored=None):
     """Re-derive on actual bytes; never accept a typed PASS or pack metadata alone."""
     p=read_json(pack_path);require(isinstance(p,dict) and p.get('format')==PACK,'unknown asset pack format')
     refs=[safe_file(base,p[n]['file'],n) for n in ('sheet','skeleton','catalog')]
-    expected=derive(base,*refs,panels_dir=panels_dir,trust=trust,reviews_path=reviews_path,reviews_sha256=reviews_sha256)
+    expected=derive(base,*refs,panels_dir=panels_dir,trust=trust,reviews_path=reviews_path,reviews_sha256=reviews_sha256,authored=authored)
     require(same(p,expected),'pack not exact deterministic derivation of current approved sources')
     return expected
 

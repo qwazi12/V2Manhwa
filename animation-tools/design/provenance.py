@@ -47,7 +47,7 @@ import numpy as np,cv2
 sys.path.insert(0,str(Path(__file__).resolve().parent.parent/'gates'))
 import rigcontract as RC                                        # the one place model sheet data and the trusted skeletons are defined
 
-RULES='dsn-1'; FORMAT='design-set-1'
+RULES='dsn-2'; FORMAT='design-set-1'
 TOL=.02                                                         # how far views may disagree, as a part of figure height. A setting of the checker; a set cannot loosen it
 TOL_MAX=.05                                                     # the most a caller may ask for
 BG_TOL=16                                                       # a pixel is figure when any channel is further than this (of 255) from the background colour
@@ -60,7 +60,7 @@ JOINTS=sorted({j for B in RC.SKELETONS.values() for ends in B.values() for j in 
 RULE_IDS=('DSN-01','DSN-02','DSN-03','DSN-04','DSN-05','DSN-06','DSN-07')
 WANT={'DSN-01':'a design set file that is complete and well formed (format design-set-1)',
       'DSN-02':'every asset file is there, is a picture, has its declared size and its declared SHA-256',
-      'DSN-03':'every asset cites the source panel region it was taken from, and the panel file is at hand with that SHA-256 and holds that region; or the asset says it is inferred and why',
+      'DSN-03':'every asset cites exact source panel region, or independently verified original authored intent and exact candidate role bytes; inferred remains review',
       'DSN-04':'a character has front, side, back and three-quarter views and a neutral expression; a prop has a view and says what it attaches to',
       'DSN-05':'the turnaround views have one canvas size, one figure height and one ground line, measured from the pixels, and the declared landmarks agree with the pixels and with each other',
       'DSN-06':'the model sheet names turnaround views of this set as its parents, by SHA-256, and every bone length follows from their landmarks and their measured figure height at the set\'s scale',
@@ -138,7 +138,7 @@ def problems(S,base):
     if not (isinstance(A,list) and A): return P+[('all','it lists no assets')]
     ids=[a.get('id') for a in A if isinstance(a,dict)]; seen_files={}
     for d in sorted({i for i in ids if plain(i) and ids.count(i)>1}): add(f'asset id {d} is used {ids.count(d)} times; every asset needs its own',d)
-    KEYS=('id','role','file','sha256','size','sources','inferred','reason','landmarks','attaches','note')
+    KEYS=('id','role','file','sha256','size','sources','inferred','reason','landmarks','attaches','note','authored')
     for n,a in enumerate(A):
         if not isinstance(a,dict): add(f'asset number {n+1} is not an asset'); continue
         i=a.get('id') if plain(a.get('id')) else 'all'; put=lambda why:add(f"asset {a.get('id') if plain(a.get('id')) else 'number '+str(n+1)}: {why}",i)
@@ -164,6 +164,9 @@ def problems(S,base):
                     r=s.get('region') if isinstance(s,dict) else None
                     if not (isinstance(s,dict) and set(s)=={'panel','sha256','region'} and plain(s['panel']) and hexsha(s['sha256']) and isinstance(r,list) and len(r)==4 and all(whole(v) for v in r) and r[0]>=0 and r[1]>=0 and r[2]>0 and r[3]>0):
                         put('a source needs exactly: panel (a short plain id), sha256 of the panel file, and region [x, y, w, h] in whole panel pixels')
+        if 'authored' in a:
+            from assets.original_provenance import shape
+            if not shape(a['authored']) or a.get('sources') or a.get('inferred') is not False: put('invalid or mixed authored provenance')
         if 'inferred' in a and not isinstance(a['inferred'],bool): put('inferred is true or false')
         if 'reason' in a and not isinstance(a['reason'],str): put('reason is text')
         if 'note' in a and not isinstance(a['note'],str): put('note is text')
@@ -223,7 +226,7 @@ def files_rule(S,pics):
     return F or [rec('DSN-02','PASS','all',f"all {len(S['assets'])} asset files are there, are pictures, and have their declared size and SHA-256")]
 
 # ---------------------------------------------------------------- DSN-03
-def sources_rule(S,panels_dir):
+def sources_rule(S,panels_dir,authored=None):
     F=[]; index=None; there=True
     if panels_dir is not None:
         index={}; there=Path(panels_dir).is_dir()
@@ -237,6 +240,9 @@ def sources_rule(S,panels_dir):
         if len(hs)>1: F.append(rec('DSN-03','FAIL','all',f'panel {pid} is cited with {len(hs)} different SHA-256 values; one panel id is one file'))
     for a in S['assets']:
         i=a['id']; src=a.get('sources') or []; inf=a.get('inferred') is True
+        if 'authored' in a:
+            from assets.original_provenance import check_asset
+            v,why=check_asset(a,authored);F.append(rec('DSN-03',v,i,why));continue
         if not src and not inf: F.append(rec('DSN-03','FAIL',i,'it cites no source panel and does not say it is inferred, so nothing says where it comes from')); continue
         if inf and not text(a.get('reason')): F.append(rec('DSN-03','FAIL',i,'it says it is inferred but gives no reason'))
         elif inf: F.append(rec('DSN-03','NEEDS REVIEW',i,f"inferred, not confirmed by the source{' (in part: it also cites '+str(len(src))+' panel region(s))' if src else ''}. Reason given: {a['reason'].strip()[:160]}"))
@@ -400,7 +406,7 @@ def approval_rule(S,pics):
     return F
 
 # ---------------------------------------------------------------- the check
-def check(set_path,sheets=(),panels_dir=None,tol=TOL,bg_tol=BG_TOL):
+def check(set_path,sheets=(),panels_dir=None,tol=TOL,bg_tol=BG_TOL,*,authored=None):
     """Judge one design set file. sheets: model sheet files (model-sheet-1) for this subject. panels_dir: a folder holding the source
     panel files, named by panel id (searched with its sub-folders). Returns a list of findings, PASS lines included."""
     if not (num(tol) and 0<tol<=TOL_MAX): raise ValueError(f'tol must be above 0 and at most {TOL_MAX}')
@@ -414,7 +420,7 @@ def check(set_path,sheets=(),panels_dir=None,tol=TOL,bg_tol=BG_TOL):
     F=[rec('DSN-01','PASS','all',f"design set {S['id']} version {S['version']} for {S['kind']} {S['subject']} (level {S['level']}): {len(S['assets'])} assets, every field in place"+('. A FIXTURE: made up, a draft' if S['fixture'] else ''))]
     pics={a['id']:Pic(base,a) for a in S['assets']}
     boxes={i:(measure(p.img,bg_tol) if p.img is not None else (None,'the file could not be read as a picture (see DSN-02)')) for i,p in pics.items() if p.a['role'] in TURN}      # each turnaround view measured once, from its pixels
-    return F+files_rule(S,pics)+sources_rule(S,panels_dir)+complete_rule(S)+views_rule(S,boxes,tol)+sheets_rule(S,pics,boxes,sheets)+approval_rule(S,pics)
+    return F+files_rule(S,pics)+sources_rule(S,panels_dir,authored)+complete_rule(S)+views_rule(S,boxes,tol)+sheets_rule(S,pics,boxes,sheets)+approval_rule(S,pics)
 
 def main(argv=None):
     ap=argparse.ArgumentParser(prog='design/provenance.py',description='Check a design set (design-set-1) under rules '+RULES+'. Exit 0 PASS, 1 FAIL, 3 NEEDS REVIEW.')

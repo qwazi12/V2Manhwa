@@ -51,4 +51,43 @@ class Tests(unittest.TestCase):
     def test_approval_cannot_change_draft_geometry(self):
         o,p,j,f=data();d=D.recipe(o,p,j,f);new=copy.deepcopy(d['design_set']);new['scale']=1.2;new['approval']={}
         with self.assertRaises(ValueError):D.recipe(o,p,j,f,approved_design_set=new)
+    def test_draft_rejects_fake_approval_even_exact_geometry(self):
+        o,p,j,f=data();d=D.recipe(o,p,j,f);new=copy.deepcopy(d['design_set']);new['approval']={'by':'nobody','sig':'00'}
+        with self.assertRaises(ValueError):D.recipe(o,p,j,f,approved_design_set=new)
+
+class OriginalTests(unittest.TestCase):
+    def args(self):
+        from assets import original_provenance as OP
+        o,p,j,_=data();raw=dict(id='original-text',kind='data',version=1,fingerprint='3'*64,sha256='4'*64);intent=dict(id='intent',kind='original-design-intent',version=1,fingerprint='5'*64,sha256='6'*64);authority=dict(id='record',kind='original-story-source-record',version=1,fingerprint='7'*64,sha256='8'*64)
+        ent='original:'+raw['sha256'][:32]+':subject';o['canonical_entity']=ent;o['actor']=D.stable_actor(ent);o['calibration']=dict(intent=intent,height_m=o['calibration']['height_m'])
+        for job,item,z in zip(j['jobs'],p['items'],o['roles']):
+            job['subject']['canonical_entity']=ent;job['source_spans']=[];item['subject']['canonical_entity']=ent;z['sources']=[]
+        first=o['roles'][0]
+        o['palette_samples']=[dict(material=k,role=first['role'],raw=first['raw'],xy=[4,3],rgb=v) for k,v in o['geometry']['palette']['neutral'].items()]
+        author=dict(canonical_entity=ent,kind='character',state=o['state'],metric={'height_m':o['calibration']['height_m']},palette=copy.deepcopy(o['geometry']['palette']['neutral']))
+        return o,p,j,{},dict(source=raw,intent=intent,source_record=authority,subjects=[author])
+    def test_original_no_panel_fabrication(self):
+        from assets import original_provenance as OP
+        from design import provenance as PV
+        o,p,j,f,a=self.args();r=D.recipe(o,p,j,f,original=a);A=r['design_set']['assets']+r['character_sheet']['hands']
+        self.assertTrue(all(x['sources']==[] and OP.shape(x['authored']) for x in A));self.assertFalse(r['art_approved']);self.assertFalse(r['holds'])
+        self.assertTrue(all(v['verdict']=='NEEDS REVIEW' for v in PV.sources_rule({'assets':A},None)))
+        self.assertTrue(all(v['verdict']=='PASS' for v in PV.sources_rule({'assets':A},None,{x['id']:x['authored'] for x in A}))) # structural fixture only; no actual registered witness
+        self.assertFalse(PV.problems(r['design_set'],Path('/tmp')))
+        self.assertFalse(SH.shape_problems(r['character_sheet']))
+    def test_original_forged_scope_palette_height_or_approval_rejected(self):
+        mutations=[lambda o,a:o['calibration'].update(height_m=1),lambda o,a:o['geometry']['palette']['neutral'].update(head=[0,0,0]),lambda o,a:o['roles'][0]['sources'].append(dict(panel='fake',sha256=H,region=[1,1,2,2])),lambda o,a:o['palette_samples'][0].update(raw={'sha256':H}),lambda o,a:a['subjects'].clear()]
+        for mutate in mutations:
+            o,p,j,f,a=self.args();mutate(o,a)
+            with self.assertRaises(ValueError):D.recipe(o,p,j,f,original=a)
+        o,p,j,f,a=self.args();r=D.recipe(o,p,j,f,original=a);d=dict(r['design_set'],approval={'by':'nobody','sig':'00'})
+        with self.assertRaises(ValueError):D.recipe(o,p,j,f,original=a,approved_design_set=d)
+    def test_wrong_authored_asset_ref_fails(self):
+        from assets import original_provenance as OP
+        o,p,j,f,a=self.args();r=D.recipe(o,p,j,f,original=a);x=r['design_set']['assets'][0]
+        self.assertEqual(OP.check_asset(x,None)[0],'NEEDS REVIEW')
+        self.assertEqual(OP.check_asset(x,{x['id']:dict(x['authored'],role='turnaround:other')})[0],'FAIL')
+        x['sources']=[dict(panel='fake',sha256=H,region=[1,1,2,2])]
+        self.assertEqual(OP.check_asset(x,None)[0],'FAIL')
+
 if __name__=='__main__':unittest.main()

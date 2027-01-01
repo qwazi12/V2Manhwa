@@ -6,15 +6,15 @@ C3 component art/catalog and independent visual gate are still mandatory.
 import math,re,sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT),str(ROOT/'studio'),str(ROOT/'character'),str(ROOT/'design'),str(ROOT/'gates')]
-from assets import design_jobs as DJ,design_dispatch as DD,design_returns as DR,pack as PACK
+from assets import design_jobs as DJ,design_dispatch as DD,design_returns as DR,pack as PACK,original_provenance as OP,original_authoring as OA
 from character import sheet as SH,skeleton as SK
 from design import provenance as PV
 from gates import rigcontract as RC
 from motion import worker as W
 from finish import production_cels as PC
 from manifest import Manifest
-OBS='character-design-observation-1';OBS_KIND='character-design-observation';OBS_RULES='character-design-observation-1'
-RECIPE='character-sheet-recipe-1';RECIPE_KIND='character-sheet-recipe';RECIPE_RULES='character-sheet-recipe-1'
+OBS='character-design-observation-1';OBS_KIND='character-design-observation';OBS_RULES='character-design-observation-2'
+RECIPE='character-sheet-recipe-1';RECIPE_KIND='character-sheet-recipe';RECIPE_RULES='character-sheet-recipe-2'
 ADOPT='candidate-design-adoption-1';ADOPT_KIND='candidate-design-adoption';ADOPT_RULES='candidate-design-adoption-2'
 class Invalid(ValueError):pass
 def need(ok,msg):
@@ -55,10 +55,14 @@ def metric_height(observation,asof):
     need(len(found)==1 and found[0].get('spans'),'current independent canonical metric height evidence missing; unresolved scale')
     return float(c['height_m'])
 
-def recipe(obs,pack,jobs,asof,*,approved_design_set=None):
+def recipe(obs,pack,jobs,asof,*,approved_design_set=None,original=None):
     need(type(obs) is dict and set(obs)=={'format','pack','job_set','canonical_entity','state','actor','version','level','calibration','roles','geometry','palette_samples'} and obs['format']==OBS,'exact independent observation fields required')
     actor=stable_actor(obs['canonical_entity']);need(obs['actor']==actor and plain(obs['state']) and type(obs['version']) is int and obs['version']>=1 and type(obs['level']) is int and obs['level'] in (1,2,3),'wrong canonical actor/state/version')
-    height=metric_height(obs,asof);rows=candidates(pack,jobs,obs['canonical_entity'],obs['state'])
+    if original is not None:
+        author=OP.subject(original,obs['canonical_entity'],obs['state']);height=author['metric']['height_m']
+        need(obs['calibration']==dict(intent=original['intent'],height_m=height),'height differs from exact owner-authored intent')
+    else:height=metric_height(obs,asof)
+    rows=candidates(pack,jobs,obs['canonical_entity'],obs['state'])
     need(type(obs['roles']) is list and len(obs['roles'])==len(rows),'complete independent observed view roster required')
     O={x['role']:x for x in obs['roles']};need(set(O)==set(rows) and len(O)==len(obs['roles']),'extra/missing/duplicate observed role')
     A=[];hands=[];views={};bindings=[];holds=[];expr=[]
@@ -66,10 +70,15 @@ def recipe(obs,pack,jobs,asof,*,approved_design_set=None):
         z=O[role];base={'role','job','raw','sources','inferred','reason'}
         extra={'design_landmarks','view_landmarks','yaw'} if role.startswith('turnaround:') else {'landmarks','pose'} if role.startswith('hand:') else set()
         need(set(z)==base|extra and z['job']==j['id'] and z['raw']==x['raw'] and type(z['inferred']) is bool and type(z['reason']) is str and z['reason'].strip(),'independent observed role/bytes/interpretation mismatch')
-        src=regions(z,j);w,h=x['measurement']['canvas'];file=viewfile(role);aid=role_asset(role)
+        if original is not None:
+            need(z['sources']==[] and z['inferred'] is False,'original role cannot fabricate panel region or infer source artwork')
+            src=[]
+        else:src=regions(z,j)
+        w,h=x['measurement']['canvas'];file=viewfile(role);aid=role_asset(role)
         need(plain(aid),'invalid stable candidate view ID')
         if z['inferred']:holds.append('UNSEEN_VIEW_RECONSTRUCTION_REQUIRES_INDEPENDENT_REVIEW:'+role)
         common=dict(id=aid,file=file,sha256=x['raw']['sha256'],size=[w,h],sources=src,inferred=z['inferred'],reason=z['reason'])
+        if original is not None:common['authored']=OP.role_ref(original,role,x['raw'],obs['canonical_entity'])
         if role.startswith('turnaround:'):
             v=role.split(':')[1];need(v in SH.VIEWS and not PV.landmark_problems(z['design_landmarks'],[w,h],v=='front'),'invalid observed body-height landmarks')
             need(type(z['view_landmarks']) is dict and set(z['view_landmarks'])==set(SH.VIEW_JOINTS) and all(point(p,w,h) for p in z['view_landmarks'].values()) and type(z['yaw']) in (int,float) and SH.YAW[v](z['yaw']),'missing/foreign independent left/right turnaround landmarks')
@@ -82,18 +91,22 @@ def recipe(obs,pack,jobs,asof,*,approved_design_set=None):
         else:need(role.startswith('foot:'),'unsupported candidate character role')
         bindings.append(dict(role=role,job=j['id'],raw=x['raw'],file=file,sources=src))
     G=obs['geometry'];need(type(G) is dict and set(G)=={'offsets','widths','palette','costume','asymmetric','uneven','symmetric_parts'},'independently observed full geometry and costume required')
+    if original is not None:need(not G['uneven'],'authored unequal limb geometry requires separately scoped authored dimensions')
     need(not SK.offset_problems(G['offsets'],height) and set(G['widths'])==set(SK.WIDTHS),'missing or invalid source observed geometry')
     # Palette values copied only from independent measured source samples.
     palette=G['palette'];need(type(palette) is dict and set(palette)=={'neutral'} and type(palette['neutral']) is dict,'unsupported unmeasured lighting palette')
     samples=obs['palette_samples'];need(type(samples) is list and len(samples)==len(palette['neutral']),'palette sample coverage incomplete')
     by={x['material']:x for x in samples};need(set(by)==set(palette['neutral']),'duplicate/foreign material palette')
+    if original is not None:need(palette['neutral']==author['palette'],'observed neutral palette differs from exact owner-authored design')
     allowed={(v['panel'],v['sha256']) for z in O.values() for v in z['sources']}
     for mat,c in palette['neutral'].items():
-        x=by[mat];need(set(x)=={'material','panel','sha256','xy','rgb'} and (x['panel'],x['sha256']) in allowed and x['rgb']==c and SH._colour(c) and type(x['xy']) is list and len(x['xy'])==2 and all(type(y) is int and y>=0 for y in x['xy']),'palette not bound to source sample')
+        x=by[mat]
+        if original is not None:
+            need(set(x)=={'material','role','raw','xy','rgb'} and x['role'] in O and x['raw']==O[x['role']]['raw'] and x['rgb']==c and SH._colour(c) and point(x['xy'],*rows[x['role']][1]['measurement']['canvas']) and all(type(q) is int for q in x['xy']),'original palette sample must be exact candidate role pixel and authored RGB')
+            continue
+        need(set(x)=={'material','panel','sha256','xy','rgb'} and (x['panel'],x['sha256']) in allowed and x['rgb']==c and SH._colour(c) and type(x['xy']) is list and len(x['xy'])==2 and all(type(y) is int and y>=0 for y in x['xy']),'palette not bound to source sample')
     D=dict(format=PV.FORMAT,id=actor+'-design',version=obs['version'],subject=actor,kind='character',level=obs['level'],fixture=False,scale=height,assets=A)
-    if approved_design_set is not None:
-        need({k:v for k,v in approved_design_set.items() if k!='approval'}==D and type(approved_design_set.get('approval')) is dict,'owner design set changed independent observed draft')
-        D=approved_design_set
+    need(approved_design_set is None,'candidate recipe must never carry approval metadata; use actual signed adoption gate')
     M=dict(format=RC.SHEET,id=actor+'-model',version=obs['version'],character=actor,skeleton='humanoid',unit='m',scale=1.0,tol=RC.DEF['tol'],
            rest={k:math.sqrt(sum(float(t)*float(t) for t in G['offsets'][v])) for k,v in SK.SHEET_BONES.items()},stretch=[],fixture=False,
            parents=[dict(asset=x['id'],sha256=x['sha256']) for x in A if x['role'] in PV.TURN])
@@ -138,17 +151,41 @@ def actual_sources(m,rec,source_id,obs):
         need([int(v) for v in a[y,x,:3][::-1]]==s['rgb'],'observed palette sample differs from actual source RGB')
     return True
 
+def actual_candidate(m,rec,obs,pack,jobs):
+    """Actual decoded original candidate, not original source artwork."""
+    import cv2,numpy as np
+    J={j['id']:j for j in jobs['jobs']};I={x['job']:x for x in pack['items']};pixels={}
+    for z in obs['roles']:
+        raw=z['raw'];i=raw['id'];need(i in rec and PC.pin(rec[i][1])==raw,'wrong independently registered candidate bytes')
+        measure,b=DR.measure_png(rec[i][0],J[z['job']]);need(measure==I[z['job']]['measurement'],'candidate raw decode differs from registered delivery')
+        a=cv2.imdecode(np.frombuffer(b,np.uint8),cv2.IMREAD_UNCHANGED);pixels[z['role']]=a
+        mask=a[:,:,3]>=128 if a.shape[2]==4 else PV.measure(a)[0]['mask']
+        for p in [*z.get('view_landmarks',{}).values(),*z.get('landmarks',{}).values()]:
+            x,y=map(lambda v:int(round(v)),p);need(0<=x<a.shape[1] and 0<=y<a.shape[0] and np.any(mask[max(y-3,0):y+4,max(x-3,0):x+4]),'measured candidate landmark not on its actual visible artwork')
+    for z in obs['palette_samples']:
+        a=pixels[z['role']];x,y=z['xy'];need((a.shape[2]==3 or int(a[y,x,3])==255) and [int(v) for v in a[y,x,:3][::-1]]==z['rgb'],'candidate RGB does not match exact authored palette sample')
+    return True
+
 def derive_observation(m,c,rec,selected,obs,*,review_required=False):
-    ci,ji,si,pi,pack,jobs,asof=_source_context(m,rec,selected,obs)
-    needed={ci,ji,si,pi}
+    original=None
+    if any(rec[i][1]['kind']=='original-story-source-record' for i in selected):
+        ci=_role(rec,selected,DR.PACK_KIND);ji=_role(rec,selected,DD.JOB_KIND);si=_role(rec,selected,'original-story-source-record');ai=_role(rec,selected,OA.KIND)
+        source=_read(rec,si);intent=_read(rec,ai);pi=source['source']['id'];need(pi in selected and source['source_artwork'] is False and intent['source']==source['source'] and intent['source_record']==DJ.pin(m,si)[0] and OA.authorized(m,ai) and approved_live(m,si,'source-context') and approved_live(m,ci,'design-candidate-pack'),'current original source/owner intent/candidate witnesses missing')
+        need(obs['pack']==PC.pin(rec[ci][1]) and obs['job_set']==PC.pin(rec[ji][1]),'wrong observed original pack/job scope')
+        pack=_read(rec,ci);jobs=_read(rec,ji);need(pack['job_set']==PC.pin(rec[ji][1]) and {DJ.pin(m,pi)[0]['sha256'],DJ.pin(m,ai)[0]['sha256']}<={x['sha256'] for x in jobs['references']},'original source/intent absent from exact candidate dispatch')
+        original=dict(source_record=DJ.pin(m,si)[0],source=source['source'],intent=DJ.pin(m,ai)[0],subjects=intent['subjects']);needed={ci,ji,si,pi,ai};asof={}
+    else:
+        ci,ji,si,pi,pack,jobs,asof=_source_context(m,rec,selected,obs)
+        needed={ci,ji,si,pi}
     if review_required:
         from studio.art_terminal_verifier import signed
         oi=_role(rec,selected,OBS_KIND);need(_read(rec,oi)==obs,'different independent observed input');needed.add(oi)
         signed(m,rec[oi][1],'design-observation-review','design-observation-review-1','reviewer')
         need(approved_live(m,oi,'design-observation-data'),'current independent observation structural witness missing')
     need(set(selected)==needed and all(not z['draft'] for _,z in rec.values()),'extra or draft source observation roles')
-    result=recipe(obs,pack,jobs,asof)
-    actual_sources(m,rec,si,obs)
+    result=recipe(obs,pack,jobs,asof,original=original)
+    if original is None:actual_sources(m,rec,si,obs)
+    else:actual_candidate(m,rec,obs,pack,jobs)
     return result
 
 def scoped_observation(c,obs,*,review_required=False):
