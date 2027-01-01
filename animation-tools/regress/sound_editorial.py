@@ -73,6 +73,77 @@ class Tests(unittest.TestCase):
         F['shots']['narration']=[dict(id='same-slot',text='first supplied text',i=[0,100]),dict(id='same-slot',text='second supplied text',i=[100,200])]
         F['sound']=E.SP.build(F['motion'],F['shots'],F['wind'],F['skeletons'],F['motion_sha'])
         with self.assertRaisesRegex(ValueError,'duplicate protected voice'):E.build_ledger(**F)
+    def test_source_authored_mix_targets_two_native_scopes(self):
+        from finish import mix_requirements as MIX
+        from gates import soundtrack as ST
+        for k,F0 in enumerate(self.fixtures):
+            F=copy.deepcopy(F0);C=E.SP.XS.Motion(F['motion']).clock;shot=F['plan']['shots'][0]
+            scope=dict(id='author-quiet',native_range=[0,60] if k==0 else [0,C.terminal_i],shot_ids=[shot['id']],source_ids=shot['units'],reason='Explicit original editorial quiet request, not measured silence')
+            req=dict(format=MIX.FORMAT,clock=dict(hz=[C.hz.numerator,C.hz.denominator],samples_n=C.samples_n,sample_rate=48000,samples_per_channel=MIX.at(C.duration)),
+                loudness=dict(lufs=-18,tolerance=1,reason='Explicit original author target') if k==0 else None,silences=[scope])
+            F['intent']['mix_requirements']=req
+            F['shots']=E.SH.derive(F['plan'],F['stage'],F['motion'],F['intent'])
+            self.assertEqual(F['shots']['mix_requirements'],req)
+            F['sound']=E.SP.build(F['motion'],F['shots'],F['wind'],F['skeletons'],F['motion_sha'])
+            P=F['sound'];self.assertEqual(P['loudness'],req['loudness']);self.assertEqual(P['mix_requirements'],req)
+            self.assertEqual(P['silences'][0]['samples'],[0,MIX.at(C.time(scope['native_range'][1]))])
+            self.assertFalse(any(x['verdict']=='FAIL' for x in E.SP.check(P,F['motion'],F['shots'],F['wind'],F['skeletons'],F['motion_sha'])))
+            self.assertEqual(MIX.whole_authored_silence(P),k==1)
+            if k==0:
+                self.assertEqual(ST.measured_loudness_decision(P,-18.5)[0],'PASS')
+                self.assertEqual(ST.measured_loudness_decision(P,-20)[0],'FAIL')
+                self.assertEqual(ST.measured_loudness_decision(dict(P,loudness=None),-18.5)[0],'NEEDS REVIEW')
+                forged=copy.deepcopy(P);forged['loudness']['lufs']=-20
+                self.assertTrue(any(x['verdict']=='FAIL' for x in E.SP.check(forged,F['motion'],F['shots'],F['wind'],F['skeletons'],F['motion_sha'])))
+            D=E.build_ledger(**F);self.assertFalse(D['production_eligible']);self.assertEqual(D['status'],'NEEDS REVIEW')
+            # Current actual registered intent, shot, and sound-plan gates
+            # rederive the same data-only source requirements (no owner
+            # production approval, sound synthesis or waveform read).
+            from gates import voice
+            with tempfile.TemporaryDirectory() as d:
+                h=Path(d).resolve();m=Manifest(h/'manifest.json','original mix requirements')
+                def put(i,kind,obj,parents=(),raw=None):
+                    p=h/(i+'.json');p.write_bytes(E.W.canon(obj) if raw is None else raw);m.register(i,kind,p.name,parents=parents,draft=True);return p
+                put('source','data',F['source']);put('plan','plan-2',F['plan'],['source'])
+                sk=self.h/('tall.json' if k==0 else 'small.json');put('rig','skeleton',None,raw=sk.read_bytes())
+                put('stage','stage',F['stage'],['plan']);put('motion','motion',F['motion'],['stage','rig'])
+                intent_p=put('intent','audio-intent',F['intent'])
+                self.assertEqual(voice.intent(GS.Ctx(R,{},intent_p,m=m,id='intent'))[0]['verdict'],'PASS')
+                shots_p=put('shots','shot-plan',F['shots'],['plan','stage','motion','intent'])
+                # Actual worker output includes registered direct role pins.
+                ctx=GS.Ctx(R,{},shots_p,m=m,id='shots');entries=E.SH.registered(ctx);ids,n=E.SH.picks(entries)
+                actual,_=E.SH.compile_entries(entries,ids,n);shots_p=put('shots','shot-plan',actual,['plan','stage','motion','intent'])
+                self.assertEqual(E.SH.gate(GS.Ctx(R,{},shots_p,m=m,id='shots'))[0]['verdict'],'PASS')
+                w=F['wind'];put('wind-source','wind-source',None,['motion'],raw=w['raw']);put('wind-contract','wind-contract',w['contract'],['motion','wind-source'])
+                put('wind-pin','wind-pin',dict(format='wind-adapter-pin-1',pin=w['pin']),['wind-source','wind-contract'])
+                put('wind-field','wind-field',E.SP.wind_field(F['motion'],w),['motion','wind-source','wind-contract','wind-pin'])
+                sound=E.SP.build(F['motion'],actual,w,F['skeletons'],F['motion_sha'])
+                sp=put('sound','sound-plan',sound,['motion','shots','rig','wind-source','wind-contract','wind-pin','wind-field'])
+                self.assertFalse(any(x['verdict']=='FAIL' for x in E.SP.gate(GS.Ctx(R,{},sp,m=m,id='sound'))))
+                corrupt=copy.deepcopy(F['intent']);corrupt['mix_requirements']['clock']['samples_n']+=1
+                ip=put('intent','audio-intent',corrupt)
+                self.assertEqual(voice.intent(GS.Ctx(R,{},ip,m=m,id='intent'))[0]['verdict'],'FAIL')
+
+            q=copy.deepcopy(F);q['intent']['mix_requirements']['silences'][0]['reason']='Foreign authored quiet reason'
+            q['shots']['parents']['intent']=E.W.sha(E.W.canon(q['intent']))
+            with self.assertRaisesRegex(ValueError,'audio intent'):E.build_ledger(**q)
+            for bad in ('clock','source','overlap','loudness','contradiction'):
+                r=copy.deepcopy(req)
+                if bad=='clock':r['clock']['samples_n']+=1
+                elif bad=='source':r['silences'][0]['source_ids']=['foreign']
+                elif bad=='overlap':r['silences'].append(dict(scope,id='duplicate-overlap'))
+                elif bad=='loudness':r['loudness']=dict(lufs=-18,tolerance=99,reason='Unbounded loudness escape')
+                else:
+                    if k==0:r['silences'][0]['native_range']=[0,C.terminal_i]
+                    else:r['loudness']=dict(lufs=-18,tolerance=1,reason='Contradiction with full silence')
+                with self.assertRaises(ValueError):
+                    A=dict(F['intent'],mix_requirements=r);S=E.SH.derive(F['plan'],F['stage'],F['motion'],A)
+                    E.SP.build(F['motion'],S,F['wind'],F['skeletons'],F['motion_sha'])
+            # A protected full-shot narration slot is not an inter-word
+            # silence, even when the declared exact clock contains a pause.
+            with self.assertRaisesRegex(ValueError,'protected source narration'):
+                MIX.plan_fields(req,C,F['shots']['shots'],[],[dict(id='narrator',kind='narration',i=[0,C.terminal_i])])
+            self.assertFalse(MIX.whole_authored_silence(dict(P,slots=[{'i':[0,C.terminal_i],'kind':'narration'}])))
     def test_two_actual_registered_no_wind_diagnostic(self):
         from finish import source_acoustic_coverage as AC,reviewed_sound as RS
         for k,F in enumerate(self.fixtures):

@@ -25,7 +25,7 @@ OUTPUT   sound-plan-2 as gates/soundtrack.py reads it {format, motion:{sha256}, 
            {id, kind, t, i, t_exact:[num,den], tolerance, event, cause:{type, id, i, phase}, bed?:[a,b], bed_i?:[a,b], actor?, surface?, material?, speed?,
             source:{status:"to be supplied", kind, seconds_min}}
          and slots:[{id, kind:"narration|dialogue", speaker?, text, i:[a,b], t:[a,b], source:{status:"to be supplied", kind, seconds_min}}]
-         silences and loudness are left empty: they are the mixer's to author, and the mix is not built.
+         silences and loudness are preserved only from exact independently supplied mix requirements; no inferred choices or mix.
 
 RULES (check)
   SP-01 the plan is readable and bound to this movement
@@ -46,7 +46,7 @@ import xsheet as XS
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 from world import wind_adapter as WA
 
-VERSION=RULES='sp-2.3'; FORMAT='sound-plan-2'
+VERSION=RULES='sp-2.4'; FORMAT='sound-plan-2'
 SET=dict(impact=.5,                 # metres a second: two things that close slower than this make no impact sound
          effort=2.5, breath=.5,     # metres a second of the pelvis, and for how many seconds, before a breath is owed
          tolerance=.040,            # seconds a cue may be off in the finished sound (gates/soundtrack.py TOL: about one frame at 24)
@@ -162,9 +162,11 @@ def _build(motion,shots,wind,skeletons,motion_sha,st):
             if b<=a: raise Bad(f"{kind} {n['id']} has no length")
             slots.append(dict(id=n['id'],kind=kind,text=n.get('text',''),i=[a,b],t=[float(T(a)),float(T(b))],source=source(kind+(' by '+n['speaker'] if n.get('speaker') else ''),T(b)-T(a)),**({'speaker':n['speaker']} if n.get('speaker') else {})))
     cues.sort(key=lambda c:(c['i'],c['id']))
-    return dict(format=FORMAT,version=VERSION,motion=dict(sha256=motion_sha),seconds=float(M.clock.duration),seconds_exact=XS.pair(M.clock.duration),sample_rate=st['sample_rate'],rates=list(XS.RATES),settings=st,cues=cues,unheard=unheard,slots=slots,silences=[],loudness=None,
+    from finish import mix_requirements as MIX
+    req=shots.get('mix_requirements');loud,silences=MIX.plan_fields(req,M.clock,shots.get('shots'),cues,slots)
+    return dict(format=FORMAT,version=VERSION,motion=dict(sha256=motion_sha),seconds=float(M.clock.duration),seconds_exact=XS.pair(M.clock.duration),sample_rate=st['sample_rate'],rates=list(XS.RATES),settings=st,cues=cues,unheard=unheard,slots=slots,silences=silences,loudness=loud,**({'mix_requirements':req} if req is not None else {}),
                 wind_binding=None if field is None else dict(field_sha256=WA.digest(field),provenance=field['provenance'],status='DIAGNOSTIC PROPOSAL ONLY'),cloth_review=cloth_review,
-                not_built='sources, levels, silences and the mix are not made here; every source is a record of what must be supplied')
+                not_built='sources, levels and the actual mix are not made here; every source is a record of what must be supplied; authored targets are not measured audio')
 
 # ================================================================ check
 WHAT={'SP-01':'a readable sound plan, bound to this movement','SP-02':'every cue has a cause on record and sits exactly on its sample','SP-03':'every contact and noisy event has a cue or a reason to be unheard','SP-04':'every source is a record of what is to be supplied','SP-05':'narration and dialogue slots are the plan\'s, inside the film'}
@@ -218,7 +220,7 @@ def check(plan,motion,shots,wind=None,skeletons=None,motion_sha=None,artifact=No
         # Existing checks provide useful per-fault diagnostics; exact replay
         # additionally rejects duplicate-cause aliases, wrong cue kind/actor,
         # forged source data, missing beds, extra/missing event dispositions,
-        # and caller-authored silence/loudness in a plan-only stage.
+        # and unauthorized edits to source-declared silence/loudness.
         if plan.get('cues')!=expected['cues']:
             F.append(f('SP-02','FAIL','cue list differs from independently rebuilt exact causal cue plan',fault='cue-replay'))
         if plan.get('unheard')!=expected['unheard'] or plan.get('cloth_review')!=expected['cloth_review']:
@@ -259,7 +261,7 @@ def gate(c):
     return check(json.loads(Path(c.file).read_text()),M,S,wind,_named(M,SK),sha(mp),me)
 
 def _r(id,unit,controls,faults): return dict(id=id,family='sound',purpose=WHAT[id],applies_to=['sound-cue','contact','reaction'],inputs=['sound-plan-2','motion-3','shots-1','wind-1','wind-adapter-pin-1','wind-adapter-contract-1','skeleton-1'],unit=unit,tolerance=SET,tolerance_source='finish/soundplan.py SET: engineering choices, to be reviewed',department='sound',severity='blocking',controls=[(x if ':' in x else 'f8:'+x) for x in controls],faults=[(x if ':' in x else 'f8:'+x) for x in faults],checker='finish/soundplan.py')
-REGISTRY=[_r('SP-01','plan',['SP-OK'],['SP-STALE']),_r('SP-02','cues',['SP-OK','SP-RATES','terminal_contact:test_slide_to_terminal','terminal_contact:test_initial_null_approach'],['SP-LATE','SP-NO-CAUSE','terminal_contact:test_null_release_ends_early','terminal_contact:test_missing_acquire']),_r('SP-03','events',['SP-OK'],['SP-NO-CUE','SP-SILENCED']),_r('SP-04','cues',['SP-OK'],['SP-FETCHED']),_r('SP-05','slots',['SP-OK'],['SP-SLOT'])]
+REGISTRY=[_r('SP-01','plan',['SP-OK','sound_editorial:test_source_authored_mix_targets_two_native_scopes'],['SP-STALE','sound_editorial:test_source_authored_mix_targets_two_native_scopes']),_r('SP-02','cues',['SP-OK','SP-RATES','terminal_contact:test_slide_to_terminal','terminal_contact:test_initial_null_approach'],['SP-LATE','SP-NO-CAUSE','terminal_contact:test_null_release_ends_early','terminal_contact:test_missing_acquire']),_r('SP-03','events',['SP-OK'],['SP-NO-CUE','SP-SILENCED']),_r('SP-04','cues',['SP-OK'],['SP-FETCHED']),_r('SP-05','slots',['SP-OK'],['SP-SLOT'])]
 
 if __name__=='__main__':
     a=sys.argv[1:]; rd=lambda p:json.loads(Path(p).read_text())

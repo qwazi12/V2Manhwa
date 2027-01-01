@@ -12,7 +12,7 @@ from motion import worker as W
 from grey3d.motion3_clock import MotionClock,ShotClock,validate_partition,exact_index,rational
 from narration import align as AL
 from rendered import finding,on_record
-RULES=VERSION='native-shots-4'
+RULES=VERSION='native-shots-5'
 FORMAT='shots-1'
 RATES=(24,48,60)
 ROLES={'plan':('plan-2','plan-2'),'stage':('stage','stage-1'),'motion':('motion','motion-3'),'intent':('audio-intent','audio-intent-1')}
@@ -88,7 +88,9 @@ def derive(plan,stage,motion,intent,*,aligned=None):
     else:
         narration=aligned_slots(shots,aligned,C)
         need(all(q['source_ids']==p.get('units') for q,p in zip(aligned['shots'],plan_shots)),'narration source obligations differ: replan')
-    return dict(format=FORMAT,version=VERSION,shots=shots,narration=narration,dialogue=[],parents=dict(plan=semantic_plan(plan),stage=W.sha(canon(stage)),motion=W.sha(canon(motion)),intent=W.sha(canon(intent))),narration_timing_sha256=W.sha(canon(aligned)) if aligned else None,**({'source_speech':speech} if intent.get('source_speech') is not None else {}))
+    from finish import mix_requirements as MIX
+    mix=MIX.declared(intent.get('mix_requirements'),C,shots,plan_shots)
+    return dict(format=FORMAT,version=VERSION,shots=shots,narration=narration,dialogue=[],parents=dict(plan=semantic_plan(plan),stage=W.sha(canon(stage)),motion=W.sha(canon(motion)),intent=W.sha(canon(intent))),narration_timing_sha256=W.sha(canon(aligned)) if aligned else None,**({'source_speech':speech} if intent.get('source_speech') is not None else {}),**({'mix_requirements':mix} if mix is not None else {}))
 
 def compile_entries(E,ids,narration=None):
     docs={};refs={}
@@ -150,5 +152,5 @@ def main():
         path,h,E=W.snapshot(a.inputs);ids,n=picks(E);d,_=compile_entries(E,ids,n);W.fresh(path,h,E);out=Path(a.output);W.atomic_output(out,{'shots.json':canon(d)+b'\n'})
     except (ValueError,KeyError,TypeError,OSError) as e:print('REFUSED:',e);return 2
     return 0
-REGISTRY=[dict(id='NATIVE-SHOTS',family='native-shots',purpose='exact reusable source and narration to native cuts',applies_to=['studio'],inputs=['plan-2','stage-1','motion-3','audio-intent-1','narration-set-1'],unit='artifact',tolerance='exact native frame and source lineage',tolerance_source='canonical registered input replay',department='planning',severity='blocking',checker='finish/shot_plan.py',controls=['shot_plan:test_wordless_registered'],faults=['shot_plan:test_faults','shot_plan:test_spoken_cross_cut_rejected','shot_plan:test_unrelated_turn_authority_guard_cannot_supply_native_shots'])]
+REGISTRY=[dict(id='NATIVE-SHOTS',family='native-shots',purpose='exact reusable source and narration to native cuts',applies_to=['studio'],inputs=['plan-2','stage-1','motion-3','audio-intent-1','narration-set-1'],unit='artifact',tolerance='exact native frame and source lineage',tolerance_source='canonical registered input replay',department='planning',severity='blocking',checker='finish/shot_plan.py',controls=['shot_plan:test_wordless_registered','sound_editorial:test_source_authored_mix_targets_two_native_scopes'],faults=['sound_editorial:test_source_authored_mix_targets_two_native_scopes','shot_plan:test_faults','shot_plan:test_spoken_cross_cut_rejected','shot_plan:test_unrelated_turn_authority_guard_cannot_supply_native_shots'])]
 if __name__=='__main__':raise SystemExit(main())

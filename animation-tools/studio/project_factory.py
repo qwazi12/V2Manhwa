@@ -83,6 +83,10 @@ def json_candidate(kind,raw):
     if kind=='metric-constraints':need(d.get('basis')=='rh-yup-m' and d.get('unit')=='m','metric constraints lack exact SI basis')
     if kind=='metric-layout':need(d.get('basis')=='rh-yup-m' and d.get('unit')=='m' and d.get('units')==W.UNITS,'metric layout lacks exact SI basis')
     if kind=='audio-intent':need(d.get('narration') in ('spoken','wordless') and d.get('effects') is True and isinstance(d.get('reason'),str) and d['reason'].strip(),'explicit audio intent absent')
+    if kind=='audio-intent' and 'mix_requirements' in d:
+        from finish import mix_requirements as MIX
+        try:need(MIX.declared(d['mix_requirements']) is not None,'explicit mix requirements cannot be null')
+        except ValueError as e:raise FactoryError(str(e)) from e
     if kind=='narration':need(set(d)=={'format','text','audio','words','scope','plan'} and all(isinstance(d[k],str) and HEX.fullmatch(d[k]) for k in ('text','audio','words','scope','plan')),'exact narration parent hashes required')
     return d
 

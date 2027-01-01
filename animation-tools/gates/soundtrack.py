@@ -27,9 +27,10 @@ from pathlib import Path
 import numpy as np
 HERE=Path(__file__).resolve().parent
 if str(HERE) not in sys.path: sys.path.insert(0,str(HERE))
+if str(HERE.parent) not in sys.path:sys.path.insert(0,str(HERE.parent))
 from rendered import finding as _finding,stamp_all,sha,digest,on_record,parent,rate_of,Bad
 
-VERSION=RULES='snd-2.3'
+VERSION=RULES='snd-2.4'
 def finding(rule,verdict,observed,expected='',*,entity='film',units=(),required=None,unit='files',evidence='measured',rate='plan',fault='',times=None):
     """one line of evidence. units: exactly what was judged (cue ids, 5 ms readings, pieces of the mix, files); required: what had to be"""
     at=':'.join([str(rate)]+[f'{t:g}' for t in times or []])
@@ -221,6 +222,16 @@ def same_mix(ref,x,r,tag):
     if worst: return f('FAIL',f'from {worst[1]:.2f} s it is not the intended mix: likeness {worst[2]:.2f}, {worst[3]:.1f} dB apart',fault='other-mix',times=[round(worst[1],3),round(worst[1]+TOL['mix_block'],3)])
     return f('PASS',f'the intended mix, {lag/r*1000:+.1f} ms',units=range(0,z,h),unit='first samples of the pieces')
 
+def measured_loudness_decision(plan,value):
+    """Judge an already measured integrated LUFS value, not a target/gain solver."""
+    W=plan.get('loudness')
+    if type(value) not in (int,float) or not math.isfinite(value):return 'FAIL','nonfinite measured LUFS','measured'
+    if not W or 'lufs' not in W:return 'NEEDS REVIEW',f'{value:.1f} LUFS; the plan gives no loudness to hold it to','declared'
+    target,tolerance=W['lufs'],W.get('tolerance',1.)
+    if any(type(x) not in (int,float) or not math.isfinite(x) for x in (target,tolerance)) or tolerance<=0:return 'FAIL','invalid authored loudness target/tolerance','measured'
+    far=abs(value-target)>tolerance
+    return 'FAIL' if far else 'PASS',f'{value:.1f} LUFS; the plan asks for {target} within {tolerance}','measured'
+
 def check(bundle,plan,motion,base,movement_sha=None,artifact=None):
     artifact=artifact or ('soundtrack',digest(bundle))
     if not isinstance(bundle,dict) or bundle.get('format')!='soundtrack-1': return [finding('SND-01','FAIL','the file is not in the format soundtrack-1',fault='input')]
@@ -251,14 +262,15 @@ def check(bundle,plan,motion,base,movement_sha=None,artifact=None):
         if r!=plan.get('sample_rate'): bad.append(f"{r} samples a second; the plan says {plan.get('sample_rate')}")
         if abs(len(x)/r-plan['seconds'])>TOL['length']: bad.append(f"{len(x)/r:.3f} s of sound for {plan['seconds']} s of film")
         say('SND-02','FAIL' if bad else 'PASS','; '.join(bad) or f'{len(x)/r:.3f} s at {r} Hz',t,units=[t],unit='files',fault='length' if bad else '')
-        F+=heard(plan,x,r,t); W=plan.get('loudness'); authored=not plan.get('cues') and bool(plan.get('silences'))
+        F+=heard(plan,x,r,t); W=plan.get('loudness')
+        from finish import mix_requirements as MIX
+        authored=MIX.whole_authored_silence(plan)
         if authored: say('SND-08','PASS' if np.abs(x).max()<1e-3 else 'FAIL','the whole track is an authored silence',t,units=[t],unit='files')
         else:
             try:v=lufs(p)
             except Bad as e:say('SND-08','FAIL',str(e),t,fault='loudness');continue
-            if not W or 'lufs' not in W:say('SND-08','NEEDS REVIEW',f'{v:.1f} LUFS; the plan gives no loudness to hold it to',t,evidence='declared',fault='loudness')
-            else:
-                far=abs(v-W['lufs'])>W.get('tolerance',1.); say('SND-08','FAIL' if far else 'PASS',f"{v:.1f} LUFS; the plan asks for {W['lufs']} within {W.get('tolerance',1.)}",t,units=[t],unit='files',fault='loudness' if far else '')
+            verdict,msg,evidence=measured_loudness_decision(plan,v)
+            say('SND-08',verdict,msg,t,evidence=evidence,units=[t] if verdict=='PASS' else [],unit='files',fault='' if verdict=='PASS' else 'loudness')
         if mix is not None: F.append(same_mix(mix[1],x,r,t) if mix[2]==r else finding('SND-09','FAIL',f'its sample rate is not the one of the mix [{t}]',WHAT['SND-09'],fault='other-mix',rate=t))
     for k in sorted({c.get('kind') for c in plan.get('cues',[])},key=str): F.append(finding('SND-10','NEEDS REVIEW',f"whether {', '.join(c['id'] for c in plan['cues'] if c.get('kind')==k)} sounds like {k} is for a person to hear",WHAT['SND-10'],entity=str(k),evidence='declared',required=[c['id'] for c in plan['cues'] if c.get('kind')==k],unit='cues listened to',fault='listen'))
     return stamp_all(F,artifact)

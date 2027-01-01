@@ -24,6 +24,27 @@ class Cases(unittest.TestCase):
     def test_original_voice_exact_control(self):
         M,P,R,A,E,V,Y=fixture(True);N,S,C=SM.report_scope(M,P,R,A);d=SM.pcm_evidence(N,S,C,E,V,Y,original=V.copy());self.assertEqual(d['protected_samples'],24000);self.assertEqual(d['pcm_sha256']['voice'],SM.sha(V.tobytes()))
         B=V.copy();B[24100,0]=99;self.assertRaises(SM.Refused,SM.pcm_evidence,N,S,C,E,V,Y,B)
+    def test_exact_authored_mix_requirements_metadata(self):
+        from finish import mix_requirements as MIX
+        for spoken in (False,True):
+            M,P,R,A,*_=fixture(spoken);C=SM.MotionClock.from_motion(M)
+            req=dict(format=MIX.FORMAT,clock=dict(hz=[240,1],samples_n=241,sample_rate=48000,samples_per_channel=48000),loudness=dict(lufs=-18,tolerance=1,reason='Explicit authored mix target'),silences=[dict(id='opening',native_range=[0,10],shot_ids=['s'],source_ids=['unit'],reason='Explicit authored quiet window')])
+            A['mix_requirements']=req;loud,quiet=MIX.plan_fields(req,C,None,P['cues'],P['slots'])
+            P.update(mix_requirements=copy.deepcopy(req),loudness=loud,silences=quiet);R['plan_sha256']=SM.sha(SM.enc(P))
+            self.assertEqual(SM.report_scope(M,P,R,A)[0],48000)
+            for fault in ('foreign-target','foreign-silence','missing-intent','source-clock','overlap'):
+                p,r,a=copy.deepcopy((P,R,A))
+                if fault=='foreign-target':p['loudness']['lufs']=-20
+                elif fault=='foreign-silence':p['silences'][0]['reason']='Unbound different silence reason'
+                elif fault=='missing-intent':a.pop('mix_requirements')
+                elif fault=='source-clock':a['mix_requirements']['clock']['samples_n']=242
+                else:
+                    # Source narrator slot and/or an actual native effect is
+                    # protected from an added authored silence, no playback.
+                    a['mix_requirements']['silences'][0]['native_range']=[0,240]
+                    p['mix_requirements']=copy.deepcopy(a['mix_requirements'])
+                r['plan_sha256']=SM.sha(SM.enc(p))
+                with self.subTest(spoken=spoken,fault=fault),self.assertRaises(ValueError):SM.report_scope(M,p,r,a)
     def test_unresolved_and_clock_faults(self):
         for f in [lambda M,P,R,A:R['unresolved'].append({'id':'missing'}),lambda M,P,R,A:R.update(samples_per_channel=47999),lambda M,P,R,A:R['cues'][0].update(samples=[11999,16799]),lambda M,P,R,A:R['cues'][0].update(mix='WITHHELD_PROTECTED_VOICE'),lambda M,P,R,A:M['contacts'][0]['i'].update(acquire=61),lambda M,P,R,A:R['soundtrack_findings'].pop(0),lambda M,P,R,A:R['soundtrack_findings'].append({'verdict':'FAIL'}),lambda M,P,R,A:R['cues'].append(copy.deepcopy(R['cues'][0]))]:
             M,P,R,A,*_=fixture();f(M,P,R,A);self.assertRaises(SM.Refused,SM.report_scope,M,P,R,A)

@@ -13,11 +13,11 @@ import json, sys
 from fractions import Fraction
 from pathlib import Path
 R = Path(__file__).resolve().parent.parent
-for d in ('studio', 'gates', 'narration'):
+for d in ('.','studio', 'gates', 'narration'):
     if str(R / d) not in sys.path: sys.path.append(str(R / d))
 import align as AL
 from bodies import finding, rates
-VERSION = RULES = 'nar-2'
+VERSION = RULES = 'nar-3'
 WANT = {'NAR-01': 'spoken or wordless, with a reason, and nothing on record against it', 'NAR-02': 'words, voice, source and shots fit together exactly', 'NAR-03': 'a person has listened: these words, at these times',
         'CUT-01': 'a frame of every delivered rate between the two words where the shot changes'}
 SETS = ('text', 'audio', 'words', 'scope', 'plan')
@@ -43,6 +43,11 @@ def intent(c):
     if d.get('source_speech') not in (None,'narrator_only','diegetic_dialogue','silent_source'):bad.append('unknown explicit source speech treatment')
     if d.get('source_speech')=='narrator_only' and d.get('narration')!='spoken':bad.append('narrator-only recap requires spoken original source')
     if d.get('source_speech')=='silent_source' and d.get('narration')!='wordless':bad.append('silent source treatment conflicts with narration')
+    if 'mix_requirements' in d:
+        try:
+            from finish import mix_requirements as MIX
+            if MIX.declared(d['mix_requirements']) is None:raise ValueError('explicit mix requirements cannot be null')
+        except (ValueError,TypeError,KeyError,ArithmeticError) as e:bad.append(str(e))
     if d.get('effects') is not True: bad.append('it gives up the sound effects: an intent answers for narration only')
     plan = read(R / c.project['plan']) if str(c.project.get('plan', '')).endswith('.json') else {}
     voiced = [f'{len(plan[k])} {k} in the plan' for k in ('narration', 'dialogue') if (plan or {}).get(k)] + [f'{i} on record' for i, a in A.items() if a['kind'] == 'narration'] + [f"the cue {q.get('id')} in {i}" for i, a in A.items() if a['kind'] == 'sound-plan' for q in (read(c.m.file(i)) or {}).get('cues', []) if q.get('kind') in VOICE]
@@ -100,3 +105,7 @@ def timing(c):
 def _r(id, department, inputs, control, fault): return dict(id=id, family='narration', purpose=WANT[id], applies_to=['studio'], inputs=inputs, unit='film', tolerance='exact', tolerance_source='exact comparison', department=department, severity='blocking', controls=['fall:' + control], faults=['fall:' + fault], checker='gates/voice.py')
 REGISTRY = [_r('NAR-01', 'planning', ['audio-intent-1'], 'wordless', 'wordless with a voice'), _r('NAR-02', 'sound', ['narration-set-1'], 'spoken', 'spoken without a voice'), dict(_r('NAR-03', 'sound', ['narration-set-1'], 'spoken', ''), controls=['narration_source_review:test_signed_control'],faults=['narration_source_review:test_owner_not_reviewer','narration_source_review:test_changed_original_bytes']),
             _r('CUT-01', 'planning', ['narration-set-1'], 'spoken', 'no common cut')]
+
+# Pure metadata regression exercising the optional exact authored mix fields.
+next(r for r in REGISTRY if r['id']=='NAR-01')['controls'].append('sound_editorial:test_source_authored_mix_targets_two_native_scopes')
+next(r for r in REGISTRY if r['id']=='NAR-01')['faults'].append('sound_editorial:test_source_authored_mix_targets_two_native_scopes')
