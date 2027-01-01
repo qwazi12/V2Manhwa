@@ -12,12 +12,12 @@ from series import chapter_scene_asset_source as C
 from assets import chapter_scene_actor_intrinsic as A
 from world import chapter_scene_prop_intrinsic as P,chapter_environment_intrinsic as E
 class Tests(unittest.TestCase):
-    def fixture(self,h,name,who,verb,places,props):
+    def fixture(self,h,name,who,verb,places,props,*,height=1.75):
         with patch.object(F,'png',side_effect=header_only):q=F.fixture(h,name,who,verb,places,props)
         ctx=q['chapter_context'];entity=name+':'+who.lower();panel=ctx['panels'][0];sp=[dict(chapter=1,panel=panel['panel'],sha256=panel['crop_sha256'])]
         # Synthetic source-context fact control, no actual catalog grant or
         # signed asset. Actual registered derive must replay current CSR/CAT/BIND.
-        facts=[dict(id='state',kind='fact',subject=entity,field='state',value='work',spans=sp),dict(id='height',kind='fact',subject=entity,field='height_m',value=1.75,spans=sp)]
+        facts=[dict(id='state',kind='fact',subject=entity,field='state',value='work',spans=sp),dict(id='height',kind='fact',subject=entity,field='height_m',value=height,spans=sp)]
         asof=dict(series_id=name,chapter=1,facts=facts,conflicts=[]);asof['answer_sha256']=X.sha(asof)
         ctx['world_reference']=dict(format='authorized-series-context-1',registry_world=ctx.get('world_reference'),catalog_as_of=asof);ctx['response_contract']['required']=RD.chapter_requirements(ctx)
         ctx['context_sha256']=X.sha({k:v for k,v in ctx.items() if k!='context_sha256'});q['request_sha256']=X.sha({k:v for k,v in q.items() if k!='request_sha256'})
@@ -26,7 +26,7 @@ class Tests(unittest.TestCase):
         common={k:work[k] for k in ('source_authority','source','chapter_record','source_event')};common.update(source_work=wp,series=name,chapter=1,metric_placement=False,production_release=False)
         # Inert source intrinsic role shapes only; no fake C2/C3 artwork or
         # actual approval. Actual worker refuses non-current/unsigned fixtures.
-        j=next(j for j in jobs if j['subject']['kind']=='character');e=j['subject'];a=dict(source_entity=e['source_entity'],canonical_entity=e['canonical_entity'],asset_actor=e['asset_actor'],source_work_job=j['job_id'],state='work',state_evidence=j['source_state_candidate'],height_m=1.75,height_fact='height',source_geometry_sha256='a'*64,source_panel_occurrences=M.actor_occurrences(j),**{k:pin(k+'-fixture',v) for k,v in A.ROLES.items()})
+        j=next(j for j in jobs if j['subject']['kind']=='character');e=j['subject'];a=dict(source_entity=e['source_entity'],canonical_entity=e['canonical_entity'],asset_actor=e['asset_actor'],source_work_job=j['job_id'],state='work',state_evidence=j['source_state_candidate'],height_m=height,height_fact='height',source_geometry_sha256='a'*64,source_panel_occurrences=M.actor_occurrences(j),**{k:pin(k+'-fixture',v) for k,v in A.ROLES.items()})
         actor=dict(format=A.rules(A.BIND),actors=[a],authority='APPROVED_CURRENT_CHAPTER_ACTOR_INTRINSIC_ONLY_NO_PLACEMENT_OR_PHYSICAL_STATE',physical_state_verified=False,provider_authorized=False,**common)
         geometry=dict(format='metric-prop-geometry-1',props={});docs={}
         for n,j in enumerate(jobs):
