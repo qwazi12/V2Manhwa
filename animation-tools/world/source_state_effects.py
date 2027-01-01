@@ -13,7 +13,7 @@ from plan import schema as P,story
 from world import actor_state as ACT,motion3_air as AIR,background_gate as G,background_plan as B
 from grey3d.motion3_clock import MotionClock,rational,exact_index
 from manifest import Manifest
-RULES='source-state-effects-3';KIND='source-state-effects';FORMAT=KIND+'-1'
+RULES='source-state-effects-4';KIND='source-state-effects';FORMAT=KIND+'-1'
 REGISTRY=[dict(id='SSE-0'+str(i),family='world',department='world',purpose=p,applies_to=a,checker='world/source_state_effects.py:gate',
         inputs=['story-source-1','plan-2','reading-1','motion','actor-state-tracks','air-tracks'],unit='source-obligation',
         tolerance='exact source spans, identities and native ticks; no inferred physical facts',tolerance_source='source reading and current registered native replay',severity='blocking',controls=[c],faults=[f])
@@ -102,7 +102,17 @@ def compile_obligations(src,plan,reading=None):
         if verb in ('grip','hold','take','give','release','drop','put_down') and target in props:
             want=e.get('recipient') if verb=='give' else None if verb in ('release','drop','put_down') else actor
             add('prop_owner',target,want,anchor,eid,phase,target=target,
-                why='give recipient missing' if verb=='give' and want is None else None)
+                why=('give recipient missing' if want is None else 'completed source handoff requires real recipient acquisition/load transfer/giver release; native offer is not proof') if verb=='give' else None)
+        if verb=='give' and target in props:
+            add('prop_transfer',target,e.get('recipient'),anchor,eid,phase,target=target,why='source completed handoff requires independent coupled two-person acquisition, load and release; no native offer substitution')
+        if verb in ('offer','refuse') and target in props:
+            prior=[x for x in events.values() if x['id']!=eid and x.get('target')==target and x['verb'] in ('give','take','release','drop','put_down','forced_release') and plan['timing']['actions'][actions[x['id']]['id']]['effect']<=plan['timing']['actions'][a['id']]['f'][0]]
+            owners=[x for x in plan['reader'].get('initial_ownership',[]) if x.get('target')==target and x.get('authority')=='SOURCE_EXPLICIT']
+            retained=owners[0]['actor'] if independent and len(owners)==1 and not prior else None
+            if retained is not None:add('prop_owner',target,retained,anchor,eid,phase,target=target)
+            else:add('prop_retention',target,'unresolved retained owner',anchor,eid,phase,target=target,why='offer/refusal is not transfer; prior owner requires independently grounded state')
+            if verb=='refuse':add('prop_refusal',actor,'no_transfer',anchor,eid,phase,target=target,why='source refusal retains prior owner; native refusal gesture and intent not built')
+
         if verb in ('fall','land','slip') and actor in actors:
             # Support can be checked only for an explicitly named surface; a
             # slip does not necessarily mean both feet left the floor.

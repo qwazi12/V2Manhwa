@@ -22,6 +22,17 @@ class Tests(unittest.TestCase):
             self.assertEqual([x['field'] for x in o['obligations']],fields)
             self.assertTrue(all(x['source']['unit'] and x['source']['quote'] for x in o['obligations']))
             self.assertTrue(all(x['status']=='HOLD' for x in S.native_check(src,p,o)))
+    def test_offer_refusal_and_handoff_are_distinct(self):
+        source='In a shop, a clerk holds a cup in his right hand. The clerk offers the cup to a guard.'
+        for text,verb in [(source,'offer'),(source+' The guard refuses the cup.','refuse'),(source.replace('offers','gives'),'give')]:
+            src,p,r=build(text);o=S.compile_obligations(src,p,r)
+            if verb=='give':
+                self.assertTrue(any(x['field']=='prop_transfer' and x['compiler_hold'] for x in o['obligations']))
+                self.assertTrue(any(x['field']=='prop_owner' and x['value']=='guard' and x['compiler_hold'] for x in o['obligations']))
+            else:
+                self.assertTrue(all(x['value']=='clerk' for x in o['obligations'] if x['field']=='prop_owner'))
+                self.assertTrue(any(x['field']=='prop_owner' and x['event']==r['events'][-1]['id'] for x in o['obligations']))
+                if verb=='refuse':self.assertTrue(any(x['field']=='prop_refusal' and x['compiler_hold'] for x in o['obligations']))
     def test_weather(self):
         src,p,r=build('Rain falls. The rain stops. Water drips. A guard waits.')
         o=S.compile_obligations(src,p,r)
