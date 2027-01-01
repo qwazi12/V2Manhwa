@@ -3,6 +3,7 @@ No observer is manufactured by assembly, and no renderer labels are accepted.
 Actual acquisition remains separately held until an independent enrolled observer
 and independently registered mask/plate sources exist.
 """
+from studio import role_output as RO
 from pathlib import Path
 from fractions import Fraction
 from finish import production_cels as PC,production_cel_worker as CW
@@ -69,6 +70,14 @@ def face_hand_guard(m,rec,ci,guards):
     if native:PC.wait(len(ids)==1,'current native production requires exact complete separate face-hand coverage guard')
     return ids
 
+def clip_declarations(c,m,rec,ids,ci):
+    from film import visual_video as VV
+    videos={}
+    for i in ids:
+        a=rec[i][1];d=VV.declaration(RO.declared_output(c.project,i,'video'));r=str(d['fps']);need(a['kind']=='video' and r not in videos and ci in PC.selected(a),'foreign/duplicate visual clip')
+        videos[r]=dict(path=rec[i][0].relative_to(m.root).as_posix(),sha256=a['sha256'])
+    return videos
+
 def derive(c,m,rec,ids,guards):
     g=group(rec,ids);ci=g['bloodshot-render-candidate'][0];mouth=mouth_guard(m,rec,ci,guards);facehand=face_hand_guard(m,rec,ci,guards)
     PC.approved(c,m,[*ids,*guards]);read=lambda i:RPO.json_bytes(rec[i][0].read_bytes());C=read(ci)
@@ -80,10 +89,7 @@ def derive(c,m,rec,ids,guards):
         from finish import face_hand_coverage as FC
         from narration import source_review as SR
         d=read(facehand[0]);need(d['format']==FC.RULES and d['candidate']==SR.pin(m,ci) and d['coverage']['rates']==sorted(int(k) for k in C['rates']) and d['production_release'] is False,'foreign actual face-hand candidate/rate coverage')
-    videos={}
-    for i in g['video']:
-        a=rec[i][1];ds=[o for s in c.project['stages'] for o in s['makes'] if o['id']==i];need(len(ds)==1,'missing clip declaration');r=str(ds[0]['fps']);need(r not in videos and ci in PC.selected(a),'foreign/duplicate visual clip')
-        videos[r]=dict(path=rec[i][0].relative_to(m.root).as_posix(),sha256=a['sha256'])
+    videos=clip_declarations(c,m,rec,g['video'],ci)
     pi,mi,ca,li=[g[k][0] for k in ('picture-plan','motion','camera','bloodshotlayers')]
     native=NL.live_scope(c,m,rec,[ci,mi,ca,pi,li],rec[pi][0],rec[mi][0],rec[ca][0])
     return assemble(C,read(pi),read(mi),read(ca),[read(i) for i in g[KIND]],videos,rec[ci][0].parent.relative_to(m.root),native)

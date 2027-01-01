@@ -3,6 +3,7 @@ No audio, no semantic approval, no direct CLI. Legacy delivery gate unchanged.
 """
 import hashlib,json,math,os,platform,re,signal,subprocess,tempfile,time
 from fractions import Fraction
+from studio import role_output as RO
 from pathlib import Path
 from film import mux_coordinator as MC,final_on_record as FIN
 from finish import production_cels as PC,production_cel_worker as CW
@@ -115,6 +116,9 @@ def stage(m,root,project,selected,guards,output,declared,*,approved_media=False,
         with out.open('xb') as dst,movie.open('rb') as src:shutil.copyfileobj(src,dst)
     MC.assert_only(p,out);need(MC.MW._file_identity(out)==identity,'published visual clip differs from decoded bytes')
     return MC.result(MODE,rec,selected,guards,d,MC.MW._file_identity(out))
+def output_declaration(c):
+    return declaration(RO.declared_output(c.project,c.id,'video'))
+
 def gate(c):
     import rendered as RD
     a=c.m.d['artifacts'][c.id];art=(c.id,a['sha256'],a['version'],a['fp'])
@@ -122,7 +126,7 @@ def gate(c):
         return RD.finding('VV-01',v,msg,'exact lossless visual-only native RGB/PTS; never semantic approval',entity=c.id,units=units,unit='frames',artifact=art,checker=('film/visual_video.py',RULES),kind=kind)
     try:
         MA.active(MODE)
-        d=[o for s in c.project['stages'] for o in s['makes'] if o['id']==c.id];need(len(d)==1,'exact video declaration');d=declaration(d[0])
+        d=output_declaration(c)
         rec=PC.exact(c.m,c,c.id);ids=[i for i in PC.selected(a) if rec[i][1]['kind']!='code'];gs=PC.guarded(a);size,rows,folder=scope(c,c.m,rec,ids,d['fps'],gs);tools=active_tools()
         for x in rows:source(folder,x,size)
         with tempfile.TemporaryDirectory() as tmp:

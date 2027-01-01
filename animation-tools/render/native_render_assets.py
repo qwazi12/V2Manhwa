@@ -5,6 +5,7 @@ candidate gate. An observer may name already registered visible masks only;
 its blind receipt is re-witnessed later. Amodal/empty-plate capabilities must
 be built and independently accepted; no generic data or path fallback.
 """
+from studio import role_output as RO
 from pathlib import Path
 from assets.design_paths import resolve
 from render import native_layer_provenance as N, raster_provenance as RPV,proof_on_record as P
@@ -80,6 +81,13 @@ def registered_assets(root,bundle,scopes,records,selected_ids,*,verify_bytes):
     need(used==owed,'unused/extra native mask or empty plate source')
     return dict(paths=paths,visible=visible,plates=plates,used=used,videos=videos,verified_videos=verified_videos)
 
+def verified_video_declarations(project,root,records,assets,videos,verified):
+    from film import visual_video as VV
+    for r,path,h in verified:
+        ids=[i for i in videos if records[i][0]==resolve(root,path) and assets[i]['sha256']==h and assets[i]['kind']=='video']
+        need(len(ids)==1,'native verified video missing or duplicate registered asset')
+        d=VV.declaration(RO.declared_output(project,ids[0],'video'));need(str(d['fps'])==r,'native verified video belongs to another rate')
+
 def live(c,bundle,scopes):
     from policy import POLICY
     from gateset import witness,witness_rows
@@ -146,8 +154,6 @@ def live(c,bundle,scopes):
         try:expected=plate_reference(c,m,records,i,scopes[key],None)
         except Hold as e:raise N.Hold(str(e)) from e
         need(z==expected,'native frame empty plate descriptor does not match current independently verified source')
-    for r,path,h in ans['verified_videos']:
-        ids=[i for i in ans['videos'] if records[i][0]==resolve(m.root,path) and A[i]['sha256']==h]
-        need(len(ids)==1 and len([o for st in c.project['stages'] for o in st['makes'] if o['id']==ids[0] and str(o.get('fps'))==r])==1,'native verified video belongs to another rate')
+    verified_video_declarations(c.project,m.root,records,A,ans['videos'],ans['verified_videos'])
     need(RPV.closure(Manifest(m.path,project=m.project,trust=m.trust),c.id,c.project,c.root)==records,'native root asset scope changed')
     return ans

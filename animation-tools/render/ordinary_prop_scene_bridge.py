@@ -4,6 +4,7 @@ acquisition sees only actual flattened candidate pixels. Independent actor
 amodal/empty-plate/mask producers are separately owed; no renderer alpha or
 legacy candidate alias. No media operation without explicit signed scope.
 """
+from studio import role_output as RO
 from pathlib import Path
 from fractions import Fraction
 from types import SimpleNamespace
@@ -210,6 +211,10 @@ def sequence_guard(m,a):
     wait(rows and {x['rule'] for x in rows if x['verdict']=='PASS'}=={'OPAS-02'} and all(x['verdict']=='PASS' for x in rows),'current independent actual actor sequence gate witness unavailable')
     return r['id']
 
+def prop_clip_declaration(project,id):
+    from film import ordinary_prop_visual_video as VV
+    return VV.declaration(RO.declared_output(project,id,VV.MODE))
+
 def complete_sources(c,m,rec,selected,guards):
     """Future read-only aggregate boundary. Verify complete exact sequence
     guard AND same-candidate source frames/visual clips before explicitly
@@ -241,7 +246,7 @@ def complete_sources(c,m,rec,selected,guards):
     for i in by[VV.MODE]:
         HA.require_read_scope(m,c.project,i,VV.WORKER,VV.MODE);live_gate(m,rec,i,'delivered',VV.RULES,['PVV-01'])
         z=rec[i][1];want={ids[k] for k in (PP.CANDIDATE,OPA.ALL,'motion')};need(want<=set(PC.selected(z)),'foreign exact verified visual clip scope')
-        d=[o for s in c.project['stages'] for o in s['makes'] if o['id']==i];need(len(d)==1,'exact verified prop visual clip declaration');v=VV.declaration(d[0]);need(v['fps'] not in videos,'duplicate prop visual clip rate');videos[v['fps']]=PC.pin(z)
+        v=prop_clip_declaration(c.project,i);need(v['fps'] not in videos,'duplicate prop visual clip rate');videos[v['fps']]=PC.pin(z)
     wait(set(videos)=={24,48,60},'missing exact independently decoded visual-only clip at delivery rate')
     return dict(actor_sequence=PC.pin(q),frames=rows,visuals=videos,production_release=False)
 
