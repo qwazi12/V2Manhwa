@@ -64,6 +64,7 @@ SUITES = {
     'f_ordinary_prop_master':'regress/f_ordinary_prop_master.py',
     'ordinary_prop_visual_story_routes':'regress/ordinary_prop_visual_story_routes.py',
     'f_ordinary_prop_visual_story_review':'regress/f_ordinary_prop_visual_story_review.py',
+    'swept_clearance_authority':'regress/swept_clearance_authority.py',
     'swept_world_authority':'regress/swept_world_authority.py',
     'swept_world_solids':'regress/swept_world_solids.py',
     'swept_world_support':'regress/swept_world_support.py',

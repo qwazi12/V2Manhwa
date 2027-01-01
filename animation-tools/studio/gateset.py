@@ -110,7 +110,7 @@ from film import ordinary_prop_master as OPM,ordinary_prop_playback as OPAV
 from plan import story_scene_record as TSA,story_scene_jobs_record as TSJ,story_scene_join_record as TSC
 from world import finite_fracture as FFR
 from gates import swept_body as SWB,swept_world_support as SWW,swept_world_solids as SWO
-from world import swept_body_authority as SBA
+from world import swept_body_authority as SBA,swept_clearance_authority as SCA
 from motion import terminal_route as TR,grounded_turn_record as GTR
 from world import native_continuity_proof as NCP
 from finish import sound_delivery_credit as SDC
@@ -662,8 +662,8 @@ ROUTES={
  'articulation':{'articulation':(bodies.articulation,['character/articulation.py','character/assembly.py','character/sheet.py']+CHAR+ORIG+ARTPOSE+PACK+CSRCODE)},
  'motion':{'temporal':(bodies.g_temporal,['gates/temporal.py','gates/bodies.py']),      # the clock first: while TMP-01 does not pass, support and grasp are not asked (gates/bodies.py)
            'support':(bodies.g_support,['motion/foot_roll.py','character/skeleton.py','gates/support.py','gates/foot_clearance.py','gates/convex_solid.py','gates/prop_transport_gate.py','world/prop_transport.py','world/loaded_turn_transport.py','world/body_parcels.py','world/rigid_angular.py','motion/native_loaded_turn.py','motion/loaded_turn_author.py','gates/temporal.py','gates/bodies.py','world/prop_calibration.py','world/swept_body_authority.py','world/swept_world_authority.py','world/background_gate.py','plan/approach.py','plan/schema.py','studio/manifest.py','studio/signer.py','character/common.py','finish/cel_on_record.py']),
-           'swept-world-solids':(SWO.gate,['gates/swept_world_solids.py','gates/swept_world_support.py','gates/swept_body.py','gates/convex_solid.py','gates/temporal.py','gates/bodies.py','character/skeleton.py','motion/worker.py','grey3d/motion3_clock.py']),
-           'swept-world-support':(SWW.gate,['gates/swept_world_support.py','gates/swept_body.py','gates/convex_solid.py','gates/temporal.py','gates/bodies.py','character/skeleton.py','motion/worker.py','grey3d/motion3_clock.py']),
+           'swept-world-solids':(SCA.world_gate,['world/swept_clearance_authority.py','world/swept_world_authority.py','world/swept_body_authority.py','studio/manifest.py','studio/signer.py','gates/swept_world_solids.py','gates/swept_world_support.py','gates/swept_body.py','gates/convex_solid.py','gates/temporal.py','gates/bodies.py','character/skeleton.py','motion/worker.py','grey3d/motion3_clock.py']),
+           'swept-world-support':(SCA.body_gate,['world/swept_clearance_authority.py','world/swept_world_authority.py','world/swept_body_authority.py','studio/manifest.py','studio/signer.py','gates/swept_world_support.py','gates/swept_body.py','gates/convex_solid.py','gates/temporal.py','gates/bodies.py','character/skeleton.py','motion/worker.py','grey3d/motion3_clock.py']),
            'swept-body':(SBA.authority_gate,['world/swept_body_authority.py','motion/layout_approved.py','finish/production_cels.py','finish/cel_on_record.py','studio/manifest.py','studio/signer.py','character/common.py','plan/schema.py','gates/swept_body.py','gates/bodies.py','gates/temporal.py','gates/articulated_collision.py','character/skeleton.py','motion/worker.py','grey3d/motion3_clock.py']),
            'grasp':(bodies.g_grasp,['gates/grasp.py','gates/temporal.py','gates/bodies.py','world/contact_wrench.py']),
            'export':(bodies.export,['gates/timeline.py','gates/bodies.py']),

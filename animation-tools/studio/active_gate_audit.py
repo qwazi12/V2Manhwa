@@ -272,6 +272,14 @@ def pair_status(row):
     if any(t['status']=='MISSING_TEST' for t in all_tests):return 'TEST_METADATA_GAP'
     if any(t['status']!='CURRENT_RECEIPT' for t in all_tests):return 'DEFERRED_CURRENT_EVIDENCE'
     return 'CURRENT_REGRESSION_RECEIPTS'  # not production/visual acceptance
+# The actual combined callbacks each emit one original defined-model result
+# and a distinct independent calibrated-source result. Keep exact identities,
+# not every unrelated rule imported by the source authority module.
+MULTI_LOCALIZED={
+    'motion/swept-body':{'gates/swept_body.py':{'SWB-01'},'world/swept_body_authority.py':{'SWB-02'}},
+    'motion/swept-world-support':{'gates/swept_world_support.py':{'SWW-01'},'world/swept_clearance_authority.py':{'SWW-02'}},
+    'motion/swept-world-solids':{'gates/swept_world_solids.py':{'SWO-01'},'world/swept_clearance_authority.py':{'SWO-02'}},
+}
 def build(receipt_source=REG.RECEIPTS):
     rules,errors=REG.collect();wires=REG.wiring();now=REG.Digests()
     receipts=REG.read_receipts(receipt_source);approved,ci=read_ci()
@@ -296,6 +304,8 @@ def build(receipt_source=REG.RECEIPTS):
                          source_error='' if valid else 'missing actual callback or declared source closure')
                 owners={own,*files[:1]}
                 explicit=LOCALIZED.get(pair)
+                multi=MULTI_LOCALIZED.get(pair)
+                if multi:owners.update(k for k in multi if k in files);explicit=None
                 if explicit and explicit[0] in files:owners.add(explicit[0])
                 if pair=='renderrequest/request' and 'render/request.py' in files:owners.add('render/request.py')
                 if pair=='production-cel/visual-art' and own=='finish/production_cels.py' and 'finish/cel_picture_observation.py' in files:
@@ -317,6 +327,7 @@ def build(receipt_source=REG.RECEIPTS):
                 for _,rule in sorted([q for owner in owners for q in by_checker.get(owner,[])],key=lambda x:x[0]):
                     ck=REG.checker_file(rule)
                     if rule['id'] in superseded or ck not in owners:continue
+                    if multi and rule['id'] not in multi.get(ck,set()):continue
                     if explicit and (ck!=explicit[0] or rule['id'] not in ((explicit[1],) if isinstance(explicit[1],str) else explicit[1])) and not (pair=='renderrequest/request' and ck=='render/request.py' and rule['id']=='RQ-01'):continue
                     qualified=bool(str(rule.get('checker','')).partition(':')[2])
                     reached=REG.wired(rule,wires)

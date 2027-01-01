@@ -122,9 +122,9 @@ def adjudicate(c,data,base,rows,world,body):
         r['observed']+='; measured calibrated clearance categories '+str(result['categories'])+'; contact/material/unknown envelope scope remains held'
     return [r if x is prior[0] else x for x in rows]
 
-def authority_gate(c,*,body_world):
+def authority_gate(c,*,body_world,initial_rows=None):
     module=SWW if body_world else SWO;version=BODY_RULES if body_world else WORLD_RULES
-    rows=module.gate(c)
+    rows=module.gate(c) if initial_rows is None else initial_rows
     if not any(r['verdict']=='FAIL' for r in rows):
         try:
             world=SWA.live_review(c);body=SBA.live_review(c) if body_world else None
@@ -143,18 +143,18 @@ def authority_gate(c,*,body_world):
 
 def body_gate(c):
     # Exact SWW-01/SWW-02 scope, not a new generic approval.
-    return authority_gate(c,body_world=True)
+    return authority_gate(c,body_world=True,initial_rows=SWW.gate(c))
 def world_gate(c):
     # Exact SWO-01/SWO-02 scope, not a new generic approval.
-    return authority_gate(c,body_world=False)
+    return authority_gate(c,body_world=False,initial_rows=SWO.gate(c))
 
 # Preserve original numerical check metadata. Replace only the source
 # authority rule's purpose, checker and exact test names.
-REGISTRY=[]
+SOURCE_RULES=[]
 for module,rule in ((SWW,'SWW-02'),(SWO,'SWO-02')):
     row=copy.deepcopy(next(r for r in module.REGISTRY if r['id']==rule))
     row.update(purpose='independently calibrated continuous disjoint outer material clearance only; unresolved contact/force/path held',
         checker=WORKER+':authority_gate',
         controls=['swept_clearance_authority:test_two_actual_native_source_calibrated_numeric_scopes','swept_clearance_authority:test_exact_disjoint_positive_and_contact_negative'],
         faults=['swept_clearance_authority:test_calibration_expansion_cannot_create_clearance','swept_clearance_authority:test_actual_registered_no_source_and_model_fail_never_waived','swept_clearance_authority:test_exact_disjoint_positive_and_contact_negative'])
-    REGISTRY.append(row)
+    SOURCE_RULES.append(row)
