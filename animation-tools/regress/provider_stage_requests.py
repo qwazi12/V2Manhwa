@@ -174,6 +174,25 @@ class ProviderMetadata(unittest.TestCase):
         self.s['project_sha256']=PC.digest(self.p)
         invoke(3)
 
+    def test_every_tool_requires_both_an_original_and_validation(self):
+        for src in ('typed-text','chapter-package'):
+            req=PC.requirements(src,cast=['actor'],rates=[24,48,60],**dict(PROFILE,render_mode='ordinary-prop'))
+            for role,(dept,kind) in PS.V.ROLES.items():
+                self.assertEqual(req[role].workers,(PS.V.WORKER,))
+                self.assertEqual(req[role].direct,(role+'-input',))
+                self.assertEqual(req[role+'-input'].kinds,((kind,1),))
+                self.assertEqual(req[role+'-input'].department,dept)
+                self.assertEqual(req[role+'-input'].mode,'source')
+                self.assertEqual(req[role].optional,req[role+'-input'].optional)
+            for role,r in req.items():
+                if r.kinds!=((PS.REQUEST,1),):continue
+                proofs={k for k in r.guard_direct if k in PS.V.ROLES}
+                self.assertEqual(len(proofs),4)
+                self.assertEqual({k+'-input' for k in proofs},{k for k in r.direct if k.endswith('-input')})
+                self.assertTrue(proofs.isdisjoint(r.direct))
+            self.assertIn('environment-tool-provider-command-input',req['environment-art-intent-request'].direct)
+            self.assertNotIn('art-provider-command-input',req['environment-art-intent-request'].direct)
+
     def test_both_source_profiles_all_lifecycle_holds(self):
         for source in ('typed-text','chapter-package'):
             req = PC.requirements(source,cast=['first','second'],rates=[24,48,60],**PROFILE)

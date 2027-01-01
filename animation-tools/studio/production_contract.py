@@ -608,7 +608,6 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     # studio/run.py --release are the only release boundary.
     # The original tool remains selected. Its generated validation is a
     # mandatory guard, never a proxy for the authenticated tool bytes.
-    from dataclasses import replace
     from studio import provider_tool_validation as V
     tools = V.ROLES.keys() & Q.keys()
     for key,rule in list(Q.items()):
