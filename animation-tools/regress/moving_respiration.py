@@ -15,7 +15,7 @@ from studio import native_gates as NG
 from gates import motion_camera
 class Test(unittest.TestCase):
     def fixture(self,k):
-        cases=[dict(text='A courier walks along a stone path.',actors={'courier':('tall',0,0,0)},props={},route=('path',0,.4)),dict(text='A clerk walks along a wooden hallway.',actors={'clerk':('small',0,0,0)},props={},route=('hallway',0,.3))]
+        cases=[dict(text='A courier walks along a path.',actors={'courier':('tall',0,0,0)},props={},route=('path',0,.4)),dict(text='A clerk walks along a hallway.',actors={'clerk':('small',0,0,0)},props={},route=('hallway',0,.3))]
         configs=[dict(amplitude_deg=1.2,period_s=2.,phase_rad=.1,chest_excursion_m=[.001,.02]),dict(amplitude_deg=1.4,period_s=2.4,phase_rad=.7,chest_excursion_m=[.001,.02])]
         f=F.Tests();self.addCleanup(f.doCleanups);return f.fixture(cases[k],respiration=configs[k])
     def test_two_actual_calibrated_walks(self):

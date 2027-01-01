@@ -867,9 +867,9 @@ _tsoa_code=list(dict.fromkeys(ROUTES[TSAI.KIND]['actor-intrinsic-binding'][1]+RO
 ROUTES[TSOA.KIND]={'ordinary-local-actor-binding':(TSOA.gate,_tsoa_code)}
 # The exact same independently reviewed actor source closure is consumed
 # by local native numerical motion/camera, not a borrowed actor label.
-for _kind,_gate in [('motion','bound'),('camera','camera')]:
+for _kind,_gate in [('motion','bound'),('camera','camera'),('motion','swept-body'),('motion','swept-world-support'),('motion','swept-world-solids'),('motion','support'),('stage','stage')]:
     _fn,_files=ROUTES[_kind][_gate]
-    ROUTES[_kind][_gate]=(_fn,list(dict.fromkeys([*_files,*_tsoa_code])))
+    ROUTES[_kind][_gate]=(_fn,list(dict.fromkeys([*_files,*_tsoa_code,'motion/scene_ordinary_motion.py','world/swept_source_intent.py','world/swept_body_authority.py','world/swept_world_authority.py','world/swept_contact_authority.py'])))
 
 # Common CEL/identity consumers must stale when the new exact source-local helper changes.
 for _routes in ROUTES.values():
