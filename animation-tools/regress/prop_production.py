@@ -67,6 +67,16 @@ class Tests(unittest.TestCase):
             for role,kind in Q.ROLES.items():put(role,kind,{'fixture':role})
             doc=dict(format=Q.FORMAT,project_identity={'fixture':'metadata-only'},roles={r:RW.pin(r,entries) for r in Q.ROLES},measurements={},art={},author='fixture',approval=None);put('raw','data',doc)
             self.assertEqual(json.loads(Q.build(entries)[Q.KIND+'.json']),doc)
+            import subprocess
+            snap=root/'inputs.json';snap.write_bytes(W.canon(entries))
+            out=(root/'output').resolve()
+            proc=subprocess.run([sys.executable,str(R/'world/prop_production.py'),'--inputs',str(snap),'--output',str(out)],capture_output=True,text=True,timeout=30)
+            self.assertEqual(proc.returncode,0,proc.stdout+proc.stderr)
+            self.assertEqual(json.loads((out/(Q.KIND+'.json')).read_text()),doc)
+            (root/'motion.json').write_text('{}')
+            proc=subprocess.run([sys.executable,str(R/'world/prop_production.py'),'--inputs',str(snap),'--output',str((root/'tampered').resolve())],capture_output=True,text=True,timeout=30)
+            self.assertEqual(proc.returncode,2);self.assertIn('source bytes differ',proc.stdout);self.assertFalse((root/'tampered').exists())
+
             for fault in ('stale','draft','extra'):
                 e=copy.deepcopy(entries)
                 if fault=='stale':e['motion']['version']=2
