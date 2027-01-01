@@ -75,6 +75,7 @@ class Tests(unittest.TestCase):
             out=self.go(self.typed(name,person,place,verb))
             self.assertEqual(out['status'],'NEEDS REVIEW',out)
             self.assertTrue(out['candidate_plan'])
+            plan=json.loads(Path(out['candidate_plan']['path']).read_text());self.assertTrue(all(v%2==0 for v in [plan['timing']['frames']]+[x for shot in plan['shots'] for x in shot['f']]))
             self.assertIn('reading-review',{x['stage'] for x in out['holds']})
             self.assertTrue(out['production_blocking'])
             P,_,_=RUN.load(out['project']['path'],self.d/(name+'-out'))

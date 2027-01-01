@@ -162,7 +162,7 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
             elif package and q['chapter_context']['unresolved']:
                 hold('plan','source evidence unresolved; no plan compiled')
             else:
-                try:plan=planner.make(story.text_source(text,'typed story'),seconds=None if seconds=='natural' else seconds,reading=read)
+                try:plan=planner.make(story.text_source(text,'typed story'),seconds=None if seconds=='natural' else seconds,reading=read,delivery_rates=(24,48,60))
                 except planner.PlanError as e:hold('plan',str(e));plan=None
                 if plan:
                     findings=X.check(plan)

@@ -165,6 +165,8 @@ def create(spec_bytes,spec_sha256,home):
         for r in pairrefs:flags+=['--reader',r['id']]
         plan_path=typed('plan','planning','plan-2',pr,bound=[sr,*pairrefs],flags=flags)
         if plan.get('unresolved'):hold('plan','frozen plan contains unresolved semantic obligations')
+    common_plan=plan is not None and all(type(x) is int and x%2==0 for x in [plan['timing']['frames']]+[i for shot in plan['shots'] for i in shot['f']])
+    if plan is not None and not common_plan:hold('common-clock','frozen plan contains a terminal/cut outside shared 24/48/60 grid; replan explicitly, never silently round or rebind')
     skels={};skbytes={};rig_stages=[];rig_paths=[]
     for key,v in sorted((s.get('skeletons') or {}).items()):
         need(ID.fullmatch(key) and type(v) is dict and set(v)<={'rig','sheet','articulation'} and 'rig' in v,'invalid skeleton role/refs')
@@ -184,7 +186,7 @@ def create(spec_bytes,spec_sha256,home):
             ar=source_stage('articulation-'+key,v['articulation']);typed('articulation-'+key,'character-design','articulation',ar,extra=[rid,*extra]);rig_stages.append('articulation-'+key)
     metric=None;layout_doc=None;layout_path=None
     need(not(s.get('metric_constraints') is not None and s.get('metric_layout') is not None),'choose constraints or exact layout, never both')
-    if plan is not None and skels:
+    if common_plan and skels:
         if s.get('metric_constraints') is not None:
             mr=source_stage('constraints',s['metric_constraints']);metric=json_candidate('metric-constraints',raws[mr['id']]);need(metric['plan_sha256']==pr['sha256'] and metric['plan_semantic_sha256']==plan['plan_sha256'],'stale metric constraints; factory never rebinds')
             layout_doc=ML.generate(raws[pr['id']],metric,skbytes)
