@@ -17,7 +17,36 @@ RULES='scene-production-role-selection-1'
 ACTOR='approved-scene-ordinary-actor-binding';MOTION='approved-scene-ordinary-motion';CAMERA='approved-scene-ordinary-camera'
 AUDIO='approved-scene-local-audio-intent';MOTION_WORKER='motion/scene_ordinary_motion.py'
 need=NRS.need
+# Closed whole-source coordinators only; actual RUN declaration and current
+# selected roles are independently checked below. A future/unknown mode
+# cannot opt itself into whole-source scope by choosing a label.
+GLOBAL_SOURCE_MODES={
+ 'approved-global-narrator-request':'narration/global_narrator_production.py',
+ 'approved-global-original-narrator':'narration/global_narrator_production.py',
+}
+GLOBAL_ADMISSION_MODES={
+ 'approved-scene-global-audio-admission':'finish/scene_global_audio_production.py',
+ 'approved-scene-global-audio-pcm':'finish/scene_global_audio_mix.py',
+ 'approved-scene-global-audio-master':'finish/scene_global_audio_mix.py',
+ 'approved-scene-global-visual-admission':'film/scene_global_visual_admission.py',
+}
 def mode(st):return RUN.coordinator_mode(st)
+def global_mode(st):
+    q=mode(st)
+    if q not in GLOBAL_SOURCE_MODES and q not in GLOBAL_ADMISSION_MODES:return None
+    worker=(GLOBAL_SOURCE_MODES|GLOBAL_ADMISSION_MODES)[q]
+    need(not st.get('diagnostic') and st.get('run')==['{py}',worker,q] and len(st.get('makes',[]))==1 and st['makes'][0]['kind']==q and not st.get('guard_inputs'),'foreign explicit whole-source constructor declaration')
+    u=global_module(q);o=st['makes'][0];want=u.declaration(q,o['id']) if q in GLOBAL_SOURCE_MODES or worker=='finish/scene_global_audio_mix.py' else u.declaration(o['id'])
+    need(o==want,'foreign exact whole-source output declaration')
+    return q
+def global_module(q):
+    import importlib
+    return importlib.import_module((GLOBAL_SOURCE_MODES|GLOBAL_ADMISSION_MODES)[q][:-3].replace('/','.'))
+def global_roles(q,m,si):
+    u=global_module(q);ks=[m.d['artifacts'][i]['kind'] for i in si]
+    need((u.roles(q,ks) if q in GLOBAL_SOURCE_MODES or (GLOBAL_ADMISSION_MODES.get(q)=='finish/scene_global_audio_mix.py') else u.roles(ks)),'foreign exact whole-source constructor selected roles')
+
+
 def semantic(m,i,guard=False):
     a=m.d['artifacts'][i];A=m.d['artifacts']
     rows=a.get('guard_parents' if guard else 'parents',[])
@@ -88,6 +117,56 @@ def stage_scope(D,inputs,guards,construction=None,stage_id=None):
         if construction is not None and mode(s)!=construction:continue
         if s['id'] not in {x['id'] for x in candidates}:candidates.append(s)
     return one_exact(candidates,'declared stage constructor with current direct and guard roster')
+
+def whole_source_origin(m,files,D,roots,wit,require_lineage):
+    A=m.d['artifacts'];full=set(roots)
+    for i in list(full):full|=actual_ancestors(m,i,guards=True)
+    si=one_exact({i for i in full if A[i]['kind']=='story-source'},'current whole-source normalized story')
+    ri=one_exact({i for i in full if A[i]['kind']=='story-reading'},'current whole-source independent reading')
+    sp=exact_current(m,files,D,si,wit,'normalize-source',require_lineage);rp=exact_current(m,files,D,ri,wit,'normalize-reading',require_lineage)
+    need(si in actual_ancestors(m,ri),'foreign whole-source independent reader ancestry')
+    a=SA.compile(read(m,si),read(m,ri))
+    return dict(source=sp,reading=rp,source_event=m.d['source']['event'],canonical_scenes=[q['id'] for q in a['scenes']],clock=a['clock'],assembly_sha256=a['assembly_sha256'],native_range=[0,a['clock']['native_samples']-1])
+
+def whole_source_admission(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage,plan_decls):
+    """Selected whole-source constructor must bind all canonical scene
+    lanes, not a subset or a local plan hidden in a guard. Actual global
+    admission/physical/visual/audio approval remains each real gate's job."""
+    q=global_mode(st);need(q in GLOBAL_ADMISSION_MODES,'not a current explicit whole-source admission constructor')
+    ordered=[s['id'] for s in assembly['scenes']];need(set(lanes)==set(ordered),'whole-source constructor missing current canonical source scene lane')
+    expected={lanes[s]['plan_id'] for s in ordered};need(pd==expected and all(lanes[s]['plan'] is not None for s in ordered),'whole-source constructor must select all exact current ordinary local plans (one or many)')
+    need(not any(({i}|actual_ancestors(m,i,guards=True))&set(plan_decls) for i in gi),'whole-source local proof is guard-only')
+    global_roles(q,m,si)
+    origin=whole_source_origin(m,files,D,si,wit,require_lineage)
+    need(origin['source']==work['source'] and origin['reading']==work['reading'] and origin['source_event']==work['source_event'] and origin['canonical_scenes']==ordered and origin['clock']==assembly['clock'],'foreign whole-source selected source/reader/canonical clock')
+    selected_by_scene={s:[] for s in ordered};shared=[]
+    for i in sorted(si):
+        scope=({i}|actual_ancestors(m,i))&expected
+        need((({i}|actual_ancestors(m,i,guards=True))&set(plan_decls))<=expected,'foreign local source plan hidden in whole-source selected ancestry')
+        # A same-scene local audio intent has RT.PLAN ancestry but no
+        # ordinary plan ancestor. Assign it using exact current runtime pin,
+        # not a guessed actor/location or first scene.
+        if not scope:
+            rs=({i}|actual_ancestors(m,i))&{lanes[s]['runtime']['id'] for s in ordered}
+            if len(rs)==1:scope={lanes[s]['plan_id'] for s in ordered if lanes[s]['runtime']['id'] in rs}
+        if len(scope)==1:
+            pi=next(iter(scope));sid=one_exact([s for s in ordered if lanes[s]['plan_id']==pi],'canonical scene of exact selected whole-source frontier')
+            exact_lane_ancestry(m,[i],lanes[sid]);selected_by_scene[sid].append(pin(m,i))
+        else:shared.append(pin(m,i))
+    if q=='approved-scene-global-audio-admission':
+        for s in ordered:need(Counter(x['kind'] for x in selected_by_scene[s])==Counter({'approved-scene-local-audio-intent':1,'approved-scene-local-effects-master':1}),'missing/mixed exact same-scene local approved audio role pair '+s)
+    elif q=='approved-scene-global-audio-pcm':
+        for s in ordered:need(Counter(x['kind'] for x in selected_by_scene[s])==Counter({'sound-worker-pcm':1}),'missing/mixed exact local effects PCM source '+s)
+    elif q=='approved-scene-global-visual-admission':
+        for s in ordered:
+            local=selected_by_scene[s];want=Counter({'plan-2':1,'motion':1,'camera':1,'shot-plan':1,'native-obligation-intent':1,'rendered':1,'video':3})
+            need(Counter(x['kind'] for x in local)==want,'missing/mixed exact canonical local all-rate visual scope '+s)
+            need({D[x['id']][1].get('fps') for x in local if x['kind']=='video'}=={24,48,60},'missing or duplicate exact local delivery rate '+s)
+
+    # Prior global admission/combined artifact may carry all lanes as
+    # selected ancestry; keep it explicit shared rather than invent a
+    # scene-local role. Every plan must exist in selected ancestry.
+    return dict(mode=q,constructor=st['id'],source=origin,selected=sorted(si),guards=sorted(gi),scenes=[dict(scene=s,plan=lanes[s]['plan'],source_units=lanes[s]['source_units'],source_events=lanes[s]['source_events'],global_frames=lanes[s]['global_frames'],global_native_range=lanes[s]['global_native_range'],direct_selected=selected_by_scene[s]) for s in ordered],shared=shared,global_composition_verified=False,production_release=False)
 
 def exact_lane_ancestry(m,roots,lane):
     """Even a pre-ordinary metric, runtime or source-only guard can belong
@@ -186,25 +265,35 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
         foreign=[i for i,p in D.items() if p[1]['kind']=='plan-2' and not p[0].get('diagnostic') and i not in plan_decls]
         need(not foreign,'ordinary local lanes cannot silently mix global/nonlocal ordinary plan declarations')
         rates=PC.rates_of(project);out['rates']={str(r):dict(expected_frames=None,film=None,video=None) for r in rates}
-        chosen_pi=None;si=set();gi=set();st=None
+        chosen_pi=None;si=set();gi=set();st=None;whole_mode=None;pd=set()
         if inputs is not None:
             need(type(inputs) in (list,tuple,set) and len(inputs)==len(set(inputs)) and type(guards or []) in (list,tuple,set) and len(guards or [])==len(set(guards or [])),'duplicate or invalid actual constructor selection')
             si={i for i in inputs if A[i]['kind']!='code'};gi={i for i in (guards or []) if A[i]['kind']!='code'};need(not si&gi,'selected and guard-only semantic roles overlap')
             for i in si|gi:NRS.exact_pin(m,i,files)
-            st=stage_scope(D,si,gi,construction,stage_id)
+            st=stage_scope(D,si,gi,construction,stage_id);whole_mode=global_mode(st)
             pd={j for i in si for j in ({i}|actual_ancestors(m,i)) if j in plan_decls}
+            if whole_mode in GLOBAL_SOURCE_MODES:
+                need(not pd and not any(({i}|actual_ancestors(m,i,guards=True))&set(plan_decls) for i in gi),'whole-source narrator source-only constructor cannot consume local plan/guard')
+                full=set(si)|set(gi)
+                for i in list(full):full|=actual_ancestors(m,i,guards=True)
+                need(not any(A[i]['kind'] in (RT.PLAN,G.LM.RETURN,RT.STAGE) for i in full),'whole-source narrator source-only constructor cannot consume local scene authority')
+                global_roles(whole_mode,m,si)
+                origin=whole_source_origin(m,files,D,si,wit,require_lineage)
+                out.update(scope='whole-source-source-construction',constructor=st['id'],global_constructor=dict(mode=whole_mode,source=origin,selected=sorted(si),guards=sorted(gi),production_release=False),canonical_scenes=origin['canonical_scenes'],clock=origin['clock'])
+                return out
             if mode(st)==OP.MODE:
                 pd={o['id'] for o in st['makes']};need(len(pd)==len(si)==1 and si==set(st['inputs']),'wrong exact ordinary local plan constructor')
-            if not pd:
+            if not pd and whole_mode not in GLOBAL_ADMISSION_MODES:
                 need(not any(({i}|actual_ancestors(m,i,guards=True))&set(plan_decls) for i in gi),'ordinary local scope exists only hidden as guard')
                 out['scope']='pre-local-construction';out['constructor']=st['id'];out['selected']=sorted(si);out['guards']=sorted(gi)
                 local_ids=set(si)|set(gi)
                 for i in local_ids.copy():local_ids|=actual_ancestors(m,i,guards=True)
                 out['file_ids']=sorted(local_ids)
                 return out
-            chosen_pi=one_exact(pd,'selected ordinary source-local plan lane')
-            need(all(not (({i}|actual_ancestors(m,i,guards=True))&set(plan_decls)-{chosen_pi}) for i in gi),'foreign source-local ordinary plan hidden in guard scope')
-            need(all(not (({i}|actual_ancestors(m,i))&set(plan_decls)-{chosen_pi}) for i in si),'mixed actual source-local ordinary selected scope')
+            if whole_mode not in GLOBAL_ADMISSION_MODES:
+                chosen_pi=one_exact(pd,'selected ordinary source-local plan lane')
+                need(all(not (({i}|actual_ancestors(m,i,guards=True))&set(plan_decls)-{chosen_pi}) for i in gi),'foreign source-local ordinary plan hidden in guard scope')
+                need(all(not (({i}|actual_ancestors(m,i))&set(plan_decls)-{chosen_pi}) for i in si),'mixed actual source-local ordinary selected scope')
         need(len({p[0]['inputs'][0] for p in plan_decls.values() if len(p[0].get('inputs',[]))==1})==len(plan_decls),'duplicate declaration for same current runtime source role')
         lanes={};failures={}
         for pi,(plan_stage,o) in plan_decls.items():
@@ -260,6 +349,14 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
         ordered=[q['id'] for q in assembly['scenes']];need(set(lanes)<=set(ordered),'foreign local plan not present in canonical source')
         out['lanes']=[lanes[i] for i in ordered if i in lanes]
         out['source_work']=wp;out['source_event']=work['source_event'];out['canonical_scenes']=ordered;out['clock']=assembly['clock']
+        if whole_mode in GLOBAL_ADMISSION_MODES:
+            out['global_constructor']=whole_source_admission(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage,plan_decls)
+            out['scope']='whole-source-construction';out['constructor']=st['id']
+            # Do not waive local legacy obligations or require a fictitious
+            # singleton. Separate exact all-lane coverage and actual global
+            # constructor/aggregate proof remain owed.
+            issue('whole-source-delivery','exact independent all-scene local frontier coverage and actual global composition remain required; no singleton projection','film')
+            return out
         if inputs is None:
             out['scope']='whole-source'
             for pi,why in failures.items():issue(pi,why)
