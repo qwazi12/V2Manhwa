@@ -10,7 +10,7 @@ def fixture(home,k):
     text=('In a shop, a clerk waits near a clock. The clerk turns toward the clock.' if k==0 else 'In a garden, a gardener waits. The gardener turns toward the bench.')
     p=F.planner.make(F.story.text_source(text),seconds=5,delivery_rates=(24,48,60));who=p['characters'][0]['id'];a=next(a for a in p['actions'] if a['verb']=='turn');thing=a['target'];surf=p['opening']['people'][who]['support'];_,rig=foot(home,k);key='tall' if k==0 else 'small'
     origin=np.array([0.,0.,0.] if k==0 else [-1.,.2,2.]);yaw=0 if k==0 else 65;angle=yaw+(25 if k==0 else -22);target=origin+F.SK.root_matrix(angle)@np.array([0.,0.,1.2 if k==0 else 1.1])
-    L=dict(people={who:dict(skeleton=key,at=origin[[0,2]].tolist(),surface=surf,facing=yaw)},objects=[dict(id='floor',static=True,p=origin.tolist(),q=[1.,0.,0.,0.])],surfaces={surf:dict(object='floor',local=[[-3.,0.,-3.],[-3.,0.,3.],[3.,0.,3.],[3.,0.,-3.]],friction=dict(value=.8,source='synthetic independent metric floor'))},things={thing:dict(shape=dict(kind='box',size=[.18,.8,.18] if k==0 else [.22,.6,.22]),mass=dict(value=5.,source='synthetic independent static target'),at=dict(surface=surf,p=target[[0,2]].tolist()))},requests={a['id']:dict(params={GT.PARAM:dict(format=GT.FORMAT,plan_sha256=p['plan_sha256'],actor=who,action=a['id'],target=thing,surface=surf,rig_sha256=hashlib.sha256(rig.read_bytes()).hexdigest(),evidence=dict(kind='synthetic-fixture',sha256='f'*64,description='independent calibrated numeric target and body'))})})
+    L=dict(people={who:dict(skeleton=key,at=origin[[0,2]].tolist(),surface=surf,facing=yaw)},objects=[dict(id='floor',static=True,p=origin.tolist(),q=[1.,0.,0.,0.])],surfaces={surf:dict(object='floor',local=[[-3.,0.,-3.],[-3.,0.,3.],[3.,0.,3.],[3.,0.,-3.]],friction=dict(value=.8,source='synthetic independent metric floor'))},things={thing:dict(shape=dict(kind='box',size=[.18,.8,.18] if k==0 else [.65,.6,.22]),mass=dict(value=5.,source='synthetic independent static target'),at=dict(surface=surf,p=target[[0,2]].tolist()))},requests={a['id']:dict(params={GT.PARAM:dict(format=GT.FORMAT,plan_sha256=p['plan_sha256'],actor=who,action=a['id'],target=thing,surface=surf,rig_sha256=hashlib.sha256(rig.read_bytes()).hexdigest(),evidence=dict(kind='synthetic-fixture',sha256='f'*64,description='independent calibrated numeric target and body'))})})
     return p,L,ST.from_plan(p,L),{key:str(rig)},a
 class Tests(unittest.TestCase):
     @classmethod
@@ -32,6 +32,9 @@ class Tests(unittest.TestCase):
             self.assertEqual(w['actual_positive_ground_scope'][-1],1200);self.assertGreaterEqual(w['min_actual_finite_sole_share'],.999)
             self.assertTrue(w['material_foot_witness']);self.assertTrue(all(x['verdict']=='PASS' for x in w['material_foot_witness']))
             self.assertEqual(m['solver']['independent_native_checks']['failed'],0)
+            if a['target']=='bench':
+                self.assertTrue(any(q['object']=='bench' and q['id']=='bench_base' for q in m['surfaces']))
+                self.assertEqual(len([q for q in m['surfaces'] if q['object']=='bench']),6)
             for fps in (24,48,60):self.assertEqual(len(F.MotionClock.from_motion(m).full_export(fps)),5*fps)
     def test_missing_foreign_metric_and_retimed_sources_refused(self):
         h,p,L,st,rigs,a,m=self.controls[0]

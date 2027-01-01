@@ -41,14 +41,24 @@ def passive(stage,thing):
     name=thing['id'];at=thing.get('at',{});need('surface' in at and 'p' in at and 'held_by' not in at,f'thing {name}: unequal rectangular box initial grip/transport needs face-specific contact calibration; HOLD')
     for r in stage.get('requests',[]):
         target=r.get('target') or {}
-        if target.get('thing')==name and (r.get('verb')!='look' or set(target)!={'thing'}):raise Refused(f"thing {name}: unequal rectangular box {r.get('verb')} contact/handling needs independent face-specific calibration; HOLD ({r.get('id')})")
+        if target.get('thing')!=name:continue
+        if r.get('verb')=='look' and set(target)=={'thing'}:continue
+        if r.get('verb')=='turn' and set(target)=={'thing'}:
+            from motion import grounded_turn as GT
+            try:GT.stage_record(stage,r);continue
+            except (ValueError,TypeError,KeyError,StopIteration):pass
+        raise Refused(f"thing {name}: unequal rectangular box {r.get('verb')} contact/handling needs independent face-specific calibration; HOLD ({r.get('id')})")
 
 def plan_passive(plan,pid,shape,*,held=(),visual_only=None):
     if not rectangular(shape):return
     need(pid not in held,f'thing {pid}: unequal rectangular box initial grip/transport needs face-specific contact calibration; HOLD')
     for a in plan['actions']:
-        if a.get('target')==pid and a.get('verb') not in ('look','notice') and not (visual_only is not None and visual_only(plan,a)):
-            raise Refused(f"thing {pid}: unequal rectangular box {a.get('verb')} contact/handling needs independent face-specific calibration; HOLD ({a['id']})")
+        if a.get('target')!=pid:continue
+        # This permits only a noncontact source target relation; the exact
+        # grounded turn metric stage and actual finite solid clearance are
+        # separately checked. It cannot authorize handling or a raw angle.
+        if a.get('verb') in ('look','notice') or (a.get('verb')=='turn' and a.get('role')=='told' and (a.get('prov') or {}).get('kind')=='source' and 'toward '+pid in a.get('manner',[])) or (visual_only is not None and visual_only(plan,a)):continue
+        raise Refused(f"thing {pid}: unequal rectangular box {a.get('verb')} contact/handling needs independent face-specific calibration; HOLD ({a['id']})")
 
 def clear_actors(thing,people,joints):
     """Actual solved native joint/part capsule/patch clearance against exact
