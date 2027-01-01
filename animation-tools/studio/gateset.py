@@ -103,6 +103,7 @@ from assets import pack_gate as PG, pack_visual_review as PAV
 from world import precipitation_record as PREC, state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH, wind_worker as WW, source_proof as WSP, air_invariants as AINV, visibility_worker as VIS, actor_performance as APERF, prop_continuity as PCW, source_state_effects as SSE
 from finish import sound_worker as SW, sound_master as SM
 import motion_camera as MCAM
+from narration import timing_record as NTR
 from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR, background_observation as BGO, background_projection_preflight as BPP, production_cels as PCR, art_execution as AEX
 from motion import blender_preview_worker as BP, preview_proof as PRV, camera_intent_worker as CAMI, layout_author_record as LAR
 from studio import legacy_on_record as LEG,provider_source_record as PSR,provider_doc_record as PDR
@@ -120,6 +121,8 @@ PRODUCTIONCEL=['finish/production_cels.py']+CELCODE+['finish/cel_visual_review.p
 BLOOD=['render/bloodshot_layers.py','render/bloodshot_scene.py','render/request.py','gates/rendered.py']
 PDRCODE=['studio/provider_doc_record.py','studio/provider_source_record.py','studio/provider_guard.py','studio/manifest.py','studio/signer.py','assets/pack_gate.py','finish/art_dispatch.py']
 ROUTES={
+ 'narration-source-audio':{'source-audio':(NTR.audio_gate,['narration/timing_record.py','narration/align.py','world/state_gate.py','studio/manifest.py'])},
+ 'narration-plan-timing':{'timing':(NTR.timing_gate,['narration/timing_record.py','narration/align.py','narration/plan_timing.py','plan/planner.py','world/state_gate.py','studio/manifest.py'])},
  'adaptive-constraints':{'author':(LAR.gate,['motion/layout_author_record.py','motion/layout_author.py','motion/layout.py','motion/worker.py','world/state_gate.py','world/record_worker.py','studio/manifest.py'])},
  'native-raster-plan':{'native-raster-plan':(NRP.gate,['render/native_raster_plan.py','render/raster_provenance.py','render/proof_on_record.py','finish/production_cels.py','finish/background_projection_preflight.py','render/request.py','gates/rendered.py'])},
  **{k:{'source-record':(PDR.source,PDRCODE)} for k in PDR.TOOL+PDR.EVIDENCE},
@@ -131,7 +134,7 @@ ROUTES={
  'cel':{'cel':(LEG.artifact,LEGCODE)},
  'plate':{'plate':(LEG.artifact,LEGCODE)},
  'sound':{'sound':(LEG.artifact,LEGCODE)},
- 'plan-2':{'plan':(NG.plan,NATIVE+['plan/schema.py','plan/story.py'])},
+ 'plan-2':{'plan':(NTR.plan_gate,NATIVE+['plan/schema.py','plan/story.py','narration/timing_record.py','narration/align.py','narration/plan_timing.py'])},
  'metric-layout':{'layout':(NG.layout,NATIVE+['motion/stage.py','motion/layout.py','motion/worker.py','character/skeleton.py'])},
  'stage':{'stage':(NG.stage,NATIVE+['motion/stage.py','motion/actions.py','grey3d/motion3_clock.py'])},
  'camera':{'camera':(MCAM.gate,['gates/motion_camera.py','gates/rendered.py','grey3d/motion3_clock.py','studio/manifest.py','motion/camera.py','motion/stage.py','grey3d/motion3_coordinates.py','motion/actions.py'])},

@@ -121,7 +121,7 @@ def adopt(inputs,source_id,sha256,kind,output,*,bound=(),source_mode=None,story_
 
 def create(spec_bytes,spec_sha256,home):
     s=pin(spec_bytes,spec_sha256);home=Path(home).resolve();need(home.is_dir(),'explicit project directory required')
-    fields={'format','name','source','plan','reader_pair','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','audio_intent','narration','width','height','sensor_width_mm','fps'}
+    fields={'format','name','source','plan','reader_pair','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
     need(type(s) is dict and set(s)<=fields and s.get('format')==FORMAT and isinstance(s.get('name'),str) and ID.fullmatch(s['name']),'invalid factory spec/name')
     fps=s.get('fps');need(type(fps) is list and bool(fps) and len(set(fps))==len(fps) and all(type(x) is int and x in (24,48,60) for x in fps),'explicit export rates required')
     holds=[];stages=[];inputs={};raws={};ids={};st_ids=set()
@@ -163,8 +163,39 @@ def create(spec_bytes,spec_sha256,home):
         pr=source_stage('plan',s['plan']);plan=validate_plan(raws[pr['id']],raws[sr['id']],src['format'],pair)
         flags=['--story',sr['id'],'--source-mode',src['format']]
         for r in pairrefs:flags+=['--reader',r['id']]
-        plan_path=typed('plan','planning','plan-2',pr,bound=[sr,*pairrefs],flags=flags)
+        plan_path=typed('original-plan' if s.get('retime_narration') is True else 'plan','planning','plan-2',pr,bound=[sr,*pairrefs],flags=flags)
         if plan.get('unresolved'):hold('plan','frozen plan contains unresolved semantic obligations')
+    # Existing narration bytes are staged before motion only when explicitly
+    # requested. No synthesis, alignment inference or stale metric rebinding.
+    intent=None; narration_ready=False; rr=[];nr=None
+    if s.get('audio_intent') is not None:
+        ar=source_stage('audio-intent',s['audio_intent']);intent=json_candidate('audio-intent',raws[ar['id']]);typed('audio-intent','sound','audio-intent',ar)
+    else:hold('audio-intent','explicit spoken/wordless decision with effects required')
+    if intent and intent['narration']=='spoken':
+        n=s.get('narration')
+        if type(n) is dict and set(n)=={'set','text','audio','words','scope','plan'}:
+            from narration import timing_record as NTR
+            nr=source_stage('narration-set',n['set']);doc=json_candidate('narration',raws[nr['id']]);rr=[]
+            for k in ('text','audio','words','scope','plan'):
+                r=source_stage('narration-'+k,n[k],NTR.AUDIO if k=='audio' else 'data')
+                if k=='audio':
+                    old=r['id'];r['id']=NTR.AUDIO+':'+Path(r['path']).stem;raws[r['id']]=raws.pop(old)
+                rr.append(r)
+            need(all(doc[k]==r['sha256'] for k,r in zip(('text','audio','words','scope','plan'),rr)),'narration-set hashes differ from explicit supplied source files')
+            typed('narration','sound','narration',nr,bound=rr);narration_ready=True;hold('narration-review','actual independently verified word-time/transcription witness required')
+        else:hold('narration','spoken intent lacks exact text/audio/word spans/scope/plan')
+    elif s.get('narration') is not None:raise FactoryError('narration source supplied without explicit spoken intent')
+    need(s.get('retime_narration') in (None,True,False) and type(s.get('retime_narration',False)) is bool,'retime_narration must be explicit boolean')
+    if s.get('retime_narration') is True:
+        if plan is None or not narration_ready:
+            hold('retiming','exact source plan and original narration source set required');plan=None
+        else:
+            from narration import timing_record as NTR
+            plan,new=NTR.rederive(raws[pr['id']],raws[sr['id']],raws[nr['id']],{k:raws[r['id']] for k,r in zip(('text','audio','words','scope','plan'),rr)})
+            deps=['original-plan','narration',sr['stage'],*[r['stage'] for r in rr]]
+            stage('narration-timing','planning',deps,['narration/timing_record.py','--inputs','{inputs}','--plan','original-plan','--source',sr['id'],'--narration','narration','--output','{stage}/timing','--diagnostic'],[output('narration-timing','narration-plan-timing','timing/timing.json')])
+            stage('plan','planning',['narration-timing',sr['stage'],*[r['stage'] for r in pairrefs]],['narration/timing_record.py','--inputs','{inputs}','--adopt','narration-timing','--output','{stage}/retimed','--diagnostic'],[output('plan','plan-2','retimed/plan.json')])
+            raw=X.canon(plan).encode();pr=dict(pr,id='retimed-prediction',sha256=sha(raw));raws[pr['id']]=raw;plan_path='{out}/retimed/plan.json';hold('retiming-review','native timing is replayable, actual semantic and word-time witness still required')
     common_plan=plan is not None and all(type(x) is int and x%2==0 for x in [plan['timing']['frames']]+[i for shot in plan['shots'] for i in shot['f']])
     if plan is not None and not common_plan:hold('common-clock','frozen plan contains a terminal/cut outside shared 24/48/60 grid; replan explicitly, never silently round or rebind')
     skels={};skbytes={};rig_stages=[];rig_paths=[]
@@ -253,19 +284,6 @@ def create(spec_bytes,spec_sha256,home):
         for sid,name,extra in [('wind-source','wind.json',[]),('wind-contract','wind-contract.json',['wind-source']),('wind-pin','wind-pin.json',['wind-source','wind-contract']),('wind-field','wind-field.json',['air-tracks','wind-source','wind-contract','wind-pin'])]:
             stage(sid,'world',['motion','air-spec','wind-authoring',*extra],['world/wind_worker.py','--inputs','{inputs}','--emit',sid,'--output','{stage}/'+sid],[output(sid,sid,sid+'/'+name)])
     else:hold('wind','no explicit motion/field-bound wind authoring; never infer calm or a gust')
-    intent=None
-    if s.get('audio_intent') is not None:
-        ar=source_stage('audio-intent',s['audio_intent']);intent=json_candidate('audio-intent',raws[ar['id']]);typed('audio-intent','sound','audio-intent',ar)
-    else:hold('audio-intent','explicit spoken/wordless decision with effects required')
-    narration_ready=False
-    if intent and intent['narration']=='spoken':
-        n=s.get('narration')
-        if type(n) is dict and set(n)=={'set','text','audio','words','scope','plan'}:
-            nr=source_stage('narration-set',n['set']);doc=json_candidate('narration',raws[nr['id']]);rr=[source_stage('narration-'+k,n[k]) for k in ('text','audio','words','scope','plan')]
-            need(all(doc[k]==r['sha256'] for k,r in zip(('text','audio','words','scope','plan'),rr)),'narration-set hashes differ from explicit supplied source files')
-            typed('narration','sound','narration',nr,bound=rr);narration_ready=True;hold('narration-review','actual independently verified word-time/transcription witness required')
-        else:hold('narration','spoken intent lacks exact text/audio/word spans/scope/plan')
-    elif s.get('narration') is not None:raise FactoryError('narration source supplied without explicit spoken intent')
     if motion_ready and intent and (intent['narration']=='wordless' or narration_ready):
         deps=['plan','stage','motion','audio-intent']+(['narration'] if narration_ready else [])
         if narration_ready:deps += [r['stage'] for r in rr] # exact narration parents independently visible to shot worker
