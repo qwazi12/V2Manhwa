@@ -2,7 +2,7 @@
 No action-handler naming is a claim of physical or production authority.
 """
 from fractions import Fraction
-from motion import stage as ST,actions as ACT,approved_native as AN
+from motion import stage as ST,actions as ACT,approved_native as AN,action_specialization as SPECIAL
 from plan import approach,schema as PS
 from world import source_fixed_support as FS
 from grey3d.motion3_clock import rational,exact_index
@@ -19,7 +19,7 @@ def roster(P,reading,S=None):
         for e in events.values():
             R.append(dict(event=e['id'],action=None,source=e,ordinary_status='BLOCKED_PLAN_REQUIRED',why='no exact sealed source plan, native phase or geometry binding'))
         return dict(authority='DIAGNOSTIC_SOURCE_ACTION_ENVELOPE_ONLY',actions=R,issues=['exact source plan absent'],ordinary_stage_verified=False,physical_motion_verified=False,production_ready=False)
-    actors={a['id'] for a in P['characters']};props={a['id'] for a in P['props']};acts={a['id']:a for a in P['actions']}
+    actors={a['id'] for a in P['characters']};props={a['id'] for a in P['props']};acts={a['id']:a for a in P['actions']};V=PS.View(P)
     source_support,nc=source_transport(P);expected_support=AN.supported_action_map(source_support);actual_support=None
     if nc>1:issues.append('ordinary source adapter currently admits one exact straight source transport chain')
     req={};duplicates=set();clock=None;per=None
@@ -40,7 +40,7 @@ def roster(P,reading,S=None):
                 else:issues.append('exact fixed support geometry does not rederive the source transport')
         except (Exception,SystemExit) as e:issues.append('native stage/source validation: '+str(e)[:220]);clock=None
     for a in P['actions']:
-        i=a['id'];t=P['timing']['actions'][i];e=events.get(a.get('event'));native=expected_support.get(i,ST.VERB.get(a['verb']));r=req.get(i)
+        i=a['id'];t=P['timing']['actions'][i];e=events.get(a.get('event'));special=SPECIAL.source_role(P,V,a);native=special['expected_handler'] if special else expected_support.get(i,ST.VERB.get(a['verb']));r=req.get(i)
         family=AN.ordinary_action_family(dict(id=i,verb=native),expected_support,{})
         callable_handler=callable(ACT.VERBS.get(native))
         row=dict(action=i,event=a.get('event'),role=a['role'],source=e,planned={k:a.get(k) for k in ('verb','actor','target','target_part','hand','recipient','manner','prov')},source_timing=t,source_handler=native,diagnostic_callable=callable_handler,ordinary_family=family,actual_request=r,native_ticks=None,native_source_phases=None,actual_layout_authority_verified=False,actual_motion_verified=False)
@@ -54,11 +54,14 @@ def roster(P,reading,S=None):
             row['read_handler']=ST.VERB.get(e['read_as'])
             if e.get('actor')!=a['actor'] or e.get('target')!=a.get('target') or e.get('recipient')!=a.get('recipient'):
                 finish('BLOCKED_SOURCE_EVENT_BINDING','exact source actor/target/recipient differs from planned action');continue
-            if e['read_as']!=a['verb'] and row['read_handler']!=native:
+            if e['read_as']!=a['verb'] and row['read_handler']!=native and not (special and special['lane']=='supported-seat' and e['read_as']=='sit' and a['verb']=='wait'):
                 finish('BLOCKED_SOURCE_PROXY','source verb changed to another native request; initial posture or exact source treatment remains owed');continue
         if a['actor'] not in actors:
             finish('BLOCKED_SEPARATE_WORLD_OR_VISUAL','not a body action; source world/visual execution remains separate');continue
         if a['role']!='told':finish('BLOCKED_INFERRED_ACTION','actual approved ordinary stage requires told source action');continue
+        if special:
+            q=SPECIAL.inspect(P,S,a,r if clock is not None and i not in duplicates else None,special);row['specialized_source_diagnostic']=q;row['ordinary_family']=None
+            finish('BLOCKED_SPECIALIZED_SOURCE_AUTHORITY',q['binding_reason']);continue
         if native=='grounded_jump':
             finish('BLOCKED_JUMP_AUTHORITY','exact pre-motion source-bound calibrated jump authority and independent downstream full force proof required');continue
         if family is None:

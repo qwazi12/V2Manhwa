@@ -24,7 +24,7 @@ class Tests(unittest.TestCase):
         self.has(r,'unresolved-reading','BLOCKED');self.has(r,'missing-plan','BLOCKED');self.assertFalse(any(x['feature'].startswith('native-action:') for x in r['demands']));self.assertEqual(r['status'],'BLOCKED')
     def test_sitting_proxy_drop_and_rain_are_not_supported(self):
         text='A boy sits on a chair. He drops a ball.';p=self.plan(text);r=self.probe(text,p)
-        self.has(r,'unsupported-initial-posture','BLOCKED');self.has(r,'rigid-drop','BLOCKED');self.has(r,'native-action:sit_down','CONDITIONAL');self.has(r,'ordinary-action:BLOCKED_SOURCE_PROXY','BLOCKED')
+        self.has(r,'unsupported-initial-posture','BLOCKED');self.has(r,'rigid-drop','BLOCKED');self.has(r,'native-action:sit_down','CONDITIONAL');self.has(r,'ordinary-action:BLOCKED_SPECIALIZED_SOURCE_AUTHORITY','BLOCKED')
         text='Rain falls in the courtyard. A guard runs across the courtyard.';r=self.probe(text,self.plan(text))
         self.has(r,'source-effect:precipitation','BLOCKED');self.has(r,'sky-event','BLOCKED');self.assertIn('precipitation',r['routes']);self.assertFalse(r['production_ready'])
     def test_source_and_native_stage_pin_and_target_mutation(self):
@@ -71,5 +71,5 @@ class Tests(unittest.TestCase):
     def test_diagnostic_handler_not_ordinary_source_capability(self):
         for text,verb in (('A woman walks in a courtyard. She turns and waits.','turn'),('A man carries a cup. He gives the cup to a woman.','give')):
             p=self.plan(text);r=self.probe(text,p);q=next(x for x in r['ordinary_action_envelope']['actions'] if (x.get('planned') or {}).get('verb')==verb)
-            self.assertTrue(q['diagnostic_callable']);self.assertEqual(q['ordinary_status'],'BLOCKED_OUTSIDE_ORDINARY_ENVELOPE');self.assertFalse(r['production_ready'])
+            self.assertTrue(q['diagnostic_callable']);self.assertEqual(q['ordinary_status'],'BLOCKED_SPECIALIZED_SOURCE_AUTHORITY');self.assertFalse(r['production_ready'])
 if __name__=='__main__':unittest.main(verbosity=2)
