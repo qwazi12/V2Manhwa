@@ -280,7 +280,10 @@ def _verified(m,project,job_id,selected):
     rows,units = _job(live,project,a,art,body['request']['scope'])
     _binding(body,a,selected,records,CEL.closure_digest(live,job_id),source,art,rows,units)
     head = body['position']['store_head']
-    _position(body,_journal(live,head))
+    from studio import provider_spending_envelope as E
+    snapshot = _journal(live,head)
+    _position(body,snapshot)
+    E.check_signed(live,project,body,snapshot)
     need(SG.stamp(live.trust)==stamp and M.Manifest(m.path,m.project,trust=SG.PINNED).d==live.d,
          'manifest or trust changed during verification')
     check_shape(body,time.time_ns())
@@ -302,3 +305,4 @@ def verify_guard(m,project,job_id,selected,head,request,ledger,budget):
     now = time.time_ns()
     G.document(budget,'provider-budget-1',body['project'],now)
     G.bounded_window(budget,now,body['request']['timeout_ms'])
+    return body

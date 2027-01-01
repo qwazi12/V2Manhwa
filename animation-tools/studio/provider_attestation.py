@@ -47,6 +47,7 @@ def check_preflight(m,project,raw,expected):
     facts=verified_observations(m,project,request_id,ids)
     need(all(k in body and G.canon(body[k])==G.canon(v) for k,v in facts.items()),
          'independent preflight and current provider facts differ')
+    return request_id
 
 
 def need(ok,why):
