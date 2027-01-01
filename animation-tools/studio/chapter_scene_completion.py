@@ -174,7 +174,7 @@ def check_links(z, owners, direct, guarded):
     need(Counter(owners[i][1].get('fps') for i in videos) == Counter(RATES),
          'missing or repeated observed delivery rate')
     for clip in videos:
-        need(Counter(direct(clip)) == Counter([candidates[0], z['motion'], z['shot_plan']]),
+        need(Counter(list(direct(clip))) == Counter([candidates[0], z['motion'], z['shot_plan']]),
              'foreign scene delivery source')
     return videos
 
