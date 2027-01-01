@@ -71,7 +71,13 @@ def verify_data_graph(project):
         need(mode not in RUN.GENERATED_PRIVATE_MODES,'actual generated source observations and recipe pixel checks require signed media stage')
         need(mode not in RUN.POSE_ACQUISITION_MODES+RUN.AMODAL_INTAKE_MODES+RUN.HISTORICAL_CHAR_MODES+RUN.HISTORICAL_OBSERVATION_MODES+RUN.GENERATED_PRIVATE_MODES+RUN.CEL_PRIVATE_MODES+RUN.NATIVE_RENDER_EVIDENCE_MODES+(RUN.HISTORICAL_READOPT_MODE,),'pose acquisition including private embedded media JSON requires signed media run only')
         need(mode not in RUN.PRIVATE_SOURCE_READ_MODES+RUN.PREVIEW_TECH_MEDIA,'environment rank stage reads or writes actual raster bytes; signed media run only')
-        if mode=='approved-source-continuity':
+        if mode==RUN.METRIC_SOURCE_MODES[0]:
+            from studio import typed_stage_requests as TS
+            by={s['id']:s for s in project['stages']}
+            need(len(by)==len(project['stages']),'repeated typed stage')
+            try:TS.verify_metric(by,st)
+            except (ValueError,KeyError,TypeError,RUN.Invalid) as e:raise Held('invalid metric work: '+str(e)) from e
+        elif mode=='approved-source-continuity':
             # This registered symbolic ledger is distinct from the diagnostic
             # source-continuity mode. Only the exact typed plan and its own
             # obligation set may enter the closed data route.
