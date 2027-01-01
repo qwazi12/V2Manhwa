@@ -191,6 +191,8 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('grounded-turn-proof','motion','grounded-turn-proof',direct=('plan','layout','stage','motion','native-segment-model',*rigs),mode='diagnostic',optional=True,workers=('motion/grounded_turn_record.py',),exact_parents={'plan-2':1,'metric-layout':1,'stage':1,'motion':1,'data':1,'skeleton':len(rigs)})
         r('hand-wave-proof','motion','hand-wave-proof',direct=('plan','layout','stage','motion','native-segment-model',*rigs),mode='diagnostic',optional=True,workers=('motion/hand_wave_record.py',),exact_parents={'plan-2':1,'metric-layout':1,'stage':1,'motion':1,'data':1,'skeleton':len(rigs)})
         r('standing-bow-proof','motion','standing-bow-proof',direct=('plan','layout','stage','motion','native-segment-model',*rigs),mode='diagnostic',optional=True,workers=('motion/standing_bow_record.py',),exact_parents={'plan-2':1,'metric-layout':1,'stage':1,'motion':1,'data':1,'skeleton':len(rigs)})
+        r('elevated-step-proof','motion','elevated-step-proof',direct=('plan','layout','stage','motion','native-segment-model',*rigs),mode='diagnostic',optional=True,workers=('motion/elevated_step_record.py',),exact_parents={'plan-2':1,'metric-layout':1,'stage':1,'motion':1,'data':1,'skeleton':len(rigs)})
+        r('elevated-step-force-work-order','motion','elevated-step-force-work-order',direct=('plan','layout','stage','motion','native-segment-model','elevated-step-proof',*rigs),mode='diagnostic',optional=True,workers=('motion/elevated_step_force_work.py',),exact_parents={'plan-2':1,'metric-layout':1,'stage':1,'motion':1,'data':1,'skeleton':len(rigs),'elevated-step-proof':1})
         # The current seat bearing cycle is a draft numerical lane only.
         # Separate stage/motion avoid any production artifact inheriting a
         # diagnostic source proof. Single exact scene rig required by solver.
@@ -617,6 +619,7 @@ GATE_FLOOR={
  'renderer-profile-recommendation':{'renderer-advice'},
  'department-work-roster':{'department-roster'},
  'grounded-turn-proof':{'grounded-turn'},
+ 'elevated-step-proof':{'elevated-step','source-authority'},'elevated-step-force-work-order':{'elevated-step-force-work'},
  'seat-cycle-proof':{'seat-cycle','source-authority'},'seat-cycle-force-work-order':{'seat-cycle-force-work'},
  'grounded-turn-force-work-order':{'grounded-turn-force-work'},
  'grounded-turn-force-source-review':{'grounded-turn-force-review','grounded-turn-force-reviewer','grounded-turn-force-owner'},
@@ -699,8 +702,8 @@ def finishing_gate_versions():
     import final_on_record as FIN
     import bodies,rendered,timeline
     from render import backend_qualification as BQ,raster_source_evidence as NRS
-    from motion import grounded_turn_force_authority as TF,seat_cycle_force_work as SF,seat_cycle_record as SR
-    return {SR.KIND:{'seat-cycle':SR.RULES,'source-authority':'not-built'},SF.KIND:{SF.GATE:SF.RULES},TF.WORK:{TF.WG:TF.WORK_RULES},TF.REVIEW:{TF.QG:TF.REVIEW_RULES,TF.RG:TF.RR,TF.OG:TF.OR},TF.KIND:{TF.SG:TF.RULES},TF.DIAG_WORK:{TF.DG:TF.DIAG_RULES},**{k:{g:PB.RULES,**({PB.HUMAN:PB.HUMAN_RULE} if k==PB.JOB else {})} for k,g in PB.GATES.items()},PM.INTENT:{PM.INTENT_GATE:PM.RULES,PM.OWNER:PM.OWNER_RULE},PM.MASTER:{PM.MASTER_GATE:PM.RULES},PM.DECODED:{PM.DECODE_GATE:PM.RULES},'bloodshot-runtime-observation':{'runtime-qualification':BQ.RULES},'bloodshot-executable':{'source-record':IB.RULES},
+    from motion import grounded_turn_force_authority as TF,seat_cycle_force_work as SF,seat_cycle_record as SR,elevated_step_record as ER,elevated_step_force_work as EF
+    return {ER.KIND:{'elevated-step':ER.RULES,'source-authority':'not-built'},EF.KIND:{EF.GATE:EF.RULES},SR.KIND:{'seat-cycle':SR.RULES,'source-authority':'not-built'},SF.KIND:{SF.GATE:SF.RULES},TF.WORK:{TF.WG:TF.WORK_RULES},TF.REVIEW:{TF.QG:TF.REVIEW_RULES,TF.RG:TF.RR,TF.OG:TF.OR},TF.KIND:{TF.SG:TF.RULES},TF.DIAG_WORK:{TF.DG:TF.DIAG_RULES},**{k:{g:PB.RULES,**({PB.HUMAN:PB.HUMAN_RULE} if k==PB.JOB else {})} for k,g in PB.GATES.items()},PM.INTENT:{PM.INTENT_GATE:PM.RULES,PM.OWNER:PM.OWNER_RULE},PM.MASTER:{PM.MASTER_GATE:PM.RULES},PM.DECODED:{PM.DECODE_GATE:PM.RULES},'bloodshot-runtime-observation':{'runtime-qualification':BQ.RULES},'bloodshot-executable':{'source-record':IB.RULES},
         'bloodshot-backend':{'backend':IB.RULES,IB.REVIEW:IB.REVIEW_RULE,IB.OWNER:IB.OWNER_RULE},
         'bloodshot-raster':{'bloodshot-raster':BL.RASTER_RULES,'raster-source-evidence':NRS.RULES},
         'bloodshotlayers':{'bloodshot-pixels':BL.RULES,'raster-provenance':RPV.RULES,'bloodshot-art':'owner-art-1'},
@@ -850,7 +853,7 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
         if role=='native-environment-surface-package':return role
         if role in ('background-requests','background-observation'):return 'native-'+role
     if role in ('grounded-turn-force-work-order','grounded-turn-force-source-review','grounded-turn-force-authority','grounded-turn-force-diagnostic-work-order'):return role
-    if role=='seat-cycle-force-work-order':return role
+    if role in ('seat-cycle-force-work-order','elevated-step-force-work-order'):return role
     if role=='renderer-profile-recommendation':return role
     if role in ('department-work-roster','typed-scene-department-roster'):return 'department-work-roster'
     if role in ('typed-story-scene-assembly','typed-story-scene-jobs','typed-story-scene-join','finite-fracture-candidate'):return role

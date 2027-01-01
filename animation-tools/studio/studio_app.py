@@ -51,8 +51,14 @@ def verify_data_graph(project):
         need(mode not in RUN.PRIVATE_SOURCE_READ_MODES+RUN.PREVIEW_TECH_MEDIA,'environment rank stage reads or writes actual raster bytes; signed media run only')
         if mode!='source-continuity-requirements' and mode in RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+(RUN.RENDERER_ADVICE_MODE,RUN.DEPARTMENT_ROSTER_MODE,RUN.GROUND_JUMP_DIAG_MODE,RUN.GROUND_JUMP_FORCE_MODES[2],RUN.NARRATOR_BODY_MODE,'sound-procurement','depth-rank-ledger','rank-provider','environment-frame-plan','environment-rank-layer-plan','actor-shadow-geometry','native-effect-work','native-effect-style','native-effect-geometry'):
             need(st.get('diagnostic') is True,'performance/world continuity/rank coordinator is diagnostic metadata only')
+        elif mode==RUN.ELEVATED_FORCE_MODE:
+            need(st.get('diagnostic') is True,'exact elevation force procurement is diagnostic metadata only')
         elif mode is not None:
             need(mode in metadata and not st.get('diagnostic'),'only closed non-diagnostic metadata coordinators are supported: '+st['id'])
+        elif cmd[1]=='motion/elevated_step_record.py':
+            outs=st.get('makes');o=outs[0] if isinstance(outs,list) and len(outs)==1 and isinstance(outs[0],dict) else {}
+            i=o.get('id','');folders=[i]+(['elevated-step'] if i=='elevated-step-proof' else [])
+            need(st.get('diagnostic') is True and isinstance(i,str) and FACTORY.ID.fullmatch(i) and any(cmd==['{py}','motion/elevated_step_record.py','--inputs','{inputs}','--output','{stage}/'+folder,'--diagnostic'] and o==dict(id=i,kind='elevated-step-proof',path=folder+'/proof.json') for folder in folders),'invalid exact elevation diagnostic declaration')
         elif cmd[1]=='motion/standing_bow_record.py':
             # Closed metadata-only standing bow diagnostic; exact declaration.
             outs=st.get('makes');o=outs[0] if isinstance(outs,list) and len(outs)==1 and isinstance(outs[0],dict) else {}

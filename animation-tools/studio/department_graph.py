@@ -124,6 +124,10 @@ def declaration(mode,sid,params):
         from studio import department_work_roster_record as DWR
         need(set(params)=={'output_id'},'exact department work roster identity')
         return DWR.WORKER,'planning',[DWR.declaration(params['output_id'])]
+    if mode==RUN.ELEVATED_FORCE_MODE:
+        from motion import elevated_step_force_work as EFW
+        need(set(params)=={'output_id'},'exact elevation force procurement work role')
+        return EFW.WORKER,'motion',[EFW.declaration(params['output_id'])]
     if mode==RUN.SEAT_FORCE_MODE:
         from motion import seat_cycle_force_work as SFW
         need(set(params)=={'output_id'},'exact seat force procurement work role')
@@ -138,9 +142,9 @@ def declaration(mode,sid,params):
     if mode=='seat-cycle-proof':
         need(set(params)=={'output_id'},'exact seat diagnostic identity');i=params['output_id']
         return 'motion/seat_cycle_record.py','motion',[dict(id=i,kind=mode,path=i+'/proof.json')]
-    if mode in ('grounded-turn-proof','head-action-proof','hand-wave-proof','standing-bow-proof'):
+    if mode in ('grounded-turn-proof','head-action-proof','hand-wave-proof','standing-bow-proof','elevated-step-proof'):
         need(set(params)=={'output_id'},'exact native action diagnostic identity');i=params['output_id']
-        return {'grounded-turn-proof':'motion/grounded_turn_record.py','head-action-proof':'motion/head_action_record.py','hand-wave-proof':'motion/hand_wave_record.py','standing-bow-proof':'motion/standing_bow_record.py'}[mode],'motion',[dict(id=i,kind=mode,path=i+'/proof.json')]
+        return {'grounded-turn-proof':'motion/grounded_turn_record.py','head-action-proof':'motion/head_action_record.py','hand-wave-proof':'motion/hand_wave_record.py','standing-bow-proof':'motion/standing_bow_record.py','elevated-step-proof':'motion/elevated_step_record.py'}[mode],'motion',[dict(id=i,kind=mode,path=i+'/proof.json')]
     if mode in ('terminal-diagnostic-stage','terminal-route-proposal','terminal-route-proof'):
         need(set(params)=={'output_id'},'exact terminal diagnostic identity');i=params['output_id']
         if mode=='terminal-diagnostic-stage':return 'motion/worker.py','layout',[dict(id=i,kind='stage',path=i+'/stage.json'),dict(id=i+'-report',kind='report',path=i+'/receipt.json')]
@@ -766,7 +770,12 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             if mode==RUN.SEAT_FORCE_MODE:expected['seat-cycle-proof']=1
             counts.pop('report',0)
             need(counts==expected and all(kinds[i]=='report' for i in available-set(selected)),'exact native single supported seat scope; only declared nonsemantic receipt siblings')
-        if mode in ('grounded-turn-proof','head-action-proof','hand-wave-proof','standing-bow-proof'):
+        if mode==RUN.ELEVATED_FORCE_MODE:
+            from collections import Counter
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};counts=Counter(kinds[i] for i in selected)
+            rig=counts.pop('skeleton',0);counts.pop('report',0)
+            need(rig>0 and counts==Counter({'plan-2':1,'metric-layout':1,'stage':1,'motion':1,'data':1,'elevated-step-proof':1}) and all(kinds[i]=='report' for i in available-set(selected)),'exact current native elevation proof, scene rigs and nonsemantic receipt siblings only')
+        if mode in ('grounded-turn-proof','head-action-proof','hand-wave-proof','standing-bow-proof','elevated-step-proof'):
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};counts=Counter(kinds[i] for i in selected)
             rig=counts.pop('skeleton',0);need(rig>0 and counts==Counter({'plan-2':1,'metric-layout':1,'stage':1,'motion':1,'data':1}) and all(kinds[i]=='report' for i in available-set(selected)),'exact current source and actual native action/scene rigs')
@@ -1114,7 +1123,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
                 st['run']=['{py}',worker,'--inputs','{inputs}','--mode','stage','--plan',plan,'--layout',layout,'--output',directory,'--diagnostic']
             else:st['run']=['{py}',worker,'--mode','proposal' if mode=='terminal-route-proposal' else 'proof','--inputs','{inputs}','--output',directory,'--diagnostic']
             st['diagnostic']=True
-        if mode in (RUN.GROUND_TURN_FORCE_MODES[0],RUN.SEAT_FORCE_MODE):st['diagnostic']=True
+        if mode in (RUN.GROUND_TURN_FORCE_MODES[0],RUN.SEAT_FORCE_MODE,RUN.ELEVATED_FORCE_MODE):st['diagnostic']=True
         if mode in ('seat-diagnostic-stage','seat-diagnostic-motion'):
             k='stage' if mode=='seat-diagnostic-stage' else 'motion';directory='{stage}/'+q['params']['output_id']
             plan=next(i for i in selected if kinds[i]=='plan-2');layout=next(i for i in selected if kinds[i]=='metric-layout')
@@ -1123,7 +1132,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
                 stage=next(i for i in selected if kinds[i]=='stage');model=next(i for i in selected if kinds[i]=='data');rig=next(iter(q['params']['rig_bindings'].items()))
                 st['run']+=['--stage',stage,'--model',model,'--skeleton',rig[0]+'='+rig[1]]
             st['diagnostic']=True
-        if mode in ('grounded-turn-proof','seat-cycle-proof','head-action-proof','hand-wave-proof','standing-bow-proof'):
+        if mode in ('grounded-turn-proof','seat-cycle-proof','head-action-proof','hand-wave-proof','standing-bow-proof','elevated-step-proof'):
             st['run']=['{py}',worker,'--inputs','{inputs}','--output','{stage}/'+q['params']['output_id'],'--diagnostic'];st['diagnostic']=True
         if mode=='precipitation-contact-budget':
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};roles=[kinds[i] for i in selected]
@@ -1144,7 +1153,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             need(roles==['film'],'exact selected film for independent review roster');st['diagnostic']=True
         if mode in (RUN.RENDERER_ADVICE_MODE,RUN.DEPARTMENT_ROSTER_MODE,RUN.WORLD_GEOMETRY_ROLE_MODE,RUN.FINITE_OCCLUSION_MODE,RUN.TYPED_STORY_JOBS_MODE,RUN.TYPED_STORY_JOIN_MODE,RUN.TYPED_STORY_NATIVE_MODE,RUN.BACKGROUND_SEED_MODE,RUN.FINITE_FRACTURE_MODE,getattr(RUN,'TYPED_STORY_SCENE_MODE','typed-story-scene-assembly')):st['diagnostic']=True
         if mode not in RUN.CONTINUITY_APPROVED_MODES and mode in (RUN.GROUND_JUMP_DIAG_MODE,RUN.GROUND_JUMP_FORCE_MODES[2])+RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','sound-delivery-credit-work',RUN.DUCK_MODE,RUN.QUAL_PRECIP_MODE,RUN.PRECIP_RETENTION_MODE,RUN.SOURCE_INTEGRITY_MODE,RUN.APERTURE_MODE,RUN.APERTURE_ADAPTER_MODE,RUN.COUPLED_APERTURE_MODE,'environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
-        legacy=mode in ('prop-continuity-production','source-ambient-response','precipitation-contact-budget','terminal-diagnostic-stage','terminal-route-proposal','terminal-route-proof','grounded-turn-proof','head-action-proof','hand-wave-proof','standing-bow-proof','seat-cycle-proof','seat-diagnostic-stage','seat-diagnostic-motion')
+        legacy=mode in ('prop-continuity-production','source-ambient-response','precipitation-contact-budget','terminal-diagnostic-stage','terminal-route-proposal','terminal-route-proof','grounded-turn-proof','head-action-proof','hand-wave-proof','standing-bow-proof','elevated-step-proof','seat-cycle-proof','seat-diagnostic-stage','seat-diagnostic-motion')
         if legacy:
             # These exact CLI workers use selected inputs plus naturally
             # checked omitted siblings; explicit coordinator guard declarations

@@ -496,6 +496,11 @@ def create(spec_bytes,spec_sha256,home):
 
             if any(r.get('verb')=='elevated_step' for r in stage_doc['requests']):
                 stage('elevated-step-proof','motion',['plan',layout_sid,'stage','motion',*rig_stages,model_ref['stage']],['motion/elevated_step_record.py','--inputs','{inputs}','--output','{stage}/elevated-step','--diagnostic'],[output('elevated-step-proof','elevated-step-proof','elevated-step/proof.json')])
+                stages[-1]['inputs']=['plan','metric-layout','metric-stage','motion',*skels.values(),model_ref['id']]
+                from motion import elevated_step_force_work as EFW
+                stage(EFW.KIND,'motion',['plan',layout_sid,'stage','motion',*rig_stages,model_ref['stage'],'elevated-step-proof'],[EFW.WORKER,EFW.KIND],[EFW.declaration(EFW.KIND)])
+                stages[-1]['inputs']=['plan','metric-layout','metric-stage','motion',*skels.values(),model_ref['id'],'elevated-step-proof']
+                hold(EFW.KIND,'exact draft contact pressure/force procurement only; independent source measurement and calibration remain owed')
                 elevated_steps=['elevated-step-proof'];hold('elevated-step-proof','independent exact native solid/contact wrench is a diagnostic proof only; actual material/rig calibration and owner production authorization remain missing')
 
             if any(r.get('verb')=='grounded_jump' for r in stage_doc['requests']):

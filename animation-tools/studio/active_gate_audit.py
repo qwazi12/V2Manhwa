@@ -18,6 +18,7 @@ import policy as PL
 # routed callback and declared source closure; no positive receipt invented.
 LOCALIZED={
     'design-job-set/design-jobs':('assets/design_jobs.py','DJ-01'),
+    'elevated-step-force-work-order/elevated-step-force-work':('motion/elevated_step_force_work.py','ESTEPFORCE-WORK-01'),
     'grounded-turn-force-diagnostic-work-order/grounded-turn-force-diagnostic-work':('motion/grounded_turn_force_authority.py','GTRF-DIAG-01'),
     'grounded-turn-force-work-order/grounded-turn-force-work':('motion/grounded_turn_force_authority.py','GTRF-WORK-01'),
     'grounded-turn-force-source-review/grounded-turn-force-review':('motion/grounded_turn_force_authority.py','GTRF-REVIEW-01'),
