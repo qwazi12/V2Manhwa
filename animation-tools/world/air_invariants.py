@@ -7,7 +7,7 @@ aerodynamics, cloth topology, skinning or measured forces.
 import math
 from world import motion3_air as A,state_gate as WG,source_proof as WSP
 from grey3d.motion3_clock import MotionClock
-RULES='air-invariants-1'; INITIAL_RADIAL_TOL=1e-5; RADIAL_TOL=1e-8
+RULES='air-invariants-2'; INITIAL_RADIAL_TOL=1e-5; RADIAL_TOL=1e-8
 def need(ok,msg):
     if not ok:raise ValueError(msg)
 def upstream_max(w0,w1,e0,e1):
@@ -49,7 +49,7 @@ def check_invariants(motion,spec,tracks):
     return out
 def gate(c):
     def row(v,who,msg,units,kind='measured'):
-        return WG.record(c,'AIR-INVARIANTS',v,who,msg,units,kind=kind,unit='sample' if kind=='measured' else 'item')
+        q=WG.record(c,'AIR-INVARIANTS',v,who,msg,units,kind=kind,unit='sample' if kind=='measured' else 'item');q['evidence'].update(checker='world/air_invariants.py',checker_version=RULES);return q
     try:
         m,S=WG.snapshot(c);a=S[c.id][0];need(a['kind']=='air-tracks','wrong typed AIR track')
         mi,M=WG.one(m,S,a,('motion',),'motion-3');si,P=WG.one(m,S,a,('air-spec',),A.INPUT);ri,R=WG.one(m,S,a,('air-roster',),'air-roster-1');sti,stage=WG.one(m,S,a,('stage',),'stage-1')
@@ -62,7 +62,16 @@ def gate(c):
         proof=[]
         for i in (si,ri):
             cc=Ctx(c.root,c.project,m.file(i),m=m,id=i);f=WSP.gate(cc);need(not any(x['verdict']=='FAIL' for x in f),'invalid independently registered source/material evidence '+i);proof.append(any(x['rule']=='WSP-01' and x['verdict']=='PASS' for x in f))
-        F.append(row('NEEDS REVIEW',c.id,'numeric model invariants verified; signed source/material authority missing' if not all(proof) else 'source/material provenance verified; measured physical force, load, cloth topology and final pixels not certified',[c.id],'declared'))
+        from world import air_model_qualification as AQ
+        model=[x['id'] for x in a['parents'] if S[x['id']][0]['kind']==AQ.KIND]
+        if model and a.get('draft') is False:
+            from finish import production_cels as PC
+            try:
+                d=AQ.qualified_track(c,m,PC.exact(m,c,c.id),a,c.file)
+                q=row('PASS',c.id,'independently calibrated documented numeric AIR model and exact source/invariant track; actual constraint/impact force, material topology and final pixels not certified',[[0,WG.MotionClock.from_motion(M).samples_n]])
+                q['evidence']['model_calibration']=dict(sha256=d['calibration']['review_scope_sha256'],physical_instrument_verified=False,visual_verified=False);F.append(q)
+            except (PC.Hold,WSP.Hold) as e:F.append(row('NEEDS REVIEW',c.id,str(e),[c.id],'declared'))
+        else:F.append(row('NEEDS REVIEW',c.id,'numeric model invariants verified; signed source/material authority missing' if not all(proof) else 'source/material provenance verified; measured physical force, load, cloth topology and final pixels not certified',[c.id],'declared'))
         need(WG.snapshot(c)[1]==S,'AIR inputs changed during independent invariant check')
         return F
     except (ValueError,KeyError,TypeError,AttributeError,OSError) as e:return [row('FAIL',c.id,str(e),[c.id])]

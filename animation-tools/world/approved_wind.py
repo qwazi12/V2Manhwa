@@ -9,10 +9,10 @@ from world import wind_worker as WW,wind_adapter as W,motion3_air as AIR,source_
 from finish import production_cels as PC,production_cel_worker as CW
 from motion import worker as MW
 from studio import role_output as RO
-WORKER='world/approved_wind.py';RULES='approved-wind-source-model-1'
-MODES=('approved-wind-source','approved-wind-contract','approved-wind-pin')
+WORKER='world/approved_wind.py';RULES='approved-wind-source-model-2'
+MODES=('approved-wind-source','approved-wind-contract','approved-wind-pin','approved-wind-field')
 KINDS={m:m.removeprefix('approved-') for m in MODES}
-PATHS={'wind-source':'wind.json','wind-contract':'wind-contract.json','wind-pin':'wind-pin.json'}
+PATHS={'wind-source':'wind.json','wind-contract':'wind-contract.json','wind-pin':'wind-pin.json','wind-field':'wind-field.json'}
 COMMON={'motion':'motion','spec':'air-spec','author':'data','evidence':SP.KIND}
 need=PC.need;wait=PC.wait
 def declaration(mode,i):
@@ -102,7 +102,9 @@ def derive(m,c,rec,selected,guards,kind):
     tracks=None
     if 'tracks' in r:
         ti=r['tracks'];t=rec[ti][1];stage=ctx['stage']['id'];ro=[j for j in PC.selected(sa) if rec[j][1]['kind']=='air-roster']
-        need(len(ro)==1 and {j for j in PC.selected(t) if rec[j][1]['kind']!='code'}=={mi,si,stage,ro[0]},'AIR track numeric proof belongs to another motion/spec/stage/roster')
+        from world import air_model_qualification as AQ
+        quals=[j for j in PC.selected(t) if rec[j][1]['kind']==AQ.KIND]
+        need(len(ro)==1 and len(quals)<=1 and {j for j in PC.selected(t) if rec[j][1]['kind']!='code'}=={mi,si,stage,ro[0],*quals},'AIR track numeric proof belongs to another motion/spec/stage/roster/calibration')
         tracks=doc(rec,ti)
     b=numeric(M,S,A,kind,**{k:pair(k) for k in ('source','contract','pin') if k in r},tracks=tracks)
     return b,dict(expected={**{'air:'+k:v for k,v in material['expected'].items()},**{'transition:'+k:v for k,v in proof['expected'].items()}},missing=[])
@@ -133,6 +135,8 @@ def field_replay(c,m,rec,a,p):
     cannot be promoted to non-draft by this function.
     """
     need(a['kind']=='wind-field','wrong wind field kind')
+    if a.get('draft') is False:
+        st=stage_declared(c,a,'wind-field');need(set(st['inputs'])=={i for i in PC.selected(a) if rec[i][1]['kind']!='code'},'approved wind-field exact selected declaration differs')
     b,proof=derive(m,c,rec,PC.selected(a),PC.guarded(a),'wind-field')
     need(Path(p).read_bytes()==b,'actual wind field differs from exact current approved source / AIR numeric replay')
     from manifest import Manifest
@@ -146,6 +150,16 @@ def stage_metadata(m,root,project,selected,guards,output,declared,*,mode,code_on
     kind=KINDS[mode];need(RO.matches(declared,declaration(mode,declared['id'])),'wrong approved wind output declaration')
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
     st=stage_declared(c,declared,kind);need(set(st['inputs'])=={i for i in selected if rec[i][1]['kind']!='code'},'approved wind selected input mismatch')
+    if kind=='wind-field':
+        # Actual final writer is admitted only after independent source-model
+        # qualification of the actual current track. Numeric field replay
+        # alone does not bootstrap that tracked material/physics decision.
+        from world import air_model_qualification as AQ
+        from gateset import Ctx
+        r=pick(rec,selected,role_set(kind));i=r['tracks'];tp,ta=rec[i]
+        PC.approved(c,live,[*selected,*guards]);tc=Ctx(c.root,c.project,tp,m=live,id=i)
+        q=AQ.qualified_track(tc,live,PC.exact(live,tc,i),ta,tp)
+        need(all(q['roles'][k]==PC.pin(rec[r[z]][1]) for k,z in [('wind','source'),('contract','contract'),('pin','pin'),('motion','motion'),('spec','spec')]),'calibrated AIR track belongs to another wind source chain')
     b,_=derive(live,c,rec,selected,guards,kind)
     CW.snapshot_same(live,c,rec,selected,guards);MW.atomic_output(p,{declared['path']:b});f=p/declared['path']
     try:CW.snapshot_same(live,c,rec,selected,guards);need(MW.sha(f.read_bytes())==MW.sha(b),'staged approved wind source changed')

@@ -10,7 +10,7 @@ ROOT=Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 from world import actor_state as ACT, motion3_air as AIR
 from grey3d.motion3_clock import MotionClock
-VERSION=RULES='world-record-3'
+VERSION=RULES='world-record-4'
 ACT_KIND='actor-state-tracks'; AIR_KIND='air-tracks'
 ACT_RULE_IDS=frozenset(('ACT-00','ACT-02','ACT-03','ACT-04','ACT-05','ACT-06','ACT-PROP','ACT-VIS'))
 AIR_RULE_IDS=frozenset(('AIR3-00','AIR3-01','AIR3-03','AIR3-04','AIR3-05','AIR3-06'))
@@ -131,7 +131,17 @@ def air(c):
         F=lines(c,AIR.check(M,sp,read(c.file)),clock,AIR_RULE_IDS)
         if not any(f['verdict']=='FAIL' for f in F) and {f['entity'] for f in F if f['rule']=='AIR3-03' and f['verdict']=='PASS'}==set(R) and bool(R):
             for e in sorted(R):F.append(record(c,'WREC-AIR','PASS',e,'independent roster and native sampled material model bound',[[0,clock.samples_n]]))
-            F.append(record(c,'WREC-AIRV','NEEDS REVIEW',c.id,'current bound physical model and authored material assumptions require independent stage review; visible hair/cloth/particle pixels are judged downstream',[[0,clock.samples_n]],kind='proxy'))
+            from world import air_model_qualification as AQ
+            model=[x['id'] for x in a['parents'] if S[x['id']][0]['kind']==AQ.KIND]
+            if model and a.get('draft') is False:
+                from finish import production_cels as PC
+                try:
+                    d=AQ.qualified_track(c,m,PC.exact(m,c,c.id),a,c.file)
+                    line=record(c,'WREC-AIRV','PASS',c.id,'exact independent documented AIR model calibration and current numerical track; no real force/material topology or visual approval',[[0,clock.samples_n]])
+                    line['evidence']['model_calibration']=dict(sha256=d['calibration']['review_scope_sha256'],physical_instrument_verified=False,visual_verified=False)
+                    F.append(line)
+                except (PC.Hold,AQ.SP.Hold) as e:F.append(record(c,'WREC-AIRV','NEEDS REVIEW',c.id,str(e),[[0,clock.samples_n]],kind='declared'))
+            else:F.append(record(c,'WREC-AIRV','NEEDS REVIEW',c.id,'current bound physical model and authored material assumptions require independent stage review; visible hair/cloth/particle pixels are judged downstream',[[0,clock.samples_n]],kind='proxy'))
         if not R:F.append(record(c,'WREC-AIR','NEEDS REVIEW',c.id,'empty independent effect roster needs explicit scope evidence; no air coverage asserted',[c.id],kind='declared',unit='item'))
         need(snapshot(c)[1]==S,'world inputs changed while air gate ran')
         return F
