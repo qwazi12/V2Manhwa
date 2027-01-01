@@ -19,13 +19,20 @@ def registration(m,P,i,kind,doc,parents,worker,mode,o):
     sid='fixture-'+i;f=m.root/'.store'/sid/'fixture-attempt'/o['path'];f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(W.canon(doc)+b'\n')
     m.register(i,kind,str(f.relative_to(m.root)),parents=parents,draft=False)
     P['stages'].append(dict(id=sid,run=['{py}',worker,mode],makes=[o],inputs=parents,diagnostic=False))
-def local_audio(m,P,w):
+def local_audio(m,P,w,frontier=False):
     # Original supplied source audio intent (metadata only). No sound bytes.
     p=m.root/'audio-intent.json';p.write_bytes(W.canon(dict(format='audio-intent-1',narration='wordless',effects=True,reason='synthetic source scope only')));m.register('audio-intent','audio-intent',p.name,draft=False)
     for n in range(len(w['scenes'])):
         li=f'local-audio-{n}';lm=f'local-effects-{n}'
         registration(m,P,li,LI.KIND,{},[f'runtime-{n}','audio-intent'],LI.WORKER,LI.MODE,LI.declaration(li))
-        registration(m,P,lm,LM.KIND,{},[f'plan-{n}',li],LM.WORKER,LM.MODE,LM.declaration(lm))
+        parents=[f'plan-{n}',li]
+        if frontier:
+            # Inert registered source metadata, exact closed declaration
+            # cardinality only. Real selected master kinds/gates deliberately
+            # not admitted: no sound PCM, observer, or actual approval.
+            for j in range(7):
+                i=f'dummy-{n}-{j}';q=m.root/(i+'.json');q.write_bytes(W.canon({}));m.register(i,'data',q.name,draft=False);parents.append(i)
+        registration(m,P,lm,LM.KIND,{},parents,LM.WORKER,LM.MODE,LM.declaration(lm))
     m.d['source']={'event':w['source_event']}
 def select(m,P,st):
     with patch.object(m,'source_ok',return_value=True):
@@ -96,6 +103,27 @@ class Tests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError,'whole-source state'):select(m,P,bad)
                 else:
                     z=select(m,P,bad);self.assertIsNone(z['scope']);self.assertTrue(z['problems'])
+    def test_actual_legacy_reconciliation_executes_each_exact_frontier_not_first(self):
+        import registry as REG
+        from studio import policy as PL,lineage
+        actual=Q.select
+        with tempfile.TemporaryDirectory() as temp:
+            for n,single in ((0,False),(1,True)):
+                h=Path(temp)/str(n);h.mkdir();m,P,w=fixture_graph(h,n,single=single);local_audio(m,P,w,frontier=True)
+                st=admission(w);P['stages'].append(st)
+                # Inert scope and immutable receipt boundary only; all
+                # independent policy/machine evidence remains missing.
+                def scope(*a,**k):
+                    k['witness']=lambda *x:True
+                    return actual(*a,**k)
+                with patch.object(m,'source_ok',return_value=True),patch.object(lineage,'proven',return_value=True),patch.object(Q,'select',side_effect=scope):
+                    probs,r=OB.run_problems(m,P,ROOT,PL.POLICY,registry=REG.Registry(),witness=lambda *x:None,inputs=st['inputs'],construction=A.MODE,direct_inputs=st['inputs'],direct_guards=[],stage_id=st['id'])
+                self.assertIsNotNone(r,probs)
+                f=r['native_scene_global_frontier_reconciliation']
+                self.assertEqual([x['scene'] for x in f['scenes']],[s['scene'] for s in w['scenes']],f['problems'][-2:])
+                self.assertEqual([[x['frontier']['artifact']['id'] for x in row['frontiers']] for row in f['scenes']],[[f'local-effects-{j}'] for j in range(len(w['scenes']))])
+                self.assertEqual([x['frontiers'][0]['scope'] for x in f['scenes']],['local-construction']*len(w['scenes']))
+                self.assertFalse(f['frontier_complete']);self.assertTrue(f['problems']);self.assertTrue(probs);self.assertFalse(f['global_composition_verified'])
     def test_single_canonical_source_and_original_narrator_separate(self):
         with tempfile.TemporaryDirectory() as temp:
             m,P,w=fixture_graph(Path(temp),0,single=True);local_audio(m,P,w)

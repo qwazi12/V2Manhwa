@@ -416,3 +416,47 @@ def split_findings(m,selection,findings):
         i=current_finding_artifact(m,f)
         (other if i is not None and i not in scope else local).append(f)
     return local,other
+
+def constructor_frontiers(m,project,selection,files,*,require_lineage=True):
+    """Find independently current local frontiers beneath an actual exact
+    whole-source constructor. Every canonical scene is required; shared
+    aggregate descendants are traversed, never treated as a local lane even
+    when a story contains one scene. Only selected ancestry can select a
+    frontier (guards remain obligations, not substitute evidence).
+    """
+    need(selection.get('scope')=='whole-source-construction','exact whole-source constructor scope required')
+    c=selection['global_constructor'];D=NRS.declarations(project);A=m.d['artifacts']
+    lanes={r['scene']:r for r in selection['lanes']};ordered=selection['canonical_scenes']
+    need(set(lanes)==set(ordered) and [r['scene'] for r in c['scenes']]==ordered,'missing canonical local frontier lane')
+    planids={r['plan_id']:r['scene'] for r in lanes.values()};runtimeids={r['runtime']['id']:r['scene'] for r in lanes.values()}
+    candidates={s:set() for s in ordered};seen=set()
+    def descend(i):
+        if i in seen:return
+        seen.add(i);NRS.exact_pin(m,i,files)
+        ancestry={i}|actual_ancestors(m,i);ps=ancestry&set(planids);rs=ancestry&set(runtimeids)
+        isglobal=A[i]['kind'] in GLOBAL_ADMISSION_MODES or A[i]['kind'] in GLOBAL_SOURCE_MODES
+        if not isglobal and len(ps)==1:
+            sid=planids[next(iter(ps))]
+            exact_lane_ancestry(m,[i],lanes[sid]);need(i in D,'current local frontier missing its exact declared producer '+i)
+            NRS.declared_current(m,files,i,D[i],require_lineage=require_lineage)
+            candidates[sid].add(i);return
+        if not isglobal and not ps and len(rs)==1:
+            # Additional runtime-only documentary role is independently
+            # checked by its own producer and must not stand in for the
+            # required ordinary local plan frontier.
+            sid=runtimeids[next(iter(rs))]
+            exact_lane_ancestry(m,[i],lanes[sid]);need(i in D,'runtime-only frontier missing exact declared producer '+i)
+            NRS.declared_current(m,files,i,D[i],require_lineage=require_lineage)
+            candidates[sid].add(i);return
+        for j in sorted(semantic(m,i)):descend(j)
+    for i in c['selected']:descend(i)
+    out=[]
+    for sid in ordered:
+        ids=candidates[sid];roots=sorted(i for i in ids if not any(i in actual_ancestors(m,j) for j in ids-{i}))
+        need(any(lanes[sid]['plan_id'] in ({i}|actual_ancestors(m,i)) for i in roots),'missing actual ordinary plan frontier '+sid)
+        rows=[]
+        for i in roots:
+            st,_=D[i];q=mode(st);need(q and q not in GLOBAL_ADMISSION_MODES and q not in GLOBAL_SOURCE_MODES,'frontier has no current exact local constructor '+i)
+            rows.append(dict(artifact=pin(m,i),constructor=st['id'],mode=q,direct_inputs=list(st['inputs']),direct_guards=list(st.get('guard_inputs',[]))))
+        out.append(dict(scene=sid,plan=lanes[sid]['plan'],global_frames=lanes[sid]['global_frames'],global_native_range=lanes[sid]['global_native_range'],frontiers=rows))
+    return out

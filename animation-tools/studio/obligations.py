@@ -1897,6 +1897,11 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
     for o in owing:
         groups.setdefault((o['state'], o['rule'] or 'no rule for ' + o['kind'], o['artifact'] or 'project'), []).append(o)
     out += [row(state, where, f"{len(os)} owed: {', '.join(o['entity'] for o in os[:6])}{' and more' if len(os) > 6 else ''}. {'; '.join(os[0]['why'])}", rule) for (state, rule, where), os in groups.items()]
+    if scene.get('scope')=='whole-source-construction' and inputs is not None:
+        from studio import scene_global_frontier as GF
+        frontier=GF.reconcile(m,project,root,policy,scene,registry,witness,raw_global,pack['files'])
+        result['native_scene_global_frontier_reconciliation']=frontier
+        out+=frontier['problems']
     if result['verdict'] != 'PASS' and not out and inputs is None:
         out.append(row('', 'project', f"verdict {result['verdict']}"))
     return out, result
