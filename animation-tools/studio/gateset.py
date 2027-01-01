@@ -263,8 +263,8 @@ ROUTES={
  'skeleton':{'skeleton':(bodies.skeleton,CHAR)},
  'articulation':{'articulation':(bodies.articulation,['character/articulation.py','character/assembly.py','character/sheet.py']+CHAR+ORIG)},
  'motion':{'temporal':(bodies.g_temporal,['gates/temporal.py','gates/bodies.py']),      # the clock first: while TMP-01 does not pass, support and grasp are not asked (gates/bodies.py)
-           'support':(bodies.g_support,['gates/support.py','gates/temporal.py','gates/bodies.py']),
-           'grasp':(bodies.g_grasp,['gates/grasp.py','gates/temporal.py','gates/bodies.py']),
+           'support':(bodies.g_support,['gates/support.py','gates/convex_solid.py','gates/prop_transport_gate.py','world/prop_transport.py','gates/temporal.py','gates/bodies.py']),
+           'grasp':(bodies.g_grasp,['gates/grasp.py','gates/temporal.py','gates/bodies.py','world/contact_wrench.py']),
            'export':(bodies.export,['gates/timeline.py','gates/bodies.py']),
            'bound':(bodies.bound,['gates/bodies.py'])},
  'drawings':{'assembly':(bodies.drawings,['character/assembly.py']+CHAR)},
