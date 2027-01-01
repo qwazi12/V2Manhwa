@@ -45,6 +45,7 @@ def verify_data_graph(project):
         need(mode!=RUN.SCENE_GLOBAL_ACTOR_WORK_MODE,'actual source-global actor work ancestry requires exact signed private media scope')
         need(mode!=RUN.SCENE_ACTOR_VIEW_WORK_MODE,'actual source-local actor view ancestry requires exact signed private media scope')
         need(mode!=RUN.SCENE_ACTOR_DRAWING_WORK_MODE,'actual source-local actor drawing ancestry requires exact signed private media scope')
+        need(mode not in RUN.GLOBAL_FINAL_PLAYBACK_MODES,'whole-source final mixed playback requires exact signed private scope; not code-only')
         need(mode not in RUN.GLOBAL_VISUAL_MODES,'whole-source visual clip/master/review requires exact signed private scope; not code-only')
         need(mode!=RUN.SCENE_GLOBAL_VISUAL_ADMISSION_MODE,'whole-source visual admission requires exact signed private visual source read; not code-only')
         need(mode!=RUN.SCENE_ORDINARY_ACTOR_MODE,'source-local ordinary actor binding requires exact signed private source read scope; not code-only')

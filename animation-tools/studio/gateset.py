@@ -917,7 +917,7 @@ _tsgvm_code=list(dict.fromkeys(_tsgva_code+[TSGVM.WORKER,'film/mux_coordinator.p
 ROUTES[TSGVM.CLIP]={'global-visual-clip':(TSGVM.gate,_tsgvm_code)}
 ROUTES[TSGVM.MASTER]={'global-visual-master':(TSGVM.gate,_tsgvm_code)}
 ROUTES[TSGVR.KIND]={'global-visual-review':(TSGVR.gate,list(dict.fromkeys(_tsgvm_code+[TSGVR.WORKER,'film/semantic_manual_review.py','film/finished_review.py','studio/lineage.py'])))}
-from film import scene_global_mux as GMUX
+from film import scene_global_mux as GMUX,scene_global_final_review as TSGF
 _gmux_code=list(dict.fromkeys(_tsgva_code+_tsgvm_code+ROUTES[TSGVR.KIND]['global-visual-review'][1]+_sgsa_code+ROUTES['approved-scene-global-audio-master']['global-audio-master'][1]+[GMUX.WORKER,'film/scene_global_visual_master.py','film/scene_global_visual_review.py','film/ordinary_prop_master.py','film/visual_video.py','film/final_on_record.py','film/mux_coordinator.py','film/mux_worker.py','film/semantic_manual_review.py','studio/lineage.py','studio/role_output.py','studio/media_authority.py','world/precipitation_coordinator.py']))
 ROUTES[GMUX.ADMISSION]={'global-av-mux-admission':(GMUX.gate,_gmux_code)}
 ROUTES[GMUX.OUTPUT]={'global-av-mux-output':(GMUX.gate,_gmux_code)}
@@ -971,3 +971,7 @@ def run_gates(m,i,policy,ctx):
         SEEN[k]=v;SEEN_ROWS[k]=K(keep);SEEN_TOOLS[k]=tool
         out[g]=v if not was or was['verdict']==v else f"{v} (the record said {was['verdict']} by {was.get('tool') or 'an unnamed tool'}; it did not match the check and was replaced)"
     return out
+
+_tsgf_code=list(dict.fromkeys(ROUTES[GMUX.DECODED]['global-av-mux-decoded'][1]+[TSGF.WORKER,'film/semantic_manual_review.py','film/finished_review.py','studio/scene_runtime_receipts.py']))
+ROUTES[TSGF.REVIEW]={'global-final-playback-review':(TSGF.gate,_tsgf_code)}
+ROUTES[TSGF.COMPLETE]={'global-final-playback-complete':(TSGF.gate,_tsgf_code)}

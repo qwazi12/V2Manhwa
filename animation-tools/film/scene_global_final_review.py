@@ -61,9 +61,10 @@ def source_docs(d,D,dp,op,ap,v,a,state,source,reading):
     s=SA.compile(source,reading);j=J.compile(source,reading,s);join=JOIN.compile(source,reading,s,j);clock=s['clock'];N=clock['native_samples']-1;F=clock['exports'][str(rate)];samples=N*200
     need(join['join_sha256']==d['join_sha256'] and v['assembly_sha256']==s['assembly_sha256'] and v['clock']==clock and d['global_samples']==[0,samples] and d['global_native_range']==[0,N] and d['frames_n']==F and d['samples_per_channel']==samples and Fraction(F,rate)==Fraction(samples,48000)==Fraction(*d['seconds_exact']),'foreign exact canonical whole-source frame/sample partition')
     need(state['format']==STATE.RULES and state['source']==d['source'] and state['reading']==d['reading'] and state['source_event']==d['source_event'] and state['metric_work']==v['source_work'] and state['assembly_sha256']==s['assembly_sha256'] and state['global_native_range']==[0,N] and state['production_release'] is False and state['global_physical_world'] is None and state['actual_global_transport_verified'] is state['actual_diegetic_elapsed_verified'] is False,'foreign current source-global local state admission')
-    hold(not state['holds'],'independent exact current local physical or cross-scene source state obligations remain held')
+    sr=d['state_recurrence_review']
+    need(sr==MUX.state_review_scope(state,sr['source_review'] if sr is not None else None),'foreign current independently reviewed source recurrence, unresolved local physics or unsupported physical transfer')
     need(d['state_admission']==d['roles']['state_admission'],'foreign exact admitted local/global state role')
-    expected=dict(scenes=d['scenes'],cuts=d['cut_review'],source_recurrences=d['source_recurrence_review'],original_narrator=d['original_narrator'],state_admission=d['state_admission'],visual_review=d['visual_independent_review'],audio_transition_review=d['audio_transition_review'],audio_listening=d['audio_independent_listening'],actual_full_mixed_playback_reviewed=False)
+    expected=dict(scenes=d['scenes'],cuts=d['cut_review'],source_recurrences=d['source_recurrence_review'],original_narrator=d['original_narrator'],state_admission=d['state_admission'],state_recurrence_review=d['state_recurrence_review'],visual_review=d['visual_independent_review'],audio_transition_review=d['audio_transition_review'],audio_listening=d['audio_independent_listening'],actual_full_mixed_playback_reviewed=False)
     need(D['aggregate_review_scope']==expected,'foreign/incomplete mixed aggregate review scope')
     sceneids=[x['id'] for x in s['scenes']]
     need(all([x['scene'] for x in z]==sceneids for z in (j['scenes'],d['scenes'],v['scenes'],a['scenes'],state['scenes'])),'omitted/duplicated/reordered actual source scene scope')
@@ -125,7 +126,7 @@ def units(d,D,dp,op,ap,v,a,state,source,reading,narrator,soundplans):
     for q in d['source_recurrence_review']:
         z=q['source'];left,right=by[z['from_scene']],by[z['to_scene']];l=left['destination_frames'][1]-1;r=right['destination_frames'][0]
         need(len([x for x in state['source_identity_transitions'] if all(x.get(k)==z[k] for k in ('entity','role','from_scene','to_scene'))])==1,'missing current independent source-state recurrence scope')
-        add('return/'+z['entity']+'/'+z['from_scene']+'/'+z['to_scene'],'source-return',[l*step,(r+1)*step],z,'Compare the actual returning actor/prop identities, costume, condition, ownership and source state at both exact visible endpoints. Do not infer unobserved intervening physical travel, state, duration or sound.',frame_ids=[l,r])
+        add('return/'+z['entity']+'/'+z['from_scene']+'/'+z['to_scene'],'source-return',[l*step,(r+1)*step],dict(source_transition=z,state_recurrence_review=d['state_recurrence_review']),'Compare the actual returning actor/prop identities, costume, condition, ownership and source state at both exact visible endpoints. Do not infer unobserved intervening physical travel, state, duration or sound.',frame_ids=[l,r])
     # Recurring locations need explicit visual/environment and sound state
     # review in addition to returning actor/prop identities.
     for z in state['recurring_location_transitions']:
@@ -230,7 +231,7 @@ def request(c,m,rec,s,g,o,*,recorded=False):
         need(sp in PC.selected(rec[li][1]) and pp['kind']=='sound-plan' and p=={k:pp[k] for k in ('id','version','sha256')}|{'fingerprint':pp['fp']} and mi in PC.selected(rec[sp][1]),'foreign/guard-only exact approved local source sound plan')
         soundplans.append(dict(scene=q['scene'],pin=pp,plan=read(rec,sp),motion=read(rec,mi),master=q['local_effects_master']))
     U=units(d,D,dp,op,ap,v,a,state,source,reading,narrator,soundplans)
-    return dict(format=HUMAN_RULE,project=m.project,source_scope_sha256=d['source_scope_sha256'],source_event=d['source_event'],source=d['source'],reading=d['reading'],join_sha256=d['join_sha256'],source_work=v['source_work'],roles=d['roles'],admission=ap,decoded=dp,mixed_output=op,rate=o['fps'],size=d['size'],frames_n=d['frames_n'],frames_sha256=d['frames_sha256'],global_samples=d['global_samples'],global_native_range=d['global_native_range'],pcm_sha256=d['pcm_sha256'],measurement_sha256=SEM.sha(D['measurement']),decoded_witness_sha256=SEM.sha(live),units=U,excluded_owners=SEM.owners(m,di,policy.POLICY),authority='EXACT_ACTUAL_WHOLE_SOURCE_MIXED_PLAYBACK_REVIEW_WORK_ORDER_ONLY',approved=False,release=False)
+    return dict(format=HUMAN_RULE,project=m.project,source_scope_sha256=d['source_scope_sha256'],source_event=d['source_event'],source=d['source'],reading=d['reading'],join_sha256=d['join_sha256'],source_work=v['source_work'],roles=d['roles'],state_recurrence_review=d['state_recurrence_review'],admission=ap,decoded=dp,mixed_output=op,rate=o['fps'],size=d['size'],frames_n=d['frames_n'],frames_sha256=d['frames_sha256'],global_samples=d['global_samples'],global_native_range=d['global_native_range'],pcm_sha256=d['pcm_sha256'],measurement_sha256=SEM.sha(D['measurement']),decoded_witness_sha256=SEM.sha(live),units=U,excluded_owners=SEM.owners(m,di,policy.POLICY),authority='EXACT_ACTUAL_WHOLE_SOURCE_MIXED_PLAYBACK_REVIEW_WORK_ORDER_ONLY',approved=False,release=False)
 
 def consume(m,a,req):
     need(prior_defect(m,a,req) is None,'prior independently verified mixed playback defect requires changed retake')
@@ -240,7 +241,7 @@ def consume(m,a,req):
     need([clean(x) for x in v['evidence']]==E,'independent source/actual mixed response stale or foreign')
     need(v['verdict']==('FAIL' if any(z['verdict']=='FAIL' for z in rows) else 'NEEDS REVIEW' if any(z['verdict']=='NEEDS REVIEW' for z in rows) else 'PASS'),'actual independent final playback verdict differs from complete reviewed duties')
     need(v['verdict']!='FAIL','actual mixed playback defect requires changed retake');hold(v['verdict']=='PASS','uncertain actual final mixed playback remains independently held')
-    keys=('source','reading','source_event','source_scope_sha256','source_work','join_sha256','roles','admission','decoded','mixed_output','size','frames_n','frames_sha256','global_samples','global_native_range','pcm_sha256','measurement_sha256')
+    keys=('source','reading','source_event','source_scope_sha256','source_work','join_sha256','roles','state_recurrence_review','admission','decoded','mixed_output','size','frames_n','frames_sha256','global_samples','global_native_range','pcm_sha256','measurement_sha256')
     return dict(format=rules(REVIEW),authority='CURRENT_INDEPENDENT_ACTUAL_WHOLE_SOURCE_MIXED_PLAYBACK_REVIEW_ONLY',**{k:req[k] for k in keys},rate=[req['rate'],1],request_sha256=SEM.sha(req),review_sha256=SEM.sha(v),review_event=v['event'],reviewer=v['by'],reviewer_key_id=v['key_id'],reviewed_units=len(rows),unit_roster_sha256=SEM.sha(req['units']),actual_full_mixed_playback_reviewed=True,actual_final_aggregate_review=True,owner_release_required=True,production_release=False)
 
 def submit(c,m,rec,s,g,o,expected,rows,reviewer):
@@ -261,7 +262,7 @@ def complete(visual,records):
     seen={};used=set();common=None
     for pin0,d in records:
         V.fullpin(pin0,REVIEW);r=d['rate'][0];need(type(r) is int and r in V.RATES and d['rate']==[r,1] and r not in seen and d['format']==rules(REVIEW) and d['authority']=='CURRENT_INDEPENDENT_ACTUAL_WHOLE_SOURCE_MIXED_PLAYBACK_REVIEW_ONLY' and d['actual_full_mixed_playback_reviewed'] is d['actual_final_aggregate_review'] is d['owner_release_required'] is True and d['production_release'] is False,'foreign/duplicate or unreviewed delivery rate')
-        q={k:d[k] for k in ('source','reading','source_event','source_scope_sha256','source_work','join_sha256','global_samples','global_native_range','size','pcm_sha256')}
+        q={k:d[k] for k in ('source','reading','source_event','source_scope_sha256','source_work','join_sha256','global_samples','global_native_range','size','pcm_sha256','state_recurrence_review')}
         q['common_roles']={k:p for k,p in d['roles'].items() if k in ('state_admission','visual_admission','audio_admission','audio_master','audio_pcm')}
         need(set(q['common_roles'])=={'state_admission','visual_admission','audio_admission','audio_master','audio_pcm'} and all(q[k]==visual[k] for k in ('source','reading','source_event','source_work','join_sha256','global_samples','global_native_range')) and q['size']==visual['canvas'],'foreign source global state/clock/visual input')
         if common is None:common=q
@@ -308,3 +309,39 @@ def gate(c):
     except (PC.Hold,MA.Refused) as e:return row('NEEDS REVIEW',e)
     except (Exception,SystemExit) as e:return row('FAIL',e)
 REGISTRY=[dict(id=i,family='source-global-final-playback',department='final',purpose=p,applies_to=['studio'],inputs=[MUX.ADMISSION,MUX.OUTPUT,MUX.DECODED,REVIEW],unit='artifact',tolerance='complete source/scene/sample/frame scope, distinct actual enrolled human playback review at every rate',tolerance_source='current approved original source and exact independently decoded mixed global AV media',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='no actual independently enrolled final mixed media or independent global playback review available',faults=['scene_global_final_review:test_two_source_exact_final_duties','scene_global_final_review:test_all_rate_aggregate_and_missing_review']) for i,p in [('TSGF-01','current independent actual mixed global final playback'),('TSGF-02','complete exact all-rate final mixed playback review')]]
+
+def main(argv=None):
+    """Actual manual work-order / submit entry point. Exact existing signed
+    private stage grant required before reading any predecessor/clip hash.
+    This CLI never invokes a codec, renders, reviews media automatically or
+    grants release. Reviewer supplies observations after actual playback."""
+    import argparse,json,sys
+    from studio import production_launch as PL,run as RUN
+    import gateset
+    q=argparse.ArgumentParser(description=__doc__);sub=q.add_subparsers(dest='action',required=True)
+    for cmd in ('request','submit'):
+        p=sub.add_parser(cmd)
+        for k in ('project','project-sha256','manifest','manifest-sha256','authorization','authorization-sha256','review-stage'):p.add_argument('--'+k,required=True)
+        p.add_argument('--tools');p.add_argument('--tools-sha256')
+        if cmd=='submit':
+            for k in ('request','request-sha256','observations','observations-sha256','reviewer-principal','reviewer-key'):p.add_argument('--'+k,required=True)
+    n=q.parse_args(argv)
+    try:
+        pp,raw=PL.pinned(n.project,n.project_sha256);P=PL.PC.strict(raw);mp,mraw=PL.pinned(n.manifest,n.manifest_sha256,pp.parent)
+        doc=PL.PC.strict(PL.pinned(n.authorization,n.authorization_sha256,pp.parent)[1]);need((n.tools is None)==(n.tools_sha256 is None),'exact codec tools document and pin together required')
+        tools=PL.PC.strict(PL.pinned(n.tools,n.tools_sha256,pp.parent)[1]) if n.tools is not None else None
+        MA.ordinary_scene_graph_before_read(P,raw,doc,tools,RUN.coordinator_mode,RUN.MEDIA_MODES)
+        m=Manifest(mp,project=P['name'],trust=SG.PINNED);hs=[st for st in P['stages'] if st.get('id')==n.review_stage and RUN.coordinator_mode(st)==REVIEW]
+        need(len(hs)==1 and not hs[0].get('diagnostic') and len(hs[0]['makes'])==1 and pp.read_bytes()==raw and mp.read_bytes()==mraw,'exact current review stage/project/manifest required')
+        st=hs[0];o=st['makes'][0]
+        with MA.scope(doc,raw,tools,RUN.coordinator_mode,RUN.MEDIA_MODES,pp):
+            with MA.stage_scope(m,P,REVIEW,o):
+                live,c,rec=TREE.selected_tree(m,RUN.R,P,st['inputs'],[]);declared_scope(P,REVIEW,o,st['inputs'],[],rec)
+                req=request(c,live,rec,st['inputs'],[],o,recorded=True)
+                if n.action=='request':out=req
+                else:
+                    req0=PL.PC.strict(PL.pinned(n.request,n.request_sha256,pp.parent)[1]);obs=PL.PC.strict(PL.pinned(n.observations,n.observations_sha256,pp.parent)[1]);need(req==req0,'stale whole-source mixed playback reviewer packet')
+                    reviewer=SG.Signer(n.reviewer_key,n.reviewer_principal);out=submit(c,live,rec,st['inputs'],[],o,req0,obs,reviewer)
+        print(json.dumps(out,indent=1));return 0
+    except (Exception,SystemExit) as e:print(json.dumps(dict(status='BLOCKED',reason=str(e)[:300],production_release=False)));return 3
+if __name__=='__main__':raise SystemExit(main())
