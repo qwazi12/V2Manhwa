@@ -46,6 +46,13 @@ stands: a decision copied elsewhere, edited, replayed, or signed by a key that i
 Problem codes: UNREGISTERED, MISSING FILE, CHANGED, RECORD CHANGED, STALE INPUT, CYCLE, UNKNOWN KIND, NO REQUIREMENTS, NO VERDICT,
 STALE VERDICT, NO EVIDENCE, FAIL, NEEDS REVIEW, DRAFT, NOT AUTHORISED, UNSIGNED, BAD SIGNATURE, NOT BUILT, UNVERIFIED, RECORD DIFFERS."""
 import json,hashlib,os,datetime,fcntl,time,contextlib,uuid,sys,stat; from pathlib import Path
+# Single live authority object for historical CLI and package imports.
+if __name__ in ('manifest','studio.manifest'):
+    _authority_module=sys.modules[__name__]
+    for _authority_alias in ('manifest','studio.manifest'):
+        if _authority_alias in sys.modules and sys.modules[_authority_alias] is not _authority_module:
+            raise RuntimeError('duplicate studio authority module: '+_authority_alias)
+        sys.modules[_authority_alias]=_authority_module
 sys.path.insert(0,str(Path(__file__).resolve().parent)); import signer as SG
 from findings import reason_of
 LOCK_WAIT=30

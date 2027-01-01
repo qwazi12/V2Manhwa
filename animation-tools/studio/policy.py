@@ -2,6 +2,13 @@
 General to every project. A gate listed here that no tool records yet blocks on purpose: nothing of that kind can be released until
 the stage that answers it is built. `human` names the gates only a person answers, and the role that may (studio/signer.py)."""
 import sys,subprocess; from pathlib import Path
+# Single live authority object for historical CLI and package imports.
+if __name__ in ('policy','studio.policy'):
+    _authority_module=sys.modules[__name__]
+    for _authority_alias in ('policy','studio.policy'):
+        if _authority_alias in sys.modules and sys.modules[_authority_alias] is not _authority_module:
+            raise RuntimeError('duplicate studio authority module: '+_authority_alias)
+        sys.modules[_authority_alias]=_authority_module
 R=Path(__file__).resolve().parent.parent; sys.path[:0]=[str(R),str(R/'studio'),str(R/'gates'),str(R/'grey3d'),str(R/'plan')]
 import film  # pin native package before legacy modules alter sys.path
 import timeline,continuity,blocking,coverage,movement,rigcontract,world_actors,composition,rendered,soundtrack,temporal,support,grasp,bodies

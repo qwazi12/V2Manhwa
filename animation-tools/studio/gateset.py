@@ -5,6 +5,13 @@ The tool named on each verdict is derived here from the checker's own code (gate
 A check that crashes, or stops the process, is a FAIL on record. A check that returns nothing is NEEDS REVIEW.
 All of a gate's evidence is kept on the verdict, the passing lines too, so what was covered can be read back."""
 import sys,json,hashlib,importlib.util; from pathlib import Path
+# Single live authority object for historical CLI and package imports.
+if __name__ in ('gateset','studio.gateset'):
+    _authority_module=sys.modules[__name__]
+    for _authority_alias in ('gateset','studio.gateset'):
+        if _authority_alias in sys.modules and sys.modules[_authority_alias] is not _authority_module:
+            raise RuntimeError('duplicate studio authority module: '+_authority_alias)
+        sys.modules[_authority_alias]=_authority_module
 R=Path(__file__).resolve().parent.parent; sys.path[:0]=[str(R/'studio'),str(R/'gates'),str(R/'grey3d'),str(R/'world')]
 import policy as CK, timeline, continuity, blocking, movement, interaction_check, rigcontract, world_actors, composition, soundtrack, bodies, signer, art_on_record, conversion, voice
 from findings import shaped

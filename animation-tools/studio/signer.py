@@ -23,7 +23,14 @@ ORDER     1. the signature verifies against the enrolled key for that name (and 
           3. separately, the name holds a role that may take this decision.
 The private key is only ever passed to ssh-keygen as a path. This code does not open it, log it or copy it.
 The shipped registry enrols nobody. Enrolling the owner is the owner's own act and is not done by any tool here."""
-import json,hashlib,subprocess,tempfile,re,os; from pathlib import Path
+import json,hashlib,subprocess,tempfile,re,os,sys; from pathlib import Path
+# Single live authority object for historical CLI and package imports.
+if __name__ in ('signer','studio.signer'):
+    _authority_module=sys.modules[__name__]
+    for _authority_alias in ('signer','studio.signer'):
+        if _authority_alias in sys.modules and sys.modules[_authority_alias] is not _authority_module:
+            raise RuntimeError('duplicate studio authority module: '+_authority_alias)
+        sys.modules[_authority_alias]=_authority_module
 NS='studio-decision-v1@v2manhwa'; BIN='/usr/bin/ssh-keygen'; PINNED=Path(__file__).resolve().parent/'trust'; TRUST=PINNED
 MAY=dict(reviewer=('reviewer','owner'),owner=('owner',),reader=('reader',))          # role a decision needs -> roles that may take it
 class Refused(ValueError): pass
