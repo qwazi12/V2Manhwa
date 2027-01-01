@@ -23,6 +23,19 @@ class Tests(unittest.TestCase):
             x,al=S.compile_entries(E,{k:k for k in S.ROLES});self.assertIsNone(al);self.assertEqual(x['shots'],[dict(id='01',i=[0,720])]);self.assertFalse(x['narration'])
             p=put('shot-plan','shot-plan',x,list(S.ROLES));g=G.run_gates(m,'shot-plan',P.POLICY,G.Ctx(R,{},p,m=m,id='shot-plan'));self.assertEqual(g['shots'],'PASS')
             x['shots'][0]['i'][1]-=10;p=put('shot-plan','shot-plan',x,list(S.ROLES));g=G.run_gates(m,'shot-plan',P.POLICY,G.Ctx(R,{},p,m=m,id='shot-plan'));self.assertEqual(g['shots'],'FAIL')
+    def test_unrelated_turn_authority_guard_cannot_supply_native_shots(self):
+        from motion import grounded_turn_force_authority as GTRF
+        for k in (0,1):
+            with tempfile.TemporaryDirectory(prefix='shot-authority-scope-') as d:
+                h=Path(d);m=Manifest(h/'manifest.json',project='native-shots-scope-'+str(k))
+                for (role,(kind,_)),v in zip(S.ROLES.items(),self.docs(k)):
+                    p=h/(role+'.json');p.write_bytes(S.canon(v));m.register(role,kind,p.name)
+                p=h/'shot.json';E={i:dict(path=str(m.file(i).resolve()),kind=a['kind'],version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],draws=a.get('draws'),draft=bool(a.get('draft')),parents=a['parents']) for i,a in m.d['artifacts'].items()}
+                x,_=S.compile_entries(E,{k:k for k in S.ROLES});p.write_bytes(S.canon(x));m.register('shots','shot-plan',p.name,parents=list(S.ROLES))
+                self.assertEqual(G.run_gates(m,'shots',P.POLICY,G.Ctx(R,{},p,m=m,id='shots'))['shots'],'PASS')
+                f=h/'foreign.json';f.write_bytes(S.canon({'motion':{'id':'foreign'},'format':GTRF.KIND+'-3'}));m.register('foreign',GTRF.KIND,f.name,draft=True)
+                m.register('shots','shot-plan',p.name,parents=list(S.ROLES),guard_parents=['foreign'])
+                self.assertEqual(G.run_gates(m,'shots',P.POLICY,G.Ctx(R,{},p,m=m,id='shots'))['shots'],'FAIL')
     def test_faults(self):
         for k in ('seal','stage','native_clock','intent','spoken_missing','dialogue','motion_parent'):
             p,s,m,a=self.docs()
