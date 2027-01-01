@@ -130,7 +130,13 @@ def verify_terminal_delivery(m,a,d,settled,*,raw_kind=PC.RAW_KIND):
         m=live_m(m);_enrolled(m,a);actual,runtime=_actual_settlement(m,a,d);need(actual==settled,'caller settlement differs from actual journal');b=_charge_bundle(m,a,actual['proof'],runtime=runtime);_settlement(m,a,d,actual,b)
         need(d['authorization']==b['authorization'] and d['terminal_attestation']==b['terminal'] and d['charge_evidence']==b['charge'] and d['terminal_evidence']==b['delivery'],'delivery pin substitution');need(b['delivery_payload'] is not None and d['charged_micro']==actual['proof']['charged_micro'],'completed delivery/charge absent');rows=[]
         for x in d['files']:
-            ra,p=resolve(m,x['raw'],raw_kind);required={b['authorization']['id'],b['terminal']['id'],b['charge']['id'],b['delivery']['id'],d['settlement_attestation']['id'],b['job_set']['id']};need((selected(ra,m)==required if raw_kind==DD.RAW_KIND else required<=selected(ra,m)),'raw lacks exact settlement/input parents');need(p.stat().st_size==x['bytes'] and ra['sha256']==x['sha256'],'actual raw byte identity/count differs');rows.append({k:x[k] for k in ('job','canvas','sha256','bytes')})
+            ra,p=resolve(m,x['raw'],raw_kind);required={b['authorization']['id'],b['terminal']['id'],b['charge']['id'],b['delivery']['id'],d['settlement_attestation']['id'],b['job_set']['id']}
+            if raw_kind==DD.RAW_KIND:
+                from assets import design_returns as DR
+                original=role(m,ra,DR.SOURCE_KIND);required.add(original);orig,op,_=current(m,original,DR.SOURCE_KIND)
+                need(orig['sha256']==ra['sha256'] and op.stat().st_size==p.stat().st_size and selected(ra,m)==required,'design raw not exact original return')
+            else:need(required<=selected(ra,m),'raw lacks exact settlement/input parents')
+            need(p.stat().st_size==x['bytes'] and ra['sha256']==x['sha256'],'actual raw byte identity/count differs');rows.append({k:x[k] for k in ('job','canvas','sha256','bytes')})
         need(sorted(rows,key=lambda x:x['job'])==b['delivery_payload']['files'],'actual delivery roster mismatch');return True
     except (Exception,SystemExit):return False
 
@@ -146,3 +152,40 @@ def fixture_validate(m,a,proof,*,runtime=None):
     """TEST ONLY: verify real disposable signatures and exact current bytes;
     result never boolean live authority, never provider invocation."""
     need(m.trust.resolve()!=SG.PINNED.resolve(),'fixture must use disposable trust');b=_charge_bundle(live_m(m),a,proof,fixture=True,runtime=runtime);return dict(status='FIXTURE_ONLY_VALIDATED',may_launch=False,production_eligible=False,proof=b)
+
+
+def design_delivery_context(m,a,ids):
+    """Current shared independently observed terminal/settlement context.
+    No new provider invocation. Only enrolled shipped backend may read its
+    own previously returned private bytes under exact terminal hash."""
+    from assets import design_dispatch as DD,design_returns as DR
+    need(a['job_set']['kind']==DD.JOB_KIND and set(ids)==set(DR.EVIDENCE),'wrong distinct design job/evidence scope')
+    m=live_m(m);v,_=_enrolled(m,a)
+    need(ids['job_set']==a['job_set']['id'],'wrong candidate job set')
+    ss,sp,_=current(m,ids['settlement_attestation'],'provider-settlement-attestation');sw=read(sp)
+    d=dict(attempt_id=a['reservation']['attempt_id'],reservation_event_sha256=sw['reservation_event_sha256'],terminal_event_sha256=sw['terminal_event_sha256'],settlement_attestation=pin(ss))
+    actual,runtime=_actual_settlement(m,a,d);b=_charge_bundle(m,a,actual['proof'],runtime=runtime);_settlement(m,a,d,actual,b)
+    need(ids['authorization']==b['authorization']['id'] and ids['terminal_attestation']==b['terminal']['id'] and ids['terminal_evidence']==b['delivery']['id'] and ids['charge_evidence']==b['charge']['id'],'wrong actual current transport evidence roster')
+    return m,v,b
+
+def read_design_return_source(m,a,ids,want):
+    """Exact existing byte readback via enrolled common backend, never a
+    provider generation request or arbitrary local path. No backend enrolled
+    today: this necessarily refuses."""
+    m,v,b=design_delivery_context(m,a,ids)
+    need(want in b['delivery_payload']['files'] and want['job'] in a['jobs'],'wrong design return role')
+    fn=getattr(v,'read_returned_design_candidate',None);need(callable(fn),'enrolled backend does not support independently observed design byte readback')
+    raw=fn(m,a,b['terminal_payload'],b['delivery_payload'],want)
+    need(type(raw) is bytes and len(raw)==want['bytes'] and sha(raw)==want['sha256'],'returned design bytes not exact terminal evidence')
+    return raw
+
+def verify_design_return_source(m,a,ids,original,want):
+    """Same durable independent verifier for one derived original design return
+    before separately authenticated copy enters registered candidate art."""
+    try:
+        from assets import design_returns as DR
+        m,v,b=design_delivery_context(m,a,ids)
+        ra,p=resolve(m,original,DR.SOURCE_KIND)
+        need(selected(ra,m)==set(ids.values()) and want in b['delivery_payload']['files'] and want['job'] in a['jobs'] and ra['sha256']==want['sha256'] and p.stat().st_size==want['bytes'],'wrong derived original returned design file')
+        return True
+    except (Exception,SystemExit):return False

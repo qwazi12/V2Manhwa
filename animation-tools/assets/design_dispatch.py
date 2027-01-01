@@ -134,7 +134,7 @@ def standing(m,job_set_id,root,project,job_ids,want=None):
 REGISTRY=[dict(id='DAJ-01',family='design-art-jobs',purpose='exact independent design reference and candidate view jobs',applies_to=['studio'],inputs=['design-job-set-1',INTENT],unit='item',tolerance='exact',tolerance_source='current source grounded role inventory',department='assets',severity='blocking',checker='assets/design_dispatch.py:gate',controls=['f_design_dispatch:test_exact_recipe'],faults=['f_design_dispatch:test_unknown_or_reused_refused'])]
 
 RETURN_FORMAT='design-art-candidate-set-1'
-RETURN_RULES='design-art-candidate-set-1'
+RETURN_RULES='design-art-candidate-set-2'
 def delivery_shape(d,a,jobs):
     from finish.art_authority_shape import check
     check(a,expected_kind=JOB_KIND)
@@ -166,6 +166,7 @@ def return_gate(c):
         auth=fetch(d['authorization']);jobs=fetch(d['job_set']);delivery_shape(d,auth,jobs)
         needed={d[k]['id'] for k in ('authorization','job_set','terminal_evidence','terminal_attestation','settlement_attestation','charge_evidence')}|{x['raw']['id'] for x in d['files']}
         actual={p['id'] for p in rec[c.id][1]['parents'] if rec[p['id']][1]['kind']!='code'};need(needed==actual,'exact selected returned design evidence roster differs')
+        need(all(DJ.live(m,x['raw']['id'],'raw-provenance') for x in d['files']),'missing current independent raw design candidate evidence')
         st=Store(m,'live');snap=st.snapshot();s=st.settlement_record(snap['head'],d['attempt_id'])
         need(verify_terminal_delivery(m,auth,d,s,raw_kind=RAW_KIND),'common actual independent transport and terminal receipt declined')
         need(PC.exact(Manifest(m.path,project=m.project,trust=m.trust),c,c.id)==rec,'candidate source changed')

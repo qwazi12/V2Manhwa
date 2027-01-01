@@ -32,7 +32,7 @@ def select(m,selected,guards,rec):
     need(len(found)==1,'exactly one selected design role descriptor required')
     i,d=found[0];need(set(d)=={'format','source_mode','roles'} and d['source_mode']=='chapter-package','non-draft design work needs current chapter source authority')
     r=d['roles'];need(type(r) is dict and set(r)=={'plan','source','source_record','readers','candidates','intent'},'exact source/design role set required')
-    need(type(r['readers']) is list and len(r['readers'])==3 and type(r['candidates']) is list,'two independent reader records and register required')
+    need(type(r['readers']) is list and len(r['readers']) in (3,4) and type(r['candidates']) is list,'two independent reader records and register required')
     need(all(type(r[k]) is str and r[k] for k in ('plan','source','source_record','intent')),'missing current source, plan or future tool/model intent')
     ids=[i,r['plan'],r['source'],r['source_record'],*r['readers'],*r['candidates'],r['intent']]
     need(len(ids)==len(set(ids)) and set(ids)=={j for j in selected if rec[j][1]['kind']!='code'},'selected design roles incomplete, duplicated or substituted')

@@ -18,7 +18,7 @@ from series import reader_bridge as RB
 from assets import pack as PACK
 from character import sheet as SH,skeleton as SK
 
-FORMAT='design-job-set-1';RULES='design-job-set-3';INTENT='design-authoring-intent-1';SELECTION='design-job-selection-1'
+FORMAT='design-job-set-1';RULES='design-job-set-4';INTENT='design-authoring-intent-1';SELECTION='design-job-selection-1'
 KIND='design-job-set'
 class Invalid(ValueError):pass
 def need(ok,msg):
@@ -135,8 +135,9 @@ def build(m,plan_id,source_id,*,source_mode,source_record_id=None,reader_ids=(),
         f=m.file(i);need(not any(x.is_symlink() for x in (f,*f.parents)) and W.regular(str(f.resolve()),'design job guard')[0]==a['sha256'],'stale guard file')
         guards.append(dict(id=i,kind=a['kind'],version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))
     if reader_ids:
-        need(len(reader_ids)==3 and len(set(reader_ids))==3,'exact two readers and register required')
+        need(len(reader_ids) in (3,4) and len(set(reader_ids))==len(reader_ids),'exact two readers/register and optional review required')
         Q=[pin(m,i) for i in reader_ids];refs.extend(x[0] for x in Q);pair=dict(responses=[x[1] for x in Q[:2]],register=W.exact_json(Q[2][1],'readers'))
+        if len(Q)==4:pair['review']=W.exact_json(Q[3][1],'independent reading review')
     P=PF.validate_plan(pr,sr,source_mode,pair);need(P['reader']['worker']=='offline-rules' or pair is not None,'nonoffline plan requires independently registered reading pair')
     need(not any(x['verdict']=='FAIL' for x in X.check(P)),'native plan has failed checks');_,q=PF.source_text(sr,source_mode)
     ctx=q['chapter_context'] if q else None;asof=((ctx or {}).get('world_reference') or {}).get('catalog_as_of') or {}
