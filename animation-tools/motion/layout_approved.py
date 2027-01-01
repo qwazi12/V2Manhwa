@@ -24,7 +24,8 @@ def data(rec,i):return CEL.read(rec[i][0])
 def one(rec,ids,k):
     z=[i for i in ids if rec[i][1]['kind']==k];need(len(z)==1,'exact selected '+k);return z[0]
 def pick(rec,ids,fmt):
-    z=[i for i in ids if rec[i][1]['kind']=='data' and rec[i][0].suffix=='.json' and data(rec,i).get('format')==fmt]
+    kinds={'data','adaptive-geometry-claims-generated'} if fmt==CLAIMS else {'data'}
+    z=[i for i in ids if rec[i][1]['kind'] in kinds and rec[i][0].suffix=='.json' and data(rec,i).get('format')==fmt]
     need(len(z)==1,'exact selected '+fmt);return z[0]
 def pin(rec,i):return PC.pin(rec[i][1])
 def sha(d):return W.sha(W.canon(d))
@@ -144,6 +145,8 @@ def request(m,c,rec,selected,guards):
     rig_guard(m,c,rec,rigs,guards)
     P=data(rec,p);story=data(rec,s);K=data(rec,k);B=data(rec,b);Pr=data(rec,pr)
     need(P['source']==story,'exact plan/story scope differs')
+    from motion import layout_input_claims as IC
+    IC.verify_consumer(m,c,rec,cl,{p,s,k,b,pr,*cals})
     scope=claim_scope(story,K,B,Pr,data(rec,cl),{i:data(rec,i) for i in cals})
     by={rec[i][1]['sha256']:rec[i][0].read_bytes() for i in rigs};need(len(by)==len(rigs),'ambiguous exact skeleton identity')
     need(set(by)==set(B['rig_sha256'].values()),'missing/unrelated selected rig geometry')

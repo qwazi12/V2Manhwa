@@ -65,6 +65,8 @@ def candidate(m,c,rec,selected,guards,diagnostic):
     B=CEL.read(rec[b][0]);by={rec[i][1]['sha256']:raw(rec,i) for i in rigs}
     need(len(by)==len(rigs) and set(by)==set(B['rig_sha256'].values()),'foreign or missing exact registered rig bytes')
     ss={i:by[h] for i,h in B['rig_sha256'].items()}
+    from motion import layout_input_claims as IC
+    IC.verify_consumer(m,c,rec,cl,{p,s,k,b,pr,*cals})
     claims=A.claim_scope(CEL.read(rec[s][0]),CEL.read(rec[k][0]),B,CEL.read(rec[pr][0]),CEL.read(rec[cl][0]),{i:CEL.read(rec[i][0]) for i in cals})
     if diagnostic:
         need(all(rec[i][1]['kind']=='code' for i in guards) and set(ids)=={j,p,s,*sr,k,b,pr,cl,*rigs,*cals},'diagnostic candidate has unrelated source/guard roles')
