@@ -524,6 +524,13 @@ def from_plan(plan, layout=None, *, narrator_disposition=None):
                 engine_phases=straight_prop_phases(engine,T,at,engine_phases)
                 dec.append(dict(field=f"requests.{a['id']}.source_transport_effect",value=at(T['effect']),reason='exact sealed source effect; no material or source approval'))
             except (ValueError,TypeError,KeyError,IndexError) as exc:un.append(dict(field=f"requests.{a['id']}.source_transport_effect",why=str(exc)))
+        if 'native_turn_source_effect' in params:un.append(dict(field=f"requests.{a['id']}.native_turn_source_effect",why='reserved independently derived exact source effect; raw override forbidden'))
+        turn=(L.get('native_loaded_turn') or {})
+        effect_row=(turn.get('source_effects') or {}).get('actions',{}).get(a['id'])
+        if effect_row is not None:
+            engine_phases=effect_row['phases']
+            dec.append(dict(field=f"requests.{a['id']}.native_turn_source_effect",value=effect_row['effect'],reason='exact source effect bound to native turn intent-2, no source approval'))
+            if engine=='release':params['native_turn_source_effect']=effect_row['effect']
         if engine=='elevated_step':
             try:
                 from motion import elevated_step as ES

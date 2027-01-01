@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 from motion import worker as W
 AUTHOR='native-turn-authoring';AFORMAT='native-turn-authoring-record-1'
 PROOF='native-turn-motion-proof';PFORMAT='native-turn-motion-proof-1'
-SELECT='native-turn-input-selection-1';GEOMETRY='native-turn-geometry-1';FEET='native-turn-foot-order-1'
+SELECT='native-turn-input-selection-1';SELECT2='native-turn-input-selection-2';GEOMETRY='native-turn-geometry-1';FEET='native-turn-foot-order-1'
 def need(ok,msg):
     if not ok:raise ValueError(msg)
 def exact(o,keys,msg):need(type(o) is dict and set(o)==set(keys.split()),msg)
@@ -43,7 +43,13 @@ def data_parents(a,E,required):
 def author_build(E,*,diagnostic=False):
     need(diagnostic is True,'native angular source author remains diagnostic only')
     W.registered_code(E,ROOT/'motion/native_turn_worker.py',ROOT/'motion/native_loaded_turn.py',ROOT/'motion/loaded_turn_author.py',ROOT/'plan/loaded_turn_source.py',ROOT/'world/rigid_angular.py',ROOT/'world/body_parcels.py',ROOT/'motion/solve.py')
-    si,S,_=pick(E,('data',),SELECT);exact(S,'format roles rigs','invalid exact native turn selection')
+    choices=[]
+    for k,row in E.items():
+        if row['kind']=='data' and Path(row['path']).suffix.lower()=='.json':
+            d,b=W.read_json(E,k,{'data'})
+            if d.get('format') in (SELECT,SELECT2):choices.append((k,d,b))
+    need(len(choices)==1,'exact one native-turn selection version required')
+    si,S,_=choices[0];exact(S,'format roles rigs','invalid exact native turn selection')
     role=S['roles'];exact(role,'plan layout geometry angular body intent feet model','missing/foreign role selection')
     pi,p,_=selected(E,role['plan'],('plan-2',),'plan-2');li,le,_=selected(E,role['layout'],('metric-layout',),W.LAYOUT)
     plan,L,l=W.plan_and_layout(E,pi,li,True);need(plan==p and le==L,'selected source plan/layout mismatch')
@@ -66,7 +72,7 @@ def author_build(E,*,diagnostic=False):
     from character import skeleton as SK
     a=AU.author(p,l,rigs,g['geometry'],cal,intent)
     holder=l['people'][a['source_witness']['actor']]['skeleton'];BP.validate(body,SK.load(rigs[holder],sha256=intent['rig_sha256'][holder]),intent['rig_sha256'][holder],intent['actor'])
-    c=dict(format=NLT.FORMAT,author=a,geometry=g['geometry'],calibration=cal,intent=intent,first_feet=feet['feet'],body_calibration=body)
+    c=NLT.contract(p,l,rigs,g['geometry'],cal,intent,feet['feet'],body,source_aligned=S['format']==SELECT2)
     stage=ST.from_plan(p,dict(l,native_loaded_turn=c));need(not ST.problems(stage),'exact authored diagnostic native stage is invalid: '+str(ST.problems(stage))[:300])
     return dict(format=AFORMAT,status='DRAFT_NATIVE_TURN_CONTRACT',production_eligible=False,source_authority='UNVERIFIED',motion_generated=False,contract=c,plan=pin(pi,E),layout=pin(li,E),rigs={k:pin(v,E) for k,v in mapping.items()},model=pin(mi,E),stage_sha256=W.sha(W.canon(stage)),parents={i:pin(i,E) for i in sorted(used)})
 

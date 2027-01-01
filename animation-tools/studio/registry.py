@@ -66,6 +66,7 @@ SUITES = {
     'prop_production': 'regress/prop_production.py',
     'f_mouth_component_jobs': 'regress/f_mouth_component_jobs.py',
     'approved_native': 'regress/approved_native.py',
+    'f6_native_turn_effects':'regress/f6_native_turn_effects.py',
     'precipitation_coordinator': 'regress/precipitation_coordinator.py',
     'source_shadow_proof':'regress/source_shadow_proof.py',
     'optical_physical_light':'regress/optical_physical_light.py',

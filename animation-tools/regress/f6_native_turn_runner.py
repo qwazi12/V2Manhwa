@@ -12,8 +12,12 @@ from f6_motion_worker import write,layout_doc,row,artifact,ENV
 from manifest import Manifest
 import gateset as GS,policy as PL
 
-def project(root,wrong=False,full=True):
-    stage,rig,p,l,w=source(0,root);rig=Path(rig);key=l['people'][w['actor']]['skeleton']
+def project(root,wrong=False,full=True,source_aligned=False):
+    if source_aligned:
+        from regress.f6_native_turn_effects import fixture
+        stage,rig,p,l,w=fixture(0,root)
+    else:stage,rig,p,l,w=source(0,root)
+    rig=Path(rig);key=l['people'][w['actor']]['skeleton']
     C=stage['native_loaded_turn']['contract'];pfile=write(root/'plan.json',p)
     lfile=write(root/'layout.json',layout_doc(p,pfile.read_bytes(),l))
     paths=dict(plan=pfile,layout=lfile,geometry=write(root/'geometry.json',dict(format=NW.GEOMETRY,object=w['target'],authority='NUMERIC_DRAFT_UNVERIFIED',geometry=C['geometry'])),angular=write(root/'angular.json',C['calibration']),body=write(root/'body.json',C['body_calibration']),intent=write(root/'intent.json',C['intent']),feet=write(root/'feet.json',dict(format=NW.FEET,actor=w['actor'],object=w['target'],source_witness_sha256=C['intent']['source_witness_sha256'],authority='NUMERIC_DRAFT_UNVERIFIED',feet=C['first_feet'])),model=W.MODEL)
@@ -22,7 +26,7 @@ def project(root,wrong=False,full=True):
     sr=lambda i,f:dict(id=i,sha256=W.sha(f.read_bytes()))
     roles={k:sr(ids[k],v) for k,v in paths.items()}
     if wrong:roles['geometry']['sha256']='0'*64
-    sel=write(root/'selection.json',dict(format=NW.SELECT,roles=roles,rigs={key:sr('typed-rig',rig)}))
+    sel=write(root/'selection.json',dict(format=NW.SELECT2 if source_aligned else NW.SELECT,roles=roles,rigs={key:sr('typed-rig',rig)}))
     script=root/'copy_fixture.py';script.write_text('import sys\nfrom pathlib import Path\np=Path(sys.argv[2]);p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(Path(sys.argv[1]).read_bytes())\n')
     def typed(id,kind,src,needs,inputs):
         return dict(id=id,needs=needs,inputs=inputs,diagnostic=True,run=['{py}',str(script),str(src),'{stage}/'+id+'/value.json'],makes=[dict(id=id,kind=kind,path=id+'/value.json')])

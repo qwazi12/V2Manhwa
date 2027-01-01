@@ -1418,6 +1418,11 @@ def solve(stage, skeletons):
                         try:M['solver']['grounded_crouch_witness']=GC.measure(M,stage,S.people,S.W)
                         except ValueError as e:raise Refused(None,'actual grounded posture refused: '+str(e))
                     M['solver']['independent_native_checks']=dict(failed=0,review=sum(f['verdict']=='NEEDS REVIEW' for f in findings),diagnostic_only=True)
+        if M is not None and stage.get('native_loaded_turn',{}).get('contract',{}).get('format')=='native-loaded-turn-intent-2':
+            from motion import native_turn_source_lifecycle as LC
+            d=stage['native_loaded_turn'];report=LC.compare(d['plan'],d['layout'],d['contract']['author']['source_witness'],M)
+            if report['status']!='MATCH':raise Refused(None,'actual native turn source effect mismatch: '+str(report['conflicts'])[:600])
+            M['solver']['source_effect_alignment']=report
         return M, S.refused
     except Refused as x: return None,[x.record]
     except (TypeError,ValueError,KeyError,ArithmeticError,IndexError) as x: return None,[dict(request=None,why=f'solver refused malformed/unsupported state: {type(x).__name__}: {x}')]
