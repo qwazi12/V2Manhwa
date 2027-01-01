@@ -1721,9 +1721,14 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
             _REGISTRY[:] = _REGISTRY or [REG.Registry()]
             registry = _REGISTRY[0]
         pack = pack_from_run(m, project, root)
+        from studio import native_asset_coverage as N
+        projection = N.project(m,project,root,policy,pack,findings_from_run(m,policy,witness),registry,inputs=inputs,construction=construction,witness=witness)
+        pack = projection['pack']
         plan = generate({k: v for k, v in pack.items() if k != 'found'}, registry)
         plan['problems'] += pack['found']
-        result = reconcile(plan, optical_coverage_findings(pack, findings_from_run(m, policy, witness)), registry, m.trust, m.ledger(), native_sound=native_sound_projection(m,pack,policy))
+        result = reconcile(plan, optical_coverage_findings(pack, projection['findings']), registry, m.trust, m.ledger(), native_sound=native_sound_projection(m,pack,policy))
+        result['native_policy_evidence'] = projection['policy_rows']
+        result['native_policy_blockers'] = projection['policy_blockers']
         far = set(inputs or ()).union(*[m._all_upstream(i) for i in inputs or ()])
         reached = {one_role(m, i) for i in far if i in m.d['artifacts']} - {None}
     except (Exception, SystemExit) as x:
@@ -1738,8 +1743,9 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
     # and never defer on full-film, motion, picture or release work.
     ks={m.d['artifacts'][i]['kind'] for i in far if i in m.d['artifacts']}
     source_only=native_source_only_construction(construction,inputs,ks)
-    owing = [o for o in result['obligations'] if o['state'] not in (MET, EXCUSED) and (due(o['role']) or o['artifact'] in far) and not (source_only and o['state']!=FAILED and o.get('role') in ('story','plan','asset'))]
+    owing = [o for o in result['obligations'] if o['state'] not in (MET, EXCUSED) and (due(o['role']) or o['artifact'] in far) and not N.defer(o,projection) and not (source_only and o['state']!=FAILED and o.get('role') in ('story','plan','asset'))]
     out = [row(p['code'], p['about'], p['detail']) for p in result['problems'] if due(p['role']) and not bootstrap_reading_obligation(p,pack,construction,inputs) and not (source_only and typed_current_source_artifact_finding(p,pack))]
+    out += [row(p['code'],p.get('artifact','project'),p.get('detail',''),p.get('gate','coverage')) for p in projection['policy_blockers']]
     groups = {}
     for o in owing:
         groups.setdefault((o['state'], o['rule'] or 'no rule for ' + o['kind'], o['artifact'] or 'project'), []).append(o)

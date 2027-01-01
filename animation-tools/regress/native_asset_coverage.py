@@ -47,6 +47,13 @@ class Tests(unittest.TestCase):
                 self.assertFalse(any(N.defer(a,final) for a in owed))
                 self.assertFalse(N.defer(dict(owed[0],state='FAIL'),q))
                 self.assertFalse(N.defer(dict(owed[0],state='NEEDS REVIEW'),q))
+                issues,integrated=O.run_problems(x.m,x.p,ROOT,P.POLICY,inputs=['plan'],registry=self.reg,construction=CR.SOURCE_REQUIREMENTS)
+                self.assertFalse(issues,issues)
+                self.assertTrue(integrated['native_policy_evidence'])
+                self.assertTrue(any(a['role']=='plan' and a['state']=='MISSING' for a in integrated['obligations']))
+                final_issues,final_result=O.run_problems(x.m,x.p,ROOT,P.POLICY,registry=self.reg)
+                self.assertTrue(final_issues)
+
     def test_actual_metadata_claim_not_drawn_asset(self):
         f,x,ids=self.case(True);c=f.run_claim(x,ids);x.witness(c.id)
         p=O.pack_from_run(x.m,x.p,ROOT)
