@@ -99,8 +99,11 @@ def scope(source,reading,plan,request=None):
                 semantic='SNOW_SOURCE_ONLY';holds.append('SEPARATE_SOLID_PRECIPITATION_MODEL');state[key]='SNOW'
             elif v=='rain_stop':
                 semantic='PRECIPITATION_CESSATION'
-                if prior!='RAIN' or lex['subject_quote'].casefold() in ('snow','snowfall'):holds.append('EXACT_PRECEDING_LIQUID_RAIN_AND_PREHISTORY')
-                state[key]='OFF'
+                if prior!='RAIN' or lex['subject_quote'].casefold() in ('snow','snowfall'):
+                    holds.append('EXACT_PRECEDING_LIQUID_RAIN_AND_PREHISTORY')
+                    state[key]='UNKNOWN'
+                else:
+                    state[key]='OFF'
             else:
                 semantic='RESIDUAL_WATER_MOTION';holds.append('INDEPENDENT_WATER_ORIGIN_RETAINED_MASS_AND_OUTLET')
                 if prior not in ('RAIN','OFF'):holds.append('UNKNOWN_RESIDUAL_WATER_PREHISTORY')

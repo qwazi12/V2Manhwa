@@ -64,6 +64,45 @@ def current(scene):
 
 
 class Tests(unittest.TestCase):
+    def test_job_receipt_binds_exact_declared_identity(self):
+        from finish import production_cel_worker as worker
+        from studio import receipt_binding as receipts
+        for mode in ('jobs', 'returns'):
+            i='work'
+            path, _, outputs=DG.declaration(mode,i,dict(output_id=i,scoped=True))
+            output,=outputs
+            digest='a'*64
+            row=worker.receipt_output(mode,output,output['kind'],output['path'],digest,1)
+            stage=dict(id=i,run=['{py}',path,mode],makes=outputs,inputs=['parent'])
+            have=dict(sha256=digest,bytes=5)
+            if mode=='returns':
+                self.assertEqual(row,receipts.output_of(path,mode,output,row,have))
+            else:
+                def accepted(r):
+                    return receipts.floor(stage,dict(output=r),{output['path']:have},[],[])
+                self.assertTrue(accepted(row))
+                self.assertFalse(accepted(dict(row,id='foreign')))
+                self.assertFalse(accepted(dict(row,sha256='b'*64)))
+
+    def test_actual_loader_accepts_whole_input_shots_and_guarded_picture(self):
+        import json
+        f=Fixture()
+        ids={k:f.source(k,k) for k in ('plan-2','stage','motion','camera','audio-intent','skeleton','articulation')}
+        sh=f.add('local','shot','shot-plan',[ids[k] for k in ('plan-2','stage','motion','audio-intent')],params={'scoped':True})
+        xs=f.add('local','exposure',V.NP.MODES[0],[ids['plan-2'],ids['motion'],sh],params={'scoped':True})
+        f.add('local','picture',V.NP.MODES[1],[ids['motion'],ids['camera'],xs,ids['skeleton']],[ids['articulation']],params={'scoped':True})
+        # Exclude the unused placeholder chapter source from this isolated graph.
+        f.project['stages'].pop(0)
+        project=f.graph()['project']
+        with tempfile.TemporaryDirectory() as t:
+            home=Path(t).resolve()
+            p=home/'project.json'
+            p.write_text(json.dumps(project))
+            self.assertEqual(DG.RUN.load(p,home/'out')[0],project)
+            project['stages'][-1]['guard_inputs']=[]
+            p.write_text(json.dumps(project))
+            self.assertRaises(DG.RUN.Invalid,DG.RUN.load,p,home/'out')
+
     def test_scoped_local_graph_and_guards(self):
         for names in (['lake'], ['meadow', 'lake']):
             f = Fixture()

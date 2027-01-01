@@ -10,6 +10,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / 'studio')]
 from studio import chapter_registered_continuation as adapter
 from studio import chapter_pipeline_requests as planner
 from studio import chapter_state_requests as state
+from regress.chapter_visual_requests import Fixture as VisualFixture
 
 
 def pin(name, kind, raw=None):
@@ -61,6 +62,50 @@ def design_project(home):
 
 
 class Tests(unittest.TestCase):
+    def visual_graph(self):
+        fixture = VisualFixture()
+        self.assertFalse(fixture.declare(*fixture.scene('here'))['holds'])
+        project = fixture.graph()['project']
+        return project, fixture.requests
+
+    def resume(self, project, home, request):
+        # Exercise the planner's actual match and reconstruction under a new ID.
+        _, _, _, _, selected, guards = planner.PC.project_structure(
+            project, planner.PL.POLICY, ROOT, home)
+        lookup = planner._reuse_lookup(project, home, ROOT, selected, guards)
+        q = dict(request, id='resume', params=dict(request['params'], output_id='resume'))
+        worker, _, outputs = planner.DG.declaration(q['mode'], q['id'], q['params'])
+        return lookup(q, worker, outputs[0], ())
+
+    def test_exposure_reuses_implicit_inputs_only_if_exact(self):
+        project, requests = self.visual_graph()
+        q = next(r for r in requests if r['mode'] == 'native-exposure-record')
+        exposure = next(s for s in project['stages'] if s['id'] == q['id'])
+        self.assertNotIn('inputs', exposure)
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp).resolve()
+            self.assertEqual(self.resume(project, home, q), exposure)
+            exposure['retries'] = 1
+            with self.assertRaisesRegex(ValueError, 'stage differs'):
+                self.resume(project, home, q)
+
+    def test_video_reuses_same_rate_only_and_rejects_duplicates(self):
+        project, requests = self.visual_graph()
+        clips = [r for r in requests if r['mode'] == 'visual-video']
+        self.assertEqual([r['params']['fps'] for r in clips], [24, 48, 60])
+        self.assertEqual(len({tuple(r['inputs']) for r in clips}), 1)
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp).resolve()
+            for q in clips:
+                self.assertEqual(self.resume(project, home, q)['id'], q['id'])
+            last = next(i for i, s in enumerate(project['stages']) if s['id'] == clips[-1]['id'])
+            partial = dict(project, stages=project['stages'][:last])
+            self.assertIsNone(self.resume(partial, home, clips[-1]))
+            duplicate = dict(clips[0], id='repeat', params=dict(clips[0]['params'], output_id='repeat'))
+            repeated = planner.DG.extend(project, [duplicate], home)['project']
+            with self.assertRaisesRegex(ValueError, 'ambiguous repeated'):
+                self.resume(repeated, home, clips[0])
+
     def test_untagged_roots_are_not_packets(self):
         roots = {'locator': {'paths': []}, 'signed': {'subject': {'format': 'nested'}},
                  'geometry': {'format': adapter.E.GEOMETRY},

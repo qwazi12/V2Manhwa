@@ -54,6 +54,8 @@ class Tests(unittest.TestCase):
                 self.assertEqual([z['location_scope']['canonical_location'] for z in d['events']],[series+':'+x for x in locations])
                 if locations[0]!=locations[1]:self.assertIn('EXACT_PRECEDING_LIQUID_RAIN_AND_PREHISTORY',d['events'][1]['source_holds'])
                 else:self.assertNotIn('EXACT_PRECEDING_LIQUID_RAIN_AND_PREHISTORY',d['events'][1]['source_holds'])
+                if len(locations)>2 and locations[0]!=locations[1]==locations[2]:
+                    self.assertIn('UNKNOWN_RESIDUAL_WATER_PREHISTORY',d['events'][2]['source_holds'])
                 bad=copy.deepcopy(q);bad['chapter_context']['panels'][0]['location']['entity']='foreign';self.assertRaises(ValueError,W.scope,s,r,p,bad)
     def test_no_private_scope(self):
         from types import SimpleNamespace as NS
