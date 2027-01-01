@@ -12,7 +12,7 @@ from character import skeleton as SK
 from motion import worker as W
 from grey3d.motion3_clock import MotionClock
 from narration import source_review as SR
-KIND='optical-face-hand-coverage';RULES=KIND+'-7';WORKER='finish/optical_face_hand.py'
+KIND='optical-face-hand-coverage';RULES=KIND+'-8';WORKER='finish/optical_face_hand.py'
 REVIEW='optical-face-hand-raw-observation';REVIEW_RULE=REVIEW+'-3'
 BASE={'plan-2':'plan','stage':'stage','motion':'motion','camera':'camera','picture-plan':'picture','production-optical-part-observation':'parts'}
 need=F.need;hold=F.hold

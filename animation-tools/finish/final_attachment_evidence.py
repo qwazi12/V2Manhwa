@@ -42,15 +42,32 @@ def scope(actor,rig,pack,J,M,frame,mask):
         # declared joint has a conservative current projected socket region.
         depth=(M@np.r_[J[anchor],1.])[2];focal=np.sqrt(np.linalg.norm(np.cross(M[0,:3],M[2,:3]))*np.linalg.norm(np.cross(M[1,:3],M[2,:3])))
         radius=max(2.,float(p['width'])*focal/(2*depth)) if inframe and math.isfinite(focal) and depth>0 else None
-        V=mask(p['id'],'visible') if v in ('visible','partial') else None
+        V=mask(p['id'],'visible');A=mask(p['id'],'amodal')
         if v in ('visible','partial'):hold(V is not None and V.shape==(H,W) and V.any(),'actual independently visible attachment owner mask missing')
+        else:
+            need(V is None or not V.any(),'hidden/out attachment owner has actual visible paint')
+            V=None
+        if v=='out':need(A is None or not A.any(),'out attachment owner has actual amodal paint')
+        # A projected socket covered by another actual visible part does
+        # not independently establish that this attachment owner exists
+        # beneath it. Require its own amodal support and actual occluder
+        # coverage, never infer an unseen owner from expected depth alone.
+        cover=None
+        for q in expected.get('occluded_by',[]) if v in ('partial','occluded') else ():
+            need(q!=p['id'],'attachment owner cannot occlude itself')
+            z=mask(q,'visible')
+            if z is not None:
+                need(z.shape==(H,W),'foreign independent attachment occluder canvas');cover=z.copy() if cover is None else cover|z
+        if A is not None:need(A.shape==(H,W),'foreign independent amodal attachment owner canvas')
+        hidden_owner=v=='occluded' and A is not None and A.any() and cover is not None and np.all(~A|cover)
+        anchor_hidden=(kind=='costume' and inframe and v in ('occluded','partial') and local(A,xy,0) and local(cover,xy,0) and not local(V,xy,0))
         if absent:
-            required='source-absence-visible-owner' if V is not None else 'owner-not-observable'
+            required='source-absence-visible-owner' if V is not None else 'owner-not-observable' if hidden_owner or v=='out' else 'unresolved'
         elif kind=='hair' and V is not None:required='attached-visible'
-        elif kind=='hair' and v=='occluded':required='owner-not-observable'
-        elif kind=='costume' and inframe and V is not None and local(V,xy,max(2,math.ceil(radius))):required='attached-visible'
+        elif kind=='hair' and hidden_owner:required='owner-not-observable'
+        elif anchor_hidden:required='anchor-occluded'
+        elif kind=='costume' and inframe and V is not None and local(V,xy,0):required='attached-visible'
         elif v=='out' or (kind=='costume' and xy is not None and not inframe):required='anchor-out-of-frame'
-        elif kind=='costume' and inframe and v in ('occluded','partial') and any(local(mask(q,'visible'),xy,0) for q in expected.get('occluded_by',[])):required='anchor-occluded'
         else:required='unresolved'
         out.append(dict(id=id,kind=kind,source_sha256=source,anchor=anchor,owner=p['id'],required=required,anchor_px=centre,radius_px=radius if kind=='costume' else None))
     for x in active['costume']:

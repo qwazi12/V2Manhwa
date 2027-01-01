@@ -50,7 +50,7 @@ class Tests(unittest.TestCase):
                 with self.assertRaises(PC.Hold):FA.verify(s,rows[:-1],mask)
                 with self.assertRaises(PC.Hold):FA.verify(s,rows,None)
                 # Unseen owner/anchor: no invented observed attachment.
-                q=copy.deepcopy(frame);p=next(x for x in q['expected']['parts'] if x['id']==actor+'.'+side+'forearm');p['state']='occluded';t=FA.scope(actor,K,pack,J,M,q,mask)
+                q=copy.deepcopy(frame);p=next(x for x in q['expected']['parts'] if x['id']==actor+'.'+side+'forearm');p['state']='occluded';hidden_mask=lambda pid,role:None if pid==p['id'] else mask(pid,role);t=FA.scope(actor,K,pack,J,M,q,hidden_mask)
                 x=next(x for x in t['items'] if x['kind']=='costume');self.assertEqual(x['required'],'unresolved')
                 with self.assertRaises(PC.Hold):FA.verify(t,rows,mask)
                 # Source-approved bald state must carry its independent
@@ -58,6 +58,33 @@ class Tests(unittest.TestCase):
                 pack['states'][0]['hair']={'status':'absent','anchor':'head','art':None};t=FA.scope(actor,K,pack,J,M,frame,mask);z=copy.deepcopy(rows);hair=next(x for x in z if x['id']=='hair/head');hair.update(state='source-absence-visible-owner',source_sha256=None,point=None)
                 self.assertTrue(FA.verify(t,z,mask));hair['point']=[1,1]
                 with self.assertRaises(ValueError):FA.verify(t,z,mask)
+    def test_hidden_attachment_needs_independent_owner_and_occluder(self):
+        for shape,actor,side in [('tall','station-clerk','L'),('small','harbor-sailor','R')]:
+            K,J,M,frame,pack,mask,masks=self.fixture(shape,actor,side);owner=actor+'.'+side+'forearm';head=actor+'.head';occluder='other-actor.forearm';q=copy.deepcopy(frame)
+            for p in q['expected']['parts']:
+                if p['id'] in (owner,head):p.update(state='occluded',occluded_by=[occluder])
+            front=masks[owner]|masks[head]
+            def obs(pid,role,*,actual_owner=True,actual_front=True):
+                if pid==occluder:return front if role=='visible' and actual_front else None
+                if pid in (owner,head):return masks[pid] if role=='amodal' and actual_owner else None
+                return mask(pid,role)
+            good=FA.scope(actor,K,pack,J,M,q,obs);req={z['kind']:z['required'] for z in good['items']};self.assertEqual(req,{'costume':'anchor-occluded','hair':'owner-not-observable'})
+            rows=[dict(id=z['id'],owner=z['owner'],source_sha256=z['source_sha256'],state=z['required'],point=None,observed='Independent actual covered owner numerical observation.') for z in good['items']];self.assertTrue(FA.verify(good,rows,obs))
+            # A real occluder at the projected socket with missing actual
+            # hidden owner previously accepted both hair and costume as
+            # known hidden. Same if planned whole head hidden but no cover.
+            for missing in ('owner','front'):
+                badmask=lambda pid,role:obs(pid,role,actual_owner=missing!='owner',actual_front=missing!='front')
+                bad=FA.scope(actor,K,pack,J,M,q,badmask);self.assertTrue(all(z['required']=='unresolved' for z in bad['items']))
+                with self.assertRaises(PC.Hold):FA.verify(bad,rows,badmask)
+            # Partial sleeve has visible material near a joint, but actual
+            # socket itself is covered. Do not call that point visible.
+            r=copy.deepcopy(frame);p=next(z for z in r['expected']['parts'] if z['id']==owner);p.update(state='partial',occluded_by=[occluder]);A=masks[owner];V=A.copy();xy=FA.projected(M,J[side+'elbow']);x,y=map(round,xy);V[y,x]=False;cover=np.zeros_like(A);cover[y,x]=True
+            def partial(pid,role):
+                if pid==owner:return V if role=='visible' else A
+                if pid==occluder:return cover if role=='visible' else None
+                return mask(pid,role)
+            t=FA.scope(actor,K,pack,J,M,r,partial);self.assertEqual(next(z for z in t['items'] if z['kind']=='costume')['required'],'anchor-occluded')
     def test_temporal_independent_held_marks_two_source_contexts(self):
         for shape,actor,side in [('tall','station-clerk','L'),('small','harbor-sailor','R')]:
             K,J,M,frame,pack,mask,masks=self.fixture(shape,actor,side);ap=FA.scope(actor,K,pack,J,M,frame,mask);scope=dict(actor=actor,appearance=ap,drawn_i=0,pose_sha256='a'*64)

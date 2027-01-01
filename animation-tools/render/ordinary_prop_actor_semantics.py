@@ -16,7 +16,7 @@ from gates import body_topology as BT,rendered as RD
 from plan import schema as PS
 from grey3d.motion3_clock import MotionClock
 FRAME='ordinary-prop-actor-frame-semantics';SEQUENCE='ordinary-prop-actor-sequence-semantics'
-RULES='ordinary-prop-actor-semantics-5';WORKER='render/ordinary_prop_actor_semantics.py'
+RULES='ordinary-prop-actor-semantics-6';WORKER='render/ordinary_prop_actor_semantics.py'
 REVIEW='ordinary-prop-body-raw-observation';REVIEW_RULE=REVIEW+'-2'
 MODES=(FRAME,SEQUENCE)
 need=PC.need;wait=PC.wait
