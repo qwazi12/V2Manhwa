@@ -52,6 +52,28 @@ def registered(g, project):
 
 
 class Tests(unittest.TestCase):
+    def test_approval_must_name_distinct_preview_plans_on_one_guide(self):
+        owners={};selected={};acceptances=[]
+        def node(i,kind,rate=None,parents=()):
+            owners[i]=(i,dict(id=i,kind=kind,fps=rate))
+            selected[i]=list(parents)
+            return i
+        guide=node('guide',VR.EVIDENCE_ROLES['guide'])
+        other=node('other',VR.EVIDENCE_ROLES['guide'])
+        for rate in VR.RATES:
+            for pose in ('physical','drawing'):
+                stem=pose+'-'+str(rate)
+                plan=node(stem,VR.PVT.KIND,rate,[guide])
+                acceptances.append(node('accepted-'+stem,VR.PVT.ACCEPT,rate,[plan]))
+        VR.preview_sources(acceptances,guide,owners,selected.__getitem__)
+        for fault in ('another-guide','other-rate','same-plan','missing-plan'):
+            bad=copy.deepcopy(selected)
+            if fault=='another-guide':bad['drawing-24']=[other]
+            elif fault=='other-rate':bad['accepted-drawing-24']=['drawing-60']
+            elif fault=='same-plan':bad['accepted-drawing-24']=['physical-24']
+            else:bad['accepted-drawing-24']=[]
+            self.assertRaises(ValueError,VR.preview_sources,acceptances,guide,owners,bad.__getitem__)
+
     def test_picture_after_shots_and_scoped_environment_for_each_scene(self):
         with tempfile.TemporaryDirectory() as tmp:
             for multiple in (False,True):

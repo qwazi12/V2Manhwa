@@ -49,6 +49,26 @@ def evidence_id(role,i):
         ident(i.split(':',1)[1]);return i
     return ident(i)
 
+def preview_sources(previews, guide, owners, parents):
+    """Bind supplied acceptances to distinct plans for this exact guide.
+
+    The worker still independently checks the pose, complete frame roster,
+    actual readbacks and signed judgement before any drawing is eligible.
+    """
+    rates=[];plans=set()
+    for i in previews:
+        out=owners[i][1]
+        rate=out.get('fps')
+        need(out['kind']==PVT.ACCEPT and type(rate) is int and rate in RATES and rates.count(rate)<2,
+             'duplicate or foreign chapter preview rate')
+        direct=[p for p in parents(i) if owners[p][1]['kind']==PVT.KIND]
+        need(len(direct)==1 and direct[0] not in plans,'missing or repeated chapter preview plan')
+        plan=direct[0]
+        need(owners[plan][1].get('fps')==rate and
+             [p for p in parents(plan) if owners[p][1]['kind']==EVIDENCE_ROLES['guide']]==[guide],
+             'foreign chapter preview guide or plan rate')
+        rates.append(rate);plans.add(plan)
+
 def continue_scene(add, chapter_scope_id, local, supplied, role, by, owners, selected, guards, current):
     """Bind only current registered inputs to one canonical scene.
 
@@ -105,9 +125,6 @@ def continue_scene(add, chapter_scope_id, local, supplied, role, by, owners, sel
             need(type(p) is list and p,'expected a nonempty exact visual roster '+key)
             evidence[key]=[resolve(key,x) for x in p]
         else:evidence[key]=resolve(key,p)
-    if 'preview_accepts' in evidence:
-        rates=[owners[i][1]['fps'] for i in evidence['preview_accepts']]
-        need(all(r in RATES and rates.count(r)<=2 for r in rates),'duplicate or foreign chapter preview rate')
     if 'sound_plan' in evidence:
         sound=evidence.pop('sound_plan')
         need(local.get('sound_plan',sound)==sound,'different current chapter sound plan')
@@ -148,16 +165,21 @@ def continue_scene(add, chapter_scope_id, local, supplied, role, by, owners, sel
                 want=value if name in MANY_ROLES else [value]
                 need({i for i in actual if owners[i][1]['kind']==INPUT_ROLES[name]}==set(want),
                      'wrong current '+key+' selected '+name)
+    previews=evidence.get('preview_accepts',[])
     if 'cel_jobs' in evidence:
         job=evidence['cel_jobs']
-        need(set(parents(job))=={local['motion'],local['camera'],local['shot_plan'],
-             roles['xsheet'],roles['picture'],*local['packs'],
-             *[i for i in parents(job) if owners[i][1]['kind']=='data']},
+        models=[i for i in parents(job) if owners[i][1]['kind']=='data']
+        need(len(models)==1 and owners[models[0]][1].get('source') is True and
+             set(parents(job))=={local['motion'],local['camera'],local['shot_plan'],
+             roles['xsheet'],roles['picture'],*local['packs'],models[0]},
              'foreign current drawing job geometry or actor pack')
         previews=parents(job,guards)
-        need(len(previews)==len(RATES)*2 and all(i in current and owners[i][1]['kind']==PVT.ACCEPT for i in previews)
+        need(len(previews)==len(RATES)*2 and all(i in current and owners[i][1]['kind']==PVT.ACCEPT
+             and {local['motion'],local['camera']}<=lineage(i)<={local['motion'],local['camera'],local['shot_plan']}
+             for i in previews)
              and set(evidence.get('preview_accepts',previews))==set(previews),
              'wrong current independently reviewed preview roster')
+    if previews:preview_sources(previews,roles['guide'],owners,parents)
     if 'rendered' in evidence:
         direct=parents(evidence['rendered'])
         clips=[i for i in direct if owners[i][1]['kind']=='video']
