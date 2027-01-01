@@ -29,6 +29,8 @@ class Tests(unittest.TestCase):
                 self.assertEqual(order['model_status'],'NOT_EVALUATED_WITHOUT_EXACT_INDEPENDENT_CALIBRATION')
                 out=h/'work';F.stage_metadata(m,R,{},ids,guards,out,decl);m.register('force-work',F.KIND,str(out/decl['path']),parents=ids,guard_parents=guards,draft=True)
                 self.assertEqual(F.gate(ctx(m,'force-work'))[0]['verdict'],'PASS');self.assertEqual(json.loads(m.file('force-work').read_bytes()),order)
+                routed=GS.run_gates(m,'force-work',PL.POLICY,ctx(m,'force-work'));self.assertEqual(routed[F.GATE],'PASS',routed)
+                a=m.d['artifacts']['force-work'];self.assertTrue(a['draft']);self.assertTrue(GS.witness_rows(m,'force-work',a['version'],a['fp'],F.GATE,F.RULES))
                 # Missing role and guard-only rig cannot replace exact data.
                 with self.assertRaises(ValueError):F.source(m,[i for i in ids if i!='rig'],cids)
                 with self.assertRaises(ValueError):F.source(m,[i for i in ids if i!='rig'],cids+['rig'])
