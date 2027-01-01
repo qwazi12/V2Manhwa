@@ -51,6 +51,8 @@ def derive(E,*,plan_id,source_id,nset_id):
         need(len(m)==1,'exact directly selected original '+k+' source missing or ambiguous')
         ids[k]=m[0]
     need(len(set(ids.values()))==5,'one artifact cannot supply multiple narration roles')
+    used={plan_id,source_id,nset_id,*ids.values()}
+    need(len(used)==8 and all(i in used or r['kind'] in ('code','report') for i,r in E.items()),'foreign or ambiguous directly selected timing role')
     q,v=rederive(read(E,plan_id),read(E,source_id),raw,{k:read(E,i) for k,i in ids.items()})
     v['selected']={k:REC.pin(i,E) for k,i in {'original_plan':plan_id,'source':source_id,'narration_set':nset_id,**ids}.items()}
     return q,v
@@ -81,7 +83,10 @@ def adopt_gate(c):
     try:
         m,S,a,E=scope(c)
         hits=[i for i,b in E.items() if b['kind']==KIND]
-        if not hits:return []
+        if not hits:
+            p=W.exact_json(c.file.read_bytes(),'plan')
+            need('exact pinned measured narration windows' not in str(p.get('seconds_prov','')),'narration-retimed plan has no selected timing descriptor')
+            return []
         need(len(hits)==1 and a['draft'] is True,'retimed plan must have one exact draft timing descriptor')
         d=W.exact_json(read(E,hits[0]),'retiming descriptor')
         from gateset import Ctx
