@@ -38,6 +38,39 @@ class Tests(unittest.TestCase):
                 self.assertEqual(w['air_roster']['format'],'air-roster-1')
                 self.assertEqual(w['actor_state_plan']['cuts'],[x['i'][0] for x in s['shots']])
                 self.assertEqual(W.digest(w),W.digest(compile(p,s,d,m,diagnostic=True)))
+    def test_source_fixed_support_bridge_and_release_fault(self):
+        from f6_prop_carry import source
+        from world import source_fixed_support as SFS
+        from plan import schema as PS
+        from fractions import Fraction
+        with tempfile.TemporaryDirectory() as t:
+            for k in (0,1):
+                stage,rig,p,l,w=source(k,Path(t));r=SFS.derive(p,stage)
+                self.assertEqual(r['movable'],[w['target']]);self.assertEqual(set(r['fixed']),{w['source_support'],w['destination_support']})
+                self.assertEqual(r['transport'][w['lift']],'prop_lift');self.assertEqual(r['transport'][w['carry']],'prop_carry');self.assertEqual(r['transport'][w['put_down']],'prop_place')
+                wrong=copy.deepcopy(stage);next(x for x in wrong['objects'] if x['id']==w['source_support'])['static']=False
+                with self.assertRaisesRegex(ValueError,'not exact static fixed object'):SFS.derive(p,wrong)
+                wrong=copy.deepcopy(stage);next(x for x in wrong['requests'] if x['id']==w['grip'])['params']['supported_contact']['source_relation']['source_support']='foreign'
+                with self.assertRaisesRegex(ValueError,'foreign/resealed'):SFS.derive(p,wrong)
+                wrong=copy.deepcopy(stage);wrong['things']=[]
+                with self.assertRaisesRegex(ValueError,'omitted without exact fixed-support relation'):SFS.derive(p,wrong)
+                # Metadata-only planted early release against exact source
+                # effect clock. This is not measured native/grasp approval.
+                clock=AIR.MotionClock(stage['hz'],stage['samples_n'])
+                per=int(clock.hz/Fraction(*p['timing']['hz']));g=p['timing']['actions'][w['grip']]['effect']*per;rel=p['timing']['actions'][w['release']]['effect']*per
+                V=PS.View(p);at=0;state=p['opening'];states=[]
+                for i in range(clock.samples_n):
+                    while at<len(V.order) and p['timing']['actions'][V.order[at]]['effect']*per<=i:state=V.after[V.order[at]];at+=1
+                    states.append(state)
+                hand=next(h[0] for h,v in states[g]['people'][w['actor']]['hands'].items() if v==w['target'])
+                def track(r_i):
+                    return {'things':{w['target']:{'grip_state':[dict(i=[0,g-1],holder=None,hand=None,support='support'),dict(i=[g,r_i-1],holder=w['actor'],hand=hand,support=None),dict(i=[r_i,clock.terminal_i],holder=None,hand=None,support='destination')]}}}
+                self.assertEqual(SFS.owner_conflicts(p,track(rel),r,states,clock),[])
+                conflict=SFS.owner_conflicts(p,track(rel-3),r,states,clock);self.assertEqual(len(conflict),1);self.assertEqual(conflict[0]['i'],[rel-3,rel-1]);self.assertIsNone(conflict[0]['native_owner'])
+                held=dict(diagnostic=True,status='BLOCKED',native_prop_owner_conflicts=conflict,actor_state_plan=None)
+                self.assertIn('world-compile.json',W.serialized_outputs(held,'world-compile'))
+                with self.assertRaises(ValueError):W.serialized_outputs(held,'actor-state-plan')
+                with self.assertRaises(ValueError):W.serialized_outputs(dict(held,native_prop_owner_conflicts=[]),'world-compile')
     def test_registered_thing_gaze_static_and_dynamic_hold(self):
         # Named prop from actual stage/solver, not a hand-supplied gaze pixel
         # or point; the stage's finite surface and height define its centre.

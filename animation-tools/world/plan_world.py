@@ -125,19 +125,23 @@ def compile_world(plan_bytes,stage_bytes,directives_bytes,pins,*,motion_bytes=No
     ST.clock(S);clock=MotionClock(S['hz'],S['samples_n']);per=exact_index(clock.hz/rational(P['timing']['hz'],positive=True),'native ticks per plan frame')
     N=P['timing']['frames'];end=clock.terminal_i;need(N*per==end,'plan/stage clock mismatch')
     def f(x):return clock.sample_i(x*per)
-    C=roster(P['characters'],'plan cast');PC=roster(S['people'],'stage cast');Q=roster(P['props'],'plan props');PQ=roster(S['things'],'stage things');O=roster(S['objects'],'stage objects')
-    need(set(C)==set(PC) and set(Q)==set(PQ) and not set(Q)&set(O),'independent cast/prop/world roster differs')
+    C=roster(P['characters'],'plan cast');PC=roster(S['people'],'stage cast');Qall=roster(P['props'],'plan props');PQ=roster(S['things'],'stage things');O=roster(S['objects'],'stage objects')
+    from world import source_fixed_support as SFS
+    support_roles=SFS.derive(P,S);Q={i:Qall[i] for i in support_roles['movable']}
+    need(set(C)==set(PC) and set(Q)==set(PQ) and not set(Q)&set(O) and set(support_roles['fixed'])<=set(O),'independent cast/prop/world roster differs')
     need(set(P['presence'])==set(C),'plan presence roster differs')
     acts=roster(P['actions'],'plan action');tim=P['timing']['actions'];need(set(acts)==set(tim),'action timing universe differs')
     shots=roster(P['shots'],'plan shot');cuts=[f(r['f'][0]) for r in P['shots']]
     need([(x['id'],x['i']) for x in S['shots']]==[(x['id'],[f(v) for v in x['f']]) for x in P['shots']],'stage shot native clock differs')
     need(cuts and cuts[0]==0 and cuts==sorted(set(cuts)),'invalid cuts')
     rq=roster(S['requests'],'stage request')
-    want_requests={aid for aid,a in acts.items() if a['actor'] in C and a['verb'] in ST.VERB}
+    # The exact rederived supported source relation alone permits native
+    # transport request aliases; no generic lift/place or locomotion guess.
+    want_requests={aid for aid,a in acts.items() if a['actor'] in C and (a['verb'] in ST.VERB or aid in support_roles['transport'])}
     need(set(rq)==want_requests,'stage motion request inventory differs from supported plan actions')
     elevated={}
     for k,r in rq.items():
-        wanted=ST.VERB[acts[k]['verb']]
+        wanted=support_roles['transport'].get(k,ST.VERB.get(acts[k]['verb']))
         if r['verb']=='elevated_step':
             from motion import elevated_step as ES
             phases=ES.source(P,acts[k],r['params']['elevated_step']);need(r['phases']=={n:[f(v) for v in span] for n,span in phases.items()},'elevated step source timing differs');wanted='elevated_step';elevated[k]=r
@@ -202,6 +206,10 @@ def compile_world(plan_bytes,stage_bytes,directives_bytes,pins,*,motion_bytes=No
         while at<len(V.order) and f(tim[V.order[at]]['effect'])<=k:
             current=V.after[V.order[at]];at+=1
         native_states.append(current)
+    if M is not None:SFS.verify_native_supports(S,M,support_roles)
+    owner_conflicts=SFS.owner_conflicts(P,M,support_roles,native_states,clock) if M is not None else []
+    for conflict in owner_conflicts:
+        un('actor',conflict['prop'],'native measured grip holder/side contradicts source ownership; no inferred acquisition/release or offscreen transfer',conflict['i'])
     # Exact alias from plan vocabulary to world state, with finite seated
     # release determined by actual native contact roster (not planned label).
     seated={}
@@ -299,6 +307,7 @@ def compile_world(plan_bytes,stage_bytes,directives_bytes,pins,*,motion_bytes=No
             a=chosen[0] if chosen else None
             verb=VERB.get(a['verb']) if a else 'idle'
             if a and a['id'] in elevated:verb='elevated_step'
+            if a and a['verb'] in ('lift','put_down') and a['id'] not in support_roles['transport']:verb=None
             posture='seated' if row['posture']=='sitting' else row['posture']
             if w in seated:
                 mode,first,last,start,stop=seated[w]
@@ -311,7 +320,7 @@ def compile_world(plan_bytes,stage_bytes,directives_bytes,pins,*,motion_bytes=No
             att=d['attention']
             target=row.get('attention')
             if target in C:need(att.get('kind')=='actor' and att.get('actor')==target,'attention contradicts plan actor target')
-            if target in Q:
+            if target in Qall:
                 # The latest semantically landed look must identify exactly
                 # this prop. The stage may use an explicit metric point OR a
                 # typed thing, for which the existing solver gazes at its centre.
@@ -327,7 +336,7 @@ def compile_world(plan_bytes,stage_bytes,directives_bytes,pins,*,motion_bytes=No
                     un('actor',w,'prop attention has no exact static metric target or authored point/identity; dynamic target track required');states.append(None);continue
             elif att.get('kind')=='prop':
                 authored=att.get('prop')
-                need(authored in Q,'authored attention names unknown prop')
+                need(authored in Qall,'authored attention names unknown prop')
                 if authored not in prop_points:prop_points[authored]=static_prop_point(S,M,clock,authored,native_states)
                 att=prop_attention(att,authored,prop_points[authored])
                 if att is None:
@@ -455,7 +464,7 @@ def compile_world(plan_bytes,stage_bytes,directives_bytes,pins,*,motion_bytes=No
             if finding.get('verdict')=='FAIL':un(lane,finding['entity'],finding['rule']+': '+finding['observed'],finding.get('i'))
     return dict(format='world-plan-compile-1',production_blocking=True,status='BLOCKED' if any(r['lane'] in ('all','actor','air') for r in unresolved) else 'NEEDS REVIEW',
                 inputs=pins,diagnostic=diagnostic,actor_state_plan=actor_plan,air_roster=air_roster,air_spec=air_spec,tracks=tracks,
-                reaction_obligations=obligations,transitions=transitions,unresolved=unresolved)
+                reaction_obligations=obligations,transitions=transitions,fixed_source_supports=support_roles['fixed'],native_prop_owner_conflicts=owner_conflicts,unresolved=unresolved)
 
 def compile_snapshot(snapshot,plan_id,stage_id,directives_id,motion_id=None,diagnostic=True,*,roster_id=None):
     """Registered snapshot replay of exact parent bytes. Caller must still run
@@ -489,12 +498,17 @@ def serialized_outputs(out,emit='bundle'):
         need(out.get('actor_state_plan') is not None and not any(r.get('lane') in ('all','actor') for r in out.get('unresolved',[])),'diagnostic actor/source compile blocked')
         need(not any(r.get('verdict')=='FAIL' for r in out.get('tracks',{}).get('actor_findings',[])),'native actor findings failed')
         return {emit+'.json':canon(out['actor_state_plan'])+b'\n'}
+    # A separate diagnostic report may retain an actual measured
+    # contradiction; never publish any blocked actor/air component.
+    if emit=='world-compile' and out.get('diagnostic') is True and out.get('native_prop_owner_conflicts'):
+        return {emit+'.json':canon(out)+b'\n'}
     if emit in ('air-roster','air-spec') and out.get('diagnostic') is True:
         # A source actor reaction HOLD is not permission to fabricate that
         # actor response, but cannot erase complete independent AIR model
         # inputs for numerical weather transport. Require native AIR replay in
         # this partial-lane case; global/material errors still block.
         if out['status']=='BLOCKED':
+            need(not out.get('native_prop_owner_conflicts'),'actual measured native/source prop ownership conflict blocks AIR material replay')
             need(all(out.get(k) is not None for k in ('air_roster','air_spec')) and not any(r.get('lane') in ('all','air') for r in out.get('unresolved',[])),'diagnostic air/material compile blocked')
             f=out.get('tracks',{}).get('air_findings',[])
             need(bool(f) and all(x.get('verdict')=='PASS' for x in f),'actual independent native AIR numerical findings not clear')

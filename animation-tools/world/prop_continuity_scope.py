@@ -12,17 +12,19 @@ def raw_transform(o,k):
     return dict(p=t['p'],q=t['q'])
 
 class Scope:
-    def __init__(self,P,S,M,AP,AT,props,objs,shapes,grips,clock,per,camera):
+    def __init__(self,P,S,M,AP,AT,props,objs,shapes,grips,clock,per,camera,fixed_supports=None):
         self.P=P;self.S=S;self.M=M;self.objs=objs;self.shapes=shapes;self.grips=grips;self.clock=clock;self.per=per;self.props=props
         self.last={};self.result={};self._holds={};self.cuts={s['i'][0] for s in S['shots'][1:]};self.native_grip={};self.proj={};self.events=defaultdict(list)
         src=ACT.ids(P['source']['units'],'source units')
-        pprops=ACT.ids(P['props'],'plan props')
+        pprops=ACT.ids(P['props'],'plan props');self.fixed=fixed_supports or {}
+        need(set(pprops)==set(props)|set(self.fixed) and not set(props)&set(self.fixed),'source/movable/fixed scope differs')
         need(P['source']['sha256']==PS.sha(P['source']['units']),'sealed source units digest changed')
         for act in P['actions']:
             if act.get('target') in props:
                 k=clock.sample_i(P['timing']['actions'][act['id']]['effect']*per)
                 self.events[(act['target'],k)].append(dict(action=act['id'],verb=act['verb'],actor=act['actor'],recipient=act.get('recipient'),event=act.get('event'),source=act['prov']))
         for pid,p in pprops.items():
+            if pid in self.fixed:continue
             prov=p.get('prov') or {};anchor=None
             if prov.get('kind')=='source':anchor=SSE.source_anchor(src,prov['unit'],prov['quote'],prov.get('span'))
             # Catalogue owner is not current holder. It is observation only.
@@ -96,4 +98,4 @@ class Scope:
         for pid,q in self.result.items():
             need(self.last[pid][0]==self.clock.terminal_i,'incomplete per-prop native scope')
             if not self.proj:self.hold(pid,0,self.clock.terminal_i,'exact camera absent; no cut projection or visual proof')
-        return dict(camera_measured=bool(self.proj),native_samples=[0,self.clock.terminal_i],rendered_camera_samples=[0,self.clock.terminal_i-1] if self.proj else None,props=self.result,production_eligible=False)
+        return dict(camera_measured=bool(self.proj),native_samples=[0,self.clock.terminal_i],rendered_camera_samples=[0,self.clock.terminal_i-1] if self.proj else None,props=self.result,fixed_source_supports=self.fixed,production_eligible=False)

@@ -49,7 +49,7 @@ ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 from grey3d.motion3_clock import MotionClock, ClockError, integer
 
-VERSION='actor-state-1.2'
+VERSION='actor-state-1.3'
 INPUT='actor-state-plan-1'; OUTPUT='actor-state-tracks-1'; VIS='actor-visibility-1'
 # Existing WLD engineering thresholds, not universally calibrated anatomy.
 CALM=.06; CALM_SECONDS=3.; BREATH=.004;
@@ -60,7 +60,7 @@ MAX_ROOT_SPEED=16.; MAX_RELATIVE_JOINT_SPEED=17.; COPY_SECONDS=.25; COPY_TOL=1e-
 RESPONSE_MOVE=.02; RESPONSE_SPEED=.20; RESPONSE_TURN=20.; ATTACH_TOL=.01
 CONDITIONS={'healthy','injured','exhausted','unconscious','dead'}
 POSTURES={'standing','kneeling','crouching','lying','moving','carried','thrown','floating','seated'}
-ACTIONS={'elevated_step','sit_down','idle','watch','rest','walk','run','brace','reach','grip','pull','release','fall','recover','look','flinch','carry','carried','stop','turn','gesture','speak','react','sleep'}
+ACTIONS={'elevated_step','sit_down','idle','watch','rest','walk','run','brace','reach','grip','pull','release','lift','put_down','fall','recover','look','flinch','carry','carried','stop','turn','gesture','speak','react','sleep'}
 MOVEMENT_CAUSES={'force','carry','impact','blast','wind','fall'}
 LIFE_EVENTS={'enter','leave'}; CONDITION_EVENTS={'injury','death','recover','unconscious','exhaustion','wake'}
 PROP_EVENTS={'transfer','release','acquire','drop','attach','detach'}

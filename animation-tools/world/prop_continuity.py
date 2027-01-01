@@ -12,7 +12,7 @@ from motion import stage as ST
 from manifest import Manifest
 from character import skeleton as SK
 from plan import schema as PS
-RULES='prop-continuity-2'; KIND='prop-continuity'; FORMAT=KIND+'-1'
+RULES='prop-continuity-3'; KIND='prop-continuity'; FORMAT=KIND+'-1'
 # Numerical stage vertex rounding only, no universal physical tolerance.
 EPS=2e-6
 REGISTRY=[dict(id='PCW-0'+str(i),family='world',department='world',purpose=p,applies_to=a,
@@ -127,7 +127,9 @@ def analyze(P,S,M,AP,AT,AR,AS,AA,V=None,CAM=None):
     need(S.get('source',{}).get('plan_sha256')==P.get('plan_sha256') and M.get('parents',{}).get('stage')==ACT.digest(S),'stale semantic story/stage/motion lineage')
     props=ACT.ids(S['things'],'stage props');world=ACT.ids(S['objects'],'stage world')
     cast=ACT.ids(S['people'],'stage actors');objs=ACT.ids(M['objects'],'motion objects');surfs=ACT.ids(M['surfaces'],'motion surfaces')
-    need(set(props)==set(ACT.ids(P['props'],'story props'))==set(ACT.ids(AP['props'],'actor-plan props')),'story/stage/actor prop roster differs')
+    from world import source_fixed_support as SFS
+    support_roles=SFS.derive(P,S)
+    need(set(props)==set(support_roles['movable'])==set(ACT.ids(AP['props'],'actor-plan props')),'story/stage/actor moving prop roster differs')
     need(set(cast)==set(ACT.ids(P['characters'],'story cast'))==set(ACT.ids(AP['cast'],'actor-plan cast')),'story/stage/actor identity differs')
     need(set(world)==set(AP['world_object_ids']) and set(objs)==set(world)|set(props) and not (set(objs)&set(cast)),'world object roster/identity collision')
     cuts=[x['i'][0] for x in S['shots']];need(AP['cuts']==cuts,'stage cut roster differs')
@@ -184,7 +186,7 @@ def analyze(P,S,M,AP,AT,AR,AS,AA,V=None,CAM=None):
     # Exact source anchors are observations of the plan, not approval of
     # metric mass, materials, an unseen attachment or physical contact.
     from world import prop_continuity_scope as PCS
-    scope=PCS.Scope(P,S,M,AP,AT,props,objs,shapes,cr,clock,per,CAM)
+    scope=PCS.Scope(P,S,M,AP,AT,props,objs,shapes,cr,clock,per,CAM,support_roles['fixed'])
     stable={}
     for k in range(n):
         boxes={}
@@ -238,7 +240,7 @@ def analyze(P,S,M,AP,AT,AR,AS,AA,V=None,CAM=None):
             for qid,(q,Q) in list(boxes.items())[i+1:]:
                 need(not overlap(v,F,q,Q),'native convex prop penetration '+pid+'/'+qid+' tick '+str(k))
     return dict(format=FORMAT,version=RULES,samples_n=n,cuts=cuts,objects=sorted(world),props=summaries,
-        scope=scope.finalize(),air_entities=sorted(airm),unknown_world_geometry=sorted(oid for oid in world if not any(x['object']==oid for x in surfs.values())),source_truth=False,production_eligible=False,
+        scope=scope.finalize(),fixed_source_supports=support_roles['fixed'],air_entities=sorted(airm),unknown_world_geometry=sorted(oid for oid in world if not any(x['object']==oid for x in surfs.values())),source_truth=False,production_eligible=False,
         limitations='native sample convex prop/support geometry and exact ownership only; no swept collision, force, hidden shape, shared grip load or free-motion physics proof')
 
 def derive(c):

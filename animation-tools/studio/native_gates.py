@@ -151,7 +151,12 @@ def world_compile(c):
             a=c.m.d['artifacts'][ri];out['registered_roster']=dict(id=ri,sha256=a['sha256'],version=a['version'],fingerprint=a['fp'])
         outputs=PW.serialized_outputs(out,kind);key=kind+'.json'
         if c.file.read_bytes()!=outputs[key]:raise Refused('world compiler output differs from exact registered independent replay')
-        return [row(c,'NAT-WORLD-COMPILE','PASS','exact diagnostic '+kind+' lane rederived from current plan, stage, directives and motion if supplied; no approval of sibling world lanes'),row(c,'NAT-WORLD-COMPILE','NEEDS REVIEW','diagnostic compiler only: independently source-approved directives/material inventory not on record',kind='declared')]
+        F=[row(c,'NAT-WORLD-COMPILE','PASS','exact diagnostic '+kind+' lane rederived from current plan, stage, directives and motion if supplied; no approval of sibling world lanes')]
+        for conflict in out.get('native_prop_owner_conflicts',[]):
+            q=row(c,'NAT-WORLD-COMPILE','FAIL',f"native grip-state ownership contradicts sealed source: {conflict}",entity=conflict['prop'])
+            q.update(unit='sample',units=[],missing_units=[[conflict['i'][0],conflict['i'][1]+1]],native_scope=conflict['i']);F.append(q)
+        F.append(row(c,'NAT-WORLD-COMPILE','NEEDS REVIEW','diagnostic compiler only: independently source-approved directives/material inventory not on record',kind='declared'))
+        return F
     return wrap(c,'NAT-WORLD-COMPILE',go)
 
 def _diagnostic(c,rule,fn):
@@ -180,4 +185,4 @@ def _rule(id,purpose,fn,unit,controls,faults):
 _TEST='f_routes:test_native_plan_layout_stage_real_registered_parent_replay'
 REGISTRY=[_rule('NAT-PLAN','exact registered story source and independent reading boundary','plan','artifacts',[_TEST],[_TEST]),_rule('NAT-LAYOUT','explicit metric-layout contract and registered plan hashes; generated region replay','layout','artifacts',[_TEST,'f_routes:test_generated_metric_layout_exact_registered_replay'],[_TEST,'f_routes:test_generated_metric_layout_exact_registered_replay']),_rule('NAT-STAGE','exact rederived native stage from typed plan and layout','stage','artifacts',[_TEST],[_TEST]),_rule('NAT-WIND','diagnostic wind replay, no production physical or visual approval','wind','artifacts',['f_routes:test_actual_wind_route_stays_diagnostic'],['f_routes:test_actual_wind_route_stays_diagnostic'])]
 
-REGISTRY.append(_rule('NAT-WORLD-COMPILE','exact registered world compiler replay with nonwaivable independent source/material hold','world_compile','artifacts',['f_routes:test_world_compiler_registered_replay'],['f_routes:test_world_compiler_registered_replay']))
+REGISTRY.append(_rule('NAT-WORLD-COMPILE','exact registered world compiler replay with nonwaivable independent source/material hold','world_compile','artifacts',['f_routes:test_world_compiler_registered_replay','f6_plan_world:test_source_fixed_support_bridge_and_release_fault'],['f_routes:test_world_compiler_registered_replay','f6_plan_world:test_source_fixed_support_bridge_and_release_fault']))
