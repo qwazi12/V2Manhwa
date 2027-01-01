@@ -31,7 +31,7 @@ def base(h,k,spoken=False,with_narrator=False,single=False):
     def root(id,raw,kind='data',path=None):
         f=path or h/(id+'.json')
         if path is None:f.write_bytes(raw)
-        st=dict(id=id,department='intake',kind=kind,files=[str(f)],assets={str(f):dict(sha256=W.sha(f.read_bytes()),is_='inert static fixture')})
+        st=dict(id=id,department='intake',kind=kind,files=[str(f)],assets={str(f):{'sha256':W.sha(f.read_bytes()),'is':'inert static fixture'}})
         # actual ordinary source output IDs, no source registration/read
         o=X.PC.source_outputs(st,h,PL.POLICY,ROOT)[0];p=remember(pin(o['id'],o['kind'],W.sha(f.read_bytes())));owners[p['id']]=id;stages.append(st);return p
     def command(o,run,ids,department='planning',diagnostic=False):
@@ -42,6 +42,9 @@ def base(h,k,spoken=False,with_narrator=False,single=False):
         return command(o,['{py}',module.WORKER,mode],ids,diagnostic=diagnostic)
     def placeholder(p):
         remember(p);i=p['id'];command(dict(id=i,kind=p['kind'],path=i+'/'+i+'.json'),['{py}','regress/scene_pipeline_requests.py'],[],department='character-design')
+        # Inert non-draft role declaration; no selected untrusted worker
+        # input and no actual approvals or producer execution.
+        stages[-1].pop('inputs')
     raw=root('raw-story',text.encode());aux=[root('reader-'+str(i),b'{}')['id'] for i in range(3)]
     sp=env('story-source','story-source',src)['pin'];rp=env('story-reading','story-reading',rd)['pin']
     command(dict(id=sp['id'],kind=sp['kind'],path='story-source.json'),['{py}','studio/source_normalization.py','normalize-source'],[raw['id']])
@@ -79,7 +82,7 @@ def base(h,k,spoken=False,with_narrator=False,single=False):
         align=root('alignment-metadata',b'{}',PN.R.SOURCE)
         # Declare a non-existing source-audio fixture path, never create/read
         # audio. Static-only; RUN is poisoned before ordinary source access.
-        f=h/'private-canonical-narrator.wav';ast=dict(id='original-narrator',department='sound',kind=G.AUDIO,files=[str(f)],assets={str(f):dict(sha256='f'*64,is_='not present static fixture')})
+        f=h/'private-canonical-narrator.wav';ast=dict(id='original-narrator',department='sound',kind=G.AUDIO,files=[str(f)],assets={str(f):{'sha256':'f'*64,'is':'not present static fixture'}})
         o=X.PC.source_outputs(ast,h,PL.POLICY,ROOT)[0];ap=remember(pin(o['id'],o['kind'],'f'*64));owners[ap['id']]=ast['id'];stages.append(ast)
         pre=remember(pin('narrator-pre-native',PN.KIND));mod(PN,PN.MODE,pre['id'],[jo['id'],align['id'],aip['id']],True)
         g=remember(pin('reviewed-global',G.KIND));mod(G,G.MODE,g['id'],[pre['id'],ap['id']],True)
@@ -159,4 +162,52 @@ class Tests(unittest.TestCase):
             bad['narrator_timing']['raw']=W.canon(q)+b'\n';bad['narrator_timing']['pin']['sha256']=W.sha(bad['narrator_timing']['raw'])
             c=copy.deepcopy(cur);c[ni]=bad['narrator_timing']['pin']
             self.assertRaises(ValueError,X.continuation,p,b,bad,c)
+    def test_exact_cli_immutable_metadata_only(self):
+        import io,contextlib
+        with tempfile.TemporaryDirectory() as td:
+            h=Path(td).resolve();p,a,current=base(h,1,spoken=True,with_narrator=True)
+            def encode(e):
+                if e is None:return None
+                return dict(pin=e['pin'],raw_utf8=e['raw'].decode())
+            req=dict(format=X.REQUEST_FORMAT,source_event=W.exact_json(a['metric_work']['raw'],'fixture')['source_event'],inputs={k:encode(a[k]) for k in ('metric_work','intrinsic','audio_intent','narrator_timing')},current_pins=current)
+            req['inputs']['segment_model']=a['segment_model'];req['inputs']['metric_returns']=[dict(scene=r['scene'],record=encode(r['record'])) for r in a['metric_returns']]
+            f=h/'project.json';r=h/'request.json';f.write_bytes(W.canon(p));r.write_bytes(W.canon(req));fp=W.sha(f.read_bytes());rp=W.sha(r.read_bytes());original=Path.read_bytes
+            media={Path(z).resolve() for st in p['stages'] for z in st.get('files',[])}
+            def guarded(path):
+                if path.resolve() in media:raise AssertionError('private source bytes read during static CLI')
+                return original(path)
+            o=h/'continuation.json'
+            with patch.object(Path,'read_bytes',guarded),patch.object(RUN,'_run',side_effect=AssertionError('worker executed')):
+                with contextlib.redirect_stdout(io.StringIO()) as log:
+                    code=X.main(['--project',str(f),'--project-sha256',fp,'--request',str(r),'--request-sha256',rp,'--output',str(o)])
+                self.assertEqual(code,0,log.getvalue());v=W.exact_json(log.getvalue().encode(),'CLI output');self.assertEqual(v['requests'],30);self.assertFalse(v['media_authorized'])
+                self.assertEqual(W.sha(o.read_bytes()),v['project_sha256']);self.assertEqual(RUN.load(o,None)[0],W.exact_json(o.read_bytes(),'new immutable graph'))
+                before=o.read_bytes()
+                self.assertRaises(ValueError,X.write_project,f,fp,r,rp,o)
+                self.assertEqual(o.read_bytes(),before)
+                self.assertRaises(ValueError,X.write_project,f,'f'*64,r,rp,h/'bad-hash.json')
+                self.assertFalse((h/'bad-hash.json').exists())
+                child=h/'elsewhere';child.mkdir();self.assertRaises(ValueError,X.write_project,f,fp,r,rp,child/'bad.json')
+                link=h/'symlink-target.json';link.symlink_to(h/'missing.json');self.assertRaises(ValueError,X.write_project,f,fp,r,rp,link)
+                self.assertTrue(link.is_symlink())
+                # Missing source metric scene cannot publish partial graph.
+                z=copy.deepcopy(req);z['inputs']['metric_returns'].pop();r2=h/'missing-packet.json';r2.write_bytes(W.canon(z))
+                d=X.write_project(f,fp,r2,W.sha(r2.read_bytes()),h/'held.json');self.assertIsNone(d['project_path']);self.assertFalse((h/'held.json').exists())
+                # Changed original source event in a newly hashed packet is rejected.
+                z=copy.deepcopy(req);z['source_event']='foreign';r3=h/'foreign-packet.json';r3.write_bytes(W.canon(z))
+                self.assertRaises(ValueError,X.write_project,f,fp,r3,W.sha(r3.read_bytes()),h/'foreign.json')
+                self.assertFalse((h/'foreign.json').exists())
+                # Simulated input change during actual static validation: no output
+                # is published, and our temporary file is cleaned.
+                loader=RUN.load
+                def change(*args,**kw):
+                    ans=loader(*args,**kw);r.write_bytes(y+b' ');return ans
+                y=r.read_bytes()
+                with patch.object(RUN,'load',side_effect=RUN.Invalid(['planted static declaration refusal'])):
+                    self.assertRaisesRegex(ValueError,'ordinary static continuation graph refused',X.write_project,f,fp,r,rp,h/'invalid.json')
+                self.assertFalse((h/'invalid.json').exists())
+                with patch.object(RUN,'load',side_effect=change):
+                    self.assertRaises(ValueError,X.write_project,f,fp,r,rp,h/'race.json')
+                self.assertFalse((h/'race.json').exists());self.assertFalse(list(h.glob('.scene-pipeline-*')))
+
 if __name__=='__main__':unittest.main(verbosity=2)

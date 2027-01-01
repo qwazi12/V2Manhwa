@@ -5,8 +5,9 @@ roster. No source/path/PCM/art reads, signing, provider, execution, or claims
 of authority. Actual ordinary DG, RUN, MA and independent gates are still
 mandatory. Missing prerequisites return explicit hold and no partial graph.
 """
-import copy
+import copy,sys
 from pathlib import Path
+ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT),str(ROOT/'studio')]
 from studio import department_graph as DG,production_contract as PC,policy as PL
 from motion import scene_runtime as RT,scene_local_metric as LM,scene_runtime_motion as N,scene_runtime_camera as C,scene_runtime_physical_work as F,worker as W
 from plan import scene_metric_work as M,scene_intrinsic_binding as I,story_scene_assembly as SA
@@ -16,7 +17,6 @@ from finish import scene_runtime_sound as S,scene_runtime_sound_roster as SR,sce
 from narration import scene_local_timing as L
 from studio import scene_department_join as J
 RULES='scene-pipeline-continuation-request-1'
-ROOT=Path(__file__).resolve().parents[1]
 def need(ok,msg):
     if not ok:raise ValueError(msg)
 class Missing(ValueError):pass
@@ -205,3 +205,85 @@ def from_manifest(m,project,home,inputs,*,root=ROOT):
         if not m.d.get('source') or m.d['source'].get('event')!=w['source_event']:
             return dict(format=RULES,status='HOLD_MISSING_EXACT_PREREQUISITES',holds=['CURRENT_RECORDED_SOURCE_GRANT_EVENT_REQUIRED'],requests=[],project=None,can_execute=False,production_release=False)
     return d
+
+# Explicit hash-pinned metadata-only graph declaration, like DG.write_project.
+# JSON packet carries already supplied UTF-8 metadata bytes, not paths to any
+# source, PCM, image, model, manifest, trust store, or external service.
+REQUEST_FORMAT='scene-pipeline-continuation-envelope-1'
+
+def decode_request(q):
+    need(type(q) is dict and set(q)=={'format','source_event','inputs','current_pins'} and q['format']==REQUEST_FORMAT and isinstance(q['source_event'],str) and q['source_event'],'exact current source continuation request envelope')
+    d=q['inputs'];need(type(d) is dict and set(d)=={'metric_work','intrinsic','metric_returns','segment_model','audio_intent','narrator_timing'},'exact continuation inputs')
+    def decode(e):
+        if e is None:return None
+        need(type(e) is dict and set(e)=={'pin','raw_utf8'} and type(e['raw_utf8']) is str,'exact supplied metadata envelope; paths and media are not accepted')
+        return dict(pin=e['pin'],raw=e['raw_utf8'].encode('utf-8'))
+    out={k:decode(d[k]) for k in ('metric_work','intrinsic','audio_intent','narrator_timing')}
+    rows=d['metric_returns']
+    if rows is not None:
+        need(type(rows) is list and all(type(r) is dict and set(r)=={'scene','record'} for r in rows),'exact source ordered metric-return metadata envelopes')
+        rows=[dict(scene=r['scene'],record=decode(r['record'])) for r in rows]
+    out.update(metric_returns=rows,segment_model=d['segment_model'])
+    if out['metric_work'] is not None:
+        _,w=document(out['metric_work'],M.KIND,q['current_pins'])
+        need(w['source_event']==q['source_event'],'supplied registered source event changed')
+    return out,q['current_pins']
+
+def write_project(project_file,project_sha,request_file,request_sha,output_file):
+    """Create one new same-folder project JSON from explicitly pinned inputs.
+
+    No raw source bytes queried. No output overwrite, no source registration,
+    no signature, no executor. DG.extend and RUN.load validate ordinary graph
+    declarations only. Exclusive atomic hardlink publishes fresh metadata;
+    if the pinned input changes, remove only our exact newly created inode.
+    """
+    import os,tempfile,stat
+    from studio import run as RUN
+    a=Path(project_file).absolute();b=Path(request_file).absolute();c=Path(output_file).absolute()
+    need(a.resolve(strict=True)==a and b.resolve(strict=True)==b and c.resolve()==c and a.parent==b.parent==c.parent and len({a,b,c})==3 and all(p.suffix=='.json' for p in (a,b,c)) and a.is_file() and b.is_file() and not c.exists() and not c.is_symlink(),'new exact JSON project must be in the same folder, with no overwrite or symlink')
+    need(W.ishex(project_sha) and W.ishex(request_sha),'explicit exact input metadata SHA256 required')
+    x=a.read_bytes();y=b.read_bytes();need(W.sha(x)==project_sha and W.sha(y)==request_sha,'project or request changed since exact metadata declaration approval')
+    p=W.exact_json(x,'source continuation project');q=W.exact_json(y,'source continuation envelope')
+    try:inputs,current=decode_request(q)
+    except Missing as e:return dict(format=RULES,status='HOLD_MISSING_EXACT_PREREQUISITES',holds=[str(e)],project_path=None,requests=0,media_authorized=False,release_authorized=False)
+    d=continuation(p,a.parent,inputs,current)
+    if d['project'] is None or not d['requests']:
+        return dict(format=RULES,status=d['status'] if d['project'] is None else 'NO_NEW_CONTINUATION_REQUESTS',holds=d['holds'],project_path=None,requests=0,media_authorized=False,release_authorized=False)
+    payload=W.canon(d['project'])+b'\n';digest=W.sha(payload)
+    tmp=None;published=False;identity=None
+    def fresh():need(a.read_bytes()==x and b.read_bytes()==y,'source continuation project/request changed during declaration')
+    try:
+        with tempfile.NamedTemporaryFile(prefix='.scene-pipeline-',suffix='.json',dir=a.parent,delete=False) as f:
+            tmp=Path(f.name);f.write(payload);f.flush();os.fsync(f.fileno())
+        # Actual ordinary static declaration loader: reads only graph JSON,
+        # verifies closed worker roles and source paths, never source bytes.
+        try:RUN.load(tmp,None,expected_project_sha=digest)
+        except RUN.Invalid as e:raise ValueError('ordinary static continuation graph refused: '+str(e)) from e
+        fresh()
+        os.link(tmp,c,follow_symlinks=False);published=True
+        st=c.lstat();identity=(st.st_dev,st.st_ino)
+        need(stat.S_ISREG(st.st_mode) and not c.is_symlink() and c.read_bytes()==payload,'new continuation graph publication changed')
+        fresh()
+    except BaseException:
+        if published and identity is not None:
+            try:
+                st=c.lstat()
+                if (st.st_dev,st.st_ino)==identity and stat.S_ISREG(st.st_mode) and not c.is_symlink() and c.read_bytes()==payload:c.unlink()
+            except OSError:pass
+        raise
+    finally:
+        if tmp is not None:tmp.unlink(missing_ok=True)
+    return dict(format=RULES,status='UNEXECUTED_IMMUTABLE_CONTINUATION_PROJECT',project_path=str(c),project_sha256=digest,requests=len(d['requests']),holds=d['holds'],media_authorized=False,release_authorized=False)
+
+def main(argv=None):
+    import argparse,json
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--project',required=True);p.add_argument('--project-sha256',required=True)
+    p.add_argument('--request',required=True);p.add_argument('--request-sha256',required=True);p.add_argument('--output',required=True)
+    q=p.parse_args(argv)
+    try:
+        d=write_project(q.project,q.project_sha256,q.request,q.request_sha256,q.output)
+        print(json.dumps(d,indent=2));return 0 if d['project_path'] is not None else 3
+    except (ValueError,TypeError,KeyError,OSError,UnicodeError) as e:
+        print('REFUSED:',str(e)[:300],file=sys.stderr);return 2
+if __name__=='__main__':raise SystemExit(main())
