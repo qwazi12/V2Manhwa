@@ -52,11 +52,14 @@ def preview_roster(scene, profile):
 
 
 def _frames(scene, guide, counts):
-    need(guide.get('format') == GW.NG.FORMAT and guide.get('authority') == GW.AUTH
+    need(guide.get('format') == GW.NG.FORMAT and guide.get('version') == GW.NG.RULES
+         and guide.get('authority') == GW.AUTH
          and guide.get('production_eligible') is False
          and guide.get('numerical_guide_approved_inputs') is True
          and guide.get('scope', {}).get('full_export_union') is True
-         and guide.get('scope', {}).get('input') is None,
+         and guide.get('scope', {}).get('input') is None
+         and guide.get('scope', {}).get('ranges')==[
+             dict(shot=s['id'],i=s['native_range']) for s in scene['shots']],
          'full current numerical guide required')
     clock = dict(hz=[240,1], samples_n=scene['clock']['native_samples'])
     need(PC.canon(guide.get('clock')) == PC.canon(clock), 'wrong guide clock')
@@ -150,8 +153,8 @@ def _local_inputs(graph, owners, scene, profile, plan, guide, current, panel_rol
         rigs = [j for j,(_,o) in selected[s].items() if o['kind']=='skeleton']
         need(len(rigs)==1, 'wrong same-rig articulation guard')
         arts.append(rigs[0])
-    need(Counter(arts)==Counter(geom['rigs']) and set(guards[gs])=={
-         p['id'] for p in roster['guards'] if p['kind']!='code' or p['id'] in owners},
+    need(Counter(arts)==Counter(geom['rigs']) and set(guards[gs])<=seen
+         and all(p['kind']=='code' or p['id'] in guards[gs] for p in roster['guards']),
          'missing or foreign guide articulation guard')
     return gp,g
 
@@ -252,7 +255,14 @@ def preview(project, home, profile, scene, current_pins, *, plan, guide, request
             bound[role].append(sid)
     need(old<=planned, 'extra, repeated or stale preview declaration for this guide')
     need({k:len(v) for k,v in bindings.items()}==roster['instances'], 'incomplete preview roster')
-    doc = DG.extend(project, proposed, home, render_mode=profile['render_mode'])['project'] if proposed else project
+    from studio import optical_profile as OPT
+    need(not OPT.profile_issues(dict(project,render_mode=profile['render_mode'])),
+         'mixed finishing profiles in preview base graph')
+    doc = project
+    if proposed:
+        checked = DG.extend(project,proposed,home,render_mode=profile['render_mode'])['project']
+        # Preserve the original header for exact replay by the continuation.
+        doc = dict(project,stages=checked['stages'])
     # Independent execution worker verifies its complete four-readback roster
     # against the actual composed graph without opening an output.
     for k,d in roster['source_requests'].items():
@@ -268,3 +278,71 @@ def preview(project, home, profile, scene, current_pins, *, plan, guide, request
                 frame_counts=roster['frame_counts'], repeated_roles=sum(rules[k].many for k in bindings),
                 declaration_count=len(planned), can_execute=False, provider_authorized=False,
                 media_authorized=False, production_ready=False, production_release=False)
+
+
+def registered(continuation, home, work, pins, json_roots, records, envelope, unique_source):
+    """Call inside chapter_registered_continuation's existing MA scope.
+
+    Reuse that caller's exact same-process gate/lineage envelope lookup and
+    authorized source-root discovery. Proposed acceptances are never placed
+    in visual_evidence: only actual later independently approved pins qualify.
+    """
+    from manifest import record_fingerprint
+    need(continuation['can_execute'] is False and continuation['production_release'] is False,
+         'static chapter continuation required')
+    orders = continuation.get('department_orders')
+    if not orders:
+        return continuation
+    doc = continuation['project']
+    profile = dict(continuation['production_profile'], source_mode='chapter-package',
+                   rates=PC.rates_of(doc))
+    scenes = {s['scene']:s for s in continuation['scenes']}
+    sources = {s['scene']:s for s in work['scene_scope']['scenes']}
+    need(len(scenes)==len(continuation['scenes']) and len(sources)==len(work['scene_scope']['scenes']),
+         'repeated local scene')
+    pending, holds, reports = [], [], {}
+    for key,scene in orders.items():
+        if profile['character_mode']=='supplied':
+            continue
+        report = reports[key] = dict(status='HELD', bindings={}, acceptance_guard_ids=[])
+        try:
+            need(key==scene['scene'] and key in sources, 'foreign registered local scene')
+            local = scenes.get(key,{})
+            report['roster'] = preview_roster(scene,profile)
+            for label in ('plan','guide'):
+                if local.get(label) not in pins:
+                    raise SP.Missing('missing current approved local '+label)
+            plan,_ = envelope(local['plan'],'plan-2',RUN.CHAPTER_ORDINARY_MODES[0])
+            guide,g = envelope(local['guide'],GW.NUMERICAL_KIND,GW.NUMERICAL_MODE)
+            need(plan['pin']['id']==local['plan'] and guide['pin']['id']==local['guide'],
+                 'foreign registered scene document')
+            scope = g['ordinary_scene_scope']
+            for name,alias in (('stage','stage'),('motion','motion'),('camera','camera'),
+                               ('xsheet','xsheet'),('picture_plan','picture'),('shots','shot_plan'),
+                               ('actor_binding','actor_binding')):
+                need(scope[name]['id']==local[alias],'wrong current guide '+name)
+            guard_pins = g['registered_scope']['guards']
+            need(sorted(p['id'] for p in guard_pins if p['kind']=='articulation')==sorted(local['articulations'])
+                 and sorted(p['id'] for p in g['skeletons'].values())==sorted(local['rigs']),
+                 'wrong registered rig or guard roster')
+            current = dict(pins)
+            for p in guard_pins:
+                if p['kind']=='code':
+                    a = records[p['id']]
+                    need(a['kind']=='code' and a['draft'] is False and a['fp']==record_fingerprint(a),
+                         'stale numerical guide code guard')
+                    current[p['id']] = GW.PC.pin(a)
+            requests = [envelope(i,'data')[0] for i,d in json_roots.items()
+                        if d.get('format')==BP.REQUEST]
+            batch = preview(doc,home,profile,scene,current,plan=plan,guide=guide,
+                            request_roots=requests,backend=unique_source(T.BACKEND),
+                            capability=unique_source(PV.CAP),panel_roles=sources[key]['panel_roles'])
+            doc = batch['project']
+            pending.extend(batch['requests'])
+            report.update(status='DECLARED_NOT_APPROVED', **{k:batch[k] for k in
+                          ('bindings','acceptance_guard_ids','declaration_count','repeated_roles')})
+        except (ValueError,TypeError,KeyError,AttributeError,OSError) as e:
+            report['reason'] = str(e)[:200]
+            holds.append(dict(scope=key,reason='native preview declarations held: '+report['reason']))
+    return dict(continuation, project=doc, requests=continuation['requests']+pending,
+                holds=continuation['holds']+holds, preview_stage_setup=reports)
