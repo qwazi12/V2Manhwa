@@ -15,18 +15,7 @@ from motion import worker as W
 from studio.native_character_contract import pose_slots
 
 from regress.source_fixture_helpers import pin
-def fixture(text,source,reading):
-    sp=pin('raw','data',W.sha(text.encode()));sa=pin('source-authority',S.SOURCE);wp=pin('source-work',S.WORK);ap=pin('actor-intrinsic',A.KIND);pp=pin('prop-intrinsic',P.BIND)
-    scope=S.source_scope(source,reading,sp['sha256']);work=dict(format=S.WORK_RULE,source=sp,source_authority=sa,source_event='fixture-source-event',jobs=S.design_jobs(scope),art_approved=False,provider_authorized=False,metric_calibrated=False)
-    rows=[];fields=[]
-    for n,j in enumerate(work['jobs']):
-        q=j['subject'];i=q['source_entity']
-        if q['kind']=='character':
-            rows.append(dict(source_entity=i,canonical_entity=q['canonical_entity'],asset_actor=q['asset_actor'],source_work_job=j['job_id'],state='fixture-state',height_m=1.4+n*.1,source_geometry_sha256='%064x'%(n+21),pose_count=len(pose_slots()),**{r:pin(i+'-'+r,k,'%064x'%(n+100)) for r,k in A.ROLES.items()}))
-        elif q['kind']=='prop':fields.append(dict(entity=i,canonical_entity=q['canonical_entity'],source_work_job=j['job_id'],intrinsic_sha256='%064x'%(n+40)))
-    actor=dict(format=A.RULES,source_work=wp,source_authority=sa,source=sp,source_event=work['source_event'],owner_intent=pin('intent','original-design-intent'),actors=rows,authority='APPROVED_CURRENT_SOURCE_ACTOR_INTRINSIC_IDENTITY_AND_RIG_ONLY_NO_PLACEMENT_OR_PHYSICAL_STATE',metric_placement=False,physical_state_verified=False,provider_authorized=False,production_release=False)
-    prop=dict(format=P.BIND_RULE,work=wp,source=sp,source_event=work['source_event'],fields=fields,authority='CURRENT_SIGNED_DOCUMENTARY_INTRINSIC_PROP_SCOPE_ONLY',documentary_metric_approved=True,art_approved=False,physical_support_verified=False,production_release=False) if fields else None
-    return work,wp,actor,ap,prop,pp if fields else None
+from regress.typed_metadata_fixture import fixture
 
 class Tests(unittest.TestCase):
     def test_exact_two_source_contracts(self):
