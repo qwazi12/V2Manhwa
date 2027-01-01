@@ -20,6 +20,7 @@ from plan import chapter_scene_intrinsic_metric_work as M,schema as X
 from narration import chapter_scene_narration_record as N,chapter_scene_timing as NT
 from motion import chapter_scene_local_metric as LM,chapter_scene_runtime as RT,scene_ordinary_motion as SOM,worker as W
 from studio import chapter_scene_ordinary as CRO,chapter_global_source_scope as CG
+from world import chapter_global_state_admission as GST
 from finish import chapter_global_audio_work as GAW,chapter_local_audio_intent as LAI
 FORMAT='chapter-pipeline-continuation-1'
 FIELDS={'source_work','audio_intent','narration_metadata','narration_audio','approved_narration','actor_binding','prop_binding','environment_binding','environment_documents','metric_work','metric_returns','metric_documents','segment_model','design_selection','world_evidence','environment_evidence'}
@@ -188,18 +189,22 @@ def continuation(project,home,inputs,current_pins,*,root=ROOT):
             z=dict(scene=scene,local_metric=li,runtime_plan=rt,plan=p,layout=layout,stage=stage,actor_binding=ab)
             if modelid:
                 mov=add(scene,'motion',SOM.MOTION,[p,layout,stage,ab,*rig,*sheets,*art,modelid]);cam=add(scene,'camera',SOM.CAMERA,[p,stage,mov,ab,*rig],art);z.update(motion=mov,camera=cam)
+            from studio import chapter_state_requests as SR
+            z=SR.continue_state(add,z,scene,work['normalized']['id'],work['reading']['id'],rig,art,world_evidence.get(scene,{}),j['local_native_range'][1],hold,role,prop_count=len(j['prop_intrinsics']))
             # Current same-scene evidence must descend from the exact
             # *declared* local scope; arbitrary same-kind artifact IDs never
             # satisfy the picture/world/actor role. Unknown remains a hold.
             from studio import chapter_environment_requests as ER
             ev=environment_evidence.get(scene,{})
             need(type(ev) is dict and set(ev)<=set(ER.EVIDENCE_ROLES),'unknown chapter local environment evidence role')
-            evidence={}
+            evidence={k:z[v] for k,v in (('world-directives','world_directives'),('actor-state-tracks','actor_tracks')) if v in z}
             for k,pin in ev.items():
                 i=role(pin,ER.EVIDENCE_ROLES[k]);owner=owners[i][0]
                 # Motion & source plan must be real current data ancestors,
                 # not a future stage name or unrelated same-kind source.
-                have=anc.get(owner,set())|{owner};need(all(z.get(t) in owners and owners[z[t]][0] in have for t in ('plan','stage','motion')),'foreign current source-local environment evidence '+k)
+                have=anc.get(owner,set())|{owner};expected=('plan','stage','motion','camera') if k in ('picture-plan','actor-state-tracks') else ('plan','stage','motion')
+                need(all(z.get(t) in owners and owners[z[t]][0] in have for t in expected),'foreign current source-local environment evidence '+k)
+                need(k not in evidence or evidence[k]==i,'current approved environment role differs from canonical continuation')
                 evidence[k]=i
             e=ER.extend_local_requests(add,scene,work['normalized']['id'],work['source_authority']['id'],z,evidence)
             z.update(e['roles'])
@@ -208,7 +213,15 @@ def continuation(project,home,inputs,current_pins,*,root=ROOT):
         if len(bindings)==len(metric['scenes']):
             cg=add('global','source-scope',CG.MODE,[mwi,*[i for x in bindings for i in (x['runtime_plan'],x['plan'])]]);global_roles['source_scope']=cg
             if not spoken:global_roles['audio_work']=add('global','audio-work',GAW.MODE,[cg,ai])
-            for z in bindings:z['audio_intent']=add(z['scene'],'audio-intent',LAI.MODE,[cg,z['plan'],ai,*([nid] if nid else [])])
+            for z in bindings:
+                z['audio_intent']=add(z['scene'],'audio-intent',LAI.MODE,[cg,z['plan'],ai,*([nid] if nid else [])])
+                if 'motion' in z:
+                    turn=world_evidence.get(z['scene'],{}).get('grounded_turn_authority')
+                    z['shot_plan']=add(z['scene'],'shot-plan','shot-plan',[z['plan'],z['stage'],z['motion'],z['audio_intent']],[role(turn,'grounded-turn-force-authority')] if turn else [],dict(scoped=True))
+                else:hold(z['scene'],'native motion and canonical audio intent required for shot plan')
+            if all('state_join' in z for z in bindings):global_roles['state_admission']=add('global','state-admission',GST.MODE,[cg,*[z['state_join'] for z in bindings]])
+            else:hold('global-state','every local independent world/state/prop/AIR result must be complete before chapter state admission')
+
         else:hold('global','every canonical scene requires its distinct current local metric/runtime/plan; no partial whole chapter aggregate')
         hold('world/visual/audio/final','actual independent local source/world/physical/art/observer/acoustic return evidence and whole-source review/mix/mux/playback remain mandatory; no arbitrary source-specific defaults')
     except SP.Missing as e:hold('source-prerequisite',e)
