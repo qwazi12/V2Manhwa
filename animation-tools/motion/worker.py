@@ -239,6 +239,7 @@ def common_receipt(mode,diagnostic,snap_sha,entries,clock,stage,files,source,dec
 
 def stage_data(entries,plan_id,layout_id,diagnostic):
     plan,l,layout=plan_and_layout(entries,plan_id,layout_id,diagnostic)
+    registered_code(entries,HERE/'living_continuity.py',ROOT/'plan'/'continuity_obligations.py')
     import stage as ST
     import actions as AC
     if 'seat_support' in layout:registered_code(entries,HERE/'posture_stage.py')
@@ -305,6 +306,7 @@ def run_camera(inputs,stage_id,motion_id,output,*,diagnostic=False,width=1280,he
     snap_path,snap_sha,entries=snapshot(inputs)
     registered_code(entries,HERE/'worker.py',HERE/'camera.py',HERE/'stage.py',HERE/'actions.py',ROOT/'grey3d'/'motion3_clock.py',ROOT/'grey3d'/'motion3_coordinates.py')
     stage,_=read_json(entries,stage_id,{'data','stage','metric-stage'});motion,_=read_json(entries,motion_id,{'motion'})
+    if any('source_living' in p for p in stage.get('people',[])):registered_code(entries,HERE/'living_continuity.py',ROOT/'plan'/'continuity_obligations.py')
     require(stage.get('format')=='stage-1','camera needs registered stage-1');parent(entries,motion_id,stage_id)
     if not diagnostic:require(not entries[stage_id]['draft'] and not entries[motion_id]['draft'],'draft motion/stage cannot authorize non-diagnostic camera')
     import camera as C
