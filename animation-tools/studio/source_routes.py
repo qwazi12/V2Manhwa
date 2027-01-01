@@ -14,13 +14,15 @@ OSR_RULE='original-story-source-record-2'
 ODI_RULE='original-design-intent-1'
 ODI_OWNER='original-design-authority'
 ODI_OWNER_RULE='owner-original-design-intent-1'
-CDO_RULE='character-design-observation-2'
-CDR_RULE='character-sheet-recipe-2'
+CDO_RULE='character-design-observation-3'
+CDR_RULE='character-sheet-recipe-3'
 CDA_RULE='candidate-design-adoption-4'
 C2P_RULE='c2-unsigned-package-1'
 NCR_RULE='native-character-reuse-1'
 HCR_RULE='historical-character-readoption-jobs-1'
-HCA_RULE='historical-character-archive-1'
+HCA_RULE='historical-character-archive-2'
+HCO_RULE='historical-character-asset-observation-1'
+HCG_RULE='historical-current-component-geometry-1'
 HCC_RULE='historical-character-asset-candidate-1'
 NAV_RULE='navigation-proposal-record-1'
 AWO_RULE='articulation-work-orders-1'
@@ -48,10 +50,10 @@ C2_DESIGN_OWNER='c2-design-owner'
 C2_DESIGN_OWNER_RULE='owner-c2-design-1'
 C2_SHEET_OWNER='c2-sheet-owner'
 C2_SHEET_OWNER_RULE='owner-c2-sheet-1'
-DVM_RULE='design-view-materialized-1'
-CCO_RULE='component-art-observation-1'
+DVM_RULE='design-view-materialized-2'
+CCO_RULE='component-art-observation-2'
 CCR_RULE='component-catalog-recipe-1'
-CCM_RULE='component-materialized-1'
+CCM_RULE='component-materialized-2'
 CCV_RULE='multiview-component-catalog-1'
 CCL_RULE='approved-multiview-asset-pack-1'
 def need(ok,msg):
@@ -231,3 +233,9 @@ def historical_character_readoption_gate(c):
     from assets import historical_character_readoption as HCR
     need(HCR.RULES==HCR_RULE,'historical re-adoption job rule drift')
     return HCR.gate(c)
+
+
+def historical_character_observation_gate(c):
+    from assets import historical_character_observation as HCO
+    need(HCO.IND_RULE==HCO_RULE and HCO.GEOM_RULE==HCG_RULE,'historical observation rule drift')
+    return HCO.gate(c)
