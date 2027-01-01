@@ -33,9 +33,29 @@ def inventory_pair(name,loc,dest,obj,verb1='carry',verb2='carry'):
     C=RD.compare(text,files,reg)
     return text,story.text_source(text,'typed story'),C['reading'],C,files,reg
 
+def gap_pair(name,loc,otherloc,dest,obj,other,verb1='look',verb2='look'):
+    v1={'carry':'carries','look':'looks'}[verb1];v2={'carry':'carries','look':'looks'}[verb2]
+    text=f'In a {loc}, {name} {v1} '+('at ' if verb1=='look' else '')+f'a {obj}. In a {otherloc}, {other} waits. After, {name} {v2} '+('at ' if verb2=='look' else '')+f'the {obj} in a {dest}.'
+    def rows(p):
+        a=[]
+        def put(i,k,u,q,**kw):a.append(dict(id=p+i,type=k,unit=f'000_{u:03d}',quote=q,**kw))
+        def ent(i,u,q,k,n):put(i,'entity',u,q,what=k,name=n)
+        def ref(j,u,q,i):put(j,'reference',u,q,means=[p+i],among=[p+i])
+        def ev(i,u,q,v,place):put(i,'event',u,q,verb=v,actor=p+'actor',target=p+'prop',places=[['in',p+place]]+([['at',p+'prop']] if v=='look' else []))
+        ent('loc',1,'a '+loc,'place',loc);ent('actor',1,name,'person',name);ent('prop',1,'a '+obj,'thing',obj);ev('ev1',1,v1,verb1,'loc')
+        ent('midloc',2,'a '+otherloc,'place',otherloc);ent('other',2,other,'person',other);put('mid','event',2,'waits',verb='wait',actor=p+'other',places=[['in',p+'midloc']])
+        ent('dest',3,'a '+dest,'place',dest);ref('act3',3,name,'actor');ref('prop3',3,'the '+obj,'prop');ev('ev3',3,v2,verb2,'dest');put('time','order',3,'After',first=p+'ev1',second=p+'ev3',relation='before')
+        return a
+    reg=RD.new_register(text);files=[]
+    for p in 'ab':
+        raw=W.canon(dict(format=RD.FORMAT,reader='reader-'+p,kind='person',recorded_as='live',made_at=T,source_sha256=W.sha(text.encode()),records=rows(p)))
+        RD.register(reg,raw,text,T);files.append(raw)
+    C=RD.compare(text,files,reg)
+    return text,story.text_source(text,'typed story'),C['reading'],C,files,reg
+
 class Tests(unittest.TestCase):
     def test_registered_join_review(self):
-        cases=[(text,*pair(text)) for text in (A,B)]+[inventory_pair('Nia','hall','kitchen','cup'),inventory_pair('Ivo','station','garden','bag','carry','look')]
+        cases=[(text,*pair(text)) for text in (A,B)]+[inventory_pair('Nia','hall','kitchen','cup'),inventory_pair('Ivo','station','garden','bag','carry','look')]+ [gap_pair('Nia','hall','garden','kitchen','cup','Sol'),gap_pair('Ivo','station','workshop','library','bag','Oren','carry','look')]
         for n,(text,src,R,C,files,reg) in enumerate(cases):
             tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup);h=Path(tmp.name).resolve();d=h/'project';d.mkdir();trust,people=keys.make(h/'keys',{'owner':'owner','reader-a':'reader','reader-b':'reader','reviewer':'reviewer'})
             P=PP.make(src,reading=R,delivery_rates=(24,48,60));review=RD.review(P,people['reviewer'],'disposable independent original scene source review only')
@@ -51,7 +71,7 @@ class Tests(unittest.TestCase):
             out=d/'.staging'/('fixture-'+str(os.getpid()))/'assembly-1';out.mkdir(parents=True)
             r=SR.stage_metadata(m,ROOT,project,['story','reading'],[],out,made,mode=SR.MODE,diagnostic=True,code_only=False);self.assertFalse(r['production_release'])
             c=put('assembly',SR.KIND,(out/made['path']).read_bytes(),['story','reading'],draft=True);q=SR.gate(c);self.assertEqual([x['verdict'] for x in q],['PASS','NEEDS REVIEW'],q);z=W.exact_json(c.file.read_bytes(),'typed story scene assembly')
-            self.assertEqual(z['assembly'],SA.compile(src,normalized));self.assertTrue(z['production_blocking']);self.assertEqual(len(z['assembly']['scenes']),2)
+            self.assertEqual(z['assembly'],SA.compile(src,normalized));self.assertTrue(z['production_blocking']);self.assertEqual(len(z['assembly']['scenes']),2 if n<4 else 3)
             made=JR.declaration('jobs');project['stages'].append(dict(id='jobs-stage',department='planning',run=['{py}',JR.WORKER,JR.MODE],diagnostic=True,inputs=['assembly'],guard_inputs=[],makes=[made]))
             out=d/'.staging'/('fixture-'+str(os.getpid()))/'jobs-1';out.mkdir(parents=True)
             JR.stage_metadata(m,ROOT,project,['assembly'],[],out,made,mode=JR.MODE,diagnostic=True,code_only=False)
@@ -108,6 +128,51 @@ class Tests(unittest.TestCase):
             self.assertEqual(JOIN.review_row(z,review)['verdict'],'PASS')
             forged=copy.deepcopy(review);next(q for q in forged['recurrences'] if q['scope']['entity']==prop)['scope']['ownership_transfer_across_cut']=actor
             with self.assertRaises(ValueError):JOIN.review_row(z,forged)
+    def test_noncontiguous_source_order_and_editorial_gap(self):
+        from regress.layout_requirements import fixture
+        from motion import solve as SOL
+        for args in (('Nia','hall','garden','kitchen','cup','Sol'),('Ivo','station','workshop','library','bag','Oren','carry','look')):
+            text,S,R,C,*_=gap_pair(*args);self.assertFalse(R['unresolved'],C)
+            a=SA.compile(S,R);r=J.compile(S,R,a);z=JOIN.compile(S,R,a,r)
+            self.assertEqual(len(z['cuts']),2);self.assertEqual(len(z['recurrences']),2);self.assertTrue(z['production_blocking'])
+            order=z['cross_scene_source_order'];self.assertEqual(len(order),1);o=order[0]
+            self.assertEqual(o['source'],next(x for x in R['relations'] if x['type']=='order'))
+            self.assertEqual(o['source']['quote'],'After');self.assertEqual(o['relation'],'before')
+            self.assertEqual(o['from_event'],R['events'][0]['id']);self.assertEqual(o['to_event'],R['events'][2]['id'])
+            self.assertEqual(o['authority'],'EXACT_SOURCE_RELATIVE_ORDER_ONLY_NO_DURATION')
+            self.assertLessEqual(o['from_editorial_frames'][1],o['to_editorial_frames'][0]);self.assertIsNone(o['diegetic_elapsed']);self.assertIsNone(o['transport'])
+            self.assertEqual(o['crossed_cuts'],[x['id'] for x in z['cuts']]);self.assertTrue(all(x['source_relative_order']==order for x in z['cuts']))
+            mid=r['scenes'][1]
+            for recur in z['recurrences']:
+                self.assertEqual(recur['source_relative_order'],order)
+                gap=recur['intervening_editorial_gap']
+                self.assertEqual(gap['scenes'],[dict(scene=mid['scene'],source_units=mid['source_units'],source_events=mid['source_events'],editorial_native_range=mid['window']['native_range'])])
+                self.assertEqual(gap['editorial_native_range'],mid['window']['native_range'])
+                self.assertIsNone(gap['diegetic_elapsed']);self.assertIsNone(gap['physical_presence']);self.assertIsNone(gap['transport'])
+                self.assertIsNone(recur['ownership_transfer_across_cut'])
+            # Actual native local geometry and motion/camera on the
+            # intervening and recurring later scenes, independent worlds.
+            # No unsupported first-scene carry calibration is assumed.
+            with tempfile.TemporaryDirectory() as td:
+                h=Path(td)
+                for n in (1,2):
+                    scene=a['scenes'][n];folder=h/str(n);folder.mkdir();K,B0,P0,ss=fixture(scene['plan'],folder)
+                    q=J.stage_candidate(S,R,a,r,scene['id'],W.canon(K),W.canon(B0),W.canon(P0),ss);paths={}
+                    for k,v in ss.items():f=folder/(k+'.json');f.write_bytes(v);paths[k]=f
+                    m,c,why=SOL.solve_bundle(q['stage'],paths,width=160,height=120)
+                    self.assertIsNotNone(m,why);self.assertIsNotNone(c,why)
+                    self.assertEqual(m['samples_n'],r['scenes'][n]['local_native_samples'])
+            review={k:[dict(scope=x,decision='ACKNOWLEDGE_EDITORIAL_DISCONTINUITY_KEEP_PHYSICAL_STATE_UNRESOLVED',observed='Fixture source only editorial review') for x in z[k]] for k in ('cuts','recurrences')}
+            self.assertEqual(JOIN.review_row(z,review)['verdict'],'PASS')
+            for mutation in ('source_order','gap','elapsed'):
+                bad=copy.deepcopy(review);q=bad['recurrences'][0]['scope']
+                if mutation=='source_order':q['source_relative_order']=[]
+                elif mutation=='gap':q['intervening_editorial_gap']['scenes']=[]
+                else:q['intervening_editorial_gap']['diegetic_elapsed']=q['intervening_editorial_gap']['editorial_native_range']
+                with self.assertRaises(ValueError):JOIN.review_row(z,bad)
+            bad=copy.deepcopy(R);cue=o['source']
+            bad['account']=[q for q in bad['account'] if not(q['unit']==cue['unit'] and q['span']==cue['span'] and q['how']=='join')]
+            with self.assertRaises(ValueError):JOIN.source_cross_scene_order(S,bad,a,r)
     def test_narration_and_transition_scope(self):
         from narration import align as AL
         from fractions import Fraction

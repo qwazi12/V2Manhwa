@@ -9,7 +9,7 @@ from narration import align as AL
 from motion import worker as W
 from fractions import Fraction
 import copy
-FORMAT='typed-story-scene-join-2'
+FORMAT='typed-story-scene-join-3'
 need=SA.need
 
 def source_inventory(S,R,A,job,entity,role):
@@ -50,21 +50,57 @@ def source_inventory(S,R,A,job,entity,role):
     return dict(entity=entity,source_identity=copy.deepcopy(occurrence['source']),source_events=rows,
                 authority='EXACT_SOURCE_OCCURRENCE_AND_EVENT_ASSERTIONS_ONLY',continuous_ownership=None,physical_location=None,metric_state=None)
 
+def source_cross_scene_order(S,R,A,roster):
+    """Bind the source timeline relation, not an unobserved travel time."""
+    units={u['id']:u for u in S['units']}
+    events={e['id']:e for e in R['events']}
+    actions={x['event']:x for x in A['global_actions'] if x['role']=='told'}
+    need(set(actions)==set(events),'cross-scene order lacks exact source action roster')
+    order={j['scene']:i for i,j in enumerate(roster['scenes'])}
+    rows=[]
+    for rel in A['cross_scene_source_relations']:
+        first,second=rel['from_event'],rel['to_event'];need(first in actions and second in actions,'foreign cross-scene source relation')
+        a,b=actions[first],actions[second];i,j=order[a['scene']],order[b['scene']]
+        need(i<j and a['global_frames'][1]<=b['global_frames'][0],'cross-scene editorial order contradicts source relation')
+        source=None;authority='READER_SEQUENCE_ONLY_NO_EXPLICIT_TIME_CUE'
+        if rel['kind']=='explicit-source-order':
+            source=rel['source'];need(source in R.get('relations',[]) and source['type']=='order' and source['first']==first and source['second']==second and source['relation']=='before','cross-scene source time relation differs')
+            u=units[source['unit']];lo,hi=source['span'];need(type(lo) is int and type(hi) is int and 0<=lo<hi<=len(u['text']) and u['text'][lo:hi]==source['quote'],'cross-scene source time word differs')
+            need(any(q['unit']==source['unit'] and q['span']==source['span'] and q['how']=='join' and q.get('event')==second for q in R['account']),'cross-scene explicit time word has no independent event account')
+            authority='EXACT_SOURCE_RELATIVE_ORDER_ONLY_NO_DURATION'
+        else:need(rel['kind']=='event-order' and rel['relation']=='next','unsupported cross-scene relation')
+        row=dict(kind=rel['kind'],relation=rel['relation'],from_event=first,to_event=second,source=copy.deepcopy(source),
+            from_scene=a['scene'],to_scene=b['scene'],from_editorial_frames=a['global_frames'],to_editorial_frames=b['global_frames'],
+            crossed_cuts=[x['scene']+':'+y['scene'] for x,y in zip(roster['scenes'][i:j],roster['scenes'][i+1:j+1])],
+            authority=authority,diegetic_elapsed=None,transport=None)
+        rows.append(SA.seal(row,'relation_sha256'))
+    need(len({x['relation_sha256'] for x in rows})==len(rows),'duplicate cross-scene source time relation')
+    return rows
+
 def compile(S,R,A,roster):
     J.verify(S,R,A,roster);U={u['id']:u for u in S['units']}
     jobs=roster['scenes'];transitions=[];cuts=[];last={}
+    chronology=source_cross_scene_order(S,R,A,roster);by_scene={j['scene']:n for n,j in enumerate(jobs)}
     for job in jobs:
         sid=job['scene']
         for role in ('people','props'):
             for i,after in job['opening'][role].items():
                 if i in last:
                     prev,before=last[i]
+                    p,q=by_scene[prev['scene']],by_scene[sid];between=jobs[p+1:q]
+                    prior_inventory=source_inventory(S,R,A,prev,i,role);current_inventory=source_inventory(S,R,A,job,i,role)
+                    prior_events={x['event'] for x in prior_inventory['source_events']};current_events={x['event'] for x in current_inventory['source_events']}
+                    gap=dict(scenes=[dict(scene=x['scene'],source_units=x['source_units'],source_events=x['source_events'],editorial_native_range=x['window']['native_range']) for x in between],
+                        editorial_native_range=[prev['window']['native_range'][1],job['window']['native_range'][0]],
+                        authority='INTERVENING_EDITORIAL_COVERAGE_NOT_ACTOR_OR_PROP_PHYSICAL_ABSENCE',diegetic_elapsed=None,physical_presence=None,transport=None)
+                    need(all(i not in x['actor_ids'] and i not in x['prop_ids'] for x in between),'recurrence skipped an intervening source occurrence')
                     transitions.append(dict(entity=i,role=role,from_scene=prev['scene'],to_scene=sid,from_location=prev['location'],to_location=job['location'],
                         before=before,after=after,changed_fields=sorted(k for k in before.keys()|after.keys() if before.get(k)!=after.get(k)),
                         prior_source_units=prev['source_units'],current_source_units=job['source_units'],
                         elapsed=None,transport=None,authority='SOURCE_SEMANTIC_BOUNDARIES_ONLY_NOT_NATIVE_STATE_TRANSFER',
                         boundary_state_authority='LOCAL_PLANNER_ENDPOINTS_NOT_INDEPENDENT_SOURCE_OBSERVATIONS',
-                        prior_source_inventory=source_inventory(S,R,A,prev,i,role),current_source_inventory=source_inventory(S,R,A,job,i,role),
+                        prior_source_inventory=prior_inventory,current_source_inventory=current_inventory,intervening_editorial_gap=gap,
+                        source_relative_order=[x for x in chronology if x['from_event'] in prior_events and x['to_event'] in current_events],
                         ownership_transfer_across_cut=None,hand_continuity_across_cut=None,condition_continuity_across_cut=None))
             for i,state in job['closing'][role].items():last[i]=(job,state)
     for a,b in zip(jobs,jobs[1:]):
@@ -77,6 +113,7 @@ def compile(S,R,A,roster):
             before=a['closing'],after=b['opening'],elapsed=None,transport=None,disposition='EDITORIAL_CUT_PHYSICAL_CONTINUITY_UNRESOLVED',
             boundary_state_authority='LOCAL_PLANNER_ENDPOINTS_NOT_INDEPENDENT_SOURCE_OBSERVATIONS',
             physical_presence_across_cut=None,ownership_transfer_across_cut=None,
+            source_relative_order=[x for x in chronology if a['scene']+':'+b['scene'] in x['crossed_cuts']],
             holds=['DIEGETIC_ELAPSED_AND_OFFSCREEN_LIFECYCLE','SOURCE_CAUSAL_AND_NATIVE_STATE_REVIEW']))
     shots=[dict(id=x['scene']+':'+x['local_shot'],scene=x['scene'],local_shot=x['local_shot'],source_ids=x['source_units'],native_range=x['window']['native_range'],exports=x['window']['exports']) for x in A['global_shots']]
     # Retain original source text; narration may paraphrase only through
@@ -84,7 +121,7 @@ def compile(S,R,A,roster):
     narration=dict(source_ids=list(U),source_units=list(U.values()),shots=shots,clock=A['clock'],required=['EXACT_AUTHORIZED_NARRATION_TEXT_AND_PCM','MEASURED_WORD_AND_SILENCE_INTERVALS','COMPLETE_INDEPENDENT_WORD_AND_SOURCE_MEANING_REVIEW'],status='HOLD_NO_ACTUAL_ALIGNMENT')
     need(set(u for x in shots for u in x['source_ids'])==set(U),'editorial shot coverage omits source unit')
     need([x['entity'] for x in transitions]==[x['entity'] for x in A['transitions']],'recurring identity transition roster changed')
-    return SA.seal(dict(format=FORMAT,source_sha256=S['sha256'],reading_sha256=X.sha(R),assembly_sha256=A['assembly_sha256'],jobs_sha256=roster['roster_sha256'],clock=A['clock'],cuts=cuts,recurrences=transitions,narration=narration,production_blocking=True,status='NEEDS REVIEW'),'join_sha256')
+    return SA.seal(dict(format=FORMAT,source_sha256=S['sha256'],reading_sha256=X.sha(R),assembly_sha256=A['assembly_sha256'],jobs_sha256=roster['roster_sha256'],clock=A['clock'],cuts=cuts,recurrences=transitions,cross_scene_source_order=chronology,narration=narration,production_blocking=True,status='NEEDS REVIEW'),'join_sha256')
 
 def review_row(contract,review):
     """Only signed-ready scope: explicit discontinuity acknowledged, all
