@@ -211,14 +211,21 @@ def selected(m,c,rec,ids,guards):
     z=derive_numeric(d('story-source'),d('story-reading'),d('audio-intent'),d('plan-2'),want['obligations'],d('stage'),d('motion'),d('actor-state-plan'),d('actor-state-tracks'),d('actor-visibility'),raw)
     return dict(z,roles={k:PC.pin(rec[i][1]) for k,i in R.items()},rigs=sorted([PC.pin(rec[i][1]) for i in rigs],key=lambda q:q['id']),source_event=m.d['source']['event'])
 
-def exact_stage(project,declared,ids,guards):
+def exact_stage(m,project,declared,ids,guards):
     hits=[q for q in project['stages'] if q.get('run')==['{py}',WORKER,MODE] and q.get('makes')==[declared]]
-    need(len(hits)==1 and not hits[0].get('diagnostic') and set(hits[0]['inputs'])==set(ids) and set(hits[0].get('guard_inputs',[]))==set(guards),'closed exact source reaction work declaration')
+    need(len(hits)==1 and not hits[0].get('diagnostic'),'closed exact source reaction work declaration')
+    # The trusted ordinary runner appends automatic pinned implementation
+    # dependencies as code guards. They are verified through selected_tree
+    # and PC.exact, not mistaken for a semantic guard the project omitted.
+    A=m.d['artifacts'];want=hits[0]['inputs'];declared_guards=hits[0].get('guard_inputs',[])
+    need(all(i in A for i in [*ids,*guards,*want,*declared_guards]),'unknown exact reaction declared artifact role')
+    semantic=lambda L:{i for i in L if A[i]['kind']!='code'}
+    need(semantic(want)==semantic(ids) and not semantic(guards) and not semantic(declared_guards) and {i for i in [*want,*declared_guards] if A[i]['kind']=='code'}<=set(ids)|set(guards),'closed exact semantic reaction parent/guard declaration')
 
 def stage_metadata(m,root,project,ids,guards,output,declared,*,code_only=True):
     need(type(code_only) is bool,'exact code-only reaction scope')
     if code_only:need(output is None,'code-only no output');return dict(format=RULES,production_release=False)
-    need(RO.matches(declared,declaration(declared['id'])),'wrong exact reaction work declaration');exact_stage(project,declared,ids,guards)
+    need(RO.matches(declared,declaration(declared['id'])),'wrong exact reaction work declaration');exact_stage(m,project,declared,ids,guards)
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,ids,guards);d=selected(live,c,rec,ids,guards);raw=W.canon(d)+b'\n';f=p/declared['path']
     def fresh():
         latest=CW.snapshot_same(live,c,rec,ids,guards);need(latest.d['source']==live.d['source'] and selected(latest,c,rec,ids,guards)==d,'source reaction scope changed')
@@ -236,7 +243,7 @@ def gate(c):
         return RD.finding(rule,v,observed,'exact source/native causal and directed-reaction obligation work; no perception/art/audio authority',entity=c.id,unit='item',units=units,required=need_units,kind=kind,source='current source and actual native response/state/geometry replay',checker=(WORKER,RULES),artifact=RD.on_record(c.m,c.id,c.file))
     try:
         a=c.m.d['artifacts'][c.id];need(a['kind']==KIND and not a['draft'],'distinct current non-draft source reaction work')
-        ids,guards=PC.selected(a),PC.guarded(a);exact_stage(c.project,declaration(c.id),ids,guards)
+        ids,guards=PC.selected(a),PC.guarded(a);exact_stage(c.m,c.project,declaration(c.id),ids,guards)
         m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=PC.exact(m,c,c.id);need(a==rec[c.id][1],'changed reaction scope artifact');d=selected(m,c,{i:q for i,q in rec.items() if i!=c.id},ids,guards)
         need(c.file.read_bytes()==W.canon(d)+b'\n','exact reaction work record differs from source/native replay')
         fm=Manifest(m.path,project=m.project,trust=m.trust);now=PC.exact(fm,c,c.id)

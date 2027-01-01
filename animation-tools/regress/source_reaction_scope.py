@@ -68,11 +68,12 @@ class Tests(unittest.TestCase):
                 put('stage','stage',s,['plan']);put('motion','motion',m,['plan','stage',*ri]);put('camera','camera',self.cameras[ix],['plan','stage','motion',*ri])
                 put('actor-plan','actor-state-plan',ap,['plan','stage','motion'])
                 put('visibility','actor-visibility',v,['motion','camera',*ri]);put('tracks','actor-state-tracks',t,['plan','stage','motion','actor-plan','visibility'])
+                code=root/'exact-worker-dependency.py';code.write_text('# inert fixture auto-pinned implementation dependency; never executed\n');man.register('fixture-code','code',code.name)
                 man.source('disposable numeric reaction fixtures, NO actual native/art approval',True,people['owner'])
                 base_ids=['plan','source','reader','intent']
-                def stage(module,mode,i,ids,guards=()):
+                def stage(module,mode,i,ids,guards=(),declared_guards=None):
                     o=module.declaration(mode,i) if module is SP else module.declaration(i)
-                    project['stages'].append(dict(id=i+'-stage',run=['{py}',module.WORKER,mode],inputs=ids,guard_inputs=list(guards),makes=[o]))
+                    project['stages'].append(dict(id=i+'-stage',run=['{py}',module.WORKER,mode],inputs=ids,guard_inputs=list(guards if declared_guards is None else declared_guards),makes=[o]))
                     folder=root/'.staging'/('reaction-fixture-'+str(os.getpid()))/(i+'-1');folder.mkdir(parents=True)
                     module.stage_metadata(man,ROOT,project,ids,list(guards),folder,o,code_only=False,**({'mode':mode} if module is SP else {}))
                     return put(i,o['kind'],(folder/o['path']).read_bytes(),ids,guards)
@@ -84,7 +85,7 @@ class Tests(unittest.TestCase):
                     pp={'gates':{SP.KIND:{'source-performance':SP.RULES}}}
                     self.assertEqual(GS.run_gates(man,'requirements',pp,q),{'source-performance':'PASS'})
                     ids=[*base_ids,'requirements','stage','motion','actor-plan','visibility','tracks',*ri]
-                    q=stage(R,R.MODE,'reaction',ids)
+                    q=stage(R,R.MODE,'reaction',ids,['fixture-code'],declared_guards=[])
                     rows=R.gate(q);self.assertEqual([x['verdict'] for x in rows],['PASS','PASS' if ix<2 else 'NEEDS REVIEW'],rows)
                     if ix==2:self.assertTrue(rows[-1]['missing_units']);self.assertEqual(rows[-1]['evidence']['kind'],'declared')
                     got=W.exact_json(q.file.read_bytes(),'reaction fixture result');self.assertFalse(got['production_release'])
@@ -93,7 +94,7 @@ class Tests(unittest.TestCase):
                     with self.assertRaises(ValueError):stage(R,R.MODE,'guard-only',bad,['tracks'])
                     self.assertNotIn('guard-only',man.d['artifacts'])
                     d=copy.deepcopy(got);d['directed']=[]
-                    q=put('reaction','source-reaction-scope',d,ids)
+                    q=put('reaction','source-reaction-scope',d,ids,['fixture-code'])
                     self.assertEqual(R.gate(q)[0]['verdict'],'FAIL')
                 GS.reset_witness(man)
     def test_missing_and_foreign_response_scope(self):
