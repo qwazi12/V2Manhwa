@@ -1243,6 +1243,8 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
     def blockers(ins,makes,guards=(),trusted_construction=None,guarded_worker=None):
         """what keeps a stage from running: problems of its inputs, and whatever is still owed on ANY file they come from, however many stages back"""
         far=above(list(dict.fromkeys([*ins,*guards]))); selected=data_above(ins); kinds={m.d['artifacts'][i]['kind'] for i in selected}; more=bodies.not_ready(m,ins,makes,gateset.Ctx(R,P,out,None,m).found,trusted_construction=trusted_construction,guards=guards,guarded_worker=guarded_worker)
+        from motion import elevated_step_record as ESTEP
+        more+=ESTEP.production_hold(m,selected,makes)
         if set(makes)&set(POL['picture']) and not kinds&{'bake','motion'}: more.append(dict(code='NO MOVEMENT',artifact='project',gate=None,detail='this stage makes pictures of a film and no movement is on record among what it is made from'))
         if 'motion' in kinds|set(makes) and kinds&set(POL['left_handed']): more.append(dict(code='MIXED HANDS',artifact='project',gate=None,detail='older left-handed data ('+', '.join(i for i in selected if m.d['artifacts'][i]['kind'] in POL['left_handed'])+') and motion-3, which is right-handed, meet in this stage: a character could be mirrored without anybody noticing. There is no accepted record of a conversion yet, so this is always refused'))
         if not a_film(makes): return m.problems(far,POL)+m.unwitnessed(far,POL,gateset.witness(m))+more

@@ -320,7 +320,7 @@ def create(spec_bytes,spec_sha256,home):
             layout_path=typed('metric-layout','layout','metric-layout',mr,extra=['plan',*rig_stages])
         else:hold('layout','no exact authored metric regions, prop shapes, surfaces, positions or layout')
     else:hold('layout','missing sealed plan or complete explicit rig roster')
-    stage_doc=None;motion_ready=False
+    stage_doc=None;motion_ready=False;elevated_steps=[]
     if layout_doc is not None:
         actor_keys={p['skeleton'] for p in layout_doc['layout']['people'].values()};need(actor_keys==set(skels),'metric actor/rig roster differs')
         stage_doc=ST.from_plan(plan,layout_doc['layout'])
@@ -333,16 +333,20 @@ def create(spec_bytes,spec_sha256,home):
             args=worker+['--mode','motion','--plan','plan','--layout','metric-layout','--stage','metric-stage','--model',model_ref['id'],'--output','{stage}/motion']
             for k,i in sorted(skels.items()):args+=['--skeleton',k+'='+i]
             stage('motion','motion',['plan',layout_sid,'stage',*rig_stages,model_ref['stage']],args,[output('motion','motion','motion/motion.json'),output('motion-evidence','report','motion/receipt.json')]);motion_ready=True
+            if any(r.get('verb')=='elevated_step' for r in stage_doc['requests']):
+                stage('elevated-step-proof','motion',['plan',layout_sid,'stage','motion',*rig_stages,model_ref['stage']],['motion/elevated_step_record.py','--inputs','{inputs}','--output','{stage}/elevated-step','--diagnostic'],[output('elevated-step-proof','elevated-step-proof','elevated-step/proof.json')])
+                elevated_steps=['elevated-step-proof'];hold('elevated-step-proof','independent exact native solid/contact wrench is a diagnostic proof only; actual material/rig calibration and owner production authorization remain missing')
+
     width,height,sw=s.get('width'),s.get('height'),s.get('sensor_width_mm');camera_ready=False
     if motion_ready and type(width) is int and width>0 and type(height) is int and height>0 and type(sw) in (int,float) and math.isfinite(sw) and sw>0:
-        stage('camera','camera',['plan','stage','motion',*rig_stages],['motion/worker.py','--inputs','{inputs}','--mode','camera','--stage','metric-stage','--motion','motion','--output','{stage}/camera','--width',str(width),'--height',str(height),'--sensor-width-mm',str(sw),'--diagnostic'],[output('camera','camera','camera/camera.json'),output('camera-evidence','report','camera/receipt.json')]);camera_ready=True
+        stage('camera','camera',['plan','stage','motion',*rig_stages,*elevated_steps],['motion/worker.py','--inputs','{inputs}','--mode','camera','--stage','metric-stage','--motion','motion','--output','{stage}/camera','--width',str(width),'--height',str(height),'--sensor-width-mm',str(sw),'--diagnostic'],[output('camera','camera','camera/camera.json'),output('camera-evidence','report','camera/receipt.json')]);camera_ready=True
     else:hold('camera','motion or explicit resolution/sensor metrics missing')
     if motion_ready and s.get('world_directives') is not None:
         wr=source_stage('world-directives',s['world_directives']);d=json_candidate('world-directives',raws[wr['id']])
         need(d['plan_sha256']==pr['sha256'] and d['stage_sha256']==sha(W.canon(stage_doc)+b'\n'),'world directives bound to different plan/stage; no rebind')
         typed('world-directives','world','world-directives',wr,outkind='data',extra=['plan','stage','motion'])
         base=['world/plan_world.py','--inputs','{inputs}','--plan','plan','--stage','metric-stage','--motion','motion','--directives','world-directives','--diagnostic']
-        parents=['plan','stage','motion','world-directives']
+        parents=['plan','stage','motion','world-directives',*elevated_steps]
         for sid,kind in [('actor-plan','actor-state-plan'),('air-roster','air-roster'),('air-spec','air-spec')]:
             extra=['air-roster'] if sid=='air-spec' else [];flag=['--roster','air-roster'] if extra else []
             stage(sid,'world',parents+extra,base+flag+['--emit',kind,'--output','{stage}/'+sid],[output(sid,kind,sid+'/'+kind+'.json')])

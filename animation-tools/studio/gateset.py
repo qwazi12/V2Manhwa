@@ -112,7 +112,7 @@ from plan import chapter_scene_record as CHSC,chapter_native_record as CHNR
 from series import chapter_coverage_record as CHC
 from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR, background_observation as BGO, background_projection_preflight as BPP, production_cels as PCR, art_execution as AEX
 from series import research_record as SERSEARCH
-from motion import narrator_disposition as ND,native_turn_record as NTURN
+from motion import narrator_disposition as ND,native_turn_record as NTURN,elevated_step_record as ESTEP
 from finish import sound_procurement as SPQ
 from finish import performance_record as PERFREC,speech_performance as SPE,mouth_calibration as MCL,speech_mouth_work as SMW
 from motion import blender_preview_worker as BP, preview_proof as PRV, camera_intent_worker as CAMI, layout_author_record as LAR
@@ -211,6 +211,7 @@ ROUTES={
  SERSEARCH.KIND:{'series-research':(SERSEARCH.gate,['series/research_record.py','series/chapter_source_record.py','series/source_text.py','plan/chapter_intent.py','world/state_gate.py']+CSRCODE)},
  NTURN.AUTHOR:{'turn-author':(NTURN.author,NATIVE+['motion/solve.py','motion/stage.py','motion/worker.py','world/loaded_turn_transport.py','world/state_gate.py','gates/support.py','gates/prop_transport_gate.py'])},
  NTURN.PROOF:{'turn-proof':(NTURN.replay,NATIVE+['motion/solve.py','motion/stage.py','motion/worker.py','world/loaded_turn_transport.py','world/state_gate.py','gates/support.py','gates/prop_transport_gate.py'])},
+ ESTEP.KIND:{'elevated-step':(ESTEP.gate,NATIVE+['motion/elevated_step_record.py','motion/elevated_step.py','motion/worker.py','motion/stage.py','motion/solve.py','character/skeleton.py','world/contact_wrench.py','world/state_gate.py','gates/support.py','gates/temporal.py','gates/grasp.py'])},
  SPQ.KIND:{'procurement':(SPQ.gate,['finish/sound_procurement.py','finish/sound_editorial.py','finish/sound_assets.py','finish/reviewed_sound.py','finish/sound_world_events.py','finish/sound_master.py','finish/narrator_inputs.py','studio/manifest.py','world/state_gate.py'])},
  RSB.KIND:{'reviewed-binding':(RSB.gate,['finish/sound_review_handoff.py','finish/reviewed_sound.py','finish/sound_assets.py','finish/sound_editorial.py','finish/sound_world_events.py','finish/local_sfx_mix.py','studio/manifest.py','studio/signer.py'])},
  CR.LEDGER:{'source-continuity':(CR.source,CONT_CODE)},
