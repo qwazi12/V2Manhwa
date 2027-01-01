@@ -8,7 +8,7 @@ from source_scene_sound_join import source,local,SA,J,JOIN,SS
 from narration import scene_narration_projection as N,align as AL
 from motion import worker as W
 
-def alignment(src,join):
+def alignment(src,join,*,cross_refs=None):
     text=' '.join(u['text'] for u in src['units']);tok=AL.lexical(text)
     # Two unrelated source contexts use the actual source words, disjoint
     # original intervals, and one original gap split at exact editorial cut.
@@ -24,7 +24,7 @@ def alignment(src,join):
         beats.append(dict(id='beat'+str(n),source_ids=s['source_ids'],word_range=[cursor,cursor+num],shots=[dict(id=s['id'],source_ids=s['source_ids'],word_range=[cursor,cursor+num],fixed_silence=None)]))
         cursor+=num
     a=windows[0][1];end=windows[-1][1];uids=[u['id'] for u in src['units']]
-    gaps=[dict(id=i,time=AL.span(x,y),kind='hold',intent='Maintain exact source editorial scene',source_ids=scope) for i,x,y,scope in [('gap:0',F(0),F(1,4),uids[:1]),('gap:'+str(lengths[0]),a-F(1,4),a+F(1,4),uids),('gap:'+str(sum(lengths)),end-F(1,4),end,uids[1:])]]
+    gaps=[dict(id=i,time=AL.span(x,y),kind='hold',intent='Maintain exact source editorial scene',source_ids=scope) for i,x,y,scope in [('gap:0',F(0),F(1,4),uids[:1]),('gap:'+str(lengths[0]),a-F(1,4),a+F(1,4),uids if cross_refs is None else cross_refs),('gap:'+str(sum(lengths)),end-F(1,4),end,uids[1:])]]
     b=dict(text=text.encode(),audio=b'INERT METADATA ONLY NO AUDIO')
     b['words']=W.canon(dict(format='narration-words-1',version=1,text_sha256=W.sha(b['text']),audio_sha256=W.sha(b['audio']),audio_duration=int(end),words=words))
     b['scope']=W.canon(dict(format='narration-source-scope-1',version=1,source_ids=uids))
@@ -56,6 +56,12 @@ class Tests(unittest.TestCase):
                 ids=[x['original']['i'] for s in v['scenes'] for x in s['fragments'] if x['kind']=='WORD'];self.assertEqual(ids,list(range(len(Q['words']))))
                 both=[x for s in v['scenes'] for x in s['fragments'] if x['original'].get('id')=='gap:'+str(len(AL.lexical(src['units'][0]['text'])))];self.assertEqual(len(both),2);self.assertEqual(both[0]['original_samples'][1],both[1]['original_samples'][0]);self.assertFalse(set(both[0]['local_source_ids'])&set(both[1]['local_source_ids']))
                 self.assertIsNone(right['narrator_world_position']);self.assertIsNone(right['diegetic_speaker']);self.assertIsNone(run(w=None)['witness_metadata_sha256'])
+                tt,aa=alignment(src,join,cross_refs=[src['units'][0]['id']]);qq=N.request(src,r,a,j,join,aa,tt);rr=review(qq,tt)
+                held=run(aa,work,rr,tt)
+                self.assertEqual(len(held['scenes'][1]['missing_local_gap_source_fragments']),1)
+                self.assertFalse(held['scenes'][1]['acoustic_carry_authorized']);self.assertFalse(held['scenes'][1]['sfx_authorized']);self.assertIsNone(held['scenes'][1]['actual_scene_silence'])
+                self.assertEqual(held['gap_ownership'],qq['gap_ownership'])
+
                 for fault in ('cut','word','gap','scene','offset','claim','witness','text','wordless'):
                     aa=copy.deepcopy(al);ww=copy.deepcopy(work);rr=copy.deepcopy(w);tt=text
                     if fault=='cut':aa['shots'][0]['native_range'][1]+=10

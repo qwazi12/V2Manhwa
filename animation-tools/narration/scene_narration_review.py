@@ -18,7 +18,7 @@ from motion import worker as W
 
 WORKER='narration/scene_narration_review.py'
 MODE=KIND='scene-narration-reviewed-global'
-RULES=KIND+'-2'
+RULES=KIND+'-3'
 REVIEW='scene-narration-independent-review'
 AUDIO='narration-source-audio'
 need=PC.need
@@ -177,9 +177,9 @@ def derive(m,c,rec,selected,guards,declared):
     MA.active(MODE)
     return dict(format=RULES,source_event=d['source_event'],source_scope_sha256=d['source_scope_sha256'],requirements=rp,original_audio=ap,original_metadata=d['original_metadata'],
        independent_review=dict(event=v['event'],by=v['by'],key_id=v['key_id'],evidence_sha256=W.sha(W.canon(expected)),original_pcm=pcm,scope='CURRENT_GLOBAL_NARRATION_WORD_GAP_SOURCE_MEANING_AND_NON_DIEGETIC_TREATMENT'),
-       projection=projection,source_dialogue_review_scope=dialogue_scope,reviewed_global_original_clock=True,actual_pcm_identity_replayed=True,actual_mix_verified=False,retimed=False,actual_voice_slices_written=False,
+       projection=projection,gap_ownership=Q['gap_ownership'],source_dialogue_review_scope=dialogue_scope,reviewed_global_original_clock=True,actual_pcm_identity_replayed=True,actual_mix_verified=False,retimed=False,actual_voice_slices_written=False,
        visual_carry=[z for z in w['word_gap_source_meaning']['review']['source_dispositions'] if z['decision']=='VISUAL_CARRY_REQUIRED'],
-       holds=['DRAFT_SOURCE_JOIN_AND_NATIVE_SCENE_ANCESTRY_NOT_PRODUCTION_ADOPTED' if mod is R else 'DRAFT_SOURCE_JOIN_AND_NATIVE_SCENE_SOUND_AND_MOTION_NOT_BUILT','EXACT_SOURCE_CHARACTER_DIALOGUE_NATIVE_ACTING_AND_VISUAL_CARRY_SEPARATE','SOURCE_SIMULTANEOUS_OR_INTERRUPTED_EVENTS_DO_NOT_AUTHORIZE_ACTUAL_DIEGETIC_AUDIO_OVERLAP','ACTUAL_PCM_SLICE_STEMS_SOURCE_RIGHTS_MIX_AND_INDEPENDENT_LISTENING_REQUIRED','FINAL_AUDIOVISUAL_SEQUENCE_REVIEW_AND_OWNER_RELEASE_REQUIRED'],
+       holds=(['HOLD_NO_LOCAL_SOURCE_REFERENCE_FOR_GAP_FRAGMENT'] if Q['gap_ownership']['missing_local_source_fragments'] else [])+['NARRATOR_NO_SPEECH_GAP_NOT_SCENE_SILENCE_OR_AMBIENCE','DRAFT_SOURCE_JOIN_AND_NATIVE_SCENE_ANCESTRY_NOT_PRODUCTION_ADOPTED' if mod is R else 'DRAFT_SOURCE_JOIN_AND_NATIVE_SCENE_SOUND_AND_MOTION_NOT_BUILT','EXACT_SOURCE_CHARACTER_DIALOGUE_NATIVE_ACTING_AND_VISUAL_CARRY_SEPARATE','SOURCE_SIMULTANEOUS_OR_INTERRUPTED_EVENTS_DO_NOT_AUTHORIZE_ACTUAL_DIEGETIC_AUDIO_OVERLAP','ACTUAL_PCM_SLICE_STEMS_SOURCE_RIGHTS_MIX_AND_INDEPENDENT_LISTENING_REQUIRED','FINAL_AUDIOVISUAL_SEQUENCE_REVIEW_AND_OWNER_RELEASE_REQUIRED'],
        production_blocking=True,production_release=False,**extra)
 
 def declared_scope(project,o,s,g,rec):
@@ -235,7 +235,7 @@ def gate(c):
         need(not rel.is_absolute() and '..' not in rel.parts and scoped and actual==m.root.resolve()/rel and actual==Path(c.file).resolve(),'foreign exact reviewed narrator output')
         d=derive(m,c,rec,s,g,o);need(c.file.read_bytes()==W.canon(d)+b'\n','registered reviewed narrator differs from independent replay')
         MA.active(MODE);need(PC.exact(Manifest(m.path,project=m.project,trust=m.trust),c,c.id)==rec,'reviewed narrator source changed')
-        return [row('SNRG-01','PASS','exact original PCM identity, current independently signed global narrator word/gap/source review and editorial sample projection'),row('SNRG-02','NEEDS REVIEW','draft native/scene ancestry, actual audio slices, local source material, mix/listening and visual carry remain held')]
+        return [row('SNRG-01','PASS','exact original PCM identity, current independently signed global narrator word/gap/source review and editorial sample projection'),row('SNRG-02','NEEDS REVIEW','original narrator gap has unowned local source fragment; no scene silence, SFX or acoustic carry authority' if d['gap_ownership']['missing_local_source_fragments'] else 'draft native/scene ancestry, actual audio slices, local source material, mix/listening and visual carry remain held')]
     except (Exception,SystemExit) as e:return [row('SNRG-01','FAIL',e)]
 
 REGISTRY=[dict(id=i,family='scene-narration',department='sound',purpose=p,applies_to=['studio'],inputs=[R.KIND,'scene-narration-pre-native-requirements',AUDIO],unit='artifact',tolerance='exact current scoped original PCM identity and separately signed independent narrator witness',tolerance_source='current owner private read scope, original audio, independent enrolled reviewer',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='actual independent reviewer and authorized original PCM read unavailable; metadata-only tests do not prove media',faults=['scene_narration_review:test_no_scope_before_access']) for i,p in [('SNRG-01','exact global independent narrator proof'),('SNRG-02','actual scene-local audio/mix/visual and production review outstanding')]]

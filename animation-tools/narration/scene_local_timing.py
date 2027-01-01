@@ -6,7 +6,7 @@ reads those identical words. No synthesized voice, media or retiming.
 """
 from pathlib import Path
 from manifest import Manifest
-from narration import scene_narration_projection as P,scene_narration_review as G,source_dialogue_work as SD
+from narration import scene_narration_projection as P,scene_narration_review as G,source_dialogue_work as SD,scene_gap_scope as GAP
 from plan import story_scene_jobs_record as JR,story_scene_jobs as JOBS,story_scene_join as JOIN
 from finish import speech_performance as SP,production_cels as PC,production_cel_worker as CW
 from studio import media_authority as MA,role_output as RO
@@ -15,7 +15,7 @@ from world import precipitation_coordinator as TREE
 
 WORKER='narration/scene_local_timing.py'
 KIND=MODE='scene-local-narration-timing'
-RULES=KIND+'-3'
+RULES=KIND+'-4'
 need=PC.need
 
 def declaration(i):
@@ -43,7 +43,9 @@ def source_projection(source,reading,assembly,roster,join,Q,aligned,text,witness
         def part(z,key,kind):
             q=z[key];x,y=z['samples'];sh=lookup[q['shot_id']];lo,hi=[i*200 for i in sh['native_range']]
             need(z['samples']==P.sample_span(q) and a<=lo<=x<y<=hi<=b,'original interval/source-local camera cut mismatch')
-            refs=sh['source_ids'];return dict(kind=kind,original=q,original_samples=[x,y],local_samples=[x-a,y-a],global_shot=sh['id'],local_shot=sh['local_shot'],source_ids=refs if kind=='NARRATOR_WORD' else [u for u in q['source_ids'] if u in refs],speaker=None,actor_mouth_authorized=False)
+            refs=sh['source_ids'];f=dict(kind=kind,original=q,original_samples=[x,y],local_samples=[x-a,y-a],global_shot=sh['id'],local_shot=sh['local_shot'],source_ids=refs if kind=='NARRATOR_WORD' else [u for u in q['source_ids'] if u in refs],speaker=None,actor_mouth_authorized=False)
+            if kind=='NO_NARRATOR_SPEECH_GAP':f['gap_source_ownership']=GAP.fragment(Q['gap_ownership'],q['id'],q['shot_id'])
+            return f
         for w in Q['words']:
             if w['word']['shot_id'] not in lookup:continue
             fr.append(part(w,'word','NARRATOR_WORD'));all_words.append(w['word']['i'])
@@ -78,9 +80,9 @@ def source_projection(source,reading,assembly,roster,join,Q,aligned,text,witness
               actual_diegetic_word_range=None,actual_diegetic_local_samples=None,actual_diegetic_phones=None,actual_voice_asset=None,actor_mouth_authorized=False,
               narrator_words_reused_as_actor_voice=False,status='HOLD_SOURCE_QUOTE_SPEAKER_OR_ADDRESSEE_OWNERSHIP_UNRESOLVED' if identity_hold else 'NARRATOR_ONLY_NO_ACTOR_VOICE_REQUEST' if treatment['mode']=='narrator_only' else 'HOLD_SEPARATE_INDEPENDENT_LOCAL_SPEAKER_WORD_PHONE_ALIGNMENT_REQUIRED'))
         out.append(dict(scene=sid,location=j['location'],job_sha256=j['job_sha256'],scene_sha256=s['scene_sha256'],source_plan_sha256=p['plan_sha256'],source_units=j['source_units'],original_samples=[a,b],local_samples=[0,b-a],original_narrator_fragments=fr,original_narrator_claims=claims,source_tasks=tasks,source_dispositions=dispositions,
-          source_speech_treatment=treatment['mode'],source_speaker_obligations=utterances,local_native_motion_verified=False,global_physical_location=None,narrator_world_position=None,narrator_pcm_slice_written=False,art_or_audio_authorized=False))
+          source_speech_treatment=treatment['mode'],source_speaker_obligations=utterances,missing_local_gap_source_fragments=[x for x in Q['gap_ownership']['missing_local_source_fragments'] if x['scene']==sid],actual_scene_silence=None,acoustic_carry_authorized=False,sfx_authorized=False,local_native_motion_verified=False,global_physical_location=None,narrator_world_position=None,narrator_pcm_slice_written=False,art_or_audio_authorized=False))
     need(all_words==[x['word']['i'] for x in Q['words']] and len(all_gaps)==len(set(all_gaps)) and set(all_gaps)=={(x['gap']['id'],x['gap']['shot_id']) for x in Q['gaps']},'missing/reused original narrator interval')
-    return dict(format=RULES,source_sha256=source['sha256'],reading_sha256=join['reading_sha256'],join_sha256=join['join_sha256'],review_scope_sha256=P.digest(Q),original_narrator_witness_sha256=P.digest(witness),original_global_samples=[0,Q['total_samples']],scenes=out,source_dialogue_work=dialogue,source_dialogue_review_scope=SD.review_scope(dialogue),independent_review_verified=False,retimed=False,production_eligible=False)
+    return dict(format=RULES,source_sha256=source['sha256'],reading_sha256=join['reading_sha256'],join_sha256=join['join_sha256'],review_scope_sha256=P.digest(Q),original_narrator_witness_sha256=P.digest(witness),original_global_samples=[0,Q['total_samples']],scenes=out,gap_ownership=Q['gap_ownership'],source_dialogue_work=dialogue,source_dialogue_review_scope=SD.review_scope(dialogue),independent_review_verified=False,retimed=False,production_eligible=False)
 
 def authorized(m,project,declared,selected=None):
     MA.active(MODE);MA.require(m,project,MODE,declared)
@@ -119,6 +121,7 @@ def derive(m,c,rec,selected,guards,declared):
     v=m.verdict(ri,G.REVIEW,G.RULES);need(v and v['verdict']=='PASS' and glob['independent_review']['event']==v['event'] and glob['independent_review']['evidence_sha256']==W.sha(W.canon(v['evidence'][0])),'stale reviewed global independent evidence')
     witness=v['evidence'][0]['witness']['word_gap_source_meaning']
     local=source_projection(src,reading,assembly,j['roster'],link['join'],Q,md['alignment'],md['text'],witness,intent)
+    need(glob['gap_ownership']==local['gap_ownership'],'global/local original narrator gap ownership or cut scope changed')
     need(glob['source_dialogue_review_scope']==local['source_dialogue_review_scope'] and local['source_dialogue_review_scope']['source_identity_complete'] is True and local['source_dialogue_review_scope']['source_timing_relation_identity_complete'] is True,'global narrator review cannot bypass source dialogue OWNERSHIP HOLD')
     # Exact correspondence to already independently replayed global projection,
     # not arbitrary derived local word timings or a second narrator.
@@ -128,9 +131,9 @@ def derive(m,c,rec,selected,guards,declared):
         for a,b in zip(prior,local['scenes']):
             need(all(a[k]==b[k] for k in ('scene','location','job_sha256','original_samples','local_samples','source_tasks','source_dispositions')) and len(a['fragments'])==len(b['original_narrator_fragments']),'local projection differs from current global narrator')
             for x,y in zip(a['fragments'],b['original_narrator_fragments']):
-                need(all(x[k]==y[k] for k in ('original','original_samples','local_samples')) and x['shot']==y['global_shot'] and x['local_source_ids']==y['source_ids'],'local narrator interval changed')
+                need(all(x[k]==y[k] for k in ('original','original_samples','local_samples')) and x['shot']==y['global_shot'] and x['local_source_ids']==y['source_ids'] and x.get('gap_source_ownership')==y.get('gap_source_ownership'),'local narrator interval changed')
     return dict(format=RULES,reviewed_global=pin(gi),local_source_jobs=pin(ji),source_event=glob['source_event'],source_scope_sha256=glob['source_scope_sha256'],source_timing=local,independent_global_narrator_review_replayed=True,
-       holds=['DRAFT_NATIVE_AND_SOURCE_JOIN_ANCESTRY_NOT_ADOPTED','ORIGINAL_GLOBAL_NARRATOR_NOT_DIEGETIC_SPEAKER','NO_ACTUAL_LOCAL_PCM_SLICE_WRITTEN','SEPARATE_SOURCE_SPEAKER_WORD_PHONE_NATIVE_ACTION_AND_VISUAL_APPROVAL_REQUIRED','SOURCE_SPEECH_NATIVE_ACTION_APPROVAL_STILL_REQUIRED'],production_blocking=True,production_release=False)
+       holds=(['HOLD_NO_LOCAL_SOURCE_REFERENCE_FOR_GAP_FRAGMENT'] if local['gap_ownership']['missing_local_source_fragments'] else [])+['NARRATOR_NO_SPEECH_GAP_NOT_SCENE_SILENCE_OR_AMBIENCE','DRAFT_NATIVE_AND_SOURCE_JOIN_ANCESTRY_NOT_ADOPTED','ORIGINAL_GLOBAL_NARRATOR_NOT_DIEGETIC_SPEAKER','NO_ACTUAL_LOCAL_PCM_SLICE_WRITTEN','SEPARATE_SOURCE_SPEAKER_WORD_PHONE_NATIVE_ACTION_AND_VISUAL_APPROVAL_REQUIRED','SOURCE_SPEECH_NATIVE_ACTION_APPROVAL_STILL_REQUIRED'],production_blocking=True,production_release=False)
 
 def stage_metadata(m,root,project,selected,guards,output,declared,*,mode=MODE,diagnostic=True,code_only=True):
     need(mode==MODE and diagnostic is True and type(code_only) is bool,'only diagnostic scene-local narrator metadata allowed')
@@ -165,7 +168,7 @@ def gate(c):
         s=PC.selected(a);g=PC.guarded(a);rel=Path(a['path']);want=Path(o['path']);scoped=rel.parts==want.parts or (len(rel.parts)==len(want.parts)+3 and rel.parts[:2]==('.store',st['id']) and rel.parts[3:]==want.parts)
         need(not rel.is_absolute() and '..' not in rel.parts and scoped and rec[c.id][0]==m.root.resolve()/rel==Path(c.file).resolve(),'foreign local narrator output path')
         d=derive(m,c,rec,s,g,o);need(c.file.read_bytes()==W.canon(d)+b'\n','registered local narrator timing differs from independent source replay')
-        return [row('SNL-01','PASS','exact independently replayed global narrator and source-local timing handoff'),row('SNL-02','NEEDS REVIEW','actual local speaker evidence, native action, source rights, actual audio/visual and mix/release remain held')]
+        return [row('SNL-01','PASS','exact independently replayed global narrator and source-local timing handoff'),row('SNL-02','NEEDS REVIEW','original narrator gap has unowned local source fragment; no scene silence, SFX or acoustic carry authority' if d['source_timing']['gap_ownership']['missing_local_source_fragments'] else 'actual local speaker evidence, native action, source rights, actual audio/visual and mix/release remain held')]
     except (Exception,SystemExit) as e:return [row('SNL-01','FAIL',e)]
 
 REGISTRY=[dict(id=i,family='scene-narration',department='sound',purpose=p,applies_to=['studio'],inputs=[G.KIND,JR.KIND],unit='artifact',tolerance='exact original global word/gap/source clock and exact local event/scene source; no inferred actor voice',tolerance_source='current independent original narrator review and exact source scene jobs',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='actual independent global original narrator and private source read unavailable; structural metadata tests only',faults=['scene_local_timing:test_no_scope_before_source_access','scene_local_timing:test_source_local_narrator_never_actor_voice']) for i,p in [('SNL-01','exact global-to-local narrator source timing handoff'),('SNL-02','source speaker, local spoken/phoneme and native/visual obligations remain')]]

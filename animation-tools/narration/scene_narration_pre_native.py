@@ -12,7 +12,7 @@ from motion import worker as W
 from gates import voice
 WORKER='narration/scene_narration_pre_native.py'
 KIND=MODE='scene-narration-pre-native-requirements'
-RULES=KIND+'-3'
+RULES=KIND+'-4'
 need=PC.need
 
 def declaration(i):
@@ -49,7 +49,7 @@ def derive(m,c,rec,selected,guards):
       original_metadata=R.S.pin(rec,mi),global_audio_intent=R.S.pin(rec,ai),review_scope=scope['review_scope'],source_only=scope,
       independent_review=dict(required_role='reviewer',exact_original_audio_sha256=md['alignment']['input_sha256']['audio'],actual_original_pcm_measurement_required=True,
        status='HOLD_NO_CURRENT_GLOBAL_NARRATION_INDEPENDENT_REVIEW'),
-      holds=(['SOURCE_DIEGETIC_QUOTE_SPEAKER_ADDRESSEE_OWNERSHIP_UNRESOLVED_BEFORE_NATIVE'] if not scope['source_quote_ownership_complete'] or not scope['source_dialogue_review_scope']['source_timing_relation_identity_complete'] else [])+['ORIGINAL_PCM_CURRENT_PRIVATE_READ_AND_INDEPENDENT_WORD_GAP_SOURCE_MEANING','SOURCE_DIALOGUE_DISTINCT_FROM_GLOBAL_NARRATOR','NATIVE_MOTION_AND_SCENE_ACOUSTIC_WORK_NOT_BUILT','NO_AUTOMATIC_RETIMER_OR_AUDIO_MIX'],production_blocking=True,production_release=False)
+      holds=(['HOLD_NO_LOCAL_SOURCE_REFERENCE_FOR_GAP_FRAGMENT'] if scope['review_scope']['gap_ownership']['missing_local_source_fragments'] else [])+['NARRATOR_NO_SPEECH_GAP_NOT_SCENE_SILENCE_OR_AMBIENCE']+(['SOURCE_DIEGETIC_QUOTE_SPEAKER_ADDRESSEE_OWNERSHIP_UNRESOLVED_BEFORE_NATIVE'] if not scope['source_quote_ownership_complete'] or not scope['source_dialogue_review_scope']['source_timing_relation_identity_complete'] else [])+['ORIGINAL_PCM_CURRENT_PRIVATE_READ_AND_INDEPENDENT_WORD_GAP_SOURCE_MEANING','SOURCE_DIALOGUE_DISTINCT_FROM_GLOBAL_NARRATOR','NATIVE_MOTION_AND_SCENE_ACOUSTIC_WORK_NOT_BUILT','NO_AUTOMATIC_RETIMER_OR_AUDIO_MIX'],production_blocking=True,production_release=False)
 
 def declared_scope(project,o,s,g,rec):
     need(RO.matches(o,declaration(o['id'])),'wrong exact pre-native narrator declaration')
@@ -84,6 +84,6 @@ def gate(c):
         rel=Path(a['path']);want=Path(o['path']);scoped=rel.parts==want.parts or (len(rel.parts)==len(want.parts)+3 and rel.parts[:2]==('.store',st['id']) and rel.parts[3:]==want.parts)
         need(not rel.is_absolute() and '..' not in rel.parts and scoped and rec[c.id][0]==m.root.resolve()/rel==Path(c.file).resolve(),'foreign pre-native narrator metadata path')
         d=derive(m,c,rec,s,g);need(c.file.read_bytes()==W.canon(d)+b'\n' and PC.exact(Manifest(m.path,project=m.project,trust=m.trust),c,c.id)==rec,'current source-only narrator replay differs')
-        return [row('SNP-01','PASS','exact global narrative review scope directly from independently read source scene plans without native solve'),row('SNP-02','NEEDS REVIEW','source diegetic quote/speaker/addressee ownership unresolved before native; no original PCM, native motion or mix approval' if not d['source_only']['source_quote_ownership_complete'] or not d['source_only']['source_dialogue_review_scope']['source_timing_relation_identity_complete'] else 'no independent current original PCM/narrator listening/source witness, native motion, diegetic voice or mix approval')]
+        return [row('SNP-01','PASS','exact global narrative review scope directly from independently read source scene plans without native solve'),row('SNP-02','NEEDS REVIEW','source diegetic quote/speaker/addressee ownership unresolved before native; no original PCM, native motion or mix approval' if not d['source_only']['source_quote_ownership_complete'] or not d['source_only']['source_dialogue_review_scope']['source_timing_relation_identity_complete'] else 'original narrator gap has unowned local source fragment; no scene silence, SFX or acoustic carry authority' if d['review_scope']['gap_ownership']['missing_local_source_fragments'] else 'no independent current original PCM/narrator listening/source witness, native motion, diegetic voice or mix approval')]
     except (Exception,SystemExit) as e:return [row('SNP-01','FAIL',e)]
 REGISTRY=[dict(id=i,family='scene-narration',department='sound',purpose=p,applies_to=['studio'],inputs=[J.KIND,R.SOURCE,'audio-intent'],unit='artifact',tolerance='exact current source-only original narration metadata with original clock and scene source',tolerance_source='exact independently read JOIN/JOBS and declared original global narrator metadata/intent',severity='blocking',checker=WORKER+':gate',controls=['scene_narration_pre_native:test_registered_pre_native_source'],faults=['scene_narration_pre_native:test_registered_pre_native_source','scene_narration_pre_native:test_two_source_speaker_contexts']) for i,p in [('SNP-01','source-only global narration review requirements before native'),('SNP-02','actual independent original source/PCM and native/mix work pending')]]

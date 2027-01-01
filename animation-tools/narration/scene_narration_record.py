@@ -15,7 +15,7 @@ from studio import role_output as RO
 WORKER='narration/scene_narration_record.py'
 SOURCE='scene-narration-alignment-metadata'
 KIND=MODE='scene-narration-review-requirements'
-RULES=KIND+'-2'
+RULES=KIND+'-3'
 need=PC.need
 
 def declaration(i):
@@ -48,7 +48,7 @@ def derive(m,c,rec,selected,guards):
     return dict(format=RULES,source_event=m.d['source']['event'],source_scope_sha256=W.sha(W.canon(m.source_scope())),scene_sound=S.pin(rec,si),original_metadata=S.pin(rec,ai),review_scope=Q,projection=projected,source_dialogue_work=dialogue,source_dialogue_review_scope=scope,
       independent_review=dict(required_role='reviewer',exact_original_audio_sha256=md['alignment']['input_sha256']['audio'],actual_original_pcm_measurement_required=True,complete_word_gap_source_claim_witness_required=True,current_enrolled_reviewer_required=True,
         actual_media_access_authorized=False,status='HOLD_NO_CURRENT_GLOBAL_NARRATION_INDEPENDENT_REVIEW'),
-      holds=(['SOURCE_DIEGETIC_QUOTE_SPEAKER_OR_TIMING_RELATION_OWNERSHIP_UNRESOLVED_BEFORE_GLOBAL_REVIEW'] if not scope['source_identity_complete'] or not scope['source_timing_relation_identity_complete'] else [])+['ORIGINAL_NARRATION_CURRENT_AUDIO_BYTES_AND_ACTUAL_PCM_CLOCK','INDEPENDENT_NARRATION_WORD_GAP_LISTENING_SOURCE_MEANING_AND_SPEAKER_TREATMENT','SCENE_LOCAL_WIND_ACOUSTIC_MIX_AND_ASSET_RIGHTS','NO_RETIMER_OR_PCM_SLICER_IN_THIS_ROUTE'],production_blocking=True,production_release=False)
+      holds=(['HOLD_NO_LOCAL_SOURCE_REFERENCE_FOR_GAP_FRAGMENT'] if Q['gap_ownership']['missing_local_source_fragments'] else [])+['NARRATOR_NO_SPEECH_GAP_NOT_SCENE_SILENCE_OR_AMBIENCE']+(['SOURCE_DIEGETIC_QUOTE_SPEAKER_OR_TIMING_RELATION_OWNERSHIP_UNRESOLVED_BEFORE_GLOBAL_REVIEW'] if not scope['source_identity_complete'] or not scope['source_timing_relation_identity_complete'] else [])+['ORIGINAL_NARRATION_CURRENT_AUDIO_BYTES_AND_ACTUAL_PCM_CLOCK','INDEPENDENT_NARRATION_WORD_GAP_LISTENING_SOURCE_MEANING_AND_SPEAKER_TREATMENT','SCENE_LOCAL_WIND_ACOUSTIC_MIX_AND_ASSET_RIGHTS','NO_RETIMER_OR_PCM_SLICER_IN_THIS_ROUTE'],production_blocking=True,production_release=False)
 
 def declared_scope(project,o,s,g,rec):
     need(RO.matches(o,declaration(o['id'])),'wrong narrator review requirements declaration')
@@ -91,7 +91,7 @@ def gate(c):
         need(not rel.is_absolute() and '..' not in rel.parts and scoped and actual==m.root.resolve()/rel and actual==Path(c.file).resolve(),'foreign narrator review artifact path')
         d=derive(m,c,rec,s,g);need(c.file.read_bytes()==W.canon(d)+b'\n','registered narrator review requirements differs from exact replay')
         need(PC.exact(Manifest(m.path,project=m.project,trust=m.trust),c,c.id)==rec,'narration source changed')
-        return [finding(c,'SNR-03','PASS','exact scene-local source and global narration metadata projected without retiming'),finding(c,'SNR-04','NEEDS REVIEW','actual enrolled independent global listening/source meaning and original PCM/time proof required; no single-plan NRW substitution')]
+        return [finding(c,'SNR-03','PASS','exact scene-local source and global narration metadata projected without retiming'),finding(c,'SNR-04','NEEDS REVIEW','source dialogue ownership unresolved before complete global review' if not d['source_dialogue_review_scope']['source_identity_complete'] or not d['source_dialogue_review_scope']['source_timing_relation_identity_complete'] else 'original narrator gap has unowned local source fragment; no scene silence, SFX or acoustic carry authority' if d['review_scope']['gap_ownership']['missing_local_source_fragments'] else 'actual enrolled independent global listening/source meaning and original PCM/time proof required; no single-plan NRW substitution')]
     except (Exception,SystemExit) as e:return [finding(c,'SNR-03','FAIL',e)]
 
 REGISTRY=[dict(id=i,family='scene-narration',department='sound',purpose=p,applies_to=['studio'],inputs=[S.KIND,SOURCE],unit='artifact',tolerance='exact original metadata and source editorial sample clock; independent listening not inferred',tolerance_source='current supplied original metadata and exact scene source sound work',severity='blocking',checker=WORKER+':'+fn,controls=['scene_narration_record:test_registered_narrator_requirements'],faults=['scene_narration_record:test_registered_narrator_requirements']) for i,p,fn in [('SNR-01','exact supplied original narrator metadata','source_gate'),('SNR-02','actual original PCM and independently verified source/word timing outstanding','source_gate'),('SNR-03','exact global original narration review requirements','gate'),('SNR-04','independent global listening and source meaning obligation','gate')]]

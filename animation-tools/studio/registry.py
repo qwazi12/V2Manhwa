@@ -157,6 +157,7 @@ SUITES = {
     'typed_story_scene_jobs':'regress/typed_story_scene_jobs.py',
     'typed_story_scene_join':'regress/typed_story_scene_join.py',
     'source_dialogue_work':'regress/source_dialogue_work.py',
+    'scene_gap_scope':'regress/scene_gap_scope.py',
     'scene_local_timing':'regress/scene_local_timing.py',
     'scene_local_timing_route':'regress/scene_local_timing_route.py',
     'scene_narration_review':'regress/scene_narration_review.py',

@@ -48,7 +48,9 @@ class Tests(unittest.TestCase):
     def test_registered_paired_quote_ownership(self):
         for repeat in (False,True):
             with self.subTest(repeat=repeat):self._registered_case(repeat)
-    def _registered_case(self,repeat=None):
+    def test_registered_prior_only_gap_scope(self):
+        self._registered_case(prior_only=True)
+    def _registered_case(self,repeat=None,prior_only=False):
         with tempfile.TemporaryDirectory() as td:
             h=Path(td).resolve();d=h/'project';d.mkdir()
             trust,people=keys.make(h/'keys',{'owner':'owner','reader-a':'reader','reader-b':'reader','reviewer':'reviewer'})
@@ -74,7 +76,7 @@ class Tests(unittest.TestCase):
                 a,b=[F(v,240) for v in sh['native_range']];lo=a+F(1,4);hi=b-F(1,4);dt=(hi-lo)/per
                 for n in range(per):
                     i=ix*per+n;x,y,t=tok[i];words.append(dict(i=i,chars=[x,y],text=t,time=AL.span(lo+n*dt,lo+(n+1)*dt)))
-                refs=sh['source_ids'] if ix==0 else join['narration']['shots'][ix-1]['source_ids']+sh['source_ids']
+                refs=sh['source_ids'] if ix==0 else join['narration']['shots'][ix-1]['source_ids']+([] if prior_only else sh['source_ids'])
                 g.append(dict(id='gap:'+str(ix*per),time=AL.span(prior,lo),kind='hold',intent='Exact editorial visibility',source_ids=refs))
                 prior=hi
                 beats.append(dict(id='beat'+str(ix),source_ids=sh['source_ids'],word_range=[ix*per,ix*per+per],shots=[dict(id=sh['id'],source_ids=sh['source_ids'],word_range=[ix*per,ix*per+per],fixed_silence=None)]))
@@ -108,6 +110,17 @@ class Tests(unittest.TestCase):
             q=PN.gate(ctx);self.assertEqual([x['verdict'] for x in q],['PASS','NEEDS REVIEW'],q)
             req=W.exact_json(good,'pre-native narrator request');self.assertFalse(req['source_only']['native_scene_results_required']);self.assertNotIn('scene_sound',req);self.assertFalse(req['production_release'])
             self.assertTrue(all(z['native_motion'] is None and z['scene_sound_plan'] is None for z in req['source_only']['scenes']))
+            scope=req['review_scope']['gap_ownership']
+            if prior_only:
+                self.assertEqual(len(scope['missing_local_source_fragments']),1)
+                self.assertIn('unowned local source fragment',q[1]['observed'])
+                self.assertIn('HOLD_NO_LOCAL_SOURCE_REFERENCE_FOR_GAP_FRAGMENT',req['holds'])
+                self.assertFalse(scope['acoustic_carry_authorized']);self.assertFalse(scope['sfx_authorized'])
+                self.assertIsNone(scope['cross_cut_obligations'][0]['actual_acoustic_continuity'])
+                counterfeit=copy.deepcopy(req);counterfeit['review_scope']['gap_ownership']['missing_local_source_fragments']=[]
+                forged=put('pre-native',PN.KIND,counterfeit,roles,draft=True,path=str(dest));self.assertEqual(PN.gate(forged)[0]['verdict'],'FAIL')
+            else:self.assertFalse(scope['missing_local_source_fragments'])
+
             if repeat is not None:
                 self.assertEqual(req['source_only']['source_quote_ownership_complete'],not repeat)
                 dialogue=req['source_only']['source_dialogue_work'];self.assertEqual(len(dialogue['speech_events']),2)

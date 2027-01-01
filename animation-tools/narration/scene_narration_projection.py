@@ -4,12 +4,12 @@ This is deliberately not a voice generator, decoder, alignment/reviewer
 enrollment or retimer. A caller must independently verify the original
 alignment and witness. Matching metadata alone never authorizes narration.
 """
-from narration import align as AL,plan_timing as PT,source_review as SR
+from narration import align as AL,plan_timing as PT,source_review as SR,scene_gap_scope as GAP
 from plan import story_scene_join as JOIN,story as STORY
 from motion import worker as W
 from world import source_state_effects as SSE
 
-FORMAT='scene-narration-projection-1'
+FORMAT='scene-narration-projection-2'
 def need(v,m):
     if not v:raise ValueError(m)
 def digest(v):return W.sha(W.canon(v))
@@ -40,11 +40,12 @@ def request(source,reading,assembly,roster,join,aligned,text):
             tasks.append(dict(id='effect:'+s['id']+':'+str(n),unit=r['unit'],kind='effect',source=e))
     uids={u['id'] for u in source['units']}
     need(len({t['id'] for t in tasks})==len(tasks) and all(t['unit'] in uids for t in tasks),'foreign/duplicate source meaning task')
-    return dict(format=FORMAT+'-review-scope',source_sha256=source['sha256'],reading_sha256=join['reading_sha256'],join_sha256=join['join_sha256'],
+    Q=dict(format=FORMAT+'-review-scope',source_sha256=source['sha256'],reading_sha256=join['reading_sha256'],join_sha256=join['join_sha256'],
       alignment_sha256=W.sha(AL.canonical(aligned)),input_sha256=aligned['input_sha256'],sample_rate=48000,
       total_samples=SR.sample(aligned['duration']),words=[dict(word=w,samples=sample_span(w)) for w in words],
       gaps=[dict(gap=g,samples=sample_span(g)) for g in gaps],source_tasks=tasks,
       shots=expected,authority='METADATA_REQUEST_ONLY_INDEPENDENT_ORIGINAL_WORD_TIME_AND_SOURCE_REVIEW_REQUIRED')
+    Q['gap_ownership']=GAP.derive(Q,join);return Q
 
 def review_scope(Q,text,review):
     """Reuse NRW word/gap, claims and disposition vocabulary. This validates
@@ -102,12 +103,14 @@ def project(source,reading,assembly,roster,join,aligned,text,work,witness=None):
                 # Original gap ownership may span both sides. Never assign
                 # every original gap source to each local scene.
                 refs=next(r['source_ids'] for r in shot if r['id']==q['shot_id'])
-                fr.append(dict(kind=typ,original=q,original_samples=[x,y],local_samples=[x-a,y-a],scene=j['scene'],shot=q['shot_id'],local_source_ids=refs if typ=='WORD' else [u for u in q['source_ids'] if u in refs],actual_pcm_slice_verified=False))
+                z=dict(kind=typ,original=q,original_samples=[x,y],local_samples=[x-a,y-a],scene=j['scene'],shot=q['shot_id'],local_source_ids=refs if typ=='WORD' else [u for u in q['source_ids'] if u in refs],actual_pcm_slice_verified=False)
+                if typ=='NO_SPEECH_GAP':z['gap_source_ownership']=GAP.fragment(Q['gap_ownership'],q['id'],q['shot_id'])
+                fr.append(z)
         fr.sort(key=lambda x:x['original_samples']);cursor=a
         for x in fr:need(x['original_samples'][0]==cursor,'missing or duplicated scene-local narration interval');cursor=x['original_samples'][1]
         need(cursor==b,'local narration tail missing');all_fragments.extend(fr)
         tasks=[x for x in Q['source_tasks'] if x['unit'] in j['source_units']]
         dispositions=[] if witness is None else [x for x in witness['review']['source_dispositions'] if x['task_id'] in {t['id'] for t in tasks}]
-        out.append(dict(scene=j['scene'],location=j['location'],job_sha256=j['job_sha256'],original_samples=[a,b],local_samples=[0,b-a],fragments=fr,source_tasks=tasks,source_dispositions=dispositions,narrator_world_position=None,diegetic_speaker=None,local_audio_scheduled=False))
+        out.append(dict(scene=j['scene'],location=j['location'],job_sha256=j['job_sha256'],original_samples=[a,b],local_samples=[0,b-a],fragments=fr,source_tasks=tasks,source_dispositions=dispositions,missing_local_gap_source_fragments=[x for x in Q['gap_ownership']['missing_local_source_fragments'] if x['scene']==j['scene']],actual_scene_silence=None,acoustic_carry_authorized=False,sfx_authorized=False,narrator_world_position=None,diegetic_speaker=None,local_audio_scheduled=False))
     need(len(all_fragments)==len(Q['words'])+len(Q['gaps']),'original narrator interval reused or omitted')
-    return dict(format=FORMAT,scope_sha256=digest(Q),sound_work_sha256=digest(work),original_inputs=Q['input_sha256'],original_sample_scope=[0,Q['total_samples']],scenes=out,witness_metadata_sha256=None if witness is None else digest(witness),independent_review_verified=False,actual_pcm_verified=False,actual_audio_verified=False,retimed=False,production_eligible=False,status='HOLD_CURRENT_INDEPENDENT_GLOBAL_NARRATION_SOURCE_MEANING_AND_TIMING_REQUIRED')
+    return dict(format=FORMAT,scope_sha256=digest(Q),sound_work_sha256=digest(work),original_inputs=Q['input_sha256'],original_sample_scope=[0,Q['total_samples']],scenes=out,gap_ownership=Q['gap_ownership'],witness_metadata_sha256=None if witness is None else digest(witness),independent_review_verified=False,actual_pcm_verified=False,actual_audio_verified=False,retimed=False,production_eligible=False,status='HOLD_CURRENT_INDEPENDENT_GLOBAL_NARRATION_SOURCE_MEANING_AND_TIMING_REQUIRED')
