@@ -46,6 +46,12 @@ R=Path(__file__).resolve().parent.parent; sys.path[:0]=[str(R/'studio')]
 # Regression helper paths can otherwise shadow an unqualified 'run' import.
 if __name__ in ('run','studio.run','__main__'):
     _runner_module=sys.modules[__name__]
+    if __name__=='__main__' and __spec__ is None:
+        # The registry's static import-closure resolver uses find_spec.
+        # A direct CLI module otherwise has no spec, even though it is
+        # already the exact aliased source module.
+        import importlib.util
+        __spec__=importlib.util.spec_from_file_location('studio.run',Path(__file__).resolve())
     for _runner_alias in ('run','studio.run'):
         if _runner_alias in sys.modules and sys.modules[_runner_alias] is not _runner_module:
             raise RuntimeError('duplicate studio runner module: '+_runner_alias)

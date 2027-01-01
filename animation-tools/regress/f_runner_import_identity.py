@@ -9,6 +9,22 @@ class Tests(unittest.TestCase):
         self.check('from studio import run as A')
     def test_legacy_then_package(self):
         self.check('import run as A')
+    def test_cli_alias_has_discoverable_spec(self):
+        code=f"""import sys,runpy,importlib.util
+from pathlib import Path
+R=Path({str(R)!r})
+sys.path[:0]=[str(R/'studio'),str(R)]
+sys.argv=[str(R/'studio/run.py')]
+try:runpy.run_path(sys.argv[0],run_name='__main__')
+except SystemExit:pass
+import run as A
+from studio import run as B
+assert A is B
+for n in ('run','studio.run'):
+    assert Path(importlib.util.find_spec(n).origin).resolve()==R/'studio/run.py'
+"""
+        p=subprocess.run([sys.executable,'-c',code],cwd=R,env=dict(os.environ,PYTHONDONTWRITEBYTECODE='1'),capture_output=True,text=True)
+        self.assertEqual(p.returncode,0,p.stdout+p.stderr)
     def check(self,first):
         code=f"""import sys
 from pathlib import Path
