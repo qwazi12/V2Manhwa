@@ -9,6 +9,7 @@ explicit closed source-only construction, never on a film/release.
 """
 import collections
 from pathlib import Path
+from studio import native_narration_coverage as NNC
 # Deliberately bounded reviewed ownership table, not all policy 'internal'
 # kinds, a JSON suffix, arbitrary files or renderer labels.
 # kind : (exact trusted modes, document format, required machine/human gates)
@@ -51,7 +52,9 @@ def declared(m,project,files,policy,i):
     from studio import run as RUN
     from motion import worker as W
     import gateset as GS
-    a=m.d['artifacts'][i];kind=a['kind'];modes,fmt,gates=OWNERS[kind]
+    a=m.d['artifacts'][i];kind=a['kind']
+    if kind in NNC.GIVEN:return NNC.declared_given(m,project,RUN.R,files,policy,i)
+    modes,fmt,gates=(NNC.GENERATED if kind in NNC.GENERATED else OWNERS)[kind]
     need(i in files and not files[i]['stale'] and a['draft'] is False and files[i]['kind']==kind,'typed metadata is draft, missing or stale')
     hits=[(st,o) for st in project.get('stages',[]) for o in st.get('makes',[]) if o.get('id')==i]
     need(len(hits)==1,'typed metadata has no unique exact closed declaration');st,out=hits[0]
@@ -119,7 +122,8 @@ def project(m,project,root,policy,pack,findings,registry,*,inputs=None,construct
         except (ValueError,TypeError,KeyError):pass
     if not {'normalize-source','compile-plan'}<=modes:
         return dict(pack=pack,findings=list(findings),policy_rows=[],owned={},policy_blockers=[],pre_art_plan=None)
-    active={i:r for i,r in m.d['artifacts'].items() if r['kind'] in OWNERS}
+    narration_kinds=set(NNC.GENERATED)|set(NNC.GIVEN) if NNC.scope(project) else set()
+    active={i:r for i,r in m.d['artifacts'].items() if r['kind'] in OWNERS or r['kind'] in narration_kinds}
     owned={};issues=[];source_grant=False
     try:source_grant=m.source_ok()
     except (Exception,SystemExit):pass
@@ -137,7 +141,7 @@ def project(m,project,root,policy,pack,findings,registry,*,inputs=None,construct
     # These source roles are already excluded by pack_from_run; even a
     # unique row for one of them was therefore explicitly requested by
     # the project and must not be discarded.
-    preexcluded={'chapter-source-record','series-research','series-research-continuity','story-source','story-reading','plan-2','reader-work-orders','reader-commitment-set','reader-reveal-set','reader-reveal-register','reader-reveal-comparison'}
+    preexcluded={'chapter-source-record','series-research','series-research-continuity','story-source','story-reading','plan-2','reader-work-orders','reader-commitment-set','reader-reveal-set','reader-reveal-register','reader-reveal-comparison','audio-intent'}
     cleaned=dict(pack,assets=[r for r in pack.get('assets',[]) if not (isinstance(r,dict) and set(r)=={'id'} and r['id'] in owned and owned[r['id']]['kind'] not in preexcluded and counts[r['id']]==1)])
     for i in owned:
         if i in far:
@@ -145,6 +149,8 @@ def project(m,project,root,policy,pack,findings,registry,*,inputs=None,construct
             issues+=m.unwitnessed([i],policy,witness)
     keys=collections.Counter(f.get('key') for f in findings if isinstance(f,dict));filtered=[];policy_rows=[];cache={};digests={}
     for f in findings:
+        if narration_kinds and isinstance(f,dict) and f.get('gate')=='narration-witness' and findings.count(f)==1 and NNC.human_envelope(m,pack['files'],policy,owned,f,witness,root):
+            policy_rows.append(f);continue
         accept=False
         try:
             e=f['evidence'];i=e['artifact'];r=owned[i];gate=f['gate'];rv=r['gate_versions'][gate]
@@ -171,6 +177,7 @@ def project(m,project,root,policy,pack,findings,registry,*,inputs=None,construct
         except (ValueError,TypeError,KeyError,AttributeError,OSError):pass
         (policy_rows if accept else filtered).append(f)
     plan=pre_art_scope(m,project,policy,owned,far,construction,inputs,witness)
+    if plan is None and narration_kinds:plan=NNC.pre_art_scope(m,project,policy,pack,owned,far,construction,inputs,witness)
     from studio import native_chapter_coverage as NC
     chapter_scope=None
     try:chapter_scope=NC.scope(m,project,root,policy,cleaned,owned,far,construction,inputs,witness)
