@@ -15,6 +15,13 @@ from manifest import Manifest
 RULES='native-raster-plan-1'
 KIND='native-raster-plan'
 MAX_USES=150000
+REGISTRY=[dict(id='NRP-01',family='raster-plan',department='render',
+ purpose='exact native multirate source/hold roster with no implicit blank or reused foreign drawing',
+ applies_to=['frame','layer','artifact'],checker='render/native_raster_plan.py:gate',
+ inputs=['renderrequest','production-cel-job-set','production-cel-return-set','background-plate-catalog'],
+ unit='native-layer-use',tolerance='exact native timing, role, camera and source identity',
+ tolerance_source='registered native clock, xsheet and RPV source-parent contract',severity='blocking',
+ controls=['native_raster_plan:test_full_roster'],faults=['native_raster_plan:test_stale_camera','native_raster_plan:test_partial_return','native_raster_plan:test_wrong_candidate_role'])]
 class Invalid(ValueError):pass
 def need(ok,msg):
     if not ok:raise Invalid(msg)
@@ -157,7 +164,10 @@ def registered(c):
         ri=J[0];rc=Ctx(c.root,c.project,rec[ri][0],m=m,id=ri)
         need(jid in RPV.ids(rec[ri][1]),'foreign return set job parent')
         try:
-            PC.approved(rc,m,[ri]);r,f=PC.inspect_returns(rc);returned=RPV.production_rows(r,f,jobset);ret=pin(rec[ri][1])
+            PC.approved(rc,m,[ri]);r,f=PC.inspect_returns(rc)
+            need(f and not any(x.get('verdict')=='FAIL' for x in f),'production return joins have measured failure or are missing')
+            if any(x.get('verdict')!='PASS' for x in f):raise PC.Hold('production return joins remain independently unresolved')
+            returned=RPV.production_rows(r,f,jobset);ret=pin(rec[ri][1])
         except PC.Hold as x:holds.append(dict(ref=pin(rec[ri][1]),reason=str(x)[:250]))
     plates=[]
     for i in select('background-plate-catalog'):
