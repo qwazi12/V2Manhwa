@@ -17,7 +17,7 @@ from series import reader_bridge as RB
 RULES='studio-app-1'
 # Explicit implemented data-only stage entrypoints. Unknown additions are held,
 # not silently executed simply because an output has a JSON extension.
-DATA_WORKERS=frozenset(('studio/project_factory.py','motion/layout_author.py','motion/layout_author_record.py','motion/layout.py','motion/worker.py','motion/camera_intent_worker.py','world/plan_world.py','world/track_worker.py','world/visibility_worker.py','world/record_worker.py','world/wind_worker.py','world/precipitation_record.py','finish/shot_plan.py','finish/xsheet.py','finish/layerplan.py','finish/soundplan.py','finish/native_guides.py','narration/plan_timing_record.py'))
+DATA_WORKERS=frozenset(('studio/project_factory.py','motion/layout_author.py','motion/layout_author_record.py','motion/layout.py','motion/worker.py','motion/camera_intent_worker.py','world/plan_world.py','world/track_worker.py','world/visibility_worker.py','world/record_worker.py','world/wind_worker.py','world/precipitation_record.py','finish/shot_plan.py','finish/xsheet.py','finish/layerplan.py','finish/soundplan.py','finish/native_guides.py','narration/plan_timing_record.py','narration/timing_record.py'))
 class Held(ValueError):pass
 def need(ok,why):
     if not ok:raise Held(why)
@@ -63,12 +63,16 @@ def status(report_path,report_sha):
     for s in r['stages']:states[s['state']]=states.get(s['state'],0)+1
     return dict(format=RULES,report_sha256=report_sha,reported_stage_states=states,reported_release=r.get('release'),production_ready=False,authority='saved runner result only; no current gate or playback certification')
 
-def main():
-    p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='action',required=True)
+def main(argv=None):
+    argv=sys.argv[1:] if argv is None else argv
+    if argv[:1]==['desk']:
+        from studio import production_desk
+        return production_desk.main(argv[1:])
+    p=argparse.ArgumentParser(description=__doc__+'\nUse desk to access the actual code-only production desk.');sub=p.add_subparsers(dest='action',required=True)
     a=sub.add_parser('prepare');a.add_argument('--entry-spec',required=True,type=Path);a.add_argument('--entry-sha256',required=True)
     a=sub.add_parser('run-data');a.add_argument('--entry-spec',required=True,type=Path);a.add_argument('--entry-sha256',required=True);a.add_argument('--report',required=True,type=Path);a.add_argument('--report-sha256',required=True);a.add_argument('--out',required=True,type=Path)
     a=sub.add_parser('status');a.add_argument('--report',required=True,type=Path);a.add_argument('--report-sha256',required=True)
-    n=p.parse_args()
+    n=p.parse_args(argv)
     try:
         if n.action=='prepare':
             s=n.entry_spec.resolve();result=ENTRY.entry(read(s,n.entry_sha256,s.parent),n.entry_sha256,s.parent)

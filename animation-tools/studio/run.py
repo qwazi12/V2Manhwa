@@ -142,24 +142,37 @@ def selected_inputs(st,made):
     if not set(chosen)<=set(available) or any(not (set(g)&set(chosen)) for g in groups):
         raise ValueError('inputs must select only direct declared needs, at least one artifact from each')
     return list(chosen)
+RASTER_WORKER='render/native_raster_worker.py'
+CEL_WORKER='finish/production_cel_worker.py'
 def coordinator_mode(st):
-    """Closed internal worker declarations: only these metadata stages need
-    current in-process gate witnesses. No arbitrary Python callback or media.
-    """
-    cmd=st.get('run');path='finish/production_cel_worker.py'
-    if not isinstance(cmd,list) or len(cmd)<2 or cmd[1]!=path:return None
-    if cmd not in (['{py}',path,'jobs'],['{py}',path,'returns']):raise ValueError('invalid production cel coordinator mode')
-    mode=cmd[2];expected=('production-cel-job-set','production-cel-jobs.json') if mode=='jobs' else ('production-cel-return-set','production-cel-returns.json')
-    makes=st.get('makes');
-    if st.get('diagnostic') or st.get('cwd','.')!='.' or not isinstance(makes,list) or len(makes)!=1 or (makes[0].get('kind'),makes[0].get('path'))!=expected:
-        raise ValueError('coordinator cel metadata requires exact non-diagnostic single typed output')
+    """Closed in-process workers; no arbitrary Python callback."""
+    cmd=st.get('run')
+    if not isinstance(cmd,list) or len(cmd)<2 or cmd[1] not in (CEL_WORKER,RASTER_WORKER):return None
+    path=cmd[1];modes=('jobs','returns') if path==CEL_WORKER else ('raster','ledger')
+    if len(cmd)!=3 or cmd[0]!='{py}' or cmd[2] not in modes:raise ValueError('invalid trusted coordinator mode')
+    mode=cmd[2];makes=st.get('makes')
+    if st.get('diagnostic') or st.get('cwd','.')!='.' or not isinstance(makes,list) or len(makes)!=1 or not isinstance(makes[0],dict):raise ValueError('coordinator requires exact non-diagnostic single typed output')
+    o=makes[0];kind=o.get('kind');name=o.get('path');id=o.get('id')
+    if mode in ('jobs','returns'):
+        expected=('production-cel-job-set','production-cel-jobs.json') if mode=='jobs' else ('production-cel-return-set','production-cel-returns.json')
+        if (kind,name)!=expected:raise ValueError('wrong exact cel coordinator output')
+    else:
+        if not isinstance(st.get('inputs'),list) or not st['inputs']:raise ValueError('raster coordinator needs explicit selected source roles')
+        if mode=='raster' and (kind!='bloodshot-raster' or not isinstance(id,str) or re.fullmatch(r'native-raster-[a-f0-9]{64}',id) is None or name!='rasters/'+id+'.png'):raise ValueError('wrong exact native raster declaration')
+        if mode=='ledger' and (kind,name)!=('bloodshotlayers','native-layer-ledger.json'):raise ValueError('wrong exact native ledger declaration')
     return mode
 
-def coordinator_call(mode,m,project,selected,guards,output):
-    from finish import production_cel_worker as worker
-    if mode not in ('jobs','returns'):raise ValueError('unrecognized trusted in-process worker')
-    call=worker.run_jobs if mode=='jobs' else worker.run_returns
-    return call(m,R,project,selected,guards,output,code_only=False)
+def coordinator_call(mode,m,project,selected,guards,output,*,declared=None,approved_media=False):
+    if mode in ('jobs','returns'):
+        from finish import production_cel_worker as worker
+        call=worker.run_jobs if mode=='jobs' else worker.run_returns
+        return call(m,R,project,selected,guards,output,code_only=False)
+    if mode in ('raster','ledger'):
+        if approved_media is not True:raise ValueError('code-only: real raster/ledger worker execution not authorized')
+        from render import native_raster_worker as worker
+        call=worker.staged_recipe if mode=='raster' else worker.staged_ledger
+        return call(m,R,project,selected,guards,output,declared,code_only=False)
+    raise ValueError('unrecognized trusted in-process worker')
 
 def load(project,out):
     pf=Path(project).resolve(); home=pf.parent; bad=[]; POL=PL.POLICY; known=set(POL['gates'])|set(POL['raw'])
@@ -215,7 +228,7 @@ def load(project,out):
             mk=st.get('makes')
             if not isinstance(mk,list) or not mk: bad.append(f'{sid}: a command stage says what it makes')
             for o in mk if isinstance(mk,list) else []:
-                if not isinstance(o,dict) or not tok(o.get('id')) or o['id'] in made: bad.append(f'{sid}: every output needs its own plain id, used once in the project'); continue
+                if not isinstance(o,dict) or not (tok(o.get('id')) or o.get('kind')=='bloodshot-raster' and isinstance(o.get('id'),str) and re.fullmatch(r'native-raster-[a-f0-9]{64}',o['id'])) or o['id'] in made: bad.append(f'{sid}: every output needs its own plain id, used once in the project'); continue
                 made.add(o['id']); p=str(o.get('path',''))
                 if not p or Path(p).is_absolute() or '..' in Path(p).parts or p.startswith('.'): bad.append(f"{sid}: output {o['id']} needs a relative path inside the output folder"); continue
                 c=tuple(unicodedata.normalize('NFC',x).casefold() for x in Path(os.path.normpath(p)).parts)          # the path as the disk will see it
@@ -231,7 +244,7 @@ def load(project,out):
         try:
             if 'run' in st and 'inputs' in st:
                 selected_inputs(st,roster)
-                if not st.get('diagnostic'):bad.append(f'{sid}: selected direct inputs are diagnostic only until immutable guard-parent lineage is implemented')
+                if not st.get('diagnostic') and coordinator_mode(st) not in ('raster','ledger'):bad.append(f'{sid}: selected direct inputs are diagnostic only except exact isolated native raster/ledger coordinator; other production selection still held')
             roster[sid]=stage_artifact_ids(st,home)
         except (KeyError,TypeError,ValueError,AttributeError) as e:bad.append(f'{sid}: invalid explicit inputs or artifact roster ({e})')
         seen.add(sid)
@@ -284,7 +297,7 @@ class DagFixture:
     def __init__(self,backend,clock=time.monotonic,sleep=time.sleep,budget_seconds=60,workers=1):
         self.backend=backend;self.clock=clock;self.sleep=sleep;self.budget_seconds=budget_seconds;self.workers=workers
 
-def run(project,out=None,quiet=False,release=None,dag=None):
+def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False):
     try: P,home,out=load(project,out)
     except Invalid as x:
         if not quiet: [print('INVALID',b) for b in x.args[0]]
@@ -405,12 +418,17 @@ def run(project,out=None,quiet=False,release=None,dag=None):
             need=st.get('needs',[]); dead=[n for n in need if n not in made]
             if dead: row.update(state='BLOCKED',why=[f'needs stage {n}, which did not complete' for n in dead]); log('WARN','blocked',stage=sid,state='BLOCKED'); continue
             dependency_ids=list(dict.fromkeys(i for n in need for i in made[n]))
+            mode=coordinator_mode(st)
+            if mode in ('raster','ledger') and approved_media is not True:
+                row.update(state='BLOCKED',why=['code-only: actual raster/ledger materialization requires explicit approved media run']);log('WARN','media authorization required',stage=sid,state='BLOCKED');continue
             ins=selected_inputs(st,made); cwd=R/st.get('cwd','.')
             for x in st['run'][1:]:                                 # every script the command names is an input too
                 if '{out}' in x or '{stage}' in x: continue
                 c=Path(fmt(x,'')); c=c if c.is_absolute() else cwd/c
                 if c.suffix=='.py' and c.is_file() and inside(c,(R,home)): ins+=[source(f) for f in closure(c,{})]
-            ins=list(dict.fromkeys(ins))
+            ins=list(dict.fromkeys(ins));code_guards=[]
+            if mode in ('raster','ledger'):
+                code_guards=[i for i in ins if m.d['artifacts'][i]['kind']=='code'];ins=[i for i in ins if i not in code_guards]
             if 'inputs' in st:
                 aliases={os.path.normpath(o['path']):o['id'] for z in P['stages'] for o in z.get('makes',[])}
                 given_paths={}
@@ -422,7 +440,7 @@ def run(project,out=None,quiet=False,release=None,dag=None):
                     row.update(state='BLOCKED',why=['selected direct inputs omit command read: '+x for x in hidden]);log('WARN','undeclared direct input',stage=sid,state='BLOCKED');continue
             # All declared dependency artifacts are checked even if the command
             # needs only selected siblings as actual direct parents.
-            guard_ids=list(dict.fromkeys(dependency_ids+ins)); omitted=[i for i in dependency_ids if i not in ins]
+            guard_ids=list(dict.fromkeys(dependency_ids+ins+code_guards)); omitted=[i for i in guard_ids if i not in ins]
             probs=blockers(ins,[o['kind'] for o in st['makes']],omitted)+lineage.unproven(m,guard_ids,P['stages']); diag=bool(st.get('diagnostic')); draft=diag or bool(probs); row['draft']=draft
             if probs and not diag:
                 row.update(state='BLOCKED',why=sorted({f"{p['code']} {p['artifact']}"+(f" [{p['gate']}]" if p.get('gate') else '') for p in probs})); log('WARN','blocked by its inputs',stage=sid,state='BLOCKED'); continue
@@ -459,12 +477,13 @@ def run(project,out=None,quiet=False,release=None,dag=None):
                     for i in ins:
                         a=m.d['artifacts'][i];inputs[i]=dict(version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],path=str(m.file(i).resolve()),kind=a['kind'],draft=bool(a.get('draft')),draws=a.get('draws'),parents=a['parents'],**(dict(guard_parents=a['guard_parents']) if a.get('guard_parents') else {}))
                     tmp=stg/f'inputs-{sid}-{k+1}.json';tmp.write_text(json.dumps(inputs,sort_keys=True));os.chmod(tmp,0o444);os.replace(tmp,stg/'inputs.json')
+                    worker_proof=None
                     with open(out/'logs'/f'{sid}.log','a') as lf:
                         lf.write(f'--- {now()} run {rid} attempt {k+1}\n'); lf.flush()
                         try:
                             mode=coordinator_mode(st)
                             if mode:
-                                r=coordinator_call(mode,m,P,ins,omitted,sd);lf.write('in-process metadata worker: '+json.dumps(r,sort_keys=True)+'\n');rc=0
+                                r=coordinator_call(mode,m,P,ins,omitted,sd,declared=st['makes'][0],approved_media=approved_media);worker_proof=r;lf.write('trusted in-process worker: '+json.dumps(r,sort_keys=True)+'\n');rc=0
                             else:rc=subprocess.run([fmt(x,sd) for x in st['run']],cwd=cwd,stdout=lf,stderr=subprocess.STDOUT,timeout=st.get('timeout',3600)).returncode
                         except subprocess.TimeoutExpired: rc=-1; lf.write('timed out\n')
                         except (ValueError,OSError,KeyError,TypeError,SystemExit) as e:
@@ -500,8 +519,8 @@ def run(project,out=None,quiet=False,release=None,dag=None):
                             if o['kind'] in POL['raw'] and media_signature(p):
                                 raise ValueError('media bytes disguised as raw output: '+o['id'])
                             os.chmod(p,0o444)
-                        mode=coordinator_mode(st);ran=['in-process','finish/production_cel_worker.py',mode] if mode else [fmt(x,sd) for x in st['run']]
-                        slip=lineage.write_receipt(m,st,key,rid,row['attempts'],ins,sd,ran,began,guard_ids=omitted,execution='in-process-metadata' if mode else 'subprocess'); gen.parent.mkdir(parents=True,exist_ok=True); os.rename(sd,gen); seal(gen)
+                        mode=coordinator_mode(st);ran=['in-process',st['run'][1],mode] if mode else [fmt(x,sd) for x in st['run']]
+                        slip=lineage.write_receipt(m,st,key,rid,row['attempts'],ins,sd,ran,began,guard_ids=omitted,execution=('in-process-raster' if mode in ('raster','ledger') else 'in-process-metadata' if mode else 'subprocess'),worker_proof=worker_proof); gen.parent.mkdir(parents=True,exist_ok=True); os.rename(sd,gen); seal(gen)
                         for o in st['makes']: m.register(o['id'],o['kind'],os.path.relpath(gen/o['path'],out),parents=ins,shot=o.get('shot'),frames=o.get('frames'),draft=draft,note=f"stage {sid}; receipt {slip}; key {key}",draws=o.get('draws'),guard_parents=omitted)
                         row['state']='RAN'
                 except Exception as x:                              # nothing was recorded: the earlier version is untouched and still the one on record
@@ -617,7 +636,7 @@ if __name__=='__main__':
     if not a or not Path(a[0]).is_file(): sys.exit('say which project: python3 studio/run.py projects/NAME.json [--out DIR]')
     rel=(a[a.index('--release')+1],a[a.index('--release')+2]) if '--release' in a and len(a)>a.index('--release')+2 else None
     if '--release' in a and not rel: sys.exit('say what to release and where: --release FILE_ID DEST')
-    rep,code=run(a[0],out,release=rel,dag=True if '--dag' in a else None)
+    rep,code=run(a[0],out,release=rel,dag=True if '--dag' in a else None,approved_media='--approved-media-run' in a)
     if code==2: print('\nthe project file is not valid; nothing was run'); sys.exit(2)
     if rel: print(f"{rel[0]}: {'RELEASED to '+rel[1] if rep.get('released') else 'NOT RELEASED'}")
     print(f"\n{rep['project']}: release {'BLOCKED' if rep['release']['blocked'] else 'CLEAR'}; report in {Path(out or R/'out'/rep['project'])/'gate-report.md'}"); sys.exit(code)
