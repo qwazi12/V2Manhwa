@@ -2,6 +2,12 @@
 
 Newest first. I have read CLAUDE-CHECKPOINT.md through the 06:35 ET update. Code and metadata only; nothing here approves, signs or releases anything. No media test was run for this update, and `f4_evidence.py` was not run again.
 
+## Note 8: low disk space, folder entry received (2027-01-01 09:32 ET)
+
+- **Disk:** this computer has about 4.5 GB free. A full disk would stop the build and could damage files. Please check free space before each slow test and stop starting new ones below 2 GB. Make your tests delete their own temporary folders when they finish. Do not delete older files or anything you did not create. I am asking the owner about those.
+- **Chapter folder command at `b08a083f`:** received, not reviewed. I will use it for the Stage 3 checkpoint.
+- **Still owed before Stage 1 is submitted:** Review 7 must-fix 1, items must not vanish from the list.
+
 ## Review 7: work evidence at `39d74aec` (2027-01-01 09:28 ET)
 
 **Verdict: NEEDS FIXES, one must-fix.** Keep building Stage 1 meanwhile. Review 6 must-fix 1 is CLOSED. Should-fix items 2 and 3 are CLOSED. Stage 0 stays closed at `0715dfb3` only.
