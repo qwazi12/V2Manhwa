@@ -11,7 +11,7 @@ WHAT MAKES A CUE
   contact, mode grip                       grip at `acquire`
   contact, mode slide                      slide: a lasting sound from `acquire` to `release`
   any other contact (touch, rest, plant)   impact at `acquire` when the two close at IMPACT m/s or faster; slower, it is listed unheard with the measured speed
-  event impact / fall / jump               impact at its first sample / bodyfall at its last / push-off at its first, with the speed of the fastest joint
+  event impact / jump                      candidate onset at first sample; fall label alone never supplies a body collision
   event turn                               listed unheard: a turn makes no sound of its own (its steps are contacts)
   canonical wind field                      persistent proposed wind bed; actor cloth requires separate material/track evidence
   exertion                                 breath, where a person's pelvis has travelled at EFFORT m/s or faster for BREATH seconds: at the sample the effort ends
@@ -46,7 +46,7 @@ import xsheet as XS
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 from world import wind_adapter as WA
 
-VERSION=RULES='sp-2.2'; FORMAT='sound-plan-2'
+VERSION=RULES='sp-2.3'; FORMAT='sound-plan-2'
 SET=dict(impact=.5,                 # metres a second: two things that close slower than this make no impact sound
          effort=2.5, breath=.5,     # metres a second of the pelvis, and for how many seconds, before a breath is owed
          tolerance=.040,            # seconds a cue may be off in the finished sound (gates/soundtrack.py TOL: about one frame at 24)
@@ -133,7 +133,9 @@ def _build(motion,shots,wind,skeletons,motion_sha,st):
     for e in motion.get('events',[]):
         a,b=(M.clock.sample_i(i) for i in e['i']); cs=dict(type='event',id=e['id'])
         if e['kind']=='turn': unheard.append(dict(event=e['id'],reason='a turn makes no sound of its own; its steps are contacts')); continue
-        kind,i,ph=dict(impact=('impact',a,'first sample'),fall=('bodyfall',b,'last sample'),jump=('pushoff',a,'first sample'))[e['kind']]; v,j=M.speed(e['actor'],max(0,i-1),i) if e.get('actor') in M.actors else (None,'')
+        if e['kind']=='fall':
+            unheard.append(dict(event=e['id'],reason='fall trajectory is not body landing; no measured receiver contact onset follows from the terminal sample; actual contact candidates retained separately'));continue
+        kind,i,ph=dict(impact=('impact',a,'first sample'),jump=('pushoff',a,'first sample'))[e['kind']]; v,j=M.speed(e['actor'],max(0,i-1),i) if e.get('actor') in M.actors else (None,'')
         cue(f"{kind}:{e['id']}",kind,i,dict(cs,phase=ph),source(kind+(f' at {v:.1f} m/s' if v is not None else ''),LENGTH[kind]),actor=e.get('actor'),speed=None if v is None else round(v,3))
     cloth_review=[]
     for w in wind_beds(field):
@@ -186,7 +188,7 @@ def check(plan,motion,shots,wind=None,skeletons=None,motion_sha=None,artifact=No
         def where(cs,kind):
             t,i=cs.get('type'),cs.get('id')
             if t=='contact' and i in C: return C[i]['i']['acquire']
-            if t=='event' and i in E and E[i]['kind']!='turn': return E[i]['i'][1 if E[i]['kind']=='fall' else 0]
+            if t=='event' and i in E and E[i]['kind'] not in ('turn','fall'): return E[i]['i'][0]
             if t=='wind' and i in Wd: return Wd[i]['i'][0]
             if t=='exertion' and kind=='breath':
                 a,b=cs.get('span',[0,0]); names,P=M.joints(str(i).split(':')[0]) if str(i).split(':')[0] in M.actors else ([],None)
@@ -205,7 +207,7 @@ def check(plan,motion,shots,wind=None,skeletons=None,motion_sha=None,artifact=No
             if (t,i) in have: continue
             if not un.get(i): miss+=1; F.append(f('SP-03','FAIL',f'the {t} {i} has no cue and no reason to be unheard',str(i),[str(i)],'events','no-cue',str(i)))
             elif t=='contact' and (k_:=heard(M,C[i],skeletons or {},plan['settings'])[0]) is not None: miss+=1; F.append(f('SP-03','FAIL',f'the contact {i} is listed unheard, but by the movement it makes a sound ({k_})',str(i),[str(i)],'events','wrongly-unheard',str(i)))
-            elif t=='event' and E[i]['kind']!='turn' or t=='wind' and Wd[i]['i'][1]>Wd[i]['i'][0]: miss+=1; F.append(f('SP-03','FAIL',f'the {t} {i} is listed unheard; an impact, fall, jump or wind always has a cue',str(i),[str(i)],'events','wrongly-unheard',str(i)))
+            elif t=='event' and E[i]['kind'] not in ('turn','fall') or t=='wind' and Wd[i]['i'][1]>Wd[i]['i'][0]: miss+=1; F.append(f('SP-03','FAIL',f'the {t} {i} is listed unheard; an impact, jump or wind always has a cue',str(i),[str(i)],'events','wrongly-unheard',str(i)))
         for u in set(un)-{i for _,i in need}: miss+=1; F.append(f('SP-03','FAIL',f'{u} is listed unheard and is nothing on record',str(u),[str(u)],'events','no-cause',str(u)))
         if not miss: F.append(f('SP-03','PASS',f'{len(need)} contacts, events and wind spans: each has a cue or a reason',units=[i for _,i in need] or ['nothing on record'],unit='events'))
         S=[c for c in plan['cues']+plan.get('slots',[]) if not (isinstance(c.get('source'),dict) and c['source'].get('status')==TO_SUPPLY and c['source'].get('kind') and isinstance(c['source'].get('seconds_min'),(int,float)) and c['source']['seconds_min']>0 and set(c['source'])=={'status','kind','seconds_min'})]

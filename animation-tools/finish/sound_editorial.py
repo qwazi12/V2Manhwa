@@ -13,7 +13,7 @@ from motion import worker as W
 from world import record_worker as REC,source_state_effects as SSE,state_gate as WG
 from finish import sound_world_events as SWORLD,sound_spatial_context as SSC
 import soundplan as SP,sound_worker as SW,shot_plan as SH
-RULES='sound-editorial-9';KIND='sound-editorial';FORMAT=KIND+'-1'
+RULES='sound-editorial-10';KIND='sound-editorial';FORMAT=KIND+'-1'
 FILENAME='sound-editorial.json'
 # Conservative semantic questions only, not sound profile assignment.
 FAMILIES={
@@ -86,6 +86,10 @@ def build_ledger(source,plan,reading,stage,motion,shots,intent,sound,motion_sha,
     need(len({s['id'] for s in slots})==len(slots),'duplicate protected voice slot identity')
     ordered=sorted(slots,key=lambda s:s['samples']);need(all(x['samples'][1]<=y['samples'][0] for x,y in zip(ordered,ordered[1:])),'overlapping protected speech slots')
     need(intent['narration']!='wordless' or not slots,'wordless intent with voice slots')
+    landings=SWORLD.grounded_landings(plan,stage,motion,events,actions,skeletons)
+    bylanding={i:x for x in landings for i in x['related_contact_ids']}
+    need(len(bylanding)==sum(len(x['related_contact_ids']) for x in landings),'same contact belongs to multiple source landings')
+    landing_sources={x['source_event']:x['id'] for x in landings}
     controlled=SWORLD.controlled_placements(plan,stage,motion,events,actions)
     bycontact={c:x for x in controlled for c in x['nonbearing_contact_ids'] if not x['explicit_sound_lexical_guard']}
     bysource={e:x for x in controlled for e in x['source_events'] if not x['explicit_sound_lexical_guard']}
@@ -116,9 +120,11 @@ def build_ledger(source,plan,reading,stage,motion,shots,intent,sound,motion_sha,
         if cause['type']=='event' and c['kind'] in ('bodyfall','impact','pushoff'):reasons.append('native event label alone does not prove measured surface collision/acoustic onset')
         cp=bycontact.get(cause['id']) if cause['type']=='contact' else None
         if cp:reasons.append('controlled support/grasp is not a measured impact; no automatic acoustic onset')
+        landing=bylanding.get(cause['id']) if cause['type']=='contact' else None
+        if landing:reasons.append('simultaneous two-foot landing is one native occurrence; exact independent acoustic grouping required, no automatic gait cue')
         if cause['type']=='wind':reasons.append('continuous wind field is not measured audible acoustic placement')
         if reasons:holds.extend(dict(id=c['id'],reason=r) for r in reasons)
-        cue_rows.append(dict(id=c['id'],kind=c['kind'],cause=cause,native_i=c['i'],samples=[lo,hi],asset_offset_samples=0,source_requirement=c['source'],actor=c.get('actor'),material=c.get('material'),voice_overlap=overlap,possible_duplicate_contacts=dup,**({'controlled_placement':cp['id']} if cp else {}),status='HOLD' if reasons else 'CANDIDATE_EXACT_CAUSE',reasons=reasons))
+        cue_rows.append(dict(id=c['id'],kind=c['kind'],cause=cause,native_i=c['i'],samples=[lo,hi],asset_offset_samples=0,source_requirement=c['source'],actor=c.get('actor'),material=c.get('material'),voice_overlap=overlap,possible_duplicate_contacts=dup,**({'controlled_placement':cp['id']} if cp else {}),**({'grounded_landing':landing['id']} if landing else {}),status='HOLD' if reasons else 'CANDIDATE_EXACT_CAUSE',reasons=reasons))
     wind_timing=SWORLD.wind_source_links(plan,motion,events,actions,SP.wind_field(motion,wind),cue_rows,slots)
     carry_sources={x['carry']['source_event']:x['carry'] for x in controlled if 'carry' in x}
     wind_links={x['source_event']:{q['cue'] for q in x['cue_links']} for x in wind_timing['source_links']}
@@ -152,7 +158,7 @@ def build_ledger(source,plan,reading,stage,motion,shots,intent,sound,motion_sha,
         elif family in ('precipitation','precipitation_transition','residual_water','ambient_transition','mechanism','fracture','unclassified'):reason='source event requires separately verified material/environment acoustic event; no inferred sound'
         elif candidates:reason='candidate native action/time relation only; independent source/material/acoustic review required'
         else:reason='missing exact native causal event for source action; no guessed timing'
-        srcrows.append(dict(id=eid,action=a['id'],actor=e['actor'],verb=verb,target=e.get('target'),source=a['prov'],family=family,already=bool(e.get('already')),native_window=[lo,hi],sample_window=[sample(lo),sample(hi)],candidate_cues=candidates,**({'controlled_placement':bysource[eid]['id']} if eid in bysource else {}),**({'carry':carry} if carry else {}),status='NO_INTRINSIC_CUE' if family=='no_intrinsic_sound' else 'HOLD',reason=reason))
+        srcrows.append(dict(id=eid,action=a['id'],actor=e['actor'],verb=verb,target=e.get('target'),source=a['prov'],family=family,already=bool(e.get('already')),native_window=[lo,hi],sample_window=[sample(lo),sample(hi)],candidate_cues=candidates,**({'controlled_placement':bysource[eid]['id']} if eid in bysource else {}),**({'grounded_landing':landing_sources[eid]} if eid in landing_sources else {}),**({'carry':carry} if carry else {}),status='NO_INTRINSIC_CUE' if family=='no_intrinsic_sound' else 'HOLD',reason=reason))
     # A native contact is not a generic cue for the lead actor. Preserve
     # current actor, source event, receiver and exact planned cut context.
     spatial=SSC.derive(plan,motion,shots,srcrows,cue_rows)
@@ -188,7 +194,7 @@ def build_ledger(source,plan,reading,stage,motion,shots,intent,sound,motion_sha,
         for e in SWORLD.weather_candidate(raw,pins,tracks):
             timing=SWORLD.protect_candidate_window(e.get('possible_receiver_activity'),slots,N)
             env.append(dict(id='weather-candidate:'+e['event'],field='weather_acoustic_candidate',receiver_activity_is_envelope_only=True,voice_protection=timing,**e))
-    return dict(format=FORMAT,version=RULES,source_binding=source_binding,authority='SOURCE_AND_NATIVE_EDITORIAL_WORK_ORDERS_ONLY',scope=[0,end],samples_per_channel=N,sample_rate=48000,rates=[24,48,60],source_events=srcrows,cues=cue_rows,unlinked_native_cues=[q['id'] for q in cue_rows if q['id'] not in linked],unheard=sound['unheard'],object_events=props,controlled_placements=controlled,wind_timing=wind_timing,environment=env,voice_slots=slots,voice_status='HOLD_EXACT_SOURCE_VOICE_REQUIRED' if intent['narration']=='spoken' else 'DECLARED_WORDLESS_NO_VOICE',holds=holds,production_eligible=False,status='NEEDS REVIEW')
+    return dict(format=FORMAT,version=RULES,source_binding=source_binding,authority='SOURCE_AND_NATIVE_EDITORIAL_WORK_ORDERS_ONLY',scope=[0,end],samples_per_channel=N,sample_rate=48000,rates=[24,48,60],source_events=srcrows,cues=cue_rows,unlinked_native_cues=[q['id'] for q in cue_rows if q['id'] not in linked],unheard=sound['unheard'],object_events=props,controlled_placements=controlled,grounded_landings=landings,wind_timing=wind_timing,environment=env,voice_slots=slots,voice_status='HOLD_EXACT_SOURCE_VOICE_REQUIRED' if intent['narration']=='spoken' else 'DECLARED_WORDLESS_NO_VOICE',holds=holds,production_eligible=False,status='NEEDS REVIEW')
 
 ROLES={'source':(('data','story-source'),('story-source-1',)),'reading':(('data','reading','story-reading'),('reading-1','readings-compared-1')),'plan':(('plan-2',),('plan-2',)),'stage':(('stage',),('stage-1',)),'motion':(('motion',),('motion-3',)),'shots':(('shot-plan',),('shots-1',)),'intent':(('audio-intent',),('audio-intent-1',)),'sound':(('sound-plan',),('sound-plan-2',)),'wind_source':(('wind-source',),('wind-1',)),'wind_contract':(('wind-contract',),(SP.WA.CONTRACT,)),'wind_pin':(('wind-pin',),('wind-adapter-pin-1',)),'wind_field':(('wind-field',),(None,))}
 def selected(entries):

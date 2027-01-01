@@ -12,7 +12,7 @@ from grey3d.motion3_clock import MotionClock
 from world import prop_transport as PT,precipitation as PR,source_state_effects as SSE,motion3_air as AIR
 from plan import approach
 from motion import actions as MotionActions
-RATE=48000;RULES='sound-world-events-2'
+RATE=48000;RULES='sound-world-events-3'
 def need(ok,why):
     if not ok:raise ValueError(why)
 def sample(C,i):
@@ -211,3 +211,75 @@ def wind_source_links(plan,motion,events,actions,field,cues,slots):
         rows.append(dict(base,field_event=ev['id'],field_scope=[start,end],cue_links=selected,
             status='HOLD_EXACT_MODEL_TRANSITION_NOT_ACOUSTIC',reason='exact authored field transition only; continuous bed not exact audible onset, no silence/rights/listening approval'))
     return dict(source_links=rows,unbound_bed_cues=[q['id'] for q in cues if q['kind']=='wind' and q['id'] not in linked],quiet_verified=False,production_eligible=False)
+
+def grounded_landings(plan,stage,motion,events,actions,skeletons):
+    """Exact bounded stationary two-foot model; no actual acoustic event.
+    One landing occurrence owns both proximal foot contacts. Do not assign
+    two independent gait sounds or infer a body collision/impulse.
+    """
+    from motion import grounded_jump as GJ
+    from grey3d.motion3_clock import rational,exact_index
+    from character import skeleton as SK
+    from finish.xsheet import Motion
+    C=MotionClock.from_motion(motion);M=Motion(motion)
+    scale=exact_index(C.hz/rational(plan['timing']['hz'],positive=True),'source jump clock')
+    contacts=by(motion.get('contacts',[]));surfaces=by(motion.get('surfaces',[]));st_surf=by(stage['surfaces']);objects=by(motion['objects'])
+    out=[];used=set()
+    for rq in stage['requests']:
+        if rq['verb']!='grounded_jump':continue
+        r=rq['params']['grounded_jump'];a_id=rq['id'];actor=rq['actor'];matched=[eid for eid,a in actions.items() if a['id']==a_id]
+        need(len(matched)==1 and events[matched[0]]['actor']==actor and events[matched[0]]['verb']=='jump','missing exact source jump')
+        eid=matched[0];source=actions[eid];P=GJ.source(plan,source,r)
+        exact={k:[i*scale for i in v] for k,v in P.items()}
+        need(rq['phases']==exact and rq['i']==[i*scale for i in plan['timing']['actions'][a_id]['f']],'stale exact source jump phase clock')
+        take,land=exact['flight'];need(0<take<land<C.terminal_i and land==plan['timing']['actions'][a_id]['effect']*scale,'wrong exact source landing effect')
+        sid=r['surface'];need(sid in surfaces and sid in st_surf,'unknown exact landing receiver');sf=surfaces[sid];ss=st_surf[sid]
+        need(sf['object']==ss['object'] and sf.get('material')==ss.get('material') and same(sf['local'],ss['local']),'landing surface differs from exact stage')
+        obj=objects[sf['object']];st_obj=next((q for q in stage['objects'] if q['id']==obj['id']),None)
+        need(st_obj and obj['static'] is True and st_obj['static'] is True and len(obj['transforms'])==1 and same(obj['transforms'][0]['p'],st_obj['p']) and same(obj['transforms'][0]['q'],st_obj['q']),'foreign landing receiver transform')
+        floor=AIR.finite_floor(dict(surfaces=[sf],objects=[obj]),sid)
+        need(actor in skeletons and motion['skeletons'][actor]['sha256']==r['rig_sha256'],'missing native landing rig identity')
+        sk=SK.Skeleton(skeletons[actor]);support={s:[] for s in 'LR'};related=[]
+        for cid,c in contacts.items():
+            if c['a'].get('actor')!=actor:continue
+            lo,_,hi=M.contact_span(c)
+            if max(lo,take)>min(hi,land):continue
+            p=c['a'].get('patch')
+            if p in ('Lsole','Rsole') and c['mode']=='plant':
+                need(c['a']['part']==p[0]+'foot' and c['b'].get('surface')==sid and c['b'].get('object')==sf['object'],'foreign native landing sole/receiver')
+                need(not (lo<land and hi>take),'planted sole crosses airborne interval')
+                support[p[0]].append((cid,lo,hi))
+            elif c['mode'] in ('plant','grip','slide'):
+                need(not(max(take+1,lo)<=min(land-1,hi)),'unexpected bearing/contact through flight')
+            if lo==land:
+                need(c['b'].get('surface')==sid and c['b'].get('object')==sf['object'] and p in ('Lsole','Rsole','Lheel','Rheel','Lball','Rball','Ltoe','Rtoe'),'unbound same-tick landing contact')
+                related.append(cid)
+        feet=[]
+        for side,rr in support.items():
+            before=[x for x in rr if x[1]<=take==x[2]];after=[x for x in rr if x[1]==land]
+            need(len(before)==len(after)==1 and after[0][0] not in used,'missing/repeated actual same-tick sole landing')
+            used.add(after[0][0]);feet.append(dict(side=side,release_contact=before[0][0],landing_contact=after[0][0]))
+        # Independently read actual posed material patch vertices. The
+        # recorded solver wrench is provisional, not calibrated acoustic force.
+        tracks={s:[] for s in 'LR'}
+        for i in range(take,land+1):
+            row=motion['samples'][i]['actors'][actor];P,F=sk.fk_local(row['root'],row['local'],frames=True)
+            need(set(P)==set(row['joints']) and max(np.linalg.norm(P[j]-np.asarray(row['joints'][j])) for j in P)<1e-5,'actual landing FK differs from native joints')
+            for s in 'LR':
+                patch=sk.patch(s+'sole',P,F);tracks[s].append(np.asarray(patch['points'],float))
+        for f in feet:
+            pts=np.asarray(tracks[f['side']]);need(np.isfinite(pts).all(),'nonfinite material sole trajectory')
+            for k in (0,-1):
+                need(np.max(np.abs(pts[k,:,1]-floor[0]))<=.001 and all(AIR.inside(v.tolist(),floor) for v in pts[k]),'actual sole vertices do not meet finite receiver plane')
+            need(np.max(np.linalg.norm(pts[-1]-pts[0],axis=1))<=.003,'stationary landing moved material sole')
+            clear=np.min(pts[:,:,1]-floor[0],axis=1);need(np.max(clear[1:-1])>.005,'no actual raised sole clearance')
+            need(np.min(clear)>=-.001,'native landing sole penetrates receiver')
+            f.update(prelanding_normal_closing_mps=float((pts[-2,:,1].mean()-pts[-1,:,1].mean())*C.hz),maximum_clearance_m=float(np.max(clear)))
+        witness=motion.get('solver',{}).get('grounded_jump_witness',{}).get(a_id)
+        need(witness and witness['takeoff_i']==take and witness['landing_i']==land and witness['status']=='PROVISIONAL_NUMERIC_JUMP' and witness['production_eligible'] is False,'missing current native model landing witness')
+        rows=[q for q in witness['support_wrench'] if land<=q['i']<=exact['absorb'][1]]
+        need([q['i'] for q in rows]==list(range(land,exact['absorb'][1]+1)) and all(type(q['normal_N']) in (float,int) and math.isfinite(q['normal_N']) and q['normal_N']>=0 for q in rows),'missing bounded landing model load history')
+        state=[q for q in motion['state'][actor] if q.get('request')==a_id]
+        need(len(state)==1 and state[0]['action']=='grounded_jump' and state[0]['i']==rq['i'],'wrong actual grounded jump action')
+        out.append(dict(id='grounded-landing:'+a_id,source_event=eid,action=a_id,actor=actor,source_window=rq['i'],takeoff_i=take,landing_i=land,landing_sample=sample(C,land),absorb_samples=list(map(lambda i:sample(C,i),exact['absorb'])),receiver=dict(surface=sid,object=sf['object'],material=sf.get('material')),feet=feet,related_contact_ids=related,native_provisional_normal_N_range=[min(x['normal_N'] for x in rows),max(x['normal_N'] for x in rows)],native_model_load_provenance='SOLVER_PROVISIONAL_WRENCH_NOT_RECALIBRATED_BY_SOUND_CHECKER',measured_acoustic_force=None,actual_audibility=None,status='HOLD_SIMULTANEOUS_LANDING_REQUIRES_ONE_INDEPENDENT_ACOUSTIC_EVENT_REVIEW',production_eligible=False))
+    return out
