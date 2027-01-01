@@ -137,6 +137,8 @@ def propose(project_raw,scope_raw,scope_sha,home,*,manifest=None):
         rows.append(row)
     from studio import character_stage_requests as CSR
     rows=CSR.enrich(p,s,home,rows,manifest=manifest)
+    from studio import typed_stage_requests as TS
+    rows=TS.enrich(p,s,home,rows,req,manifest=manifest)
     return dict(format=RULES,project_sha256=PC.sha(project_raw),scope_sha256=scope_sha,roles=rows,authority='DECLARATION_ONLY_REPIN_AND_USE_CURRENT_RUNNER_GATES',media_authorized=False,execution_authorized=False,release_authorized=False)
 
 def compose_ready(project_raw,scope_raw,scope_sha,home,*,limit=32,manifest=None):
