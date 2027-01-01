@@ -292,7 +292,11 @@ def enrich(project,scope,req,graph,rows,*,manifest=None,home=None):
     for key,why in attestation_faults(req,bound,graph,home):
         raise PC.ContractError(why)
     observations={key for key,kind in kinds.items() if kind in PDR.EVIDENCE[:3]}
-    supplied=sorted((kinds.keys() & bound.keys())-tools-requests-observations)
+    from studio import provider_position as PP
+    for key,why in PP.faults(req,bound,graph,home):
+        raise PC.ContractError(why)
+    positions={key for key,kind in kinds.items() if kind in PP.KINDS}
+    supplied=sorted((kinds.keys() & bound.keys())-tools-requests-observations-positions)
     if supplied:
         raise PC.ContractError('No supported provider binding in automatic setup for '+', '.join(supplied))
     result = []
@@ -324,6 +328,20 @@ def enrich(project,scope,req,graph,rows,*,manifest=None,home=None):
                             source_state='SIGNED_DECLARATION_ONLY' if manifest is not None else 'UNVERIFIED_DECLARATION')
         else:
             item['blocker'],item['detail'] = HOLDS[kind]
+            if key in positions and not missing:
+                try:
+                    batch=PP.planned(key,req,bound,by)
+                    DG.extend(project,batch,home or PC.ROOT,render_mode=scope.get('render_mode'))
+                    if manifest is not None:
+                        for q in batch:
+                            PP.available(q,manifest,project)
+                    item.update(status='DECLARATION_SET_READY_NOT_APPROVED',proposals=batch,
+                                binding_stage_ids=[q['id'] for q in batch],
+                                detail='Signed job budget and the same live ledger position required.')
+                    del item['blocker']
+                except (ValueError,KeyError,IndexError,TypeError,AttributeError,OSError,RUN.Invalid):
+                    item.update(blocker='CURRENT_PROVIDER_POSITION_REQUIRED',
+                                detail='Current quote, approved request and original ledger required.')
             if key in observations:
                 missing.extend(k for k in r.per_request if k not in bound and k not in missing)
                 if not missing:
