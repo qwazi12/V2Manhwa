@@ -85,6 +85,32 @@ class Tests(unittest.TestCase):
             q=copy.deepcopy(l);q['requests'][w[role]]['motion_phases']=wrong
             self.assertTrue(any('exact source effect' in x for x in F.ST.problems(F.ST.from_plan(p,q))))
 
+    def test_source_timed_pickup_living_replay(self):
+        from f6_plan_world import data,compile
+        from world import plan_world as PW,prop_continuity as PC
+        s,rig,p,l,w,m=self.controls[0];_,_,d=data(1);who=w['actor'];n=m['samples_n'];obj=w['target'];grip=next(iter(m['supported_grips'].values()));a,b=grip['hold'];joint=grip['side']+'wrist'
+        d['stage_sha256']=PW.raw_sha(PW.canon(s));d['plan_sha256']=PW.raw_sha(PW.canon(p))
+        d['actors']={who:[dict(i=[0,n-1],condition='healthy',intent='author-inferred standing pickup fixture',attention=dict(kind='point',point_m=[0.,1.,2.]),breathing=True,still_reason='source stationary waiting and grip',source='synthetic exact test directive')]}
+        t=next(o for o in m['objects'] if o['id']==obj)
+        d['props']={obj:dict(source='synthetic native attachment fixture',max_speed_mps=5.,attachments=[dict(i=[a,b],actor=who,joint=joint,offset_world_m=(np.asarray(t['transforms'][a]['p'])-np.asarray(m['samples'][a]['actors'][who]['joints'][joint])).tolist())])}
+        air=d['air'];eid=who+'-hair';air['scope']=[dict(id=eid,kind='hair',mode='tether',anchor=dict(actor=who,joint='head'),source='synthetic material fixture',source_sha256='1'*64,fixture=True)]
+        e=air['entities'][0];e.update(id=eid,anchor=dict(actor=who,joint='head'))
+        e['initial_tip_velocity_mps']=[(y-x)*240 for x,y in zip(m['samples'][0]['actors'][who]['joints']['head'],m['samples'][1]['actors'][who]['joints']['head'])]
+        air['field']['samples']=[dict(i=i,velocity_mps=[0,0,0]) for i in range(n)];e['exposure']['samples']=[dict(i=i,factor=1.) for i in range(n)]
+        air['coverage']=[dict(id=x['id'],effects=[eid] if x['id']==who else [],source='synthetic exact material roster',fixture=True,none_reason='rigid fixed source item') for x in s['people']+s['things']+s['objects']]
+        out=compile(p,s,d,m,diagnostic=True);self.assertEqual(out['native_prop_owner_conflicts'],[]);self.assertFalse(any(x['verdict']=='FAIL' for x in out['tracks']['actor_findings']),out['unresolved'])
+        cam=F.C.solve_camera(s,m)
+        # Ordinary registered replay receives JSON-native Python numbers;
+        # the layout fixture may hold NumPy scalar coordinates before writing.
+        import json
+        args=[p,s,m,out['actor_state_plan'],out['tracks']['actor'],out['air_roster'],out['air_spec'],out['tracks']['air'],cam]
+        args=[json.loads(PW.canon(x)) for x in args]
+        pc=PC.analyze(*args[:-1],CAM=args[-1])
+        self.assertEqual(pc['props'][obj]['attached'],b-a+1);self.assertFalse(pc['production_eligible'])
+        # Held hand/object remain exact; all actual movement is FK and IK.
+        dec=next(x for x in m['declared'] if x['field'].endswith('supported_pickup_torso_settle'));self.assertEqual(dec['value']['peak_lean_deg'],.4)
+        assert out['status']=='NEEDS REVIEW' # synthetic material source never production permission
+
     def test_missing_or_wrong_metric_route_and_loaded_turn(self):
         s,rig,p,l,w,m=self.controls[0]
         q=copy.deepcopy(l);q['requests'][w['carry']]['params'].pop('carry_route')

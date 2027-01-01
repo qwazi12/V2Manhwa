@@ -425,6 +425,18 @@ def prop_lift(B,W,rq):
     if set(p)!={'lift_height_m','load_calibration'} or not isinstance(p['load_calibration'],dict) or type(p['lift_height_m']) not in (float,int) or not 0<p['lift_height_m']<=1:
         raise Refused(rq['id'],'lift requires explicit metric displacement and exact load calibration; no assumed pressure',actor=B.id)
     g['transport']=dict(lift=ph,height_m=p['lift_height_m'],calibration=p['load_calibration'],lift_request=rq['id'])
+    # A conscious supported straight pickup may remain on two feet with a
+    # stationary acquired hand while load transfers. Author a bounded C2
+    # torso settling excursion using the existing native lean track; retain
+    # the exact planted feet and fixed material goal. Real IK, balance,
+    # motion, grasp and actor-state gates independently judge the result.
+    relation=g['supported_contact'].get('source_relation') or {}
+    if relation.get('format')=='supported-lift-source-1' and relation.get('lift')==rq['id']:
+        a,b=g['hold'][0],ph['raise'][0]
+        if (b-a)/B.hz>=.5:
+            k=np.arange(a,b+1)
+            B.lean[k]+=.4*bump((k-a)/(b-a))
+            W.declare(f"requests.{rq['id']}.supported_pickup_torso_settle",dict(i=[a,b],peak_lean_deg=.4,profile='C2-bump'), 'author-inferred subtle conscious torso settling while planted and hand contact fixed; not source-measured breathing, pressure or force')
     B.state(rq,'lifts',dict(thing=g['thing']))
 
 def prop_carry(B,W,rq):
