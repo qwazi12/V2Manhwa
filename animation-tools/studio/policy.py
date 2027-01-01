@@ -449,7 +449,7 @@ POLICY=dict(
   'ordinary-prop-amodal-proof':{'prop-amodal':'ordinary-prop-amodal-3'},
   'ordinary-prop-amodal-complete':{'prop-amodal':'ordinary-prop-amodal-3'},
   'ordinary-prop-render-readback':{'prop-independent-readback':'ordinary-prop-proof-4'},
-  'prop-raster-request-set':{'prop-raster-requests':'prop-raster-requests-2'},
+  'prop-raster-request-set':{'prop-raster-requests':'prop-raster-requests-3'},
   'aperture-kinematic-review':{'aperture-kinematic':'native-aperture-1','aperture-kinematic-owner':'aperture-kinematic-owner-1','aperture-kinematic-reviewer':'aperture-kinematic-reviewer-1'},
   'aperture-source-authority':{'aperture-source-authority':'native-aperture-1'},
   'native-aperture-state':{'native-aperture-state':'native-aperture-1'},

@@ -25,6 +25,28 @@ class Tests(unittest.TestCase):
             u=first['props'][0];self.assertFalse(u['ordinary']['actual_raster_role_available']);self.assertIn('actual-owner-hand-prop-contact-or-rest-support',u['assembled_region']['measure'])
             self.assertEqual(set(x['face'] for x in u['optical']['faces']),set(u['scope']['faces']))
             self.assertTrue(any(x['activation']=='INDEPENDENT_VISIBILITY_OR_NEW_APPROVED_SOURCE_ART_REQUIRED' for x in u['optical']['faces']))
+    def test_exact_project_profiles_and_ordinary_holds(self):
+        f=fixture(*SHAPES[0])
+        ordinary=dict(render_mode='ordinary-prop',stages=[dict(id='set',makes=[P.declaration('set')]),
+                    dict(id='proof',makes=[dict(kind='ordinary-prop-amodal-complete')])])
+        before=copy.deepcopy(ordinary)
+        packet=P.project_plan(ordinary,*f)
+        self.assertEqual(ordinary,before)
+        self.assertEqual(packet,P.plan(*f,'bloodshot'))
+        self.assertFalse(packet['provider_authorized'] or packet['production_release'])
+        self.assertTrue(any(r['ordinary_holds'] for r in packet['frames']))
+        self.assertEqual(P.project_plan(dict(render_mode='optical',stages=[]),*f),P.plan(*f,'optical'))
+        for other in (None,'unknown','optical','bloodshot'):
+            with self.assertRaises(ValueError):
+                P.project_plan(dict(ordinary,render_mode=other),*f)
+        for foreign in ('bloodshotlayers','film','production-optical-render-execution'):
+            stages=ordinary['stages']+[dict(id='foreign',makes=[dict(kind=foreign)])]
+            with self.assertRaises(ValueError):
+                P.project_plan(dict(ordinary,stages=stages),*f)
+        changed=list(copy.deepcopy(f))
+        changed[1]['frames'].pop()
+        with self.assertRaisesRegex(ValueError,'stale/forged'):
+            P.project_plan(ordinary,*changed)
     def test_forged_stale_or_omitted_work(self):
         f=fixture(*SHAPES[0])
         for change in (lambda x:x['frames'][0]['units'][0]['source']['asset'].update(id='same-hash-foreign'),lambda x:x['frames'][0]['units'][0]['contact'].update(actor='wrong'),lambda x:x['frames'].pop(0),lambda x:x['frames'][0]['units'][0]['ordinary'].update(must_be_after=[])):

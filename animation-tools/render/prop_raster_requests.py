@@ -14,7 +14,7 @@ from studio import media_authority as MA
 from assets import historical_character_archive as HA
 from motion import worker as W
 KIND=MODE='prop-raster-request-set'
-RULES='prop-raster-requests-2'
+RULES='prop-raster-requests-3'
 WORKER='render/prop_raster_requests.py'
 ORDINARY_RAW='prop-layer-rgba'
 ASSEMBLED_PROOF_REQUEST='prop-rendered-region-proof-request'
@@ -176,6 +176,21 @@ def review_scope(doc,request,raw,frame_receipt,readback):
 
 def declaration(id):
     need(PC.AD.ident(id),'invalid prop raster request set ID');return dict(id=id,kind=KIND,path=id+'/prop-raster-requests.json')
+def request_profile(project):
+    """Choose the request schema without changing the authorized project profile.
+
+    The distinct ordinary-prop compositor consumes the ordinary layer packet.
+    Its worker roster, independent observations and release holds remain distinct.
+    """
+    from studio import optical_profile as OP
+    profile=project.get('render_mode')
+    need(profile in OP.MODES and not OP.profile_issues(project),'mixed or missing project render profile')
+    packet={'ordinary-prop':'bloodshot','bloodshot':'bloodshot','optical':'optical'}[profile]
+    return packet
+
+def project_plan(project,work,scope,q,F,refs):
+    return plan(work,scope,q,F,refs,request_profile(project))
+
 def derive(m,c,rec,selected,guards):
     MA.active(MODE);ids=[i for i in selected if rec[i][1]['kind']!='code'];by={rec[i][1]['kind']:i for i in ids}
     need(len(ids)==3 and set(by)=={'renderrequest',PW.KIND,PLS.KIND},'exact selected current prop render work/layer scope/native request required')
@@ -187,7 +202,7 @@ def derive(m,c,rec,selected,guards):
     need(layout in PC.selected(rec[wi][1]) and work['inputs']['layout']==PC.pin(rec[layout][1]),'foreign current native prop layout')
     F={k:RPV.jd(rec,q['inputs'][k]['id']) for k in RQ.ROLES};F['layout']=RPV.jd(rec,layout)
     refs={k:PC.pin(rec[i][1]) for k,i in [('request',qi),('work',wi),('layer_scope',li)]}
-    return plan(work,scope,q,F,refs,c.project.get('render_mode'))
+    return project_plan(c.project,work,scope,q,F,refs)
 
 def stage(m,root,project,selected,guards,output_folder,declared,*,approved_media=False):
     need(approved_media is True,'signed current private source-read scope required, code-only cannot read media ancestry')

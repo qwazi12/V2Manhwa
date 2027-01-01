@@ -34,6 +34,8 @@ MAGIC = (b'\x89PNG', b'IHDR', b'IDAT', b'RIFF', b'WAVEfmt', b'ftyp', b'moov')
 MEDIA_EXT = re.compile(r'(?i)\.(png|jpe?g|webp|gif|exr|tiff?|bmp|mp4|mov|mkv|webm|avi|m4v|wav|mp3|aac|m4a|flac|ogg)(?![a-z0-9])')
 DATA_ONLY_REVIEWED = frozenset({
     'original_design_intent_worker.py',
+    'prop_request_profile.py',
+    'f_prop_raster_requests.py',
     'typed_stage_requests.py',
     'local_plan_scope.py',
     'character_raster_scope.py',
