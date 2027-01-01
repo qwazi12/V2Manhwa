@@ -235,6 +235,8 @@ ROUTES={
  RSB.KIND:{'reviewed-binding':(RSB.gate,['finish/sound_review_handoff.py','finish/reviewed_sound.py','finish/sound_assets.py','finish/sound_editorial.py','finish/sound_world_events.py','finish/local_sfx_mix.py','studio/manifest.py','studio/signer.py'])},
  NCP.KIND:{'native-continuity-proof':(NCP.gate,CONT_CODE+['world/native_continuity_proof.py','world/state_gate.py','world/visibility_worker.py','world/source_state_effects.py','world/prop_continuity.py','world/motion3_air.py','finish/production_cel_worker.py','world/source_fixed_support.py'])},
  CR.SOURCE_REQUIREMENTS:{'source-obligations':(CR.requirements_gate,CONT_CODE+['studio/plan_compilation.py','finish/production_cels.py','finish/production_cel_worker.py'])},
+ 'approved-source-continuity':{'approved-source-continuity':(CR.source,CONT_CODE+['studio/plan_compilation.py','finish/production_cels.py','finish/production_cel_worker.py'])},
+ 'approved-continuity-authoring':{'approved-continuity-authoring':(CR.author,CONT_CODE+['finish/production_cels.py','finish/production_cel_worker.py']),'source-authority':(CAUTH.gate,CONT_CODE+['studio/signer.py','finish/production_cels.py','world/actor_state.py'])},
  CR.LEDGER:{'source-continuity':(CR.source,CONT_CODE)},
  CR.AUTHOR:{'continuity-authoring':(CR.author,CONT_CODE),'source-authority':(CAUTH.gate,CONT_CODE+['studio/signer.py','finish/production_cels.py','world/actor_state.py'])},
  CR.COMPILE:{'continuity-compile':(CR.compile_gate,CONT_CODE)},

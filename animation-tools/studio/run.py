@@ -348,7 +348,8 @@ CHAPTER_NATIVE_MODES=('chapter-native-schedule','chapter-native-local-plan','cha
 CHAPTER_COVERAGE_WORKER='series/chapter_coverage_record.py'
 CHAPTER_COVERAGE_MODE='chapter-coverage'
 CHAPTER_SCENE_MODES=('chapter-current-source-replay','chapter-scene-source-plan','chapter-scene-assembly')
-CONTINUITY_MODES=('source-continuity-requirements','source-continuity','continuity-compile','continuity-authoring','continuity-directives','native-continuity-proof')
+CONTINUITY_APPROVED_MODES=('source-continuity-requirements','approved-source-continuity','approved-continuity-authoring')
+CONTINUITY_MODES=CONTINUITY_APPROVED_MODES+('source-continuity','continuity-compile','continuity-authoring','continuity-directives','native-continuity-proof')
 PERFORMANCE_MODES=('performance-exposure','performance-work-orders','speech-performance','speech-mouth-work')
 DESIGN_MEDIA=('design-art-return-bytes','design-art-raw')
 DESIGN_METADATA=('design-candidate-batch','design-candidate-pack')
@@ -744,8 +745,10 @@ def coordinator_mode(st):
         else:
             from finish import performance_record as worker
         k,p=worker.MODES[mode]
-        if (bool(st.get('diagnostic')) if mode=='source-continuity-requirements' else st.get('diagnostic') is not True) or st.get('cwd','.')!='.' or not isinstance(st.get('inputs'),list) or not st['inputs'] or not isinstance(makes,list) or len(makes)!=1 or not isinstance(makes[0],dict) or set(makes[0])!={'id','kind','path'} or (makes[0]['kind'],makes[0]['path'])!=(k,p):raise ValueError('continuity/performance coordinator must remain exact metadata; only source obligations can be non-diagnostic')
+        if (bool(st.get('diagnostic')) if mode in CONTINUITY_APPROVED_MODES else st.get('diagnostic') is not True) or st.get('cwd','.')!='.' or not isinstance(st.get('inputs'),list) or not st['inputs'] or not isinstance(makes,list) or len(makes)!=1 or not isinstance(makes[0],dict) or set(makes[0])!={'id','kind','path'} or (makes[0]['kind'],makes[0]['path'])!=(k,p):raise ValueError('continuity/performance coordinator must remain exact metadata; only exact approved symbolic continuity metadata can be non-diagnostic')
         if mode=='source-continuity-requirements' and (len(st['inputs'])!=1 or st.get('guard_inputs')):raise ValueError('exact approved source plan selection only')
+        if mode=='approved-source-continuity' and (len(st['inputs'])!=2 or st.get('guard_inputs')):raise ValueError('exact current plan and source continuity requirements selected only')
+        if mode=='approved-continuity-authoring' and (len(st['inputs'])!=4 or not isinstance(st.get('guard_inputs'),list) or len(st['guard_inputs'])!=1):raise ValueError('exact plan/stage/approved ledger/raw source plus one signed review guard required')
         return mode
     if mode in ('local-stems','local-master'):
         from finish import local_sfx_package as worker

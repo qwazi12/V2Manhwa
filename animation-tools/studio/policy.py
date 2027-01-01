@@ -256,6 +256,8 @@ POLICY=dict(
   'world-compile':{'compile':NG.RULES,'source-proof':WSP.RULES},
   NCP.KIND:{'native-continuity-proof':NCP.RULES},
   CR.SOURCE_REQUIREMENTS:{'source-obligations':CR.SOURCE_RULES},
+  'approved-source-continuity':{'approved-source-continuity':'approved-continuity-symbolic-1'},
+  'approved-continuity-authoring':{'approved-continuity-authoring':'approved-continuity-symbolic-1','source-authority':'continuity-authority-2'},
   CR.LEDGER:{'source-continuity':CR.RULES,'native-proof':'not-built'},
   CR.AUTHOR:{'continuity-authoring':CR.RULES,'source-authority':'continuity-authority-1'},
   CR.COMPILE:{'continuity-compile':CR.RULES,'native-visual-proof':'not-built'},

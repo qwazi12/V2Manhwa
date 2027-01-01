@@ -52,6 +52,8 @@ SINGLE={
  'continuity-authoring':(RUN.CONTINUITY_WORKER,'world','continuity-authoring','continuity-authoring.json'),
  'continuity-directives':(RUN.CONTINUITY_WORKER,'world','world-directives','world-directives.json'),
  'source-continuity-requirements':(RUN.CONTINUITY_WORKER,'world','source-continuity-requirements','source-continuity-requirements.json'),
+ 'approved-source-continuity':(RUN.CONTINUITY_WORKER,'world','approved-source-continuity','approved-source-continuity.json'),
+ 'approved-continuity-authoring':(RUN.CONTINUITY_WORKER,'world','approved-continuity-authoring','approved-continuity-authoring.json'),
  'source-continuity':(RUN.CONTINUITY_WORKER,'world','source-continuity','source-continuity.json'),
  'native-continuity-proof':(RUN.CONTINUITY_WORKER,'world','native-continuity-proof','native-continuity-proof.json'),
  'continuity-compile':(RUN.CONTINUITY_WORKER,'world','continuity-world-compile','continuity-world-compile.json'),
@@ -455,6 +457,11 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             forbidden=OPT.NONOPTICAL if profile=='optical' else OPT.OPTICAL
             need(not ((prior|added)&forbidden) and (mode!='master' if profile=='optical' else mode!='optical-master'),'mixed ordinary and optical production finishing profiles')
 
+        if mode in ('approved-source-continuity','approved-continuity-authoring'):
+            from collections import Counter
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};cnt=Counter(kinds[i] for i in selected);guard=Counter(kinds[i] for i in available-set(selected))
+            if mode=='approved-source-continuity':need(cnt==Counter({'plan-2':1,'source-continuity-requirements':1}) and not guard,'exact current plan and approved symbolic requirements directly selected')
+            else:need(cnt==Counter({'plan-2':1,'stage':1,'approved-source-continuity':1,'data':1}) and guard==Counter(data=1),'exact current source author and one independent signed review guard')
         if mode in RUN.NORMALIZATION_MODES:
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};cnt=Counter(kinds[i] for i in selected)
@@ -600,7 +607,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
 
         if mode==RUN.SEMANTIC_REVIEW_MODE:
             need(roles==['film'],'exact selected film for independent review roster');st['diagnostic']=True
-        if mode!='source-continuity-requirements' and mode in RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
+        if mode not in RUN.CONTINUITY_APPROVED_MODES and mode in RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
         need(RUN.coordinator_mode(st)==(None if mode in ('prop-continuity-production','source-ambient-response','precipitation-contact-budget') else mode),'declaration does not match actual trusted runner')
         doc['stages'].append(st)
         need(not OPT.profile_issues(doc),'mixed production render profile')
