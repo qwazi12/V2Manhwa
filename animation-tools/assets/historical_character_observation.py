@@ -154,14 +154,20 @@ def c3_shape(WO,wp,jp,J,S,K,D,rows,sheet_pin,skeleton_pin):
     return obs,CC.recipe(temporary,pack,obs,S,K,D,pins)
 
 def require_read(c,m,mode,artifact):
-    """Actual existing pixel replay on a registered historical observation is
-    also a signed stage, not a loophole through a generic metadata command.
-    No active write token is necessary for readback, but exact current owner
-    media authorization of that artifact is mandatory."""
-    rows=[s for s in c.project.get('stages',[]) if s.get('run')==['{py}','assets/historical_character_observation.py',mode] and isinstance(s.get('makes'),list) and len(s['makes'])==1 and s['makes'][0].get('id')==artifact]
-    if len(rows)!=1:raise Hold('current exact historical observation signed stage missing')
-    try:MA.require(m,c.project,mode,rows[0]['makes'][0])
-    except MA.Refused as e:raise Hold('current owner authorized historical source read missing') from e
+    try:return HCA.require_read_scope(m,c.project,artifact,'assets/historical_character_observation.py',mode)
+    except HCA.Hold as e:raise Hold(str(e)) from e
+
+def prehash(c,m,mode,*,recipe=False):
+    """For existing DA/CC route: inspect only current registered metadata
+    before deciding whether the alternate history route needs a signed read."""
+    if not HCA.historical_ancestry(m,c.id):return False
+    require_read(c,m,mode,c.id)
+    if recipe:
+        kind=DA.OBS_KIND if mode==C2_RECIPE_MODE else CC.OBS_KIND
+        ids=[r['id'] for r in m.d['artifacts'][c.id]['parents'] if m.d['artifacts'].get(r['id'],{}).get('kind')==kind]
+        if len(ids)!=1:raise Hold('exact current reviewed historical aggregate missing')
+        require_read(c,m,C2_MODE if mode==C2_RECIPE_MODE else C3_MODE,ids[0])
+    return True
 
 def aggregate_from_record(m,c,rec,oi,*,review_required=False):
     a=rec[oi][1];s=[r['id'] for r in a['parents']];g=[r['id'] for r in a.get('guard_parents',[])]
@@ -220,7 +226,7 @@ def gate(c):
     a=c.m.d['artifacts'][c.id];geom=a['kind']==GEOM;rv=GEOM_RULE if geom else IND_RULE
     def row(v,msg):return [dict(rule='HCO-02' if geom else 'HCO-01',verdict=v,entity=c.id,shot='all',unit='item',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=msg,expected='current exact transferred candidate independently observed role, current pixels/source and geometry; no owner approval',evidence=dict(kind='declared' if v=='NEEDS REVIEW' else 'measured',source='actual current source and independently submitted observed candidate',checker='assets/historical_character_observation.py',checker_version=rv,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))]
     try:
-        m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);full=PC.exact(m,c,c.id);a=full[c.id][1];rec={i:r for i,r in full.items() if i!=c.id};s=[r['id'] for r in a['parents']];g=[r['id'] for r in a.get('guard_parents',[])];require_read(c,m,GEOM if geom else IND,c.id);d=geometry(m,c,rec,s,g) if geom else individual(m,c,rec,s,g)
+        m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);require_read(c,m,GEOM if geom else IND,c.id);full=PC.exact(m,c,c.id);a=full[c.id][1];rec={i:r for i,r in full.items() if i!=c.id};s=[r['id'] for r in a['parents']];g=[r['id'] for r in a.get('guard_parents',[])];d=geometry(m,c,rec,s,g) if geom else individual(m,c,rec,s,g)
         need(a['kind'] in (GEOM,IND) and not a['draft'] and c.file.name==(Path(declaration(GEOM,c.id)['path']).name if geom else declaration(IND,c.id,d['job'])['path']) and d==W.exact_json(c.file.read_bytes(),'current historical individual observation') and PC.exact(Manifest(m.path,project=m.project,trust=m.trust),c,c.id)==full,'wrong independently observed current individual')
         return row('PASS','actual current approved C2/rig geometry work only; no provider dispatch' if geom else 'actual exact current individual candidate/source measurement; independent aggregate review required')
     except (Hold,PC.Hold) as e:return row('NEEDS REVIEW',str(e)[:240])

@@ -201,10 +201,14 @@ def finding(c,rule,v,why,version):
 def observation_gate(c):
     try:
         a=c.m.d['artifacts'][c.id];need(a['kind']==OBS_KIND and not a['draft'],'wrong observation kind')
+        from assets import historical_character_observation as HCO
+        m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust)
+        try:historical=HCO.prehash(c,m,HCO.C2_MODE)
+        except HCO.Hold as e:
+            rows=finding(c,'CDO-01','NEEDS REVIEW',str(e)[:200],OBS_RULES);rows[0]['evidence']['kind']='declared';return rows
         obs=W.exact_json(c.file.read_bytes(),'independent design observation')
         if obs.get('job_set',{}).get('kind')=='historical-character-readoption-jobs':
-            from assets import historical_character_observation as HCO
-            m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);full=PC.exact(m,c,c.id)
+            need(historical,'historical observation lacks exact current signed producer');full=PC.exact(m,c,c.id)
             try:HCO.aggregate_from_record(m,c,full,c.id)
             except (HCO.Hold,PC.Hold) as e:
                 rows=finding(c,'CDO-01','NEEDS REVIEW',str(e)[:200],OBS_RULES);rows[0]['evidence']['kind']='declared';return rows
@@ -213,10 +217,15 @@ def observation_gate(c):
     except (Exception,SystemExit):return finding(c,'CDO-01','FAIL','candidate role/metric calibration/source observation evidence refused',OBS_RULES)
 def recipe_gate(c):
     try:
-        m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=PC.exact(m,c,c.id);a=rec[c.id][1];need(a['kind']==RECIPE_KIND,'wrong recipe artifact kind')
+        m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust)
+        from assets import historical_character_observation as HCO
+        try:historical=HCO.prehash(c,m,HCO.C2_RECIPE_MODE,recipe=True)
+        except HCO.Hold as e:
+            rows=finding(c,'CDR-01','NEEDS REVIEW',str(e)[:200],RECIPE_RULES);rows[0]['evidence']['kind']='declared';return rows
+        rec=PC.exact(m,c,c.id);a=rec[c.id][1];need(a['kind']==RECIPE_KIND,'wrong recipe artifact kind')
         oi=_role(rec,[r['id'] for r in a['parents']],OBS_KIND);obs=_read(rec,oi)
         if obs.get('job_set',{}).get('kind')=='historical-character-readoption-jobs':
-            from assets import historical_character_observation as HCO
+            need(historical,'historical recipe lacks exact current signed producer')
             try:d=HCO.historical_recipe_from_selected(m,c,rec,[r['id'] for r in a['parents']],[r['id'] for r in a.get('guard_parents',[])],OBS_KIND)
             except (HCO.Hold,PC.Hold) as e:
                 rows=finding(c,'CDR-01','NEEDS REVIEW',str(e)[:200],RECIPE_RULES);rows[0]['evidence']['kind']='declared';return rows

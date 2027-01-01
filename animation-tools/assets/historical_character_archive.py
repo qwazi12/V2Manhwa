@@ -53,6 +53,29 @@ def current_catalog(ctx,intent,pack):
     need(len(assets)==1,'historical asset not unique exact currently authorized as-of catalogue pack')
     return W.sha(W.canon(assets[0]))
 
+def producer(m,project,artifact,worker,mode):
+    """Metadata-only exact current producer declaration; no file/byte read."""
+    a=m.d['artifacts'].get(artifact)
+    rows=[s for s in project.get('stages',[]) if s.get('run')==['{py}',worker,mode] and isinstance(s.get('makes'),list) and len(s['makes'])==1 and s['makes'][0].get('id')==artifact]
+    if not a or a.get('draft') or len(rows)!=1:raise Hold('exact current registered historical producer missing')
+    o=rows[0]['makes'][0]
+    if o.get('kind')!=a['kind'] or Path(o.get('path','')).name!=Path(a['path']).name:raise Hold('historical producer does not name exact current typed artifact')
+    from studio import run as RUN
+    if RUN.coordinator_mode(rows[0])!=mode:raise Hold('historical producer is not exact trusted coordinator')
+    return o
+
+def require_read_scope(m,project,artifact,worker,mode):
+    """Current independently signed owner media scope before private hashes.
+    No PC.exact, read, decode or path probing before scope check."""
+    o=producer(m,project,artifact,worker,mode)
+    try:MA.require(m,project,mode,o)
+    except MA.Refused as e:raise Hold('current owner authorized historical source read missing') from e
+    return o
+
+def historical_ancestry(m,artifact):
+    """Exact registered metadata scan only; no source byte reads."""
+    return any(m.d['artifacts'].get(i,{}).get('kind') in (ARCHIVE,CANDIDATE,'historical-character-readoption-jobs','historical-current-component-geometry','historical-character-asset-observation') for i in {artifact}|m._all_upstream(artifact))
+
 def trust_pair(current,old):
     need(current.path.resolve()!=old.path.resolve() and current.root.resolve()!=old.root.resolve(),'not distinct manifest roots')
     need(current.trust.resolve()==old.trust.resolve()==SG.PINNED.resolve(),'historical actual transfer requires pinned enrolled production trust')
@@ -217,7 +240,7 @@ def gate(c):
     a=c.m.d['artifacts'][c.id];mode=a['kind'];rv=RULES if mode==ARCHIVE else CANDIDATE_RULE;rule='HCA-01' if mode==ARCHIVE else 'HCA-02'
     def row(v,msg):return [dict(rule=rule,verdict=v,entity=c.id,shot='all',unit='item',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=msg,expected='current owner-authorized prior same-series exact independently witnessed lineage or unchanged candidate bytes only',evidence=dict(kind='declared' if v=='NEEDS REVIEW' else 'measured',source='exact historical and current manifest cross-check',checker='assets/historical_character_archive.py',checker_version=rv,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))]
     try:
-        m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);full=PC.exact(m,c,c.id);a=full[c.id][1];rec={i:r for i,r in full.items() if i!=c.id};s=[r['id'] for r in a['parents']];g=[r['id'] for r in a.get('guard_parents',[])]
+        m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);require_read_scope(m,c.project,c.id,'assets/historical_character_archive.py',mode);full=PC.exact(m,c,c.id);a=full[c.id][1];rec={i:r for i,r in full.items() if i!=c.id};s=[r['id'] for r in a['parents']];g=[r['id'] for r in a.get('guard_parents',[])]
         need(not a['draft'],'draft historical transfer cannot count')
         if mode==ARCHIVE:
             D,_,_=archive_scope(m,c,rec,s,g);need(D==read(c.file),'wrong current historical archive')

@@ -154,10 +154,15 @@ def row(c,id,v,msg,rule):
     return [dict(rule=id,verdict=v,entity=c.id,shot='all',unit='item',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=msg,expected='exact source-bound current component roles, independent observation and distinct owner approval',evidence=dict(kind='measured',source='current component candidate, approved C2 and immutable registered component lineage',checker='assets/component_catalog.py',checker_version=rule,artifact=c.id,sha256=a['sha256'],version=a['version'],fingerprint=a['fp']))]
 def observation_gate(c):
     try:
+        from assets import historical_character_observation as HCO
+        m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust)
+        try:historical=HCO.prehash(c,m,HCO.C3_MODE)
+        except HCO.Hold as e:
+            rows=row(c,'CCO-01','NEEDS REVIEW',str(e)[:200],OBS_RULE);rows[0]['evidence']['kind']='declared';return rows
         m,rec,s,g,a=_ctx(c);need(a['kind']==OBS_KIND and not a['draft'],'wrong component observation kind')
         obs=W.exact_json(c.file.read_bytes(),'component observation')
         if obs.get('pack',{}).get('kind')=='historical-character-readoption-jobs':
-            from assets import historical_character_observation as HCO
+            need(historical,'historical component observation lacks exact signed producer')
             full=PC.exact(m,c,c.id)
             try:HCO.aggregate_from_record(m,c,full,c.id)
             except (HCO.Hold,PC.Hold) as e:
@@ -167,10 +172,15 @@ def observation_gate(c):
     except (Exception,SystemExit):return row(c,'CCO-01','FAIL','component role/actual source/alpha observation refused',OBS_RULE)
 def recipe_gate(c):
     try:
+        from assets import historical_character_observation as HCO
+        m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust)
+        try:historical=HCO.prehash(c,m,HCO.C3_RECIPE_MODE,recipe=True)
+        except HCO.Hold as e:
+            rows=row(c,'CCR-01','NEEDS REVIEW',str(e)[:200],RECIPE);rows[0]['evidence']['kind']='declared';return rows
         m,rec,s,g,a=_ctx(c);need(a['kind']==RECIPE_KIND,'wrong component recipe kind');oi=selected_kind(rec,s,OBS_KIND)
         obs=read(rec,oi)
         if obs.get('pack',{}).get('kind')=='historical-character-readoption-jobs':
-            from assets import historical_character_observation as HCO
+            need(historical,'historical component recipe lacks exact signed producer')
             try:d=HCO.historical_recipe_from_selected(m,c,rec,s,g,OBS_KIND)
             except (HCO.Hold,PC.Hold) as e:
                 rows=row(c,'CCR-01','NEEDS REVIEW',str(e)[:200],RECIPE);rows[0]['evidence']['kind']='declared';return rows
