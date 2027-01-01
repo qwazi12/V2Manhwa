@@ -13,9 +13,10 @@ RT='motion/scene_runtime.py'
 CHAPTER_ASSET='series/chapter_scene_asset_source.py'
 CHAPTER_DESIGN='assets/chapter_scene_design_dispatch.py'
 CHAPTER_INTRINSIC='assets/chapter_scene_actor_intrinsic.py'
+CHAPTER_ENV='world/chapter_environment_intrinsic.py'
 CHAPTER_PROP='world/chapter_scene_prop_intrinsic.py'
 SCENE_ORDINARY_GEOMETRY='motion/scene_ordinary_geometry.py'
-MULTI_MODE_WORKERS=(SCENE_ORDINARY_GEOMETRY,RT,CHAPTER_ASSET,CHAPTER_DESIGN,CHAPTER_INTRINSIC,CHAPTER_PROP)
+MULTI_MODE_WORKERS=(SCENE_ORDINARY_GEOMETRY,RT,CHAPTER_ASSET,CHAPTER_DESIGN,CHAPTER_INTRINSIC,CHAPTER_PROP,CHAPTER_ENV)
 MOTION='typed-scene-runtime-motion-candidate'
 CAMERA='typed-scene-runtime-camera-world-candidate'
 ENV='typed-scene-local-environment-input'
@@ -28,6 +29,8 @@ SPECS={
  'approved-scene-ordinary-layout':(SCENE_ORDINARY_GEOMETRY,False,()),
  'approved-scene-ordinary-stage':(SCENE_ORDINARY_GEOMETRY,False,()),
  'approved-scene-local-audio-intent':('finish/scene_local_audio_intent.py',False,()),
+ 'chapter-environment-documentary-review':(CHAPTER_ENV,False,()),
+ 'approved-chapter-environment-documentary-binding':(CHAPTER_ENV,False,()),
  'chapter-scene-prop-geometry-review':(CHAPTER_PROP,False,()),
  'approved-chapter-scene-prop-intrinsic-binding':(CHAPTER_PROP,False,()),
  'approved-scene-ordinary-plan':('studio/scene_ordinary_plan.py',False,()),

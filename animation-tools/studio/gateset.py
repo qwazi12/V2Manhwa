@@ -126,6 +126,7 @@ from series import scene_asset_source as TSAS,chapter_scene_asset_source as CSAS
 from assets import chapter_scene_design_dispatch as CSD,chapter_scene_actor_intrinsic as CSAI
 from plan import chapter_scene_metric_scope as CLMS
 from world import chapter_environment_scope as CLEW
+from world import chapter_environment_intrinsic as CEI
 from world import scene_prop_intrinsic as TSPI,chapter_scene_prop_intrinsic as CSPI
 from assets import scene_actor_intrinsic as TSAI, scene_performance_work as TSPA, performance_reference_assets as PRA
 from plan import scene_intrinsic_binding as TSIB, scene_metric_work as TSLM
@@ -858,6 +859,9 @@ ROUTES[CSAI.BIND]={'chapter-actor-intrinsic-binding':(CSAI.gate,_csai_code)}
 _cspi_code=list(dict.fromkeys(ROUTES[CSAS.WORK]['chapter-scene-design-work'][1]+ROUTES[TSPI.REVIEW]['intrinsic-source-data'][1]+[CSPI.WORKER,'studio/scene_runtime_receipts.py','studio/media_authority.py','studio/art_terminal_verifier.py','world/precipitation_coordinator.py']))
 ROUTES[CSPI.REVIEW]={'chapter-prop-intrinsic-review':(CSPI.gate,_cspi_code)}
 ROUTES[CSPI.BIND]={'chapter-prop-intrinsic-binding':(CSPI.gate,_cspi_code)}
+_cei_code=list(dict.fromkeys(ROUTES[CLEW.KIND][CLEW.KIND][1]+[CEI.WORKER,'world/background_plan.py','motion/layout.py','motion/layout_author.py','studio/art_terminal_verifier.py','studio/reader_attestation.py']))
+ROUTES[CEI.REVIEW]={'chapter-env-documentary-review':(CEI.gate,_cei_code)}
+ROUTES[CEI.BIND]={'chapter-env-documentary-binding':(CEI.gate,_cei_code)}
 def routed(kind,gate): return ROUTES.get(kind,{}).get(gate)
 def run_gates(m,i,policy,ctx):
     """answer every routed gate the policy requires of this file. Every gate is run every time: a verdict already on record is never taken

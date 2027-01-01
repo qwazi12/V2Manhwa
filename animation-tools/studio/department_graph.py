@@ -278,6 +278,10 @@ def declaration(mode,sid,params):
     if mode==RUN.SCENE_DESIGN_INTENT_MODE:
         from assets import scene_design_intent_worker as A
         need(set(params)=={'output_id'},'exact source-first original design intent identity');return A.WORKER,'character-design',[A.declaration(params['output_id'])]
+    if mode in RUN.CHAPTER_ENV_INTRINSIC_MODES:
+        from world import chapter_environment_intrinsic as A
+        need(set(params)=={'output_id'},'exact chapter environment documentary identity')
+        return A.WORKER,'background',[A.declaration(mode,params['output_id'])]
     if mode in RUN.CHAPTER_PROP_INTRINSIC_MODES:
         from world import chapter_scene_prop_intrinsic as A
         need(set(params)=={'output_id'},'exact chapter prop intrinsic identity')
@@ -1151,6 +1155,12 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
         if mode==RUN.SCENE_DESIGN_INTENT_MODE:
             from assets import scene_design_intent_worker as A
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need(A.roles(kinds[i] for i in selected) and set(selected)==available,'exact source-first original owner choices roles')
+        if mode in RUN.CHAPTER_ENV_INTRINSIC_MODES:
+            from world import chapter_environment_intrinsic as A
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            need(A.roles(mode,(kinds[i] for i in selected)) and set(selected)==available,'exact current chapter environment source/independent calibration roles')
+            fake=dict(id=sid,needs=q['needs'],run=['{py}',worker,mode],makes=makes,inputs=selected)
+            need(RUN.chapter_environment_intrinsic_inputs(fake,list(by.values()),selected,home),'exact current chapter environment intrinsic producer')
         if mode in RUN.CHAPTER_PROP_INTRINSIC_MODES:
             from world import chapter_scene_prop_intrinsic as A
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}

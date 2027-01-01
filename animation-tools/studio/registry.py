@@ -47,6 +47,8 @@ STUDIO = 'studio'                                       # applies_to for a rule 
 SCENE_SOURCE_EMITTERS={
     'approved-scene-local-audio-intent/scene-local-audio-intent':('finish/scene_local_audio_intent.py',('TSLAI-01',)),
     'typed-scene-local-finishing-work/scene-finishing-work':('finish/scene_finishing_work.py',('TSFW-01','TSFW-02')),
+    'chapter-environment-documentary-review/chapter-env-documentary-review':('world/chapter_environment_intrinsic.py',('CEI-01',)),
+    'approved-chapter-environment-documentary-binding/chapter-env-documentary-binding':('world/chapter_environment_intrinsic.py',('CEI-02',)),
     'chapter-scene-prop-geometry-review/chapter-prop-intrinsic-review':('world/chapter_scene_prop_intrinsic.py',('CSPI-01',)),
     'approved-chapter-scene-prop-intrinsic-binding/chapter-prop-intrinsic-binding':('world/chapter_scene_prop_intrinsic.py',('CSPI-02',)),
     'chapter-scene-actor-intrinsic-review/chapter-actor-intrinsic-review':('assets/chapter_scene_actor_intrinsic.py',('CSAI-01',)),
@@ -252,6 +254,7 @@ SUITES = {
     'chapter_scene_actor_intrinsic':'regress/chapter_scene_actor_intrinsic.py',
     'chapter_scene_design_dispatch':'regress/chapter_scene_design_dispatch.py',
     'chapter_scene_asset_source':'regress/chapter_scene_asset_source.py',
+    'chapter_environment_intrinsic':'regress/chapter_environment_intrinsic.py',
     'chapter_scene_prop_intrinsic':'regress/chapter_scene_prop_intrinsic.py',
     'chapter_environment_scope':'regress/chapter_environment_scope.py',
     'chapter_scene_metric_scope':'regress/chapter_scene_metric_scope.py',
