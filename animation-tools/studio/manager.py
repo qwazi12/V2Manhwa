@@ -372,15 +372,22 @@ class Manager:
         if late is not None and row.get('selected_inputs'):need(set(row['selected_inputs'])<=set(actual),'exact selected sound role absent from current dependency tree')
         policy_key=self.policy_key(m,q,sid,late,review_refs=actual)
         return D.check_snapshot(s,D.Snapshot(tuple(actual.values()),policy_key),deps)
+    @staticmethod
+    def commitment_floor(q):
+        # Historical recorded charges are a conservative floor even if the
+        # exact current accounting proof later becomes stale or incomplete.
+        known=sum(c['measured_micro'] for c in q['costs'].values() if c['measured_micro'] is not None)
+        reserved=sum(c['reserved_micro'] for c in q['claims'].values() if c['status']=='CLAIMED')
+        return known,reserved
+    def over_budget(self,q,quote=0):
+        known,reserved=self.commitment_floor(q)
+        return known+reserved+quote>q['plan']['budget']['cap_micro']
     def totals(self,q,m=None,verified=None):
         active=[c for c in q['claims'].values() if c['status']=='CLAIMED']
         current,stale=verified if verified is not None else self.verified_accounting(q,m) if m is not None else ({},list(q['costs']))
-        recorded=[c['measured_micro'] for c in q['costs'].values() if c['measured_micro'] is not None]
-        # Retain historical charge floor for conservative quota arithmetic.
-        known=sum(recorded)
+        known,reserved=self.commitment_floor(q)
         observed=[c['measured_micro'] for c in current.values() if c['measured_micro'] is not None]
         unknown=sorted(i for i in q['costs'] if i not in current or current[i]['exact_micro'] is None)
-        reserved=sum(c['reserved_micro'] for c in active)
         cap=q['plan']['budget']['cap_micro'];remain=None if unknown or active else cap-known-reserved
         return dict(cap_micro=cap,measured_micro=known,measured_subtotal_micro=sum(observed) if observed else None,
             historical_recorded_floor_micro=known,exact_total_micro=None if unknown or active else known,unknown_claims=unknown,active_unmeasured_claims=sorted(c['claim_id'] for c in active),stale_accounting_claims=sorted(stale),reserved_micro=reserved,remaining_micro=remain,elapsed_wall_ns=max(0,self.clock()-q['created']),wall_budget_ns=q['plan']['budget']['wall_ns'])
@@ -401,6 +408,7 @@ class Manager:
             # BEGIN fixes a consuming attempt deadline independent of its
             # reservation lease; renewal cannot resurrect an expired run.
             if 'begin' in c and now>=c['begin']['deadline_ns']:return 'RECOVERY_REQUIRED',['execution deadline expired; actual worker must be stopped/reconciled, budget reservation retained']
+            if self.over_budget(q):return 'RECOVERY_REQUIRED',['known/reserved cost exceeds cap; stop/reconcile worker, budget reservation retained']
             try:
                 require_retry_history(m,q,c['stage'],before_ordinal=c['ordinal'])
                 if self.stage_snapshot(m,q,sid,extra_refs=[x['id'] for x in c['snapshot']['refs']],sound_cache=sound_cache)!=D.Snapshot(tuple(D.Ref.from_dict(x) for x in c['snapshot']['refs']),c['snapshot']['policy_key']):return 'RECOVERY_REQUIRED',['claimed snapshot changed; stop/reconcile worker before reassignment']
@@ -419,6 +427,7 @@ class Manager:
             if not p and r.blocked:return 'REVIEWED_PENDING_REWITNESS',['historical blocked receipt remains immutable; actual ordinary runner re-witness required before dependent claim']
             return 'REVIEW' if p and all(x['code'] in ('NEEDS REVIEW','NO VERDICT','UNSIGNED','BAD SIGNATURE','STALE VERDICT') for x in p) else 'BLOCKED',[f"{x['code']} {x['artifact']} {x.get('gate') or ''}" for x in p] or ['historical blocked/draft receipt still requires ordinary runner re-witness; a human signature does not refresh it']
         if q['ordinals'].get(sid,0)>=s.max_attempts:return 'FAILED',['bounded attempt budget exhausted; new plan/review required']
+        if self.over_budget(q):return 'BLOCKED',['known/reserved cost exceeds cap; current work requires budget reconciliation']
         try:require_retry_history(m,q,sid)
         except (ValueError,TypeError,KeyError,OSError) as e:return 'BLOCKED',['prior terminal evidence must be independently reconciled: '+str(e)]
         if active_retry_conflicts(q,sid):return 'BLOCKED',['active affected dependent must be stopped/reconciled before claim or retry']
@@ -548,7 +557,7 @@ class Manager:
             need(sum(c['department']==row['department'] for c in active)<p['departments'][row['department']],'department quota busy')
             need(sum(c['worker']==worker for c in active)<p['workers'][worker]['slots'],'worker quota busy')
             cap=self.totals(q,m);quote=row['quote_micro'];need(quote==0,'paid stage not authorized by this manager')
-            need(cap['measured_micro']+cap['reserved_micro']+quote<=cap['cap_micro'],'known/reserved cost exceeds cap')
+            need(not self.over_budget(q,quote),'known/reserved cost exceeds cap')
             # Unknown historic charges remain unknown. A declared no-paid stage
             # may proceed with zero reservation; it must not claim zero cost.
             require_retry_history(self.manifest(p['project']),q,sid)

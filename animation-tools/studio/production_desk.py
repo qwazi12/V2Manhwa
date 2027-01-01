@@ -148,7 +148,9 @@ class Desk:
             if state in ('READY','REPAIR_REQUIRED') and mode['work_mode']!='CODE_ONLY':
                 state={'PRODUCTION':'PRODUCTION_HELD','INDEPENDENT_REVIEW':'AWAITING_INDEPENDENT_REVIEW','OWNER_DECISION':'AWAITING_OWNER_DECISION'}[mode['work_mode']]
             if state in ('READY','REPAIR_REQUIRED'):
-                if mode['quote_micro']!=0 or mode['credits_units']!=0:state='PAID_OR_CREDIT_HELD';reasons.append('zero authorized paid/credit execution only')
+                if st['budget']['historical_recorded_floor_micro']+st['budget']['reserved_micro']>st['budget']['cap_micro']:
+                    state='BLOCKED';reasons.append('known/reserved cost exceeds cap; current work requires budget reconciliation')
+                elif mode['quote_micro']!=0 or mode['credits_units']!=0:state='PAID_OR_CREDIT_HELD';reasons.append('zero authorized paid/credit execution only')
                 elif self.static_issues.get(sid):state='BLOCKED';reasons+=self.static_issues[sid]
                 elif any(not safe_metadata(o) for o in s['makes']):
                     state='PRODUCTION_HELD';reasons.append('output is not a code-only metadata handoff; no media/production authorization')
