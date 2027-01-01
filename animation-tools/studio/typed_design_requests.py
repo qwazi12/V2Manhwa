@@ -321,4 +321,5 @@ def offers(project,scope,req,bound,graph,home,*,manifest=None):
                 else:
                     item.update(blocker='CURRENT_OBSERVATIONS_REQUIRED')
         rows.append(item)
-    return rows
+    from studio import typed_return_requests as TR
+    return rows+TR.offers(project,scope,req,bound,graph,home,manifest=manifest)

@@ -34,11 +34,10 @@ def _base(test):
         s['auxiliary'].append(i)
         return i
 
-    executor = metadata('executor','provider-executor-attestation',[request])
-    studio = metadata('studio-ready','studio-readiness',[executor])
-    ready = metadata('ready','provider-readiness',[request,studio])
-    auth = metadata('attempt','art-execution-authorization',
-                    [TD.JOB,request,budget,preflight,ready,ledger],'finish/art_execution.py')
+    executor = added['scene-design-executor']
+    auth = added['scene-design-authorization']
+    test.assertEqual(F.R.stage(p,auth)['inputs'],
+                     [TD.JOB,request,budget,preflight,added['scene-design-readiness'],ledger])
     metadata('started','provider-process-start-attestation',[auth,executor],
              'studio/art_executor_runtime.py')
     content = metadata('delivery',DR.EVIDENCE['terminal_evidence'],[auth,TD.JOB])
@@ -151,7 +150,7 @@ class Tests(unittest.TestCase):
             if change=='swapped':
                 by[T.PACK]['inputs'].reverse()
             if change=='diagnostic':
-                by['attempt']['diagnostic'] = True
+                by[by['started']['inputs'][0]]['diagnostic'] = True
             if change=='settlement':
                 by['settled']['inputs'].remove('charge')
                 by['settled']['needs'].remove('charge')

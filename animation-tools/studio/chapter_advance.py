@@ -95,6 +95,8 @@ def after_run(m,P,home,project_path,base_sha,stages):
     """Called only inside RUN's current signed MA scope and live witnesses."""
     from studio import typed_layout_discovery as TLD
     if TLD.applies(P):return TLD.after_run(m,P,home,project_path,base_sha,stages)
+    from studio import typed_return_requests as TR
+    if TR.applies(P):return TR.after_run(m,P,home,project_path,base_sha,stages)
     from studio import typed_metric_discovery as TMD
     if TMD.applies(P):return TMD.after_run(m,P,home,project_path,base_sha,stages)
     from series import chapter_scene_asset_source as C

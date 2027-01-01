@@ -54,7 +54,11 @@ def _selection(project,graph):
 
     auth = take('authorization',TD.JOB,[TD.JOB,rid],
                 ('provider-budget','provider-preflight','provider-readiness','provider-ledger'))
-    need(by[owners[auth]]['run'][1]=='finish/art_execution.py','foreign design authorization worker')
+    from finish import art_execution as AE
+    stage = by[owners[auth]]
+    need(stage['run']==['{py}',AE.WORKER,AE.MODE] and
+         AE.validate_inputs(stage,by,selected[owners[auth]],TD._home(by)),
+         'foreign design authorization worker or substituted source result')
     for sid,o in selected[owners[auth]].values():
         if o['kind'] in (*TD.PP.KINDS,'provider-preflight'):
             need(TD.verify_declaration(project,by[sid]) and rid in selected[sid],
