@@ -7,12 +7,12 @@ durable BEGIN is irreversible launch intent: neither a timeout, process crash
 nor a missing started receipt allows another external invocation. All live
 routes refuse fixture callbacks and require the pinned enrolled backend.
 """
-import hashlib,inspect,json,secrets
+import contextlib,hashlib,inspect,json,secrets
 from pathlib import Path
 from studio import provider_guard as G,manager as M,art_executor_runtime as RT,provider_executor_preflight as EP,signer as SG
 from finish import art_dispatch as AD,art_dispatch_store as DS
 ROOT=Path(__file__).resolve().parents[1]
-RULES='art-isolated-transport-1';TICKET='art-transport-ticket-1';HANDSHAKE='art-transport-handshake-1';START_ACK='art-transport-start-ack-1'
+RULES='art-isolated-transport-2';TICKET='art-transport-ticket-1';HANDSHAKE='art-transport-handshake-1';START_ACK='art-transport-start-ack-1'
 class Refused(ValueError):pass
 def need(ok,msg):
     if not ok:raise Refused(msg)
@@ -20,6 +20,24 @@ def exact(o,f):need(type(o) is dict and set(o)==set(f.split()),'unexpected trans
 def digest(o):return AD.digest(o)
 def result(status,detail,*,head=None,attempt=None,lease=None,fixture=False):
     return dict(format='art-transport-result-1',status=status,detail=str(detail)[:300],head=head,attempt_id=attempt,lease_sha256=lease,fixture=fixture,may_launch=False,production_eligible=False,provider_invoked=False if fixture or status=='BLOCKED_BEFORE_BEGIN' else 'NOT_ESTABLISHED')
+
+def selected_code_pins():
+    """Exact shipped selected-input packager, independent verifier and
+    supervisor; enrolled OS isolation cannot be transferred after changes."""
+    files={'selected_packager_sha256':ROOT/'studio/transport_backends/selected_package.py',
+           'selected_verifier_sha256':ROOT/'studio/transport_backends/selected_verifier.py',
+           'supervisor_sha256':ROOT/'studio/art_transport.py'}
+    out={}
+    for k,p in files.items():
+        need(p.resolve(strict=True)==p and p.is_file() and not p.is_symlink(),'selected-input shipped implementation unavailable')
+        out[k]=hashlib.sha256(p.read_bytes()).hexdigest()
+    return out
+
+def attestation_shape(att,b,pins):
+    exact(att,'format adapter executor_id code_sha256 executable_sha256 command_sha256 isolation_sha256 verifier_code_sha256 selected_packager_sha256 selected_verifier_sha256 supervisor_sha256 verification_scope')
+    need(att['format']=='art-isolated-transport-attestation-2' and all(att[k]==b[k] for k in ('adapter','executor_id','code_sha256','executable_sha256','command_sha256','isolation_sha256')) and att['verification_scope']=='INDEPENDENT_SEALED_INPUT_AND_OS_ISOLATION' and G.hash_ok(att['verifier_code_sha256']),'signed independent transport isolation scope differs')
+    need(set(pins)=={'selected_packager_sha256','selected_verifier_sha256','supervisor_sha256'} and all(G.hash_ok(v) and att[k]==v for k,v in pins.items()),'signed selected-input implementation changed')
+    return att
 
 def backend_source(v,b,m):
     """No arbitrary live backend injected from outside shipped implementation."""
@@ -29,8 +47,7 @@ def backend_source(v,b,m):
     # The launcher cannot certify its own sandbox or sealed input handshake.
     # Independently signed enrollment fixes a DISTINCT shipped verifier.
     ap=RT.registered(m,b['attestation'],'provider-executor-attestation','executor-isolation','executor-isolation-1');att=G.parse(ap.read_bytes(),b['attestation']['sha256'],'transport isolation attestation')
-    exact(att,'format adapter executor_id code_sha256 executable_sha256 command_sha256 isolation_sha256 verifier_code_sha256 verification_scope')
-    need(att['format']=='art-isolated-transport-attestation-1' and all(att[k]==b[k] for k in ('adapter','executor_id','code_sha256','executable_sha256','command_sha256','isolation_sha256')) and att['verification_scope']=='INDEPENDENT_SEALED_INPUT_AND_OS_ISOLATION' and G.hash_ok(att['verifier_code_sha256']),'signed independent transport isolation scope differs')
+    attestation_shape(att,b,selected_code_pins())
     verifier=getattr(v,'transport_verifier',None);need(verifier is not None and verifier is not v and callable(getattr(verifier,'verify_handshake',None)),'separate independent enrolled handshake verifier missing');loc=inspect.getsourcefile(type(verifier));need(isinstance(loc,str),'independent verifier code unavailable');q=Path(loc);need(q.resolve(strict=True)==q and q.is_relative_to(base) and q!=p and q.is_file() and hashlib.sha256(q.read_bytes()).hexdigest()==att['verifier_code_sha256'],'independent handshake verifier source differs from signed enrollment');return verifier
 
 def enrollment(m,a,mode,fixture_backend=None):
@@ -108,12 +125,20 @@ def _dispatch(store,head,attempt_id,authorization,guard,*,root,project,code_only
         with store.lock(),store.m._lock():
             d,s=store._load(begun);m=DS.live_manifest(store.m);a,l,r=store._runtime_row(s,attempt_id);begin=a['begin'];need(begin and begin['lease_sha256']==lease and a['started'] is None and not a['uncertain'],'durable BEGIN changed');now=store.clock();scope,tree,pf=guard_current(m,a,l,r,guard,now,mode=mode,root=root,project=project,test_trust=test_trust);v,b=enrollment(m,authorization,mode,fixture_backend);ticket=make_ticket(a,b,r,begin,begun,scope,pf,mode)
             if fixture:v.now=store.clock
-            hs=v.prepare_fixed(ticket);handshake_scope(v,ticket,hs,m,mode)
-            # Re-read after handshake. External launch is the *next* action,
-            # under both CAS and manifest locks. Actual enrolled backend must
-            # verify sealed files/OS isolation and pinned executable on launch.
-            fresh=DS.live_manifest(m);t=store.clock();sc2,tr2,pf2=guard_current(fresh,a,l,r,guard,t,mode=mode,root=root,project=project,test_trust=test_trust);need(tree==tr2 and scope==sc2 and pf==pf2 and fresh.d['rev']==m.d['rev'],'selected/guard/executable changed during transport handshake');v2,b2=enrollment(fresh,authorization,mode,fixture_backend);need(v2 is v and b2==b,'enrolled isolation changed before launch');handshake_scope(v2,ticket,hs,fresh,mode);need(store.clock()<r['deadline_ns'],'launch deadline expired')
-            ack=v.start_fixed(ticket,hs);ack_scope(ticket,ack)
+            from studio.transport_backends import selected_package as SP,selected_verifier as SV
+            package=contextlib.nullcontext(None) if fixture else SP.live_package(m,store,begun,ticket,guard,root,project)
+            with package as sealed:
+                hs=v.prepare_fixed(ticket);handshake_scope(v,ticket,hs,m,mode)
+                if not fixture:need(hs['sealed_inputs_sha256']==sealed['sealed_inputs_sha256'],'backend handshake does not bind exact independently verified selected bytes')
+                # Re-read after handshake. External launch is the *next* action,
+                # under both CAS and manifest locks. Actual enrolled backend must
+                # verify sealed files/OS isolation and pinned executable on launch.
+                fresh=DS.live_manifest(m);t=store.clock();sc2,tr2,pf2=guard_current(fresh,a,l,r,guard,t,mode=mode,root=root,project=project,test_trust=test_trust);need(tree==tr2 and scope==sc2 and pf==pf2 and fresh.d['rev']==m.d['rev'],'selected/guard/executable changed during transport handshake');v2,b2=enrollment(fresh,authorization,mode,fixture_backend);need(v2 is v and b2==b,'enrolled isolation changed before launch');handshake_scope(v2,ticket,hs,fresh,mode);need(store.clock()<r['deadline_ns'],'launch deadline expired')
+                if not fixture:
+                    path,proof=SP.current_package(ticket);again=SV.verify(fresh,store,begun,ticket,guard,root,project,path)
+                    need(proof==sealed==again and hs['sealed_inputs_sha256']==again['sealed_inputs_sha256'],'selected package changed immediately before launch')
+                    need(store.clock()<r['deadline_ns'],'launch deadline expired after sealed source replay')
+                ack=v.start_fixed(ticket,hs);ack_scope(ticket,ack)
         # Start acknowledgement is not a trusted process witness. Exact
         # independent registered process proof is separately accepted by Store.
         if ack['state']=='ACKNOWLEDGED' and ack['started_evidence'] is not None:
