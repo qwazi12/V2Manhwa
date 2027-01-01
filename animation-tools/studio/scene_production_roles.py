@@ -14,6 +14,7 @@ from plan import scene_metric_work as MW,story_scene_assembly as SA
 from studio import run as RUN
 from finish import production_cels as CEL
 from studio import chapter_scene_production_roles as CH
+from assets import chapter_scene_ordinary_actor_binding as CAB
 RULES='scene-production-role-selection-1'
 ACTOR='approved-scene-ordinary-actor-binding';MOTION='approved-scene-ordinary-motion';CAMERA='approved-scene-ordinary-camera'
 AUDIO='approved-scene-local-audio-intent';MOTION_WORKER='motion/scene_ordinary_motion.py'
@@ -229,8 +230,8 @@ def exact_lane_ancestry(m,roots,lane):
     if lane.get('origin')==CH.ORIGIN:
         expected={CH.RT.PLAN:lane['runtime']['id'],CH.LM.RETURN:lane['metric_return']['id'],CH.MW.KIND:lane['metric_work']['id'],'story-source':lane['source']['id'],'story-reading':lane['reading']['id'],'chapter-source-record':lane['chapter_record']['id']}
         need(lane['chapter_source']['id'] in full,'canonical chapter package missing from local selected ancestry')
-        need(not any(A[j]['kind'] in (RT.PLAN,RT.STAGE,G.LM.RETURN,MW.KIND) for j in full),'typed-original role hidden in canonical chapter-local ancestry')
-    else:need(not any(A[j]['kind'] in (CH.RT.PLAN,CH.RT.STAGE,CH.LM.RETURN,CH.MW.KIND) for j in full),'chapter-origin role hidden in typed-original local ancestry')
+        need(not any(A[j]['kind'] in (RT.PLAN,RT.STAGE,G.LM.RETURN,MW.KIND,ACTOR) for j in full),'typed-original role hidden in canonical chapter-local ancestry')
+    else:need(not any(A[j]['kind'] in (CH.RT.PLAN,CH.RT.STAGE,CH.LM.RETURN,CH.MW.KIND,CAB.KIND) for j in full),'chapter-origin role hidden in typed-original local ancestry')
     for k,i in expected.items():need({j for j in full if A[j]['kind']==k}<={i},'foreign exact source-local '+k+' in selected or guard ancestry')
     for j in full:
         if A[j]['kind']==RT.STAGE:need(semantic(m,j)=={expected[RT.PLAN],expected[G.LM.RETURN]},'foreign runtime stage scope hidden in local ancestry')
@@ -304,7 +305,7 @@ def role_types(origin=None):
         'pictures':('rendered','rendered','render/observed_render.py','observed-render'),
     }
     if origin==CH.ORIGIN:
-        out.update(plan=('plan-2','plan',CH.OP.WORKER,CH.OP.PLAN),layout=('metric-layout','layout',CH.OP.WORKER,CH.OP.LAYOUT),stage=('stage','stage',CH.OP.WORKER,CH.OP.STAGE))
+        out.update(plan=('plan-2','plan',CH.OP.WORKER,CH.OP.PLAN),layout=('metric-layout','layout',CH.OP.WORKER,CH.OP.LAYOUT),stage=('stage','stage',CH.OP.WORKER,CH.OP.STAGE),**{'actor-binding':(CAB.KIND,'chapter-ordinary-local-actor-binding',CAB.WORKER,CAB.MODE)})
     return out
 
 def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=None,stage_id=None):
@@ -387,7 +388,7 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
             ctx['plan_id']=pi;ctx['roles']={};ctx['pending']=[];ctx['problems']=[]
             for role,(kind,gate,worker,workmode) in role_types(origin).items():
                 hits=[i for i,q in D.items() if q[1]['kind']==kind and q[0].get('run')==['{py}',worker,workmode] and not q[0].get('diagnostic') and plans_in(D,i,plan_decls)=={pi}]
-                if origin==CH.ORIGIN and role in ('actor-binding','movement','camera','pictures','soundtrack'):
+                if origin==CH.ORIGIN and role in ('pictures','soundtrack'):
                     # Original-text private modes cannot stand in for a
                     # chapter-origin ordinary successor not yet implemented.
                     need(not hits,'chapter-local ordinary downstream role requires its own exact source-origin route '+role)
@@ -404,6 +405,13 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
                     pp=exact_current(m,files,D,j,wit,gate,require_lineage)
                     need(j==pi or (pi in actual_ancestors(m,j) and ({j}|actual_ancestors(m,j))&set(plan_decls)=={pi}),'foreign or mixed actual ordinary scene ancestry')
                     exact_lane_ancestry(m,[j],ctx)
+                    if origin==CH.ORIGIN and role=='actor-binding':
+                        selected=semantic(m,j)
+                        need({ctx['roles'][k]['id'] for k in ('plan','layout','stage')}<=selected and CAB.roles(A[i]['kind'] for i in selected),'chapter actor binding has foreign or guard-only current ordinary geometry')
+                    if origin==CH.ORIGIN and role in ('movement','camera'):
+                        selected=semantic(m,j);need(ctx['roles']['actor-binding']['id'] in selected and ctx['roles']['stage']['id'] in selected,'chapter native output missing exact directly selected chapter actor/stage')
+                        need(not any(A[i]['kind']==ACTOR for i in selected),'original actor binding cannot substitute for canonical chapter actor')
+                        need(ctx['roles']['layout' if role=='movement' else 'movement']['id'] in selected,'chapter native output missing exact local geometry/movement')
                     ctx['roles'][role]=pp
                 except Exception as e:ctx['problems'].append(dict(role=role,id=j,reason=str(e)))
             ctx['delivery']=current_delivery(m,files,D,ctx,wit,require_lineage,rates,project.get('render_mode','bloodshot'),plan_decls)
@@ -439,6 +447,9 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
         pi=chosen_pi
         lane=one_exact([q for q in lanes.values() if q['plan_id']==pi],'current selected canonical source-local lane')
         exact_lane_ancestry(m,si|gi,lane)
+        if origin==CH.ORIGIN and mode(st) in (MOTION,CAMERA):
+            from motion import scene_ordinary_motion as SOM
+            need(SOM.roles(mode(st),(A[i]['kind'] for i in si)) and lane['roles']['actor-binding']['id'] in si and lane['roles']['stage']['id'] in si and lane['roles']['layout' if mode(st)==MOTION else 'movement']['id'] in si,'exact current canonical chapter actor/geometry/motion direct scope required')
         out['scope']='local-construction';out['scene']=lane['scene'];out['constructor']=st['id'];out['selected']=sorted(si);out['guards']=sorted(gi)
         out['source_roles']={r:q['id'] for r,q in lane['roles'].items()};out['source_roles'].update(lane['delivery']['source_roles']);out['roles']={r:q['id'] for r,q in lane['roles'].items() if r in ('plan','movement','camera','pictures','soundtrack')}
         out['projection_rate']=lane['delivery']['projection_rate'];out['rates']=lane['delivery']['rates']

@@ -97,4 +97,49 @@ class Tests(unittest.TestCase):
                             NAC.declared(m,P,pack['files'],PL.POLICY,'work',local_scope=scope)
                     # Forged missing cohort must not qualify as chapter local.
                     self.assertFalse(NAC.local_owners(dict(origin=CH.ORIGIN,scope='pre-local-construction')))
+    def test_common_native_constructor_requires_exact_chapter_binding(self):
+        from assets import chapter_scene_ordinary_actor_binding as CAB
+        from motion import scene_ordinary_motion as SOM
+        with tempfile.TemporaryDirectory() as t:
+            for label,who,places,props in [('elm','Mira',['gallery'],['clock']),('cedar','Ivo',['station','yard'],['cup','pail'])]:
+                h=Path(t).resolve()/label;h.mkdir();m,P,w=fixture(h,label,who,places,props)
+                def staged(i,o,parents,worker,mode,doc,stage=None):
+                    st=stage or dict(id='s-'+i,run=['{py}',worker,mode],inputs=parents,makes=[o],diagnostic=False)
+                    if stage is None:P['stages'].append(st)
+                    f=h/'.store'/st['id']/'fixture-attempt'/o['path'];f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(W.canon(doc)+b'\n')
+                    m.register(i,o['kind'],str(f.relative_to(h)),parents=parents,draft=False)
+                def data(i,k,doc={}):
+                    f=h/(i+'.json');f.write_bytes(W.canon(doc));m.register(i,k,f.name,draft=False)
+                # Only inert registered metadata for future independent
+                # actor artwork. Do not confer actual gate authority.
+                data('rig','skeleton');data('sheet','character-sheet');data('pack','asset-pack');data('adoption',CAB.ROLES['adoption']);data('articulation','articulation');data('model','data')
+                data('chapter-intrinsic',CAB.I.BIND)
+                for j in range(len(w['scenes'])):
+                    pi,mi,ri=f'plan-{j}',f'metric-{j}',f'runtime-{j}';li,si,rs,bi=f'layout-{j}',f'stage-{j}',f'runtime-stage-{j}',f'cab-{j}'
+                    lp=next(x for x in P['stages'] if x['id']==f'layout-stage-{j}')
+                    mt=S.read(m,mi)
+                    staged(li,lp['makes'][0],[pi,mi],CH.OP.WORKER,CH.OP.LAYOUT,mt['proof']['layout'],lp)
+                    staged(rs,CH.RT.declaration(CH.RT.STAGE,rs),[ri,mi],CH.RT.WORKER,CH.RT.STAGE,{})
+                    staged(si,CH.OP.declaration(CH.OP.STAGE,si),[pi,li,rs],CH.OP.WORKER,CH.OP.STAGE,mt['proof']['stage'])
+                    staged(bi,CAB.declaration(bi),[pi,li,si,'chapter-intrinsic','rig','sheet','pack','adoption','articulation'],CAB.WORKER,CAB.MODE,{})
+                    P['stages'].append(dict(id=f'motion-stage-{j}',run=['{py}',SOM.WORKER,SOM.MOTION],inputs=[pi,li,si,bi,'rig','sheet','articulation','model'],makes=[SOM.declaration(SOM.MOTION,f'motion-{j}')],diagnostic=False))
+                m.d['source']={'event':w['source_event']}
+                with patch.object(m,'source_ok',return_value=True):
+                    st=next(x for x in P['stages'] if x['id']=='motion-stage-0');self.assertEqual(RUN.coordinator_mode(st),SOM.MOTION)
+                    z=S.select(m,P,OB.files_now(m),inputs=st['inputs'],guards=[],construction=SOM.MOTION,stage_id=st['id'],witness=lambda *x:True)
+                    self.assertEqual(z['scope'],'local-construction',z['problems']);self.assertEqual(z['source_roles']['actor-binding'],'cab-0');self.assertFalse(z['production_release'])
+                    # Inert existing registered motion descriptor only:
+                    # the actual master gate/solver is not mocked as proof.
+                    staged('motion-0',st['makes'][0],st['inputs'],SOM.WORKER,SOM.MOTION,{},st)
+                    m.d['source']={'event':w['source_event']}
+                    cam=dict(id='camera-stage-0',run=['{py}',SOM.WORKER,SOM.CAMERA],inputs=['plan-0','stage-0','motion-0','cab-0','rig'],guard_inputs=['articulation'],makes=[SOM.declaration(SOM.CAMERA,'camera-0')],diagnostic=False)
+                    P['stages'].append(cam);self.assertEqual(RUN.coordinator_mode(cam),SOM.CAMERA)
+                    z=S.select(m,P,OB.files_now(m),inputs=cam['inputs'],guards=cam['guard_inputs'],construction=SOM.CAMERA,stage_id=cam['id'],witness=lambda *x:True)
+                    self.assertEqual(z['scope'],'local-construction',z['problems']);self.assertEqual(z['source_roles']['movement'],'motion-0');self.assertFalse(z['global_composition_verified'])
+                    if len(w['scenes'])>1:
+                        old=st['inputs'];st['inputs']=[i if i!='cab-0' else 'cab-1' for i in old]
+                        held=S.select(m,P,OB.files_now(m),inputs=st['inputs'],guards=[],construction=SOM.MOTION,stage_id=st['id'],witness=lambda *x:True);self.assertIsNone(held['scope']);self.assertTrue(held['problems'])
+                        st['inputs']=old
+                    data('original-actor',SOM.ACTOR);m.d['source']={'event':w['source_event']};st['inputs']=[i if i!='cab-0' else 'original-actor' for i in st['inputs']]
+                    held=S.select(m,P,OB.files_now(m),inputs=st['inputs'],guards=[],construction=SOM.MOTION,stage_id=st['id'],witness=lambda *x:True);self.assertIsNone(held['scope']);self.assertIn('original role',str(held['problems']).replace('typed-original','original'))
 if __name__=='__main__':unittest.main(verbosity=2)
