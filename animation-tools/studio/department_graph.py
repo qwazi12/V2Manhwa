@@ -238,6 +238,10 @@ def declaration(mode,sid,params):
         from motion import grounded_jump_force_diagnostics as GD
         need(set(params)=={'output_id'},'exact native force failure localization role')
         return RUN.GROUND_JUMP_DIAG_WORKER,'motion',[GD.declaration(params['output_id'])]
+    if mode in RUN.GROUND_TURN_FORCE_MODES:
+        from motion import grounded_turn_force_authority as GTRF
+        need(set(params)=={'output_id'},'exact source turn force metadata output')
+        return RUN.GROUND_TURN_FORCE_WORKER,'motion',[GTRF.declaration(mode,params['output_id'])]
     if mode in RUN.GROUND_JUMP_FORCE_MODES:
         from motion import grounded_jump_force as GJF
         need(set(params)=={'output_id'},'exact native jump force record role')
@@ -663,6 +667,18 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};c=Counter(kinds[i] for i in selected)
             need(c in (Counter({'story-source':1,'story-reading':1,'plan-2':1,'data':1}),Counter({'typed-story-scene-join':1,'data':1})) and set(selected)==available,'exact current department source/profile roster')
+        if mode in RUN.GROUND_TURN_FORCE_MODES:
+            from motion import grounded_turn_force_authority as GTRF
+            from collections import Counter
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};counts=Counter(kinds[i] for i in selected)
+            need(set(selected)==available,'exact selected grounded force roles; no semantic guards')
+            if mode==GTRF.DIAG_WORK or mode==GTRF.WORK:
+                rig=counts.pop('skeleton',0);want=Counter({'plan-2':1,'metric-layout':1,'stage':1,'motion':1,'data':1})
+                if mode==GTRF.DIAG_WORK:want['grounded-turn-proof']=1
+                need(rig>0 and counts==want,'exact native force source/rig/work roles')
+            elif mode==GTRF.REVIEW:
+                need(counts.pop('data',0)>0 and counts==Counter({GTRF.WORK:1}),'exact work plus owner source calibration observations')
+            else:need(counts==Counter({GTRF.WORK:1,GTRF.REVIEW:1,'motion':1}),'exact source force authority review/work/motion')
         if mode=='grounded-turn-proof':
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};counts=Counter(kinds[i] for i in selected)
@@ -975,6 +991,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
                 st['run']=['{py}',worker,'--inputs','{inputs}','--mode','stage','--plan',plan,'--layout',layout,'--output',directory,'--diagnostic']
             else:st['run']=['{py}',worker,'--mode','proposal' if mode=='terminal-route-proposal' else 'proof','--inputs','{inputs}','--output',directory,'--diagnostic']
             st['diagnostic']=True
+        if mode==RUN.GROUND_TURN_FORCE_MODES[0]:st['diagnostic']=True
         if mode=='grounded-turn-proof':
             st['run']=['{py}',worker,'--inputs','{inputs}','--output','{stage}/'+q['params']['output_id'],'--diagnostic'];st['diagnostic']=True
         if mode=='precipitation-contact-budget':

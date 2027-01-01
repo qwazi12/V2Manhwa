@@ -112,7 +112,7 @@ from world import finite_fracture as FFR
 from studio import renderer_profile_advice as RPA
 from gates import swept_body as SWB,swept_world_support as SWW,swept_world_solids as SWO
 from world import swept_body_authority as SBA,swept_clearance_authority as SCA
-from motion import terminal_route as TR,grounded_turn_record as GTR
+from motion import terminal_route as TR,grounded_turn_record as GTR,grounded_turn_force_authority as GTRF
 from world import native_continuity_proof as NCP
 from finish import sound_delivery_credit as SDC
 from world import source_ambient_response as SAR, precipitation_contact as PCB
@@ -352,6 +352,10 @@ ROUTES={
  NTSA.KIND:{NTSA.SG:(NTSA.gate,NATIVE+['motion/native_turn_authority.py','motion/native_turn_source_lifecycle.py','motion/native_turn_record.py','motion/native_turn_worker.py','world/state_gate.py','studio/manifest.py','studio/signer.py'])},
  ESTEP.KIND:{'elevated-step':(ESTEP.gate,NATIVE+['motion/foot_roll.py','motion/elevated_step_record.py','motion/elevated_step.py','motion/worker.py','motion/stage.py','motion/place_scope.py','motion/solve.py','motion/grounded_turn.py','motion/locomotion_chain.py','motion/rectangular_props.py','character/skeleton.py','world/contact_wrench.py','world/state_gate.py','gates/support.py','gates/temporal.py','gates/grasp.py'])},
  GD.KIND:{'force-diagnosis':(GD.gate,NATIVE+['motion/grounded_jump_force_diagnostics.py','motion/grounded_jump_force.py','motion/grounded_jump_motion.py','motion/grounded_jump_authority.py','world/body_parcels.py','world/prop_calibration.py','gates/support.py','gates/temporal.py','world/contact_wrench.py'])},
+ GTRF.DIAG_WORK:{GTRF.DG:(GTRF.diagnostic_work_gate,GTRF.required_code(GTRF.DIAG_WORK))},
+ GTRF.WORK:{GTRF.WG:(GTRF.work_gate,GTRF.required_code(GTRF.WORK))},
+ GTRF.REVIEW:{GTRF.QG:(GTRF.review_gate,GTRF.required_code(GTRF.REVIEW))},
+ GTRF.KIND:{GTRF.SG:(GTRF.authority_gate,GTRF.required_code(GTRF.KIND))},
  GJF.WORK:{GJF.W_GATE:(GJF.gate,NATIVE+['motion/grounded_jump_force.py','motion/grounded_jump_motion.py','motion/grounded_jump_authority.py','world/body_parcels.py','world/prop_calibration.py','gates/support.py','gates/temporal.py','world/contact_wrench.py'])},
  GJF.REVIEW:{GJF.R_GATE:(GJF.gate,NATIVE+['motion/grounded_jump_force.py','motion/grounded_jump_motion.py','motion/grounded_jump_authority.py','world/body_parcels.py','world/prop_calibration.py','gates/support.py','gates/temporal.py','world/contact_wrench.py'])},
  GJF.PROOF:{GJF.P_GATE:(GJF.gate,NATIVE+['motion/grounded_jump_force.py','motion/grounded_jump_motion.py','motion/grounded_jump_authority.py','world/body_parcels.py','world/prop_calibration.py','gates/support.py','gates/temporal.py','world/contact_wrench.py'])},
