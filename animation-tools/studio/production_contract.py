@@ -136,7 +136,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     plan_kinds={**reader_kinds,'story-reading':1,**({'chapter-source-record':1,'series-research':1,'series-research-continuity':1} if chapter else {})}
     if audio_mode=='spoken':
         r('original-plan','planning','plan-2',direct=source_plan_roles,workers=('studio/source_normalization.py',),exact_parents=plan_kinds)
-        r('plan','planning','plan-2',direct=(*source_plan_roles,'reviewed-narration-timing'),workers=('narration/reviewed_coordinator.py',),exact_parents={**plan_kinds,'reviewed-narration-timing':1})
+        r('plan','planning','plan-2',direct=(*source_plan_roles,'reviewed-narration-timing'),guards=('approved-chapter-coverage',) if chapter else (),workers=('narration/reviewed_coordinator.py',),exact_parents={**plan_kinds,'reviewed-narration-timing':1})
     else:r('plan','planning','plan-2',direct=source_plan_roles,workers=('studio/source_normalization.py',),exact_parents=plan_kinds)
     if chapter:
         r('approved-chapter-coverage','planning','approved-chapter-coverage',direct=('source','character-source-context','series-research','original-plan' if audio_mode=='spoken' else 'plan','series-research-continuity'),workers=('series/approved_chapter_coverage.py',))
@@ -317,7 +317,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         for i in ('narration-text','narration-audio','narration-words','narration-scope','narration-plan'):r(i,'sound','narration-source-audio' if i=='narration-audio' else 'data',mode='source')
         narr=('narration-text','narration-audio','narration-words','narration-scope','narration-plan')
         r('narration','sound','narration',direct=narr,workers=('narration/reviewed_coordinator.py',),exact_parents={'narration-source-audio':1,'data':4})
-        r('reviewed-narration-timing','planning','reviewed-narration-timing',direct=('narration','original-plan','source-normalized','reading-comparison',*narr),workers=('narration/reviewed_coordinator.py',),exact_parents={'narration':1,'plan-2':1,'story-source':1,'story-reading':1,'narration-source-audio':1,'data':4})
+        r('reviewed-narration-timing','planning','reviewed-narration-timing',direct=('narration','original-plan','source-normalized','reading-comparison',*narr),guards=('approved-chapter-coverage',) if chapter else (),workers=('narration/reviewed_coordinator.py',),exact_parents={'narration':1,'plan-2':1,'story-source':1,'story-reading':1,'narration-source-audio':1,'data':4})
         narr=('narration',*narr)
     r('shots','planning','shot-plan',direct=('plan','stage','motion','audio-intent',*narr),guards=(GTRF.KIND,) if native else (),workers=('finish/shot_plan.py',))
     r('exposure','animation','xsheet',direct=('motion','shots','plan') if native else ('motion','shots'),workers=('finish/xsheet.py',))

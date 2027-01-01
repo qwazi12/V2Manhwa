@@ -911,6 +911,10 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             elif mode=='approved-source-continuity':need(cnt==Counter({'plan-2':1,'source-continuity-requirements':1}) and not guard,'exact current plan and approved symbolic requirements directly selected')
             elif mode=='approved-continuity-authoring':need(cnt==Counter({'plan-2':1,'stage':1,'approved-source-continuity':1,'data':1}) and guard==Counter(data=1),'exact current source author and one independent signed review guard')
             else:need(cnt==Counter({'plan-2':1,'stage':1,'motion':1,'approved-source-continuity':1,'approved-continuity-authoring':1}) and guard in (Counter(),Counter({'grounded-turn-force-authority':1})),'exact current approved symbolic source, author and native plan/stage/motion; optional exact turn authority')
+        if mode in RUN.NARRATION_MODES:
+            from collections import Counter
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};guard=Counter(kinds[i] for i in available-set(selected))
+            need(guard in ((Counter(),) if mode=='narration-set' else (Counter(),Counter({'approved-chapter-coverage':1}))),'exact chapter-only approved original coverage guard required')
         if mode in RUN.NORMALIZATION_MODES:
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};cnt=Counter(kinds[i] for i in selected)
