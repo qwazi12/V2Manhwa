@@ -428,6 +428,10 @@ def response_check(motion,M,speeds):
     F=[];clock=M['clock'];E=M['events'];states=M['states'];life=M['life'];loc=M['loc']
     for eid,e in E.items():
         obligations={r['actor']:r for r in e['responses']}
+        def report(v,w,text,i):
+            # Exact source event and declared response row, not inferred
+            # later from human-facing observed text. Native i remains inclusive.
+            return dict(finding('ACT-03',v,w,text,i),reaction_scope=dict(event_id=eid,event_i=copy.deepcopy(e['i']),actor=w,response=copy.deepcopy(obligations.get(w))))
         # Subjects of non-lifecycle/non-prop events are explicitly frozen affected
         # actors. A missing response cannot be excused by staying off-camera.
         if e['kind'] in OTHER_EVENTS:
@@ -437,13 +441,13 @@ def response_check(motion,M,speeds):
                     if scope['kind']=='global' or any(life[w][k] and norm(sub(loc[w][k],vec(scope['point_m'],'scope point')))<=scope['radius_m'] for k in range(e['i'][0],e['i'][1]+1)):affected.add(w)
             for w in sorted(affected):
                 if any(life[w][k] and states[w][k]['conscious'] for k in range(e['i'][0],e['i'][1]+1)) and w not in obligations:
-                    F.append(finding('ACT-03','FAIL',w,f'{eid} omitted required affected-actor response',e['i']))
+                    F.append(report('FAIL',w,f'{eid} omitted required affected-actor response',e['i']))
         for w,r in obligations.items():
             a,b=r['window'];valid=[k for k in range(a,b+1) if life[w][k] and eid in states[w][k]['responds_to'] and states[w][k]['action']==r['action']]
-            if not valid:F.append(finding('ACT-03','FAIL',w,f'{eid} lacks named action/event link in required timing window',[a,b]));continue
+            if not valid:F.append(report('FAIL',w,f'{eid} lacks named action/event link in required timing window',[a,b]));continue
             # The plan's link is a claim. Measure a separately recorded motion trajectory.
             first,last=valid[0],valid[-1];baseline=max(0,min(e['i'][0]-1,first-1));p0=loc[w][baseline]
-            if p0 is None:F.append(finding('ACT-03','NEEDS REVIEW',w,f'{eid} response lacks pre-event motion witness',[first,last]));continue
+            if p0 is None:F.append(report('NEEDS REVIEW',w,f'{eid} response lacks pre-event motion witness',[first,last]));continue
             behavior=r['behavior'];ok=None
             if behavior=='move':
                 travel=max(norm(sub(loc[w][k],p0)) for k in valid);before=speeds[w][baseline]
@@ -458,10 +462,10 @@ def response_check(motion,M,speeds):
             elif behavior=='stop':
                 old=speeds[w][baseline];now=[speeds[w][k] for k in valid if speeds[w][k] is not None];ok=old>=RESPONSE_SPEED and min(now)<=CALM if old is not None and now else None
             elif behavior=='ignore':
-                F.append(finding('ACT-03','NEEDS REVIEW',w,f'{eid} deliberate nonresponse has authored reason; causality not measured',[first,last]));continue
-            if ok is None:F.append(finding('ACT-03','NEEDS REVIEW',w,f'{eid} {behavior} response lacks independent observable evidence',[first,last]))
-            elif not ok:F.append(finding('ACT-03','FAIL',w,f'{eid} {behavior} response not observed in motion',[first,last]))
-            else:F.append(finding('ACT-03','PASS',w,f'{eid} required {behavior} measured in native window',[first,last]))
+                F.append(report('NEEDS REVIEW',w,f'{eid} deliberate nonresponse has authored reason; causality not measured',[first,last]));continue
+            if ok is None:F.append(report('NEEDS REVIEW',w,f'{eid} {behavior} response lacks independent observable evidence',[first,last]))
+            elif not ok:F.append(report('FAIL',w,f'{eid} {behavior} response not observed in motion',[first,last]))
+            else:F.append(report('PASS',w,f'{eid} required {behavior} measured in native window',[first,last]))
     return F
 
 

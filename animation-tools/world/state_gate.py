@@ -10,7 +10,7 @@ ROOT=Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 from world import actor_state as ACT, motion3_air as AIR
 from grey3d.motion3_clock import MotionClock, exact_index, rational
-VERSION=RULES='world-record-6'
+VERSION=RULES='world-record-7'
 ACT_KIND='actor-state-tracks'; AIR_KIND='air-tracks'
 ACT_RULE_IDS=frozenset(('ACT-00','ACT-02','ACT-03','ACT-04','ACT-05','ACT-06','ACT-PROP','ACT-VIS'))
 AIR_RULE_IDS=frozenset(('AIR3-00','AIR3-01','AIR3-03','AIR3-04','AIR3-05','AIR3-06'))
@@ -76,7 +76,10 @@ def lines(c,L,clock,expected):
         else: scope=[]
         if v=='PASS' and not scope:
             v='NEEDS REVIEW'
-        F.append(record(c,x['rule'],v,x['entity'],x['observed'],scope or [c.id],kind='measured' if scope else 'declared',unit='sample' if scope else 'item'))
+        extra={}
+        if scope and x['rule'] in ACT_RULE_IDS:extra['native_range_encoding']='half-open'
+        if x['rule']=='ACT-03' and 'reaction_scope' in x:extra['reaction_scope']=x['reaction_scope']
+        F.append(record(c,x['rule'],v,x['entity'],x['observed'],scope or [c.id],kind='measured' if scope else 'declared',unit='sample' if scope else 'item',**extra))
     need(bool(F),'kernel returned no evidence')
     return F
 def source_actor_presence(m,S,artifact,story_id,story,stage,M,P,clock):
@@ -155,11 +158,11 @@ def actors(c):
             n=clock.samples_n
             for e in sorted(source_people|source_props|set(P['world_object_ids'])):
                 if e in source_people and not bound:
-                    F.append(record(c,'WREC-ACT','NEEDS REVIEW',e,'legacy roster-only diagnostic lacks exact source presence clock',[[0,n]],kind='proxy'))
+                    F.append(record(c,'WREC-ACT','NEEDS REVIEW',e,'legacy roster-only diagnostic lacks exact source presence clock',[[0,n]],kind='proxy',native_range_encoding='half-open'))
                 else:
                     why='independent source presence every native tick including terminal; exact state track bound' if e in source_people else 'independent story/stage roster and complete native state track bound'
-                    F.append(record(c,'WREC-ACT','PASS',e,why,[[0,n]]))
-            F.append(record(c,'WREC-ACTV','NEEDS REVIEW',c.id,'current bound actor state and geometry require independent story/performance review; approving this stage does not approve finished image pixels',[[0,n]],kind='proxy'))
+                    F.append(record(c,'WREC-ACT','PASS',e,why,[[0,n]],native_range_encoding='half-open'))
+            F.append(record(c,'WREC-ACTV','NEEDS REVIEW',c.id,'current bound actor state and geometry require independent story/performance review; approving this stage does not approve finished image pixels',[[0,n]],kind='proxy',native_range_encoding='half-open'))
         need(snapshot(c)[1]==S,'world inputs changed while actor gate ran')
         return F
     except (Refused,ValueError,TypeError,KeyError,AttributeError,ArithmeticError,OSError) as x:
