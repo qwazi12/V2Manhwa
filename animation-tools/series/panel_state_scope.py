@@ -72,7 +72,7 @@ def scope(request_raw):
             raw=analysis.get(raw_key) or []
             for x in roster:
                 i=x['index'];ident=x.get('entity');e=entries.get(ident)
-                valid=bool(e and e['kind']==kind and ident in (x.get('candidates') or []) and counts[ident]==1 and e.get('status')=='source-confirmed')
+                valid=bool(e and e['kind']==kind and ident in (x.get('candidates') or []) and counts[ident]==1 and e.get('status')=='source-confirmed' and i<len(raw) and (kind!='character' or raw[i].get('confidence') in ('certain','confirmed')))
                 key=dict(series_id=sid,chapter=ch,panel=pid,kind=kind,index=i,entity=ident,context_sha256=ctx['context_sha256'])
                 local=[];history=[];gaps=[]
                 # Raw panel observation has exact field/value only, no
@@ -83,7 +83,7 @@ def scope(request_raw):
                     for field in sorted(entity_state_fields(kind)&set(obj)):
                         if meaningful(obj[field]):
                             need(sha(p['analysis_sha256']),'missing analysis evidence for occurrence state')
-                            local.append(dict(field=field,value=obj[field],origin='PANEL_ANALYSIS_FIELD',source=dict(index=i,path=f'{raw_key}[{i}].{field}',analysis_sha256=p['analysis_sha256'],claim_sha256=X.sha(obj))))
+                            local.append(dict(field=field,value=obj[field],origin='PANEL_ANALYSIS_FIELD',source=dict(panel=pid,index=i,path=f'{raw_key}[{i}].{field}',analysis_sha256=p['analysis_sha256'],claim_sha256=X.sha(obj))))
                 if not valid:
                     gaps.append(dict(code='UNRESOLVED_OCCURRENCE_IDENTITY',candidates=x.get('candidates') or [],required='independent panel occurrence identity/visibility evidence; distinguish anonymous/local identities, repeated depiction and distinct persons/objects'))
                 else:
@@ -116,7 +116,25 @@ def scope(request_raw):
                     gaps.append(dict(code='CURRENT_STATE_CLAIMS_REQUIRE_REVIEW',required='independent current panel state/appearance observation and exact design/prop variant; source claim alone is not visual approval'))
                 row=dict(key=key,label=x.get('label'),identity='SOURCE_LINKED_CANDIDATE' if valid else 'UNRESOLVED',source=dict(occurrence_sha256=X.sha(x),panel_sha256=X.sha(p),crop_sha256=p['crop_sha256'],analysis_sha256=p['analysis_sha256'],description_record_sha256=p['description_record_sha256']),panel_claims=local,other_scope_references=history,requirements=gaps,selected_state=None,design_reuse_authorized=False)
                 rows.append(row)
-                if gaps:work.append(dict(id=X.sha(key),key=key,requirements=gaps))
+    # A raw panel-only state observation may have no catalog fact yet.
+    # Expose other actual observations of the same exact bound entity as
+    # review references, never copy them into this panel's local state.
+    observed={}
+    for row in rows:
+        if row['identity']!='SOURCE_LINKED_CANDIDATE':continue
+        k=row['key']['kind'],row['key']['entity']
+        observed.setdefault(k,[]).extend(v for v in row['panel_claims'] if v['origin']=='PANEL_ANALYSIS_FIELD')
+    for row in rows:
+        if row['identity']=='SOURCE_LINKED_CANDIDATE':
+            key=row['key'];others=[dict(v,origin='OTHER_PANEL_ANALYSIS_REFERENCE') for v in observed.get((key['kind'],key['entity']),[]) if v['source']['panel']!=key['panel']]
+            row['other_scope_references']+=others
+            for field in sorted({v['field'] for v in others}):
+                local=[v for v in row['panel_claims'] if v['field']==field]
+                old=[v for v in others if v['field']==field]
+                code='PANEL_STATE_NOT_ESTABLISHED' if not local else 'STATE_TRANSITION_OR_DISTINCT_DEPICTION_REVIEW' if any(v['value']!=local[0]['value'] for v in old) else None
+                if code and not any(g.get('code')==code and g.get('field')==field for g in row['requirements']):
+                    row['requirements'].append(dict(code=code,field=field,required='verify exact per-occurrence state or source-authorized continuity; another panel observation is reference only'))
+        if row['requirements']:work.append(dict(id=X.sha(row['key']),key=row['key'],requirements=row['requirements']))
     return dict(format=FORMAT,series_id=sid,chapter=ch,request_sha256=q['request_sha256'],request_bytes_sha256=digest(request_raw),context_sha256=ctx['context_sha256'],status='HOLD' if work else 'NO_BOUNDED_STATE_WORK_FOUND',occurrences=rows,work=work,authority='SOURCE_METADATA_WORK_ONLY_NO_STATE_SELECTION_NO_VISUAL_OR_PRODUCTION_APPROVAL',production_eligible=False)
 def verify(request_raw,raw):
     need(raw==canon(scope(request_raw)),'panel state scope replay differs');return True

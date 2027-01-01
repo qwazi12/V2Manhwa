@@ -80,7 +80,11 @@ def current(m,root,project):
                 ctx=Ctx(root,project,m.file(i),m=m,id=i);F=gate(ctx)
             except (Exception,SystemExit) as e:out.append(dict(artifact=i,state='STALE_OR_UNVERIFIED_PANEL_STATE_WORK',jobs=[],hold=str(e)));continue
             if not F or any(q['verdict']!='PASS' for q in F):out.append(dict(artifact=i,state='STALE_OR_UNVERIFIED_PANEL_STATE_WORK',jobs=[],hold=F));continue
-            d=W.exact_json(m.file(i).read_bytes(),'panel-state work');out.append(dict(artifact=i,state=d['panel_state']['status'],jobs=d['panel_state']['work'],unresolved_chapter_source=d['unresolved_chapter_source'],source_semantics_approved=False))
+            d=W.exact_json(m.file(i).read_bytes(),'panel-state work')
+            from plan import schema as X
+            occurrences={X.sha(r['key']):r for r in d['panel_state']['occurrences']}
+            jobs=[dict(j,occurrence=occurrences[j['id']]) for j in d['panel_state']['work']]
+            out.append(dict(artifact=i,state=d['panel_state']['status'],jobs=jobs,unresolved_chapter_source=d['unresolved_chapter_source'],source_semantics_approved=False))
     return out
 
 REGISTRY=[dict(id='PANEL-STATE-WORK-01',family='panel-state-work',department='intake',purpose='exact current chapter panel state resolution work order replay without invented state or source approval',applies_to=['studio'],inputs=[RULES],unit='item',tolerance='exact registered current original source and independently replayed chapter source or integrity; no source approval',tolerance_source='current authorized original source and exact source panel-state work metadata',severity='blocking',checker=WORKER+':gate',gate=GATE,controls=['panel_state_work_routes:test_actual_two_chapter_work'],faults=['panel_state_work_routes:test_actual_two_chapter_work'])]

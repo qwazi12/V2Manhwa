@@ -63,6 +63,16 @@ class Tests(unittest.TestCase):
                 self.assertEqual([z['value'] for z in first['panel_claims'] if z['field']=='costume_registry_state'],['variant-old'])
                 self.assertEqual([z['value'] for z in changed['panel_claims'] if z['field']=='costume_registry_state'],['variant-new'])
             self.assertTrue(PS.verify(raw,canon(d)))
+    def test_raw_observation_without_catalog_state_is_other_scope_only(self):
+        q=fixture('amethyst','Sol','greenhouse','pot','wet sleeve','dry sleeve','clothing','empty','broken')
+        ctx=q['chapter_context'];ctx['world_reference']=None
+        p=ctx['panels'][0];p['analysis']['characters'][0]['clothing']='wet sleeve'
+        d=PS.scope(reseal(q));first=find(d,0,'character');second=find(d,1,'character')
+        self.assertEqual([v['value'] for v in first['panel_claims']],['wet sleeve'])
+        self.assertFalse(second['panel_claims']);self.assertEqual([v['source']['panel'] for v in second['other_scope_references']],['page001_panel_001','page001_panel_004'])
+        self.assertIn('PANEL_STATE_NOT_ESTABLISHED',codes(second));self.assertIsNone(second['selected_state'])
+        p['analysis']['characters'][0]['confidence']='uncertain';d=PS.scope(reseal(q));self.assertIn('UNRESOLVED_OCCURRENCE_IDENTITY',codes(find(d,0,'character')))
+        self.assertFalse(any(v['source']['panel']=='page001_panel_001' for v in find(d,1,'character')['other_scope_references']))
     def test_duplicate_unbound_and_stale_foreign_scope_never_selects_state(self):
         q=fixture('clay','Oren','yard','bell','red coat','white coat','costume','quiet','dented')
         b=copy.deepcopy(q);p=b['chapter_context']['panels'][0];x=copy.deepcopy(p['figures'][0]);x['index']=1;p['figures'].append(x)
