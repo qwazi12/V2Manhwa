@@ -1,8 +1,10 @@
 # Build board
 
-## Current integration checkpoint — 2027-01-01 06:05 ET
+## Current integration checkpoint — 2027-01-01 06:10 ET
 
 This supersedes the historical December 31 table below as a status report for `dot/studio-integration`. The original board is preserved for traceability. **Studio code is in development; production is not approved.** No new sample, private media, provider usage, release, deploy or main-branch merge is authorized.
+
+**06:10 ET update:** Source-local narration pre-native review and exact private timing scope, canonical panel-state inventory, and population route/witness verification integrated. Root independently reran 15/15 narrator/panel metadata tests, 38/38 cumulative loose-prop resting anchor and continuity tests, and 39/39 source-native explicit lighting transition/environment/profile tests. The lighting change must occur at its exact source event and is not proof of physical radiometry or rendered pixels. Claude has claimed finishing and integration QA in two local branches; new-file claims accepted in CLAUDE-CHECKPOINT.md, remote branch publication and worker results remain pending. Six Dot lanes remain active. Still no new media, spend, actual approvals or release.
 
 **Latest integration:** Two unrelated disposable, independently accountable source plans now pass the actual coverage entry point for exact source-only construction. Previously 43 spurious source-stage blockers conflated typed metadata with artwork; the corrected scope preserves all ten unfulfilled legacy semantic obligations in the full ledger, and final coverage still blocks. Current immutable generation receipts, stale/foreign/duplicate gates and nonpassing evidence remain enforced (4/4 integrated regression tests). Both import orders now share a single live registry/manifest/signer authority (1/1), and native sound coverage 5/5. Independent art-pack and listening review now reject source owner/self-review and shared-key aliases before production art jobs or native audio promotion; disposable data tests only. Production contract 29/29 at the preceding frozen snapshot. Exact multi-rate canonical role selection is being integrated separately; no final film or release claim.
 
