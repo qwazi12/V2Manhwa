@@ -33,11 +33,11 @@ def verify_data_graph(project):
         if 'run' not in st:continue
         cmd=st['run']
         need(isinstance(cmd,list) and len(cmd)>=2 and cmd[0]=='{py}','invalid data graph command')
-        metadata={'c2-unsigned-package','depth-rank-ledger','reviewed-sfx-binding','component-catalog-recipe','multiview-component-catalog','approved-multiview-asset-pack','local-master','local-sfx-plan','sound-master','design-jobs','design-art-jobs','design-candidate-batch','design-candidate-pack','character-sheet-recipe','candidate-design-adoption','original-source'}
+        metadata={'c2-unsigned-package','reviewed-sfx-binding','component-catalog-recipe','multiview-component-catalog','approved-multiview-asset-pack','local-master','local-sfx-plan','sound-master','design-jobs','design-art-jobs','design-candidate-batch','design-candidate-pack','character-sheet-recipe','candidate-design-adoption','original-source'}
         try:mode=RUN.coordinator_mode(st)
         except (ValueError,TypeError,KeyError) as e:raise Held('invalid trusted metadata coordinator: '+str(e)) from e
-        if mode in ('performance-exposure','performance-work-orders','source-continuity','continuity-compile','continuity-authoring','continuity-directives'):
-            need(st.get('diagnostic') is True,'performance/world continuity coordinator is diagnostic metadata only')
+        if mode in ('performance-exposure','performance-work-orders','source-continuity','continuity-compile','continuity-authoring','continuity-directives','depth-rank-ledger'):
+            need(st.get('diagnostic') is True,'performance/world continuity/rank coordinator is diagnostic metadata only')
         elif mode is not None:
             need(mode in metadata and not st.get('diagnostic'),'only closed non-diagnostic metadata coordinators are supported: '+st['id'])
         else:
@@ -64,9 +64,41 @@ def prepared(entry_spec_path,entry_spec_sha,report_path,report_sha):
 
 def run_data(entry_spec_path,entry_spec_sha,report_path,report_sha,out):
     r,p,cur=prepared(entry_spec_path,entry_spec_sha,report_path,report_sha);home=Path(entry_spec_path).resolve().parent;out=Path(out).resolve();need(out.is_relative_to(home) and out!=home,'data output must be dedicated project subfolder')
-    report,code=RUN.run(r['project']['path'],out,quiet=True,release=None,dag=None)
+    report,code=RUN.run(r['project']['path'],out,quiet=True,release=None,dag=None,expected_project_sha=r['project']['sha256'])
     need(report.get('released') is None,'data-only application may never release')
     return dict(format=RULES,status='DATA_RUN_BLOCKED' if report.get('release',{}).get('blocked') else 'DATA_RUN_COMPLETE_NOT_PRODUCTION',production_ready=False,runner_exit=code,stages=report.get('stages',[]),factory_holds=cur['holds'],release=report.get('release'))
+
+def composed_data(entry_spec_path,entry_spec_sha,report_path,report_sha,request_path,request_sha,composed_path,composed_sha):
+    """Verify exact factory base + declared fixed worker extension at execution.
+
+    A composed project cannot be self-authorizing: rederive its graph from
+    independently pinned input bytes, recheck all current source permissions,
+    and refuse every materializing mode before invoking the real runner.
+    """
+    from studio import department_graph as DG
+    r,p,cur=prepared(entry_spec_path,entry_spec_sha,report_path,report_sha)
+    home=Path(entry_spec_path).resolve().parent
+    rq=ENTRY.parse(read(Path(request_path).absolute(),request_sha,home),'department request bundle')
+    need(type(rq) is dict and set(rq)=={'format','requests'} and rq['format']==DG.RULES,'invalid exact department request bundle')
+    path=Path(composed_path).absolute()
+    need(path.parent==home and path.suffix=='.json' and path not in (Path(entry_spec_path).resolve(),Path(report_path).resolve(),Path(request_path).resolve(),Path(r['project']['path']).resolve()),'composed project must have its own local JSON identity')
+    raw=read(path,composed_sha,home);actual=ENTRY.parse(raw,'composed graph')
+    expected=DG.extend(p,rq['requests'],home)['project']
+    need(actual==expected,'composed graph is not current fixed extension of the verified factory base')
+    verify_data_graph(actual)
+    need(not any(RUN.media_stage(st) for st in actual['stages'] if 'run' in st),'composed data graph contains a materializing worker')
+    RUN.load(path,None,composed_sha)
+    return r,cur,path
+
+def run_composed_data(entry_spec_path,entry_spec_sha,report_path,report_sha,request_path,request_sha,composed_path,composed_sha,out):
+    r,cur,path=composed_data(entry_spec_path,entry_spec_sha,report_path,report_sha,request_path,request_sha,composed_path,composed_sha)
+    home=Path(entry_spec_path).resolve().parent;out=Path(out).resolve()
+    need(out.is_relative_to(home) and out!=home,'data output must be dedicated project subfolder')
+    # Re-read exact declaration immediately before ordinary runner starts.
+    need(sha(path.read_bytes())==composed_sha,'composed graph changed before invocation')
+    report,code=RUN.run(path,out,quiet=True,release=None,dag=None,expected_project_sha=composed_sha)
+    need(sha(path.read_bytes())==composed_sha and report.get('released') is None,'composed graph changed during invocation or unexpected release')
+    return dict(format=RULES,status='DATA_RUN_BLOCKED' if report.get('release',{}).get('blocked') else 'DATA_RUN_COMPLETE_NOT_PRODUCTION',production_ready=False,runner_exit=code,stages=report.get('stages',[]),factory_holds=cur['holds'],release=report.get('release'),composed_sha256=composed_sha)
 
 def status(report_path,report_sha):
     p=Path(report_path).resolve();r=ENTRY.parse(read(p,report_sha,p.parent),'runner report');need(type(r) is dict and isinstance(r.get('stages'),list),'wrong runner report');states={}
@@ -90,12 +122,16 @@ def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__+'\nUse desk for the production job desk; compose for exact pinned department declarations without execution.');sub=p.add_subparsers(dest='action',required=True)
     a=sub.add_parser('prepare');a.add_argument('--entry-spec',required=True,type=Path);a.add_argument('--entry-sha256',required=True)
     a=sub.add_parser('run-data');a.add_argument('--entry-spec',required=True,type=Path);a.add_argument('--entry-sha256',required=True);a.add_argument('--report',required=True,type=Path);a.add_argument('--report-sha256',required=True);a.add_argument('--out',required=True,type=Path)
+    a=sub.add_parser('run-composed-data')
+    for arg in ('entry-spec','report','requests','composed','out'):a.add_argument('--'+arg,required=True,type=Path)
+    for arg in ('entry','report','requests','composed'):a.add_argument('--'+arg+'-sha256',required=True)
     a=sub.add_parser('status');a.add_argument('--report',required=True,type=Path);a.add_argument('--report-sha256',required=True)
     n=p.parse_args(argv)
     try:
         if n.action=='prepare':
             s=n.entry_spec.resolve();result=ENTRY.entry(read(s,n.entry_sha256,s.parent),n.entry_sha256,s.parent)
         elif n.action=='run-data':result=run_data(n.entry_spec,n.entry_sha256,n.report,n.report_sha256,n.out)
+        elif n.action=='run-composed-data':result=run_composed_data(n.entry_spec,n.entry_sha256,n.report,n.report_sha256,n.requests,n.requests_sha256,n.composed,n.composed_sha256,n.out)
         else:result=status(n.report,n.report_sha256)
         print(json.dumps(result,indent=2,default=str));return 3 if n.action!='status' and result.get('status')!='DATA_RUN_COMPLETE_NOT_PRODUCTION' else 0
     except (ValueError,KeyError,TypeError,OSError,RUN.Invalid) as e:print(json.dumps({'status':'BLOCKED','production_ready':False,'reason':str(e)[:350]}),file=sys.stderr);return 2

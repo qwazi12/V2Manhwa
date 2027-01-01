@@ -25,6 +25,32 @@ class Tests(unittest.TestCase):
         self.assertTrue(A.verify_data_graph(stage('local-master','local-sfx-master','finish/local_sfx_package.py',path='sound/local-master/local-sfx-master.json')))
         for d in (stage('sound-stems','sound-worker-pcm'),stage('performance-exposure','performance-exposure','finish/performance_record.py',path='performance-exposure.json'),stage('local-stems','local-sfx-stem-pcm','finish/local_sfx_package.py'),stage('sound-master','sound-worker-pcm'),stage('design-art-jobs','design-art-raw','assets/design_dispatch.py'),stage('original-source','original-story-source-record','series/original_source_record.py',diagnostic=True),stage('design-jobs','design-job-set','assets/design_job_worker.py',path='wrong.json')):
             with self.assertRaises(A.Held):A.verify_data_graph(d)
+    def composed(self,mode='design-jobs'):
+        from studio import department_graph as D
+        request=self.p/'requests.json';composed=self.p/'composed.json'
+        req=dict(id='extra-design',mode=mode,needs=['src-story'],inputs=['src:story.txt'],params={'output_id':'extra-design'})
+        if mode=='master':req['params']['fps']=24
+        request.write_bytes(F.canon(dict(format=D.RULES,requests=[req])))
+        raw=self.report['project'];D.write_project(raw['path'],raw['sha256'],request,A.sha(request.read_bytes()),composed)
+        return request,composed
+    def test_composed_actual_runner_blocks_missing_design_roles(self):
+        request,composed=self.composed();args=(self.spec,self.h,self.rp,self.rh,request,A.sha(request.read_bytes()),composed,A.sha(composed.read_bytes()))
+        self.assertEqual(A.composed_data(*args)[2],composed)
+        out=self.p/'composed-out';v=A.run_composed_data(*args,out)
+        self.assertTrue(v['release']['blocked']);self.assertFalse(v['production_ready'])
+        self.assertIn('extra-design',{r['stage'] if 'stage' in r else r['id'] for r in v['stages']})
+        self.assertFalse(any(x.suffix in ('.mp4','.wav','.png','.mov') for x in out.rglob('*')))
+    def test_composed_rejects_self_rehashed_change_and_media_before_runner(self):
+        request,composed=self.composed();p=json.loads(composed.read_bytes());p['stages'][-1]['inputs']=['foreign']
+        composed.write_bytes(F.canon(p))
+        with self.assertRaises((A.Held,ValueError)):A.composed_data(self.spec,self.h,self.rp,self.rh,request,A.sha(request.read_bytes()),composed,A.sha(composed.read_bytes()))
+        composed.unlink();request,composed=self.composed('master')
+        with self.assertRaises(A.Held):A.composed_data(self.spec,self.h,self.rp,self.rh,request,A.sha(request.read_bytes()),composed,A.sha(composed.read_bytes()))
+        self.assertFalse((self.p/'composed-out').exists())
+    def test_runner_rejects_stale_project_pin_before_any_stage(self):
+        project=self.report['project']['path'];out=self.p/'must-not-run'
+        r,code=A.RUN.run(project,out,quiet=True,expected_project_sha='0'*64)
+        self.assertEqual(code,2);self.assertEqual(r['stages'],[]);self.assertFalse(out.exists())
     def test_foreign_commands_and_media_rejected(self):
         for st in (dict(id='bad',run=['{py}','render/worker.py'],diagnostic=True,makes=[]),dict(id='bad',run=['{py}','motion/worker.py'],diagnostic=True,makes=[dict(kind='film',path='fake.json')]),dict(id='bad',run=['{py}','motion/worker.py'],makes=[dict(kind='data',path='out.json')])):
             with self.assertRaises(A.Held):A.verify_data_graph({'stages':[st]})

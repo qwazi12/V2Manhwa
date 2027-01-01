@@ -330,9 +330,13 @@ def _coordinator_call(mode,m,project,selected,guards,output,*,declared=None,appr
         return worker.run_master(m,R,project,selected,guards,output,declared=declared,approved_media=True,tools=mux_tools,timeout=timeout)
     raise ValueError('unrecognized trusted in-process worker')
 
-def load(project,out):
+def load(project,out,expected_project_sha=None):
     pf=Path(project).resolve(); home=pf.parent; bad=[]; POL=PL.POLICY; known=set(POL['gates'])|set(POL['raw'])
-    try: P=json.loads(pf.read_text())
+    try:
+        raw=pf.read_bytes()
+        if expected_project_sha is not None and hashlib.sha256(raw).hexdigest()!=expected_project_sha:raise Invalid(['exact project bytes changed before runner load'])
+        P=json.loads(raw)
+    except Invalid:raise
     except Exception as x: raise Invalid([f'the project file cannot be read: {type(x).__name__}'])
     tok=lambda x:isinstance(x,str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._ -]{0,63}',x) is not None
     if not isinstance(P,dict) or not tok(P.get('name')): raise Invalid(['the project needs a short plain name'])
@@ -455,7 +459,7 @@ class DagFixture:
     def __init__(self,backend,clock=time.monotonic,sleep=time.sleep,budget_seconds=60,workers=1):
         self.backend=backend;self.clock=clock;self.sleep=sleep;self.budget_seconds=budget_seconds;self.workers=workers
 
-def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,mux_tools=None,media_authorization=None):
+def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,mux_tools=None,media_authorization=None,expected_project_sha=None):
     """Scope ALL downstream witness/replay calls to the same exact codec policy.
     Default code-only runs never launch a codec through the soundtrack gate.
     An authorized media run with pins has one bounded 30-minute codec scope;
@@ -469,7 +473,7 @@ def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,
     try:
         if approved_media is True:
             if media_authorization is None:raise MA.Refused('media run requested without separate signed owner authorization')
-            P,home,target=load(project,out)
+            P,home,target=load(project,out,expected_project_sha)
             mp=target/'manifest.json'
             if not mp.is_file():raise MA.Refused('prepare and sign the exact current project source before requesting media')
             raw=Path(project).read_bytes()
@@ -478,14 +482,14 @@ def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,
             authctx=MA.scope(media_authorization,raw,mux_tools,coordinator_mode,MEDIA_MODES,Path(project).resolve())
         context=SW.ST.no_codec_scope() if approved_media is not True or mux_tools is None else SW.ST.codec_scope(mux_tools,time.monotonic()+1800)
         with authctx,context:
-            return _run(project,out,quiet,release,dag,approved_media,mux_tools)
+            return _run(project,out,quiet,release,dag,approved_media,mux_tools,expected_project_sha)
     except (SW.ST.Bad,MA.Refused) as e:
         return dict(project=str(Path(project).name),stages=[],released=None,release=dict(blocked=True,source_authorised=False,problems=[dict(code='MEDIA_AUTHORITY_BLOCKED',artifact='project',gate=None,detail=str(e))])),3
     except Invalid as e:
         return dict(project=str(Path(project).name),invalid=e.args[0],stages=[],release=dict(blocked=True,source_authorised=False,problems=[])),2
 
-def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,mux_tools=None):
-    try: P,home,out=load(project,out)
+def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,mux_tools=None,expected_project_sha=None):
+    try: P,home,out=load(project,out,expected_project_sha)
     except Invalid as x:
         if not quiet: [print('INVALID',b) for b in x.args[0]]
         return dict(project=str(Path(project).name),invalid=x.args[0],stages=[],release=dict(blocked=True,source_authorised=False,problems=[])),2
