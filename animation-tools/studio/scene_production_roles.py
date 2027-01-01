@@ -13,6 +13,7 @@ from motion import scene_runtime as RT,scene_ordinary_geometry as G,worker as W
 from plan import scene_metric_work as MW,story_scene_assembly as SA
 from studio import run as RUN
 from finish import production_cels as CEL
+from studio import chapter_scene_production_roles as CH
 RULES='scene-production-role-selection-1'
 ACTOR='approved-scene-ordinary-actor-binding';MOTION='approved-scene-ordinary-motion';CAMERA='approved-scene-ordinary-camera'
 AUDIO='approved-scene-local-audio-intent';MOTION_WORKER='motion/scene_ordinary_motion.py'
@@ -92,7 +93,8 @@ def pin(m,i):return CEL.pin(m.d['artifacts'][i])
 def one_exact(items,label):
     need(len(items)==1,'missing/ambiguous exact '+label);return next(iter(items))
 
-def canonical_work(m,files,D,wi,wit,require_lineage):
+def canonical_work(m,files,D,wi,wit,require_lineage,project=None):
+    if m.d['artifacts'][wi]['kind']==CH.MW.KIND:return CH.work_scope(m,files,D,wi,wit,require_lineage,project)[:5]
     scoped_declaration(D,wi,MW.MODE,MW.WORKER,MW.KIND,MW.declaration(wi));wp=exact_current(m,files,D,wi,wit,'local-metric-work',require_lineage)
     d=read(m,wi);need(d['format']==MW.RULES and d['source_event']==m.d['source']['event'],'foreign current source metric work grant')
     si,ri=d['source']['id'],d['reading']['id'];need(d['source']==pin(m,si) and d['reading']==pin(m,ri),'foreign current normalized source/independent reading pins')
@@ -104,7 +106,8 @@ def canonical_work(m,files,D,wi,wit,require_lineage):
         need(j['source_location']==s['location'] and j['source_units']==s['source_units'] and j['source_plan_sha256']==s['plan']['plan_sha256'] and j['global_frames']==s['global_frames'] and j['native_range']==s['window']['native_range'],'foreign canonical source metric scene clock and roster')
     return wp,d,source,reading,a
 
-def runtime_lane(m,files,D,ri,wit,require_lineage):
+def runtime_lane(m,files,D,ri,wit,require_lineage,project=None):
+    if m.d['artifacts'][ri]['kind']==CH.RT.PLAN:return CH.runtime_lane(m,files,D,ri,wit,require_lineage,project)
     scoped_declaration(D,ri,RT.PLAN,RT.WORKER,RT.PLAN,RT.declaration(RT.PLAN,ri))
     rp=exact_current(m,files,D,ri,wit,'runtime-plan',require_lineage);d=read(m,ri);r=d['scope'];wi=r['work']['id']
     wp,work,source,reading,assembly=canonical_work(m,files,D,wi,wit,require_lineage)
@@ -202,9 +205,15 @@ def exact_lane_ancestry(m,roots,lane):
     A=m.d['artifacts'];full=set(roots)
     for i in list(full):full|=actual_ancestors(m,i,guards=True)
     expected={RT.PLAN:lane['runtime']['id'],G.LM.RETURN:lane['metric_return']['id'],MW.KIND:lane['metric_work']['id'],'story-source':lane['source']['id'],'story-reading':lane['reading']['id']}
+    if lane.get('origin')==CH.ORIGIN:
+        expected={CH.RT.PLAN:lane['runtime']['id'],CH.LM.RETURN:lane['metric_return']['id'],CH.MW.KIND:lane['metric_work']['id'],'story-source':lane['source']['id'],'story-reading':lane['reading']['id'],'chapter-source-record':lane['chapter_record']['id']}
+        need(lane['chapter_source']['id'] in full,'canonical chapter package missing from local selected ancestry')
+        need(not any(A[j]['kind'] in (RT.PLAN,RT.STAGE,G.LM.RETURN,MW.KIND) for j in full),'typed-original role hidden in canonical chapter-local ancestry')
+    else:need(not any(A[j]['kind'] in (CH.RT.PLAN,CH.RT.STAGE,CH.LM.RETURN,CH.MW.KIND) for j in full),'chapter-origin role hidden in typed-original local ancestry')
     for k,i in expected.items():need({j for j in full if A[j]['kind']==k}<={i},'foreign exact source-local '+k+' in selected or guard ancestry')
     for j in full:
         if A[j]['kind']==RT.STAGE:need(semantic(m,j)=={expected[RT.PLAN],expected[G.LM.RETURN]},'foreign runtime stage scope hidden in local ancestry')
+        if A[j]['kind']==CH.RT.STAGE:need(semantic(m,j)=={expected[CH.RT.PLAN],expected[CH.LM.RETURN]},'foreign chapter runtime stage scope hidden in local ancestry')
     return full
 
 def current_delivery(m,files,D,lane,wit,require_lineage,rates,profile,plan_decls):
@@ -259,8 +268,8 @@ def current_delivery(m,files,D,lane,wit,require_lineage,rates,profile,plan_decls
             except Exception as e:lane['problems'].append(dict(role='film',id=j,reason=str(e)))
     return result
 
-def role_types():
-    return {
+def role_types(origin=None):
+    out={
         'plan':('plan-2','plan',OP.WORKER,OP.MODE),
         'layout':('metric-layout','layout',G.WORKER,G.LAYOUT),
         'stage':('stage','stage',G.WORKER,G.STAGE),
@@ -273,6 +282,9 @@ def role_types():
         'soundtrack':('soundtrack','soundtrack','finish/sound_coordinator.py','sound-stems'),
         'pictures':('rendered','rendered','render/observed_render.py','observed-render'),
     }
+    if origin==CH.ORIGIN:
+        out.update(plan=('plan-2','plan',CH.OP.WORKER,CH.OP.PLAN),layout=('metric-layout','layout',CH.OP.WORKER,CH.OP.LAYOUT),stage=('stage','stage',CH.OP.WORKER,CH.OP.STAGE))
+    return out
 
 def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=None,stage_id=None):
     """Current source-local typed role registry. A witness override is only
@@ -281,14 +293,17 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
     A=m.d['artifacts'];D=NRS.declarations(project);require_lineage=witness is None
     wit=witness or (lambda i,g:NRS.witness_default(m,i,g))
     out=dict(format=RULES,applicable=False,scope=None,roles={},source_roles={},rates={},projection_rate=None,pending_roles=[],problems=[],lanes=[],global_composition_verified=False,production_release=False)
-    plan_decls={i:p for i,p in D.items() if p[0].get('run')==['{py}',OP.WORKER,OP.MODE]}
+    plan_decls={i:p for i,p in D.items() if p[0].get('run') in (['{py}',OP.WORKER,OP.MODE],['{py}',CH.OP.WORKER,CH.OP.PLAN])}
     if not plan_decls and not (inputs is not None and construction in (GLOBAL_SOURCE_MODES|GLOBAL_ADMISSION_MODES)):return out
     out['applicable']=True
     def issue(about,why,role='plan',code='NOT ON RECORD'):
         out['problems'].append(dict(code=code,about=about,detail=str(why)[:300],role={'layout':'plan','stage':'movement','actor-binding':'asset','native-obligation-intent':'film'}.get(role,role)))
     try:
         need(m.source_ok(),'current exact owner source grant required for source-local lane selection')
-        need(all(p[1]==OP.declaration(i) and not p[0].get('diagnostic') for i,p in plan_decls.items()),'foreign ordinary local plan output declaration')
+        origins={CH.ORIGIN if p[0].get('run')==['{py}',CH.OP.WORKER,CH.OP.PLAN] else 'typed-original' for p in plan_decls.values()}
+        need(len(origins)<=1,'mixed canonical chapter and original typed plan declarations')
+        origin=next(iter(origins),None);out['origin']=origin
+        need(all(p[1]==(CH.OP.declaration(CH.OP.PLAN,i) if origin==CH.ORIGIN else OP.declaration(i)) and not p[0].get('diagnostic') for i,p in plan_decls.items()),'foreign ordinary local plan output declaration')
         foreign=[i for i,p in D.items() if p[1]['kind']=='plan-2' and not p[0].get('diagnostic') and i not in plan_decls]
         rates=PC.rates_of(project);out['rates']={str(r):dict(expected_frames=None,film=None,video=None) for r in rates}
         chosen_pi=None;si=set();gi=set();st=None;whole_mode=None;pd=set()
@@ -302,12 +317,12 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
                 need(not pd and not any(({i}|actual_ancestors(m,i,guards=True))&set(plan_decls) for i in gi),'whole-source narrator source-only constructor cannot consume local plan/guard')
                 full=set(si)|set(gi)
                 for i in list(full):full|=actual_ancestors(m,i,guards=True)
-                need(not any(A[i]['kind'] in (RT.PLAN,G.LM.RETURN,RT.STAGE) for i in full),'whole-source narrator source-only constructor cannot consume local scene authority')
+                need(not any(A[i]['kind'] in (RT.PLAN,G.LM.RETURN,RT.STAGE,CH.RT.PLAN,CH.LM.RETURN,CH.RT.STAGE,CH.MW.KIND) for i in full),'whole-source narrator source-only constructor cannot consume local scene authority')
                 global_roles(whole_mode,m,si)
                 origin=whole_source_origin(m,files,D,si,wit,require_lineage)
                 out.update(scope='whole-source-source-construction',constructor=st['id'],global_constructor=dict(mode=whole_mode,source=origin,selected=sorted(si),guards=sorted(gi),production_release=False),canonical_scenes=origin['canonical_scenes'],clock=origin['clock'])
                 return out
-            if mode(st)==OP.MODE:
+            if mode(st) in (OP.MODE,CH.OP.PLAN):
                 pd={o['id'] for o in st['makes']};need(len(pd)==len(si)==1 and si==set(st['inputs']),'wrong exact ordinary local plan constructor')
             if not pd and whole_mode not in GLOBAL_ADMISSION_MODES:
                 need(not any(({i}|actual_ancestors(m,i,guards=True))&set(plan_decls) for i in gi),'ordinary local scope exists only hidden as guard')
@@ -326,10 +341,11 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
         for pi,(plan_stage,o) in plan_decls.items():
             need(len(plan_stage.get('inputs',[]))==1 and not plan_stage.get('guard_inputs'),'ordinary local plan exact selected runtime producer only')
             ri=plan_stage['inputs'][0]
-            scoped_declaration(D,ri,RT.PLAN,RT.WORKER,RT.PLAN,RT.declaration(RT.PLAN,ri))
+            rt=CH.RT if origin==CH.ORIGIN else RT
+            scoped_declaration(D,ri,rt.PLAN,rt.WORKER,rt.PLAN,rt.declaration(rt.PLAN,ri))
             if ri not in files:
                 out['pending_roles'].append('runtime:'+ri);continue
-            try:ctx=runtime_lane(m,files,D,ri,wit,require_lineage)
+            try:ctx=runtime_lane(m,files,D,ri,wit,require_lineage,project)
             except Exception as e:
                 failures[pi]=str(e)
                 if pi==chosen_pi:raise
@@ -343,11 +359,16 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
                     ctx['plan']=pp
                 except Exception as e:
                     failures[pi]=str(e);ctx['plan']=None
-                    if pi==chosen_pi and mode(st)!=OP.MODE:raise
+                    if pi==chosen_pi and mode(st) not in (OP.MODE,CH.OP.PLAN):raise
             else:ctx['plan']=None
             ctx['plan_id']=pi;ctx['roles']={};ctx['pending']=[];ctx['problems']=[]
-            for role,(kind,gate,worker,workmode) in role_types().items():
+            for role,(kind,gate,worker,workmode) in role_types(origin).items():
                 hits=[i for i,q in D.items() if q[1]['kind']==kind and q[0].get('run')==['{py}',worker,workmode] and not q[0].get('diagnostic') and plans_in(D,i,plan_decls)=={pi}]
+                if origin==CH.ORIGIN and role in ('actor-binding','movement','camera','pictures','soundtrack'):
+                    # Original-text private modes cannot stand in for a
+                    # chapter-origin ordinary successor not yet implemented.
+                    need(not hits,'chapter-local ordinary downstream role requires its own exact source-origin route '+role)
+                    ctx['pending'].append(role);continue
                 if role=='plan':hits=[pi]
                 elif role in ('layout','stage','actor-binding','movement','camera'):
                     all_kind=[i for i,q in D.items() if q[1]['kind']==kind and not q[0].get('diagnostic') and plans_in(D,i,plan_decls)=={pi}]
@@ -372,11 +393,12 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
         if not workids:
             for pi,why in failures.items():issue(pi,why)
             issue('scene-production','no current canonical source-local runtime lane');return out
-        wi=next(iter(workids));wp,work,source,reading,assembly=canonical_work(m,files,D,wi,wit,require_lineage)
+        wi=next(iter(workids));wp,work,source,reading,assembly=canonical_work(m,files,D,wi,wit,require_lineage,project)
         ordered=[q['id'] for q in assembly['scenes']];need(set(lanes)<=set(ordered),'foreign local plan not present in canonical source')
         out['lanes']=[lanes[i] for i in ordered if i in lanes]
         out['source_work']=wp;out['source_event']=work['source_event'];out['canonical_scenes']=ordered;out['clock']=assembly['clock']
         if whole_mode in GLOBAL_ADMISSION_MODES:
+            need(origin!=CH.ORIGIN,'whole-source actual chapter-origin admission requires dedicated canonical panel/source verification; no original typed relabel')
             out['global_constructor']=whole_source_admission(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage,plan_decls)
             out['scope']='whole-source-construction';out['constructor']=st['id']
             # Do not waive local legacy obligations or require a fictitious
@@ -412,6 +434,7 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
         out['file_ids']=sorted(local_ids)
         out['local_story']=[lane['projected_source'],lane['projected_reading']]
         out['local_story_authority']={'runtime':lane['runtime'],'source':lane['source'],'reading':lane['reading'],'source_event':lane['source_event'],'projection_not_independent_reader':True}
+        if origin==CH.ORIGIN:out['local_story_authority'].update(origin=CH.ORIGIN,chapter_source=lane['chapter_source'],chapter_record=lane['chapter_record'],source_panels=lane['source_panels'],source_action_map=lane['source_action_map'],source_panel_roles=lane['source_panel_roles'])
         out['local_global_frames']=lane['global_frames'];out['local_global_native_range']=lane['global_native_range']
         for r in rates:out['rates'][str(r)]['expected_frames']=(lane['global_frames'][1]-lane['global_frames'][0])*r//24
         out['pending_roles']=list(lane['pending'])
