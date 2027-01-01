@@ -12,7 +12,7 @@ from finish import production_cels as PC, production_cel_worker as CW
 from motion import worker as W
 from studio import role_output as RO, source_review_identity as SRI, signer as SG
 WORKER='world/precipitation_model_qualification.py'
-RULES='precipitation-model-qualification-2'
+RULES='precipitation-model-qualification-3'
 REQUEST='precipitation-model-request'; KIND='precipitation-model-qualification'; MODES=(REQUEST,KIND)
 REFERENCE='precipitation-model-reference-1'; PACKET='precipitation-model-review-1'
 BASE={**{x:next(iter(P.KIND_OPTIONS[x])) for x in P.KINDS if x!='spec'},'source':'story-source','reading':'story-reading','stage':'stage','air':'air-tracks','calibration':A.KIND,'intent':'data'}
@@ -73,7 +73,6 @@ def request(m,c,rec,selected,guards):
     projection=None
     if SP.local_plan_record(rec,r['plan']):
         _,_,projection=SP.continuity_projection(c,m,rec,r['plan'],r['source'],r['reading'])
-        wait(projection.get('origin')!='canonical-chapter-panels','chapter-local precipitation requires canonical package/reader scene rederive in the transport and receiver model; no original-story alias')
     else:
         need({r['source'],r['reading']}<=set(PC.selected(rec[r['plan']][1])),'foreign/guard-only normalized source lineage')
     need(r['plan'] in PC.selected(rec[r['stage']][1]) and {r['stage'],*rigs}<=selected_up(r['motion']),'foreign or guard-only stage/rig lineage')
@@ -86,6 +85,20 @@ def request(m,c,rec,selected,guards):
     author=doc(rec,r['intent']);need(type(author) is dict and set(author)=={'format','spec'} and author['format']=='precipitation-authoring-1' and 'parents' not in author['spec'],'exact independently authored precipitation candidate required')
     effects=doc(rec,r['plan'])['reader']['source_effects']
     wait(any(x['field']=='precipitation' for x in effects) and all(x['verb'] in ('rain','rain_stop','runoff') for x in effects if x['field'] in ('precipitation','residual_water')),'snow/unknown phase requires distinct model; not liquid rain')
+    if projection and projection.get('origin')=='canonical-chapter-panels':
+        from studio import chapter_scene_ordinary as CRO
+        from motion import chapter_scene_runtime as CRT
+        from world import chapter_environment_native_material as EM
+        # Exact current private stage and canonical documentary finite set
+        # adoption are replayed; only the named set receiver can collect.
+        CRO.prior(c,m,rec,r['stage'],CRO.STAGE)
+        z=projection['chapter_source'];i=z['id']
+        need(i in selected_up(r['plan']) and rec[i][1]['kind']=='data' and PC.pin(rec[i][1])==z,'foreign/guard-only canonical chapter package')
+        raw['chapter-source']=Path(rec[i][0]).read_bytes();pins['chapter-source']=z
+        metric=CRT.read(rec,projection['metric_return']['id']);adoption=metric['proof']['environment_scope']
+        need(SP.digest(adoption)==projection['environment_material_scope_sha256'],'stale canonical chapter documentary material scope')
+        proof=EM.motion_material_scope(doc(rec,r['stage']),doc(rec,r['motion']),adoption)
+        wait(author['spec'].get('receiver_surface') in {v['surface'] for v in proof['named_set_surfaces']},'chapter collector lacks independent exact named finite set material source')
     raw['spec']=W.canon(dict(author['spec'],parents=pins))+b'\n';pins['spec']=dict(id='INLINE_MODEL_SPEC_NOT_REGISTERED',kind=P.KINDS['spec'],version=1,fp=W.sha(raw['spec']),sha256=W.sha(raw['spec']))
     result=numeric(raw,pins,doc(rec,r['stage']),{rec[i][1]['sha256']:Path(rec[i][0]).read_bytes() for i in rigs},source_projection=projection)
     need(len(set(rec[i][1]['sha256'] for i in rigs))==len(rigs),'duplicate rig bytes')
@@ -174,4 +187,4 @@ def stage_metadata(m,root,project,s,g,output,declared_output,*,mode,code_only=Tr
         if f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw):f.unlink()
         raise
     return dict(format=RULES,mode=mode,output={**declared_output,'sha256':W.sha(raw)},physical_verified=False,visual_verified=False,production_release=False)
-REGISTRY=[dict(id=i,family='world',purpose=p,applies_to=['studio'],inputs=[REQUEST,KIND,'wind-field','air-tracks','motion','stage'],unit='artifact',tolerance='exact source timing, receiver, weighted mass and independently documented model reference',tolerance_source='native model and independent SI documentary reference',department='world',severity='blocking',checker=WORKER+':gate',controls=['precipitation_model_qualification:test_two_native_models'],faults=['precipitation_model_qualification:test_foreign_reference_and_domain','precipitation_model_qualification:test_missing_geometry_and_bad_mode','precipitation_model_qualification:test_unlocated_source_weather_cannot_be_promoted_to_local_scene']) for i,p in [('PRECIP-MODEL-REQUEST','exact finite numeric precipitation model request only'),('PRECIP-MODEL-QUALIFICATION','current independently reviewed documentary finite rain model only')]]
+REGISTRY=[dict(id=i,family='world',purpose=p,applies_to=['studio'],inputs=[REQUEST,KIND,'wind-field','air-tracks','motion','stage'],unit='artifact',tolerance='exact source timing, receiver, weighted mass and independently documented model reference',tolerance_source='native model and independent SI documentary reference',department='world',severity='blocking',checker=WORKER+':gate',controls=['precipitation_model_qualification:test_two_native_models'],faults=['precipitation_model_qualification:test_foreign_reference_and_domain','precipitation_model_qualification:test_missing_geometry_and_bad_mode','precipitation_model_qualification:test_unlocated_source_weather_cannot_be_promoted_to_local_scene','chapter_precipitation_projection:test_two_current_canonical_panel_projections','chapter_precipitation_projection:test_absent_chapter_package_never_falls_back_to_prose','chapter_precipitation_projection:test_panel_weather_observation_is_not_onset']) for i,p in [('PRECIP-MODEL-REQUEST','exact finite numeric precipitation model request only'),('PRECIP-MODEL-QUALIFICATION','current independently reviewed documentary finite rain model only')]]

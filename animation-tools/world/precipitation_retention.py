@@ -12,7 +12,7 @@ from world import precipitation_model_qualification as Q,precipitation as P,moti
 from finish import qualified_precipitation_work as QW,production_cels as PC,production_cel_worker as CW
 from motion import worker as W
 from studio import role_output as RO,source_review_identity as SRI,signer as SG
-KIND='precipitation-retention-model';RULES=KIND+'-2';WORKER='world/precipitation_retention.py';PATH=KIND+'.json'
+KIND='precipitation-retention-model';RULES=KIND+'-3';WORKER='world/precipitation_retention.py';PATH=KIND+'.json'
 REFERENCE='precipitation-receiver-material-reference-1';PACKET='precipitation-retention-review-1'
 need=PC.need;wait=PC.wait
 MAX_ROWS=20001

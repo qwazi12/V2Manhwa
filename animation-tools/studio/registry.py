@@ -445,6 +445,7 @@ SUITES = {
     'f_native_environment_intent':'regress/f_native_environment_intent.py',
     'native_layout_local_source':'regress/native_layout_local_source.py',
     'chapter_local_world_source':'regress/chapter_local_world_source.py',
+    'chapter_precipitation_projection':'regress/chapter_precipitation_projection.py',
     'f_native_layout_authoring':'regress/f_native_layout_authoring.py',
     'provider_live_gates':'regress/provider_live_gates.py','f_environment_partition':'regress/f_environment_partition.py',
     'set_landmark_continuity':'regress/set_landmark_continuity.py','f_environment_art_role_roster':'regress/f_environment_art_role_roster.py','f_environment_art_jobs':'regress/f_environment_art_jobs.py','f_native_environment':'regress/f_native_environment.py','f_optical_native_environment_profile':'regress/f_optical_native_environment_profile.py',

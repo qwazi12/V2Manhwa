@@ -40,6 +40,8 @@ def derive(raw,pins,transport,stage,rigs,*,source_projection=None):
     rg={h:VIS.skeleton(x) for h,x in rigs.items()};need(all(W.sha(x)==h for h,x in rigs.items()),'stale native skeleton bytes')
     receiver=transport['receiver_surface'];need(receiver in ss,'collector absent from independently selected stage')
     collector=surfaces[receiver];need(objects[collector['object']]['static'] is True,'moving collector not supported')
+    if source_projection and source_projection.get('origin')=='canonical-chapter-panels':
+        need(collector==ss[receiver] and collector.get('material_source') is not None,'chapter collector loses exact documentary stage/material source')
     reasons=[]
     if collector.get('material')!=spec['receiver_material']['name']:reasons.append('collector material not independently established in actual source geometry')
     unknown=set(objects)-{r['object'] for r in surfaces.values()}

@@ -9,7 +9,7 @@ from finish import native_guides as NG,native_effect_work as NEW,production_cels
 from gates import motion_camera as CAM
 from motion import worker as W
 from studio import role_output as RO
-KIND='qualified-precipitation-work';RULES=KIND+'-2';WORKER='finish/qualified_precipitation_work.py'
+KIND='qualified-precipitation-work';RULES=KIND+'-3';WORKER='finish/qualified_precipitation_work.py'
 PATH=KIND+'.json';ROLES=[Q.KIND,NG.NUMERICAL_KIND,'picture-plan']
 need=PC.need;wait=PC.wait
 MAX_ROWS=200000;MAX_BYTES=48*1024*1024
@@ -20,6 +20,10 @@ def model_input(rec,req):
     r=req['roles'];raw={k:Path(rec[r[k]['id']][0]).read_bytes() for k in P.KINDS if k!='spec'}
     pins={k:PC.pin(rec[r[k]['id']][1]) for k in raw}
     need(all(pins[k]==r[k] for k in pins),'stale exact qualified precipitation model source')
+    projection=req['scope'].get('source_projection')
+    if projection and projection.get('origin')=='canonical-chapter-panels':
+        z=projection['chapter_source'];i=z['id'];need(i in rec and PC.pin(rec[i][1])==z and rec[i][1]['kind']=='data','stale canonical chapter weather package')
+        raw['chapter-source']=Path(rec[i][0]).read_bytes();pins['chapter-source']=z
     author=Q.doc(rec,r['intent']['id']);need(PC.pin(rec[r['intent']['id']][1])==r['intent'],'foreign exact author scope')
     raw['spec']=W.canon(dict(author['spec'],parents=pins))+b'\n'
     need(W.sha(raw['spec'])==req['inline_spec_sha256'],'inline model source differs from qualification')

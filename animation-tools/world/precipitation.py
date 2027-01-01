@@ -28,11 +28,11 @@ def finite(v):return type(v) in (int,float) and math.isfinite(v)
 def number(v,label,lo,hi):
     need(finite(v) and lo<=v<=hi,label+' outside supported explicit numeric range');return float(v)
 def pinread(raw,pins):
-    need(set(raw)==set(pins)==set(KINDS),'exact selected source/reader/plan/native/wind/spec roles required')
-    out={};ids=set()
-    for k,kind in KINDS.items():
+    need(set(raw)==set(pins) and set(raw) in (set(KINDS),set(KINDS)|{'chapter-source'}),'exact selected source/reader/plan/native/wind/spec roles required')
+    out={};ids=set();options=dict(KIND_OPTIONS,**({'chapter-source':{'data'}} if 'chapter-source' in raw else {}))
+    for k in options:
         p=pins[k]
-        need(set(p)=={'id','kind','version','fp','sha256'} and p['kind'] in KIND_OPTIONS[k] and type(p['id']) is str and p['id'] and p['id'] not in ids and type(p['version']) is int and p['version']>0,'invalid/duplicate selected role '+k)
+        need(set(p)=={'id','kind','version','fp','sha256'} and p['kind'] in options[k] and type(p['id']) is str and p['id'] and p['id'] not in ids and type(p['version']) is int and p['version']>0,'invalid/duplicate selected role '+k)
         need(all(type(p[t]) is str and len(p[t])==64 and all(c in '0123456789abcdef' for c in p[t]) for t in ('fp','sha256')),'malformed exact source pin')
         need(type(raw[k]) is bytes and sha(raw[k])==p['sha256'],'stale exact '+k+' bytes')
         out[k]=WA.raw_json(raw[k]);ids.add(p['id'])
@@ -76,12 +76,58 @@ def source_schedule(plan,spec,hz):
     sid=spec['receiver_surface'];need(sid in source_surfaces,'receiver not an exact source-plan surface identity')
     return rows,sid,draining
 
+def chapter_projected_source(D,pins,q):
+    """Recompute the canonical chapter-local semantic/event/window scope
+    from the exact registered chapter package, global normalized source and
+    independent global reader. Pure candidate verification; actual enrolled
+    source and documentary material authority are replayed by PMQ."""
+    from plan import chapter_scene_native as CN,chapter_scene_metric_scope as CLMS,story,readings as RD
+    from series import chapter_scene_asset_source as CA
+    keys={'origin','runtime','source','reading','chapter_source','chapter_record','work','metric_return','source_event','scene','global_frames','global_native_range','source_units','source_panels','source_panel_roles','source_action_map','environment_binding','environment_material_scope_sha256'}
+    need(set(q)==keys and q['origin']=='canonical-chapter-panels' and q['source']==pins['source'] and q['reading']==pins['reading'] and q['chapter_source']==pins.get('chapter-source'),'foreign or missing canonical chapter projection input')
+    expected={'runtime':'approved-chapter-scene-runtime-plan','source':'story-source','reading':'story-reading','chapter_source':'data','chapter_record':'chapter-source-record','work':'chapter-scene-local-metric-work-orders','metric_return':'approved-chapter-scene-local-metric-return','environment_binding':'approved-chapter-environment-documentary-binding'}
+    # The actual work kind is the canonical non-draft intrinsic procurement,
+    # not the older diagnostic chapter local metric scope.
+    from plan import chapter_scene_intrinsic_metric_work as MW
+    expected['work']=MW.KIND
+    for k,kind in expected.items():
+        z=q[k];need(type(z) is dict and set(z)=={'id','kind','version','fp','sha256'} and z['kind']==kind and isinstance(z['id'],str) and z['id'] and type(z['version']) is int and z['version']>0 and all(isinstance(z[x],str) and len(z[x])==64 and all(c in '0123456789abcdef' for c in z[x]) for x in ('fp','sha256')),'invalid exact chapter source role '+k)
+    need(len({q[k]['id'] for k in expected})==len(expected) and isinstance(q['source_event'],str) and q['source_event'] and isinstance(q['environment_material_scope_sha256'],str) and len(q['environment_material_scope_sha256'])==64 and all(c in '0123456789abcdef' for c in q['environment_material_scope_sha256']),'invalid canonical chapter source/material scope')
+    package=D['chapter-source'];req=package['request']
+    need(package['format']=='chapter-reader-package-1' and package['request_sha256']==req['request_sha256'] and package['source_sha256']==req['source_sha256'],'wrong exact canonical chapter package seal')
+    RD.chapter_contract(req,req['text'])
+    src,reading,plan,m=(D[k] for k in ('source','reading','plan','motion'))
+    need(src==story.text_source(req['text'],'typed story'),'chapter package differs from canonical normalized source')
+    globalplan=P.make(src,reading=reading,delivery_rates=(24,48,60))
+    scope=CA.source_scope(req,src,reading);schedule=CN.propose_schedule(globalplan,reading,req)
+    compiled=CLMS.compile_scope(req,src,reading,scope,CA.jobs(scope),schedule)
+    locals=[z for z in schedule['scenes'] if z['scene']==q['scene']];rows=[z for z in compiled['scenes'] if z['scene']==q['scene']]
+    need(len(locals)==len(rows)==1,'canonical chapter precipitation scene missing or held')
+    z=locals[0];r=rows[0]
+    need(z['plan']==plan and r['source_units']==q['source_units'] and r['panels']==q['source_panels'] and r['source_panel_roles']==q['source_panel_roles'] and r['source_action_map']==q['source_action_map'] and r['new_global_frames']==q['global_frames'] and r['local_native_range']==q['global_native_range'],'foreign chapter local plan/panel/event/clock')
+    lo,hi=q['global_native_range'];need(lo==0 and hi==MotionClock.from_motion(m).terminal_i,'wrong exact local native chapter clock')
+    need(len(plan['places'])==1,'canonical chapter precipitation requires one finite source-local location')
+    # Each explicit weather event must be from the actual ordered local panel
+    # and its canonical locative role. Effect labels alone never create rain.
+    for e in plan['reader']['source_effects']:
+        if e.get('field') not in ('precipitation','residual_water'):continue
+        unit=e['source']['unit'];matches=[x for x in r['source_panel_roles'] if unit in x['source_units']]
+        need(len(matches)==1 and any(x['kind']=='location' and x['entity']==r['canonical_location'] for x in matches[0]['roles']),'weather event lacks explicit current canonical panel location')
+        action=[x for x in r['source_action_map'] if x['event']==e['event']]
+        need(len(action)==1 and action[0]['global_action'] in matches[0]['source_action_ids'],'weather event lacks exact canonical panel action identity')
+    return z['source'],z['reading']
+
 def projected_source(D,pins,projection):
     """Independent canonical source-local numerical rederive, not a live
     authorization. Raw bytes/pins remain global; no projected aliases.
     Registered callers separately replay actual current OP source authority."""
     src,reading,plan,m=(D[k] for k in ('source','reading','plan','motion'))
-    if projection is None:return src,reading
+    if projection is None:
+        need('chapter-source' not in D,'unbound chapter package role')
+        return src,reading
+    need(type(projection) is dict,'wrong exact source projection')
+    if projection.get('origin')=='canonical-chapter-panels':return chapter_projected_source(D,pins,projection)
+    need('chapter-source' not in D,'chapter package cannot enter original typed source projection')
     need(type(projection) is dict and set(projection)=={'runtime','source','reading','source_event','scene','global_frames','global_native_range','source_units'},'wrong exact local precipitation source projection')
     need(projection['source']==pins['source'] and projection['reading']==pins['reading'],'foreign exact original source/reader pins in precipitation projection')
     need(pins['source']['kind']=='story-source' and pins['reading']['kind']=='story-reading' and isinstance(projection['source_event'],str) and projection['source_event'],'exact typed original source and source grant identity required')
@@ -109,11 +155,14 @@ def prepare(raw,pins,*,source_projection=None):
     wind=AIR.field(clock,wf);dt=float(1/clock.hz);need(finite(dt) and 0<dt<=.05,'native precipitation step outside supported range')
     spec=D['spec'];keys={'format','authority','parents','source_assumption','receiver_surface','receiver_model','receiver_material','emitter','drop','gravity_mps2','initial_receiver_kg','schedule','drain'}
     need(set(spec)==keys and spec['format']=='precipitation-spec-1' and spec['authority']=='AUTHOR_INFERRED_CANDIDATE' and spec['receiver_model']=='finite-horizontal-open-column-collector','unsupported spec/model or authority')
-    need(isinstance(spec['source_assumption'],str) and spec['source_assumption'].strip() and exact(spec['parents'],{k:pins[k] for k in KINDS if k!='spec'}),'missing explicit author inference or stale source binding')
+    need(isinstance(spec['source_assumption'],str) and spec['source_assumption'].strip() and exact(spec['parents'],{k:v for k,v in pins.items() if k!='spec'}),'missing explicit author inference or stale source binding')
     rows,sid,draining=source_schedule(plan,spec,clock.hz)
     material=spec['receiver_material'];need(set(material)=={'name','source','model'} and isinstance(material['name'],str) and material['name'].strip() and isinstance(material['source'],str) and material['source'].strip() and material['model']=='impermeable-retained-water-candidate','explicit authored receiver material/retention absent')
     native=[s for s in m['surfaces'] if s['id']==sid];need(len(native)==1,'receiver native surface missing/duplicated')
     known=native[0].get('material')
+    if source_projection and source_projection.get('origin')=='canonical-chapter-panels':
+        r=native[0].get('material_source')
+        need(known==material['name'] and type(r) is dict and set(r)=={'id','source','sha256'} and r['id']==known and isinstance(r['source'],str) and r['source'] and isinstance(r['sha256'],str) and len(r['sha256'])==64 and all(c in '0123456789abcdef' for c in r['sha256']),'chapter collector lacks exact named documentary native material source')
     need(known in (None,'not stated',material['name']),'authored receiver contradicts actual native material')
     f=AIR.finite_floor(m,sid)
     g=AIR.vector(spec['gravity_mps2'],'gravity');need(g[0]==0 and g[2]==0 and -20<=g[1]<0,'explicit vertical gravity only')
