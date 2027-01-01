@@ -28,7 +28,10 @@ def source(c):
 def author(c):
     try:
         m,S=WG.snapshot(c);a=S[c.id][0];need(a['kind']==AUTHOR and a['draft'],'world authoring remains diagnostic')
-        r=roles(m,selected(a,S),{'plan':'plan-2','stage':'stage','ledger':LEDGER});d=WG.read(c.file)
+        direct=selected(a,S);raw=[i for i in direct if S[i][0]['kind']=='data']
+        need(len(raw)<=1,'duplicate original authoring source')
+        r=roles(m,[i for i in direct if i not in raw],{'plan':'plan-2','stage':'stage','ledger':LEDGER});d=WG.read(c.file)
+        if raw:need(Path(S[raw[0]][1]).read_bytes()==c.file.read_bytes(),'typed authoring differs from exact selected authored raw bytes')
         need(type(d) is dict and set(d)=={'format','plan_sha256','stage_sha256','ledger_sha256','actors','props','air'} and d['format']==CD.FORMAT,'wrong exact world authoring envelope')
         need(all(d[k+'_sha256']==S[r[k]][0]['sha256'] for k in r),'stale world authoring source scope')
         need(CO.verify(WG.read(S[r['plan']][1]),Path(S[r['ledger']][1]).read_bytes()),'source ledger replay failed')
