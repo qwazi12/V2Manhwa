@@ -1,0 +1,30 @@
+"""Actual registered native numeric replays; no raster, media, provider."""
+import copy,sys,unittest
+from pathlib import Path
+R=Path(__file__).resolve().parents[1];sys.path[:0]=[str(R/'regress'),str(R),str(R/'studio')]
+from f5_performance_work_orders import Tests as Numeric
+from finish import performance_record as PR,performance_work_orders as PO,performance_exposure as PE
+from gateset import Ctx
+class Tests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):Numeric.setUpClass()
+    @classmethod
+    def tearDownClass(cls):Numeric.tearDownClass()
+    def put(self,m,i,kind,data,parents,guards=()):
+        p=m.path.parent/(i+'.json');p.write_bytes(PE.canon(data));m.register(i,kind,p.name,parents=parents,guard_parents=guards,draft=True)
+        return Ctx(R,{},p,m=m,id=i)
+    def test_actual_numeric_replay(self):
+        for m,roles,perf,g,*_ in Numeric.controls:
+            c=Ctx(R,{},m.file('performance'),m=m,id='performance')
+            self.assertEqual([x['verdict'] for x in PR.exposure(c)],['PASS','NEEDS REVIEW'])
+            d=PO.prepare(m,'performance','guide',R,{},roles=roles)
+            c=self.put(m,'work','performance-native-work-orders',d,['performance','guide'])
+            self.assertEqual([x['verdict'] for x in PR.work(c)],['PASS','NEEDS REVIEW'])
+    def test_guard_and_tamper(self):
+        m,roles,perf,g,*_=Numeric.controls[0];ids=[roles[k] for k in ('source','plan','stage','motion','camera','shots','xsheet')]
+        c=self.put(m,'guarded','performance-exposure',perf,ids[1:],ids[:1])
+        self.assertEqual(PR.exposure(c)[0]['verdict'],'FAIL')
+        d=copy.deepcopy(perf);d['art_approved']=True
+        c=self.put(m,'tamper','performance-exposure',d,ids)
+        self.assertEqual(PR.exposure(c)[0]['verdict'],'FAIL')
+if __name__=='__main__':unittest.main(verbosity=2)

@@ -107,6 +107,7 @@ from narration import timing_record as NTR
 from film import semantic_jobs_record as SJR
 from studio import capability_record as CAP,source_routes as CSR,source_normalization as SN
 from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR, background_observation as BGO, background_projection_preflight as BPP, production_cels as PCR, art_execution as AEX
+from finish import performance_record as PERFREC
 from motion import blender_preview_worker as BP, preview_proof as PRV, camera_intent_worker as CAMI, layout_author_record as LAR
 from studio import legacy_on_record as LEG,provider_source_record as PSR,provider_doc_record as PDR
 from render import worker as RW, proof_on_record as RPO, raster_provenance as RPV, native_raster_plan as NRP, isolated_backend as IB, candidate_coordinator as BSC, environment_recipe as ENV, environment_visual as EV
@@ -125,7 +126,10 @@ PDRCODE=['studio/provider_doc_record.py','studio/provider_source_record.py','stu
 CSRCODE=['series/chapter_source_record.py','series/catalog.py','series/reader_bridge.py','series/legacy_catalog_adapter.py','studio/chapter_project_entry.py','studio/signer.py','studio/source_routes.py','studio/manifest.py']
 BSCODE=['render/isolated_backend.py','render/candidate_coordinator.py','render/worker.py','render/raster_provenance.py','render/proof_on_record.py','render/request.py','finish/production_cels.py','studio/manifest.py']
 SNCODE=['studio/source_normalization.py','series/source_text.py','plan/story.py','plan/readings.py','plan/schema.py','plan/planner.py','world/state_gate.py']
+PERFCODE=['finish/performance_record.py','finish/performance_exposure.py','finish/performance_work_orders.py','finish/native_guides.py','assets/design_jobs.py','studio/project_factory.py']+CELCODE+PACK+SNCODE
 ROUTES={
+ PERFREC.EXPOSURE:{'performance-exposure':(PERFREC.exposure,PERFCODE)},
+ PERFREC.WORK:{'performance-work-orders':(PERFREC.work,PERFCODE)},
  SN.SOURCE:{'normalize-source':(SN.source_gate,SNCODE)},
  SN.READING:{'normalize-reading':(SN.reading_gate,SNCODE)},
  'design-art-job-set':{'design-art-jobs':(CSR.design_art_gate,['assets/design_dispatch.py','assets/design_jobs.py','assets/design_job_worker.py','finish/art_authority_shape.py','studio/source_routes.py']+PRODUCTIONCEL+CSRCODE)},

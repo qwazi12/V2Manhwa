@@ -23,7 +23,7 @@ class Tests(unittest.TestCase):
         # parents, not a detached report or producer-only assertion.
         a=m['artifacts']['plan'];self.assertTrue({'story-source','story-reading'}<={p['id'] for p in a['parents']})
         findings=[x for v in m['verdicts'] if v['artifact']=='plan' for x in v['evidence']]
-        self.assertTrue(any(x['rule']=='NAT-PLAN' and x['verdict']=='PASS' and 'source matches' in x['observed'] for x in findings))
+        self.assertTrue(any(x['rule']=='NAT-PLAN' and x['verdict']=='PASS' and 'source matches' in x['observed'] for x in findings),findings)
     def test_stale_or_guard_only_source(self):
         with tempfile.TemporaryDirectory() as t:
             h=Path(t);m=Manifest(h/'manifest.json','fixture');p=h/'raw.txt';p.write_text('A guard waits.');m.register('raw','data',p.name)
