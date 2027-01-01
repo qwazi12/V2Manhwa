@@ -256,6 +256,7 @@ SUITES = {
     'f_body_topology':'regress/f_body_topology.py',
     'f_final_attachment_evidence':'regress/f_final_attachment_evidence.py',
     'f_final_feature_temporal':'regress/f_final_feature_temporal.py',
+    'f_attached_prop_binding':'regress/f_attached_prop_binding.py',
     'f_runner_import_identity':'regress/f_runner_import_identity.py',
     'f_actor_material_palette':'regress/f_actor_material_palette.py',
     'f_rendered_visible_ownership':'regress/f_rendered_visible_ownership.py',
