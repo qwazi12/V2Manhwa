@@ -17,13 +17,19 @@ import policy as PL
 # evidence of ownership. Scope the specific declared rule to the exact
 # routed callback and declared source closure; no positive receipt invented.
 LOCALIZED={
+    'approved-chapter-coverage/approved-chapter-coverage':('series/approved_chapter_coverage.py','APPROVED-CHAPTER-COVERAGE-01'),
+    'ordinary-prop-scene/prop-scene':('render/ordinary_prop_proof.py','OPPS-01'),
+    'ordinary-prop-backend/prop-backend':('render/ordinary_prop_runtime.py','OPRT-01'),
+    'ordinary-prop-render-candidate/prop-candidate':('render/ordinary_prop_runtime.py','OPRT-02'),
+    'ordinary-prop-render-readback/prop-independent-readback':('render/ordinary_prop_proof.py',('OPPV-01','OPL-02')),
+    'coupled-aperture-candidate/coupled-aperture':('motion/coupled_aperture.py',('COUPLED-APERTURE-01','COUPLED-APERTURE-02')),
     'local-sfx-duck-intent/duck-intent':('finish/local_sfx_ducking.py', ('DUCK-01', 'DUCK-02')),
     'chapter-source-integrity/source-integrity':('series/source_integrity.py', ('CSI-01', 'CSI-02')),
     'prop-render-work/prop-render-work':('render/prop_render_work.py', ('PRW-01', 'PRW-02')),
     'prop-layer-scope/prop-layer-scope':('render/prop_layer_scope.py', ('PLS-01', 'PLS-02')),
     'prop-raster-request-set/prop-raster-requests':('render/prop_raster_requests.py', ('PRRS-01', 'PRRS-02')),
     'prop-layer-rgba/prop-raster-source':('render/ordinary_prop_raster.py', 'OPR-01'),
-    'ordinary-prop-ledger/prop-layer-ledger':('render/ordinary_prop_ledger.py', ('OPL-01', 'OPL-02')),
+    'ordinary-prop-ledger/prop-layer-ledger':('render/ordinary_prop_ledger.py', 'OPL-01'),
     'aperture-work/aperture-work':('world/aperture_work.py', ('APW-01', 'APW-02')),
     'aperture-kinematic-review/aperture-kinematic':('world/native_aperture.py', 'NAP-01'),
     'aperture-source-authority/aperture-source-authority':('world/native_aperture.py', 'NAP-02'),
