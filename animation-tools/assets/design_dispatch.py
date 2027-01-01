@@ -11,7 +11,7 @@ from assets import design_jobs as DJ
 from finish import production_cels as PC,art_dispatch as AD
 from motion import worker as W
 from manifest import Manifest
-JOB_KIND='design-art-job-set';FORMAT='design-art-job-set-1';RULES='design-art-jobs-1';INTENT='design-dispatch-intent-1'
+JOB_KIND='design-art-job-set';FORMAT='design-art-job-set-1';RULES='design-art-jobs-2';INTENT='design-dispatch-intent-1'
 GATE='design-art-jobs';ROLE='design-painter';STAGE='design-art-dispatch'
 RAW_KIND='design-art-raw';RETURN_KIND='design-art-candidate-set'
 class Invalid(ValueError):pass
@@ -61,6 +61,19 @@ def recipe(d,workpin,intent,intentpin,references):
 
 def derive_selected(m,c,rec,selected,guards):
     parents=[i for i in selected if rec[i][1]['kind']!='code']
+    # Distinct component intent uses the same shared authorization, job IDs,
+    # provider budget, transport and candidate return path. It cannot blend a
+    # turnaround intent with independently approved component work.
+    from assets import component_jobs as CJ
+    component=[]
+    for p in parents:
+        if rec[p][1]['kind']!='data' or rec[p][0].suffix.lower()!='.json':continue
+        try:z=W.exact_json(rec[p][0].read_bytes(),'component dispatch intent')
+        except ValueError:continue
+        if type(z) is dict and z.get('format')==CJ.INTENT:component.append((p,z))
+    if component:
+        need(len(component)==1 and not any(rec[i][1]['kind']==DJ.KIND for i in parents),'cannot mix component and turnaround work orders')
+        return CJ.derive_selected(m,c,rec,selected,guards,*component[0])
     work=[i for i in parents if rec[i][1]['kind']==DJ.KIND];need(len(work)==1,'exact selected design work order required');w=work[0]
     # Intent is the only selected JSON role carrying this exact format.
     intents=[]

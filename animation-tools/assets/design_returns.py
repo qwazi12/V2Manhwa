@@ -28,6 +28,8 @@ def draws(j):
     actor=j['subject']['canonical_entity'];role=j['role'];need(type(actor) is str and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}',actor) is not None,'invalid canonical entity role')
     need(type(role) is str and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}',role) is not None and W.ishex(j['id']),'invalid candidate role or job')
     parts=role.split(':');side=parts[1] if len(parts)>1 and parts[0] in ('hand','foot') and parts[1] in ('L','R') else 'C'
+    if role.startswith('component-'):
+        need(j.get('independent_component_art') is True and j.get('side') in ('L','R','C'),'invalid exact component side provenance');side=j['side']
     return dict(actor=actor,side=side,part=role,item=j['id'])
 def declaration(j,artifact_id):
     need(AD.ident(artifact_id),'invalid registered design raster ID')
@@ -62,6 +64,27 @@ def measure_png(path,j):
 
 def _data(rec,i):return W.exact_json(rec[i][0].read_bytes(),'design transport evidence')
 
+def component_distinct(rec,j,measure,raw):
+    '''Reject exact reused source bytes or same-canvas decoded copies/mirrors.
+    This is not proof of an original component: independent role/anatomy/
+    source visual review is still required (crop/repaint semantics unresolved).'''
+    if not j.get('independent_component_art'):return
+    import cv2,numpy as np
+    refs={x['sha256'] for x in j['component']['source_roles']}
+    if 'observed_foot' in j['component']:refs.add(j['component']['observed_foot']['sha256'])
+    need(measure['sha256'] not in refs,'component return is original reference bytes, not new artwork')
+    candidate=cv2.imdecode(np.frombuffer(raw,np.uint8),cv2.IMREAD_UNCHANGED)
+    need(candidate is not None,'invalid returned component decode')
+    for h in refs:
+        paths=[p for p,a in rec.values() if a['sha256']==h]
+        need(paths,'component source reference not in current exact ancestry')
+        # Multiple materializations with identical bytes are legitimate; no
+        # arbitrary alias path is followed outside already validated ancestry.
+        p=paths[0];hh,b=W.regular(str(p.resolve()),'approved component reference',capture=True);need(hh==h,'component reference changed')
+        a=cv2.imdecode(np.frombuffer(b,np.uint8),cv2.IMREAD_UNCHANGED);need(a is not None,'approved source reference cannot decode')
+        if a.shape==candidate.shape:
+            need(not np.array_equal(a,candidate) and not np.array_equal(a[:,::-1],candidate),'component is whole reference picture or mirrored copy')
+
 def current_scope(m,c,rec,selected,guards,item):
     from studio.art_terminal_verifier import verify_design_return_source
     ids,src=roles(rec,selected,SOURCE_KIND);jset=_data(rec,ids['job_set']);x=_data(rec,ids['authorization']);t=_data(rec,ids['terminal_evidence']);h=_data(rec,ids['charge_evidence']);j=job_for(jset,item)
@@ -75,6 +98,7 @@ def current_scope(m,c,rec,selected,guards,item):
     need(not reasons and F['auth']['event']==x['owner_art_event'] and F['source']['event']==x['source_event'] and F['inputs']==x['inputs'],'current owner/source/work order no longer approved')
     need(verify_design_return_source(m,x,ids,PC.pin(a),want),'common independently observed terminal/charge source proof absent')
     measure,raw=measure_png(p,j);need(measure['sha256']==want['sha256'] and measure['bytes']==want['bytes'],'decoded candidate differs from terminal bytes')
+    component_distinct(rec,j,measure,raw)
     return j,ids,src,measure,raw
 
 def stage_raw(m,root,project,selected,guards,output,declared,*,approved_media=False):
@@ -133,6 +157,7 @@ def stage_original(m,root,project,selected,guards,output,declared,*,approved_med
     try:
         CW.snapshot_same(live,c,rec,selected,guards);measure,_=measure_png(f,j)
         need(measure['sha256']==want['sha256'] and measure['bytes']==want['bytes'],'derived return differs from actual terminal bytes')
+        component_distinct(rec,j,measure,raw)
     except Exception:
         if p.resolve()==p and f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw):f.unlink()
         raise
@@ -147,7 +172,8 @@ def source_gate(c):
         need(a['kind']==SOURCE_KIND and not a['draft'] and not a['id'].startswith('src:') and a.get('shot') is None and a.get('frames') is None,'design returned bytes must be derived, not source grant root')
         j,ids,x,want=original_scope(m,c,rec,selected,guards,(a.get('draws') or {}).get('item'))
         need(a['draws']==draws(j) and a['sha256']==want['sha256'] and verify_design_return_source(m,x,ids,PC.pin(a),want),'wrong actual derived source return')
-        got,_=measure_png(c.file,j);need(got['sha256']==want['sha256'] and got['bytes']==want['bytes'],'derived original raster differs')
+        got,raw=measure_png(c.file,j);need(got['sha256']==want['sha256'] and got['bytes']==want['bytes'],'derived original raster differs')
+        component_distinct(rec,j,got,raw)
         return row('PASS','independent original returned bytes and exact decoded canvas; no visual approval')
     except (Exception,SystemExit):return row('FAIL','derived design source return or shared terminal proof refused')
 
