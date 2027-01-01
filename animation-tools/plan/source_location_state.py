@@ -47,7 +47,20 @@ def derive(S,R,P=None):
             if p not in places:continue
             # Only locative membership, not named visual direction or route.
             if prep=='in' or prep=='at' and v in ('wait','sit','lie','kneel','crouch','rise','breathe'):
-                cue=evidence(e,'manner',p,prep);cues.append(p);place_marks+=cue+evidence(e,'target',p)
+                cue=evidence(e,'manner',p,prep);cues.append(p)
+                # A locative noun can be independently accounted as manner
+                # when the grammatical target is a different prop/person.
+                # Require exact event-bound name tokens, not the preposition
+                # alone, and preserve the real account role.
+                if target==p:
+                    marks=evidence(e,'target',p)
+                else:
+                    candidates=evidence(e,'manner',p)
+                    names=RD.introduced_name(E[p]['name'],story.tokens(U[e['unit']]['text']))
+                    hits=[g for g in names if all(any(x['span']==[t.s,t.e] for x in candidates) for t in g)]
+                    need(len(hits)==1,'location source exact named manner word account absent/ambiguous for '+e['id'])
+                    marks=[x for x in candidates if x['span'] in [[t.s,t.e] for t in hits[0]]]
+                place_marks+=cue+marks
         before=copy.deepcopy(current[who]);after=before;kind='NO_NEW_SOURCE_LOCATION'
         if len(set(cues))>1:
             kind='CONTRADICTORY_SOURCE_LOCATION';after=state('UNKNOWN',last=before['last_known_place']);why.append('conflicting source locative membership; explicit independent split required')

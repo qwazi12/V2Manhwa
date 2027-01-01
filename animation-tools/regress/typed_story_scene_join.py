@@ -7,18 +7,38 @@ No media, provider, artwork or actual owner release.
 import copy,os,sys,tempfile,unittest
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT/'regress'),str(ROOT/'studio'),str(ROOT)]
-from regress.typed_story_scene_assembly import pair,A,B
-from plan import story_scene_join_record as CR,story_scene_join as JOIN,story_scene_jobs_record as JR,story_scene_jobs as J,story_scene_record as SR,story_scene_assembly as SA,planner as PP,readings as RD
+from regress.typed_story_scene_assembly import pair,A,B,T
+from plan import story_scene_join_record as CR,story_scene_join as JOIN,story_scene_jobs_record as JR,story_scene_jobs as J,story_scene_record as SR,story_scene_assembly as SA,planner as PP,readings as RD,story
 from studio import source_normalization as SN,reader_attestation as RA
 from motion import worker as W
 from manifest import Manifest
 from gateset import Ctx
 import keys
+def inventory_pair(name,loc,dest,obj,verb1='carry',verb2='carry'):
+    v1={'carry':'carries','hold':'holds','look':'looks'}[verb1];v2={'carry':'carries','hold':'holds','look':'looks'}[verb2]
+    text=f'In a {loc}, {name} {v1} '+('at ' if verb1=='look' else '')+f'a {obj}. In a {dest}, {name} {v2} '+('at ' if verb2=='look' else '')+f'the {obj}.'
+    def rows(p):
+        a=[]
+        def put(i,k,u,q,**kw):a.append(dict(id=p+i,type=k,unit=f'000_{u:03d}',quote=q,**kw))
+        def ent(i,u,q,k,n):put(i,'entity',u,q,what=k,name=n)
+        def ref(j,u,q,i):put(j,'reference',u,q,means=[p+i],among=[p+i])
+        def ev(i,u,q,v,place):put(i,'event',u,q,verb=v,actor=p+'actor',target=p+'prop',places=[['in',p+place]]+([['at',p+'prop']] if v=='look' else []))
+        ent('loc',1,'a '+loc,'place',loc);ent('actor',1,name,'person',name);ent('prop',1,'a '+obj,'thing',obj);ev('ev1',1,v1,verb1,'loc')
+        ent('dest',2,'a '+dest,'place',dest);ref('act2',2,name,'actor');ref('prop2',2,'the '+obj,'prop');ev('ev2',2,v2,verb2,'dest')
+        return a
+    reg=RD.new_register(text);files=[]
+    for p in 'ab':
+        raw=W.canon(dict(format=RD.FORMAT,reader='reader-'+p,kind='person',recorded_as='live',made_at=T,source_sha256=W.sha(text.encode()),records=rows(p)))
+        RD.register(reg,raw,text,T);files.append(raw)
+    C=RD.compare(text,files,reg)
+    return text,story.text_source(text,'typed story'),C['reading'],C,files,reg
+
 class Tests(unittest.TestCase):
     def test_registered_join_review(self):
-        for n,text in enumerate((A,B)):
+        cases=[(text,*pair(text)) for text in (A,B)]+[inventory_pair('Nia','hall','kitchen','cup'),inventory_pair('Ivo','station','garden','bag','carry','look')]
+        for n,(text,src,R,C,files,reg) in enumerate(cases):
             tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup);h=Path(tmp.name).resolve();d=h/'project';d.mkdir();trust,people=keys.make(h/'keys',{'owner':'owner','reader-a':'reader','reader-b':'reader','reviewer':'reviewer'})
-            src,R,C,files,reg=pair(text);P=PP.make(src,reading=R,delivery_rates=(24,48,60));review=RD.review(P,people['reviewer'],'disposable independent original scene source review only')
+            P=PP.make(src,reading=R,delivery_rates=(24,48,60));review=RD.review(P,people['reviewer'],'disposable independent original scene source review only')
             m=Manifest(d/'manifest.json',project='typed-scene-source-'+str(n),trust=trust);project=dict(name=m.project,source=dict(origin='disposable exact story'),fps=[24,48,60],stages=[])
             def put(i,k,b,parents=(),guards=(),draft=False):
                 p=d/(i+('.txt' if i=='source' else '.json'));p.write_bytes(b if type(b) is bytes else W.canon(b)+b'\n');m.register(i,k,p.name,parents=parents,guard_parents=guards,draft=draft);return Ctx(ROOT,project,p,m=m,id=i)
@@ -48,6 +68,46 @@ class Tests(unittest.TestCase):
             bad=copy.deepcopy(review);bad['cuts'][0]['decision']='PHYSICAL_TELEPORT_APPROVED';self.assertRaises(ValueError,CR.review_row,c,bad)
             m.record('join',CR.REVIEW_GATE,'PASS',[e],rule_version=CR.RULES,by=people['owner']);self.assertRaisesRegex(ValueError,'independent reviewer',CR.verified_review,c)
             m.file('source').write_bytes(text.encode()+b' ');self.assertEqual(CR.gate(c)[0]['verdict'],'FAIL')
+    def test_source_prop_inventory_across_cut_not_planner_defaults(self):
+        from plan import source_location_state as LS
+        for args in (('Nia','hall','kitchen','cup'),('Ivo','station','garden','bag','carry','look')):
+            text,S,R,C,*_=inventory_pair(*args)
+            self.assertFalse(R['unresolved'],C)
+            a=SA.compile(S,R);j=J.compile(S,R,a);z=JOIN.compile(S,R,a,j)
+            self.assertTrue(z['production_blocking']);self.assertEqual(len(z['recurrences']),2)
+            actor=next(e['id'] for e in R['entities'] if e['kind']=='character')
+            prop=next(e['id'] for e in R['entities'] if e['kind']=='prop')
+            # Source place word is manner, because the action target is prop.
+            scope=LS.derive(S,R);loc=scope['actors'][actor]['events'][0]
+            self.assertTrue(any(q['role']=='manner' and q['quote']==args[1] for q in loc['explicit_source_words']))
+            self.assertEqual(z['cuts'][0]['shared_entities'],sorted((actor,prop)))
+            p=next(q for q in z['recurrences'] if q['entity']==prop)
+            for key in ('prior_source_inventory','current_source_inventory'):
+                x=p[key];self.assertEqual(x['source_identity']['id'],prop)
+                self.assertIsNone(x['metric_state']);self.assertIsNone(x['continuous_ownership'])
+                self.assertIsNone(x['physical_location']);self.assertEqual(len(x['source_events']),1)
+                ev=x['source_events'][0];self.assertEqual(ev['target'],prop)
+                self.assertEqual(ev['editorial_frames'],next(q['global_frames'] for q in a['global_actions'] if q['event']==ev['event']))
+                self.assertTrue(any(q['quote']==args[3] and q['entity']==prop for q in ev['words']))
+            before=p['prior_source_inventory']['source_events'][0];after=p['current_source_inventory']['source_events'][0]
+            self.assertEqual(before['source_holder'],actor)
+            if len(args)==4:
+                self.assertEqual(after['ownership_assertion'],'SOURCE_ASSERTS_HOLDING_DURING_EVENT');self.assertEqual(after['source_holder'],actor)
+            else:
+                self.assertIsNone(p['after']['held_by']) # local solver default, NOT released in source
+                self.assertIn('held_by',p['changed_fields'])
+                self.assertEqual(after['ownership_assertion'],'NOT_ASSERTED_BY_EVENT');self.assertIsNone(after['source_holder'])
+            self.assertEqual(p['boundary_state_authority'],'LOCAL_PLANNER_ENDPOINTS_NOT_INDEPENDENT_SOURCE_OBSERVATIONS')
+            self.assertIsNone(p['ownership_transfer_across_cut']);self.assertIsNone(p['transport']);self.assertIsNone(p['elapsed'])
+            self.assertIsNone(p['hand_continuity_across_cut']);self.assertIsNone(p['condition_continuity_across_cut'])
+            self.assertEqual(z['clock']['native_samples'],z['clock']['plan_frames']*10+1)
+            # Planted source locative noun missing, leaving preposition only, refused.
+            bad=copy.deepcopy(R);bad['account']=[q for q in bad['account'] if not(q['event']==loc['event'] and q.get('entity')==loc['after']['place'] and S['units'][0]['text'][slice(*q['span'])]==args[1])]
+            with self.assertRaises(ValueError):SA.compile(S,bad)
+            review={k:[dict(scope=x,decision='ACKNOWLEDGE_EDITORIAL_DISCONTINUITY_KEEP_PHYSICAL_STATE_UNRESOLVED',observed='Fixture source only editorial review') for x in z[k]] for k in ('cuts','recurrences')}
+            self.assertEqual(JOIN.review_row(z,review)['verdict'],'PASS')
+            forged=copy.deepcopy(review);next(q for q in forged['recurrences'] if q['scope']['entity']==prop)['scope']['ownership_transfer_across_cut']=actor
+            with self.assertRaises(ValueError):JOIN.review_row(z,forged)
     def test_narration_and_transition_scope(self):
         from narration import align as AL
         from fractions import Fraction

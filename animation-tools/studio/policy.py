@@ -325,7 +325,7 @@ POLICY=dict(
   'standing-bow-proof':{'standing-bow':'source-standing-bow-record-1'},
   'typed-story-native-candidate':{'typed-story-native-candidate':'typed-story-native-candidate-2'},
   'typed-story-scene-jobs':{'typed-story-scene-jobs':'typed-story-scene-jobs-record-1'},
-  'typed-story-scene-join':{'typed-story-scene-join':'typed-story-scene-join-record-1','typed-scene-editorial-review':'typed-story-scene-join-record-1'},
+  'typed-story-scene-join':{'typed-story-scene-join':'typed-story-scene-join-record-2','typed-scene-editorial-review':'typed-story-scene-join-record-2'},
   'renderer-profile-recommendation':{'renderer-advice':'renderer-profile-recommendation-1'},
   'finite-fracture-candidate':{'finite-fracture':'finite-fracture-candidate-1'},
   'terminal-route-proposal':{'terminal-proposal':'terminal-route-proposal-replay-1'},
