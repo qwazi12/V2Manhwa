@@ -167,9 +167,176 @@ def local_runtime(rec,pi):
 def local_plan_record(rec,pi):
     return local_runtime(rec,pi) is not None
 
+def _chapter_edges(m,project,ids):
+    """Validate the full live graph, before applying any scene boundary.
+
+    The runner resolves omitted inputs on e.g. shot-plan and native exposure
+    from their needs. Resolve those too. The only extra dependencies allowed
+    here are the runner's root implementation files, never semantic guards.
+    """
+    import os
+    from manifest import dependency_refs,record_fingerprint
+    from studio import run as RUN,native_role_selection as NRS
+    from motion import worker as W
+    MA.need(isinstance(m,Manifest) and m.project==project.get('name')==m.d['project']
+            and m.path.is_file() and not m._held,'current chapter manifest required')
+    live=Manifest(m.path,project=m.project,trust=m.trust)
+    need(live.d==m.d,'stale chapter source manifest')
+    A=live.d['artifacts'];D=NRS.declarations(project)
+    stages={st['id']:st for st in project['stages']}
+    need(len(stages)==len(project['stages']) and ids and len(set(ids))==len(ids)
+         and set(ids)<=set(A),'duplicate or missing chapter source input or stage')
+    full=set(ids)
+    for i in ids:full.update(live._all_upstream(i))
+    need(full<=set(A),'missing chapter source ancestor')
+    files={}
+    for i in full:
+        a=A[i]
+        need(a['id']==i and W.ishex(a['sha256']) and type(a['version']) is int and a['version']>0 and
+             a['fp']==record_fingerprint(a),'stale chapter source fingerprint')
+        for r in dependency_refs(a):
+            need(all(A[r['id']][k]==v for k,v in r.items()),'stale selected or guard source edge')
+        if i in D:
+            st,o=D[i];parts=Path(a['path']).parts
+            need(a['kind']==o['kind']!='code' and parts[:2]==('.store',st['id'])
+                 and len(parts)>=4 and parts[3:]==Path(o['path']).parts and '..' not in parts
+                 and a['draft'] is bool(st.get('diagnostic')),'foreign chapter source producer or draft')
+        else:
+            need(not dependency_refs(a) and not a['draft'],'missing producer of chapter ancestor '+i)
+            if a['kind']=='code':
+                need(i.startswith('src:') and Path(a['path']).suffix=='.py','foreign implementation ancestor')
+            path=os.path.abspath(live.file(i))
+            need(path not in files,'aliased chapter source file')
+            files[path]=i
+
+    # A manifest has no project-home field. Match the runner's given files
+    # by their actual absolute paths, never by a basename or inferred home.
+    roster={sid:[o['id'] for o in st['makes']] for sid,st in stages.items() if 'makes' in st}
+    sources=set()
+    for sid,st in stages.items():
+        if 'files' not in st:continue
+        need(sid not in roster and not st.get('needs') and 'run' not in st,'mixed chapter producer')
+        roster[sid]=[]
+        for f in st['files']:
+            path=os.path.abspath(ROOT/f)
+            if path not in files:continue
+            i=files[path];a=A[i];k=st.get('kind','code')
+            if k in RUN.PL.POLICY['given']:
+                need(i==k+':'+Path(path).stem,'wrong chapter given source identity')
+            else:
+                k=k if k in ('data','panel','report') else 'code' if Path(path).suffix=='.py' else 'data'
+                need(i.startswith('src:'),'wrong chapter source identity')
+            h=(st.get('assets',{}).get(f) or {}).get('sha256')
+            need(i not in sources and a['kind']==k and (h is None or h==a['sha256']),'foreign chapter source file')
+            roster[sid].append(i);sources.add(i)
+    need(all(i in D or i in sources or A[i]['kind']=='code' for i in full),'undeclared source or missing chapter producer')
+    effective={}
+    for i in full&set(D):
+        st,o=D[i];deps=st.get('needs',[])
+        need(len(deps)==len(set(deps)) and set(deps)<=set(roster)
+             and all('files' not in stages[j] or len(roster[j])==len(stages[j]['files']) for j in deps),
+             'missing or duplicate direct chapter producer')
+        inputs=RUN.selected_inputs(st,roster)
+        available={j for n in deps for j in roster[n]}
+        need(available<=full,'registered chapter dependency missing')
+        semantic=[j for j in inputs if A[j]['kind']!='code']
+        guards={j for j in available-set(inputs) if A[j]['kind']!='code'}
+        actual=[r['id'] for r in A[i]['parents'] if A[r['id']]['kind']!='code']
+        protected={r['id'] for r in A[i].get('guard_parents',[]) if A[r['id']]['kind']!='code'}
+        need(semantic==actual and guards==protected and available<={r['id'] for r in dependency_refs(A[i])},
+             'chapter selected or guard ancestry differs from declaration')
+        effective[i]=(dict(st,inputs=semantic),o)
+    return live,D,effective,full
+
+
+def _chapter_local_scope(m,project,ids):
+    """Metadata selection only. No grant, asset read or approval is implied."""
+    from manifest import dependency_refs
+    from studio import scene_production_roles as S,chapter_global_source_scope as C
+    from finish import chapter_local_audio_intent as L
+    live,D,effective,full=_chapter_edges(m,project,ids)
+    A=live.d['artifacts']
+    def kind(i):return A[i]['kind']
+    plans={i for i,(_,o) in D.items() if o['kind']=='plan-2'}
+    need(plans and all(D[i][0].get('run')==['{py}',C.OP.WORKER,C.OP.PLAN] for i in plans),
+         'missing chapter ordinary plan or mixed plan origins')
+    def producer(i,module,mode,want):
+        st,_=S.scoped_declaration(D,i,mode,module.WORKER,want['kind'],want)
+        need(S.mode(st)==mode and not S.semantic(live,i,True),'foreign chapter scope producer or guard')
+        return S.semantic(live,i)
+    runtimes={}
+    for pi in full&plans:
+        parents=producer(pi,C.OP,C.OP.PLAN,C.OP.declaration(C.OP.PLAN,pi))
+        ri=S.one_exact(parents,'chapter runtime for local plan')
+        data=producer(ri,C.RT,C.RT.PLAN,C.RT.declaration(C.RT.PLAN,ri))
+        need(C.RT.roles(C.RT.PLAN,map(kind,data)) and ri not in runtimes.values(),
+             'foreign or repeated chapter runtime')
+        runtimes[pi]=ri
+    boundaries=set()
+    def audio(i,ci):
+        selected=producer(i,L,L.MODE,L.declaration(i))
+        shared=producer(ci,C,C.MODE,C.declaration(ci))
+        need(L.roles(map(kind,selected)) and C.roles(map(kind,shared)),'wrong chapter audio/source roles')
+        pi=S.one_exact(selected&plans,'selected local audio plan')
+        wi=S.one_exact([j for j in shared if kind(j)==C.M.KIND],'chapter metric work')
+        work=producer(wi,C.M,C.M.MODE,C.M.declaration(wi))
+        ai=S.one_exact([j for j in selected if kind(j)=='audio-intent'],'given chapter audio intent')
+        need(C.M.roles(map(kind,work)) and ai not in D
+             and {j for j,(_,o) in D.items() if o['kind']==C.KIND}=={ci}
+             and {j for j in selected if kind(j)==L.N.NARRATOR}=={j for j in work if kind(j)==L.N.NARRATOR},
+             'foreign chapter metric, global source or audio intent')
+        need(pi in shared and shared&plans==plans and set(runtimes.values())=={j for j in shared if kind(j)==C.RT.PLAN}
+             and {j for j in A if kind(j)=='audio-intent'}=={ai},
+             'foreign or incomplete chapter audio source cohort')
+        for j in shared-plans:
+            need(not S.actual_ancestors(live,j,guards=True)&plans,'chapter source hides another plan edge')
+            if j!=wi:need(wi in S.actual_ancestors(live,j),'chapter runtime does not select same metric work')
+        boundaries.add((i,ci))
+
+    # No guard receives the audio exception. A global scope may be reached
+    # only on this exact selected edge, never by a second route or as a root.
+    for i in full:
+        if kind(i)==C.KIND:need(i not in ids,'global chapter source is not a local input')
+        for r in dependency_refs(A[i]):
+            if kind(r['id'])==C.KIND:
+                need(kind(i)==L.KIND and direct(A[i],r['id']),'foreign chapter source boundary')
+    selected=S.lane_ancestors(live,ids,chapter_audio=audio,guards=False)
+    local=S.lane_ancestors(live,ids,chapter_audio=audio)
+    declared=set().union(*(S.plans_in(effective,i,plans) for i in ids))
+    need(len(declared)==1 and declared==selected&plans==local&plans and len(boundaries)<=1,
+         'ambiguous source-local ordinary plan ancestry')
+    pi=next(iter(declared))
+    need({j for j in local if kind(j)==C.RT.PLAN}=={runtimes[pi]},'foreign local runtime ancestry')
+    return pi,boundaries
+
+
 def require_local_scope(m,project,ids):
     """Check exact local private producer scopes before selected tree reads."""
     from studio import scene_ordinary_plan as OP,chapter_scene_ordinary as CRO,media_authority as MA
+    from studio import chapter_global_source_scope as C
+    from finish import chapter_local_audio_intent as L
+    chapter={C.KIND,L.KIND,C.RT.PLAN}
+    if (any(st.get('run',[None,None])[1:2]==[CRO.WORKER] or
+            any(o.get('kind') in chapter for o in st.get('makes',[])) for st in project.get('stages',[]))
+            or any(a.get('kind') in chapter for a in getattr(m,'d',{}).get('artifacts',{}).values())):
+        from studio import lineage as LN
+        from finish import production_cels as PC
+        try:
+            pi,boundaries=_chapter_local_scope(m,project,list(ids))
+        except (KeyError,TypeError,AttributeError,IndexError) as ex:
+            raise Invalid('malformed registered chapter plan ancestry') from ex
+        with MA.stage_scope(m,project,CRO.PLAN,CRO.declaration(CRO.PLAN,pi)):MA.active(CRO.PLAN)
+        # An ordinary plan grant alone cannot authorize a shared chapter
+        # scope or audio intent. Require both live, proven, witnessed records.
+        for ai,ci in boundaries:
+            for i,module in ((ci,C),(ai,L)):
+                want=module.declaration(i)
+                with MA.stage_scope(m,project,module.MODE,want):
+                    MA.active(module.MODE)
+                    st=next(s for s in project['stages'] if s.get('makes')==[want])
+                    need(LN.proven(m,i,st),'missing current chapter source boundary receipt')
+                    PC.approved(None,m,[i])
+        return
     producers=[]
     for st in project.get('stages',[]):
         for module,mode in ((OP,OP.MODE),(CRO,CRO.PLAN)):
