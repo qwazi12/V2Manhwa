@@ -127,7 +127,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         for role in ('adaptive-kit','adaptive-rig-bindings','adaptive-prop-geometry','adaptive-geometry-claims'):
             r(role,'layout','data',mode='source')
         r('adaptive-calibration','layout','data',mode='source',many=True)
-        r('adaptive-geometry-review','layout','adaptive-geometry-review',direct=('plan','source-normalized','character-source-context','adaptive-kit','adaptive-rig-bindings','adaptive-prop-geometry','adaptive-geometry-claims','adaptive-calibration',*rigs),guards=tuple(arts),workers=('motion/layout_approved.py',))
+        r('adaptive-geometry-review','layout','adaptive-geometry-review',direct=('plan','source-normalized','character-source-context','adaptive-kit','adaptive-rig-bindings','adaptive-prop-geometry','adaptive-geometry-claims','adaptive-calibration','design-work-orders',*('design-adoption@'+a for a in cast),*rigs),guards=tuple(arts),workers=('motion/layout_approved.py',))
         r('approved-adaptive-constraints','layout','approved-adaptive-constraints',direct=('adaptive-geometry-review','plan',*rigs),guards=tuple(arts),workers=('motion/layout_approved.py',))
         r('layout','layout','metric-layout',direct=('approved-adaptive-constraints','plan',*rigs),guards=tuple(arts),anc=(*arts,*reuse_anc),workers=('motion/layout_approved.py',))
     else:r('layout','layout','metric-layout',direct=('plan',*rigs),anc=(*arts,*reuse_anc),workers=('motion/layout.py','studio/project_factory.py'))

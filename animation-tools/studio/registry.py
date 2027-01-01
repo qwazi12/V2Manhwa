@@ -79,7 +79,7 @@ SUITES = {
     'f6_grounded_jump':'regress/f6_grounded_jump.py', 'f6_grounded_jump_record':'regress/f6_grounded_jump_record.py',
     'f6_seat_cycle':'regress/f6_seat_cycle.py', 'f6_seat_cycle_record':'regress/f6_seat_cycle_record.py',
     'production_launch':'regress/production_launch.py',
-    'f_source_palette':'regress/f_source_palette.py','f_source_identity':'regress/f_source_identity.py',
+    'f_source_palette':'regress/f_source_palette.py','f_source_identity':'regress/f_source_identity.py','f_adopted_actor_binding':'regress/f_adopted_actor_binding.py',
     'adaptive_supported_surfaces':'regress/adaptive_supported_surfaces.py',
     'f_body_topology':'regress/f_body_topology.py',
     'data_worker_review':'regress/data_worker_review.py',

@@ -27,6 +27,12 @@ class Tests(unittest.TestCase):
         rigs=[];guards=[]
         for i,b in ss.items():
             put('rig-'+i,'skeleton',b);rigs.append('rig-'+i);put('art-'+i,'articulation',{},['rig-'+i]);guards.append('art-'+i)
+        # Geometry-only fixture: canonical art bindings are tested separately
+        # with actual registered same-shape distinct rig metadata.
+        put('fixture-design-jobs','design-job-set',{})
+        adoptions=[]
+        for key in ss:
+            i='fixture-adoption-'+key;put(i,'candidate-design-adoption',{});adoptions.append(i)
         anchors=copy.deepcopy(c['anchors'])
         for a in anchors.values():
             if a['role']=='actor spawn':a['role']='entry'
@@ -40,7 +46,7 @@ class Tests(unittest.TestCase):
         cal=dict(format=A.CAL,origin='synthetic disposable independent fixture geometry only',basis='rh-yup-m',units=W.UNITS,source_unit=unit['id'],quote=unit['text'],span=[0,len(unit['text'])],method='surveyed-metric',values=dict(vals))
         for i,d in [('kit',K),('bindings',B),('props',Pr),('claims',dict(format=A.CLAIMS,fields=claims)),('calibration',cal)]:put(i,'data',d)
         m.source('synthetic fixture source only',True,keys0['fixture-owner'])
-        ids=['story','plan','src-record','kit','bindings','props','claims','calibration',*rigs]
+        ids=['story','plan','src-record','kit','bindings','props','claims','calibration','fixture-design-jobs',*adoptions,*rigs]
         def stage(mode,i,selected):
             out=A.declaration(mode,i);s=dict(id=i+'-stage',run=['{py}',A.WORKER,mode],inputs=list(selected),guard_inputs=guards,makes=[out],cwd='.')
             project['stages'].append(s);self.assertEqual(RUN.coordinator_mode(s),mode);self.assertEqual(RUN.articulation_guard_worker(s),mode)
@@ -52,7 +58,7 @@ class Tests(unittest.TestCase):
         for k in (0,1):
             m,project,put,stage,ids,rigs,guards,key=self.fixture(k)
             # ONLY test-only mocked standing, not an actual approved asset.
-            with patch.object(A.PC,'approved'),patch.object(A,'rig_guard'):
+            with patch.object(A.PC,'approved'),patch.object(A,'rig_guard'),patch.object(A,'current_actor_bindings',return_value=[]):
                 ctx=stage(A.REVIEW,'review',ids);d=A.CEL.read(ctx.file)
                 self.assertEqual(A.gate(ctx)[0]['verdict'],'PASS')
                 self.assertTrue(m.source_ok())
@@ -65,7 +71,7 @@ class Tests(unittest.TestCase):
                 self.assertEqual(A.sha(raw),d['layout_sha256'])
     def test_scope_and_signature_fault(self):
         m,project,put,stage,ids,rigs,guards,key=self.fixture(0)
-        with patch.object(A.PC,'approved'),patch.object(A,'rig_guard'):
+        with patch.object(A.PC,'approved'),patch.object(A,'rig_guard'),patch.object(A,'current_actor_bindings',return_value=[]):
             ctx=stage(A.REVIEW,'review',ids);d=A.CEL.read(ctx.file);a=m.d['artifacts']['review']
             m.record('review',A.OWNER,'PASS',A.decision(A.OWNER,d),A.OWNER_RULE,by=key['fixture-owner'])
             m.record('review',A.REVIEWER,'PASS',A.decision(A.REVIEWER,d),A.SRC_RULE,by=key['fixture-owner'])

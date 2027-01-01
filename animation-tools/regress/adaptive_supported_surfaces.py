@@ -97,6 +97,11 @@ class Tests(unittest.TestCase):
                 rigs=[];arts=[]
                 for key,r in ss.items():
                     put('rig-'+key,'skeleton',r);rigs.append('rig-'+key);put('art-'+key,'articulation',{},['rig-'+key]);arts.append('art-'+key)
+                # Geometry-only fixture; actor/source identity has distinct
+                # registered controls in f_adopted_actor_binding.
+                put('fixture-design-jobs','design-job-set',{});adoptions=[]
+                for key in ss:
+                    i='fixture-adoption-'+key;put(i,'candidate-design-adoption',{});adoptions.append(i)
                 B=dict(format=A.LR.FORMAT,bindings=b,rig_sha256={key:W.sha(r) for key,r in ss.items()});Pr=dict(format='metric-prop-geometry-1',props=Pr)
                 values={};claims=[]
                 for role,d in [('kit',K),('bindings',B),('props',Pr)]:
@@ -111,8 +116,8 @@ class Tests(unittest.TestCase):
                     folder=h/'.staging'/('fixture-'+str(os.getpid()))/(i+'-1');folder.mkdir(parents=True)
                     module.stage_metadata(m,R,project,selected,guards,folder,out,mode=mode,code_only=False)
                     return put(i,out['kind'],(folder/out['path']).read_bytes(),selected,guards)
-                with patch.object(A.PC,'approved'),patch.object(A,'rig_guard'):
-                    ctx=stage(A,A.REVIEW,'review',['story','plan','src-record','kit','bindings','props','claims','calibration',*rigs],arts);d=A.CEL.read(ctx.file)
+                with patch.object(A.PC,'approved'),patch.object(A,'rig_guard'),patch.object(A,'current_actor_bindings',return_value=[]):
+                    ctx=stage(A,A.REVIEW,'review',['story','plan','src-record','kit','bindings','props','claims','calibration','fixture-design-jobs',*adoptions,*rigs],arts);d=A.CEL.read(ctx.file)
                     for gate,rule,who in [(A.OWNER,A.OWNER_RULE,'fixture-owner'),(A.REVIEWER,A.SRC_RULE,'fixture-reviewer')]:
                         m.record('review',gate,'PASS',A.decision(gate,d),rule,by=sign[who])
                     stage(A,A.CONSTRAINT,'constraints',['plan','review',*rigs],arts)

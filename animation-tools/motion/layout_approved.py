@@ -13,7 +13,7 @@ from studio import role_output as RO
 from studio.art_terminal_verifier import signed
 from manifest import Manifest
 WORKER='motion/layout_approved.py'; REVIEW='adaptive-geometry-review'; CONSTRAINT='approved-adaptive-constraints'; LAYOUT='approved-adaptive-layout'
-MODES=(REVIEW,CONSTRAINT,LAYOUT); RULES='approved-adaptive-metric-2'; SRC_RULE='adaptive-metric-source-review-1'; OWNER_RULE='adaptive-metric-owner-1'
+MODES=(REVIEW,CONSTRAINT,LAYOUT); RULES='approved-adaptive-metric-3'; SRC_RULE='adaptive-metric-source-review-1'; OWNER_RULE='adaptive-metric-owner-1'
 OWNER='adaptive-metric-owner'; REVIEWER='adaptive-metric-source-review'; CLAIMS='adaptive-geometry-claims-1'; CAL='metric-geometry-calibration-1'
 SOURCE_KINDS=('original-story-source-record','chapter-source-record')
 need=PC.need
@@ -81,6 +81,53 @@ def rig_guard(m,c,rec,rigs,guards):
     ctx=Ctx(c.root,c.project,c.file,m=m,id=None)
     need(all(BND.guarded_articulation(m,i,actual,ctx.found) for i in rigs),'current exact rig articulation guard failed')
 
+def current_actor_bindings(m,rec,P,plan_id,source_id,job_id,adopts,rigs,mapping,rig_sha):
+    """Bind each plan-local actor to the current canonical source entity,
+    actual adopted asset actor, and exact selected rig bytes. A layout may
+    not choose two perfectly valid approved rigs by metric shape alone.
+    No aliases, labels, renderer declarations or geometry can confer identity.
+    """
+    from assets import design_jobs as DJ,design_adoption as DA,design_dispatch as DD,historical_character_readoption as HCR
+    def exact_ref(ref,kind,parent):
+        i=ref.get('id') if type(ref) is dict else None
+        need(i in rec and rec[i][1]['kind']==kind and pin(rec,i)==ref and not rec[i][1]['draft'] and i in m._upstream(parent),'foreign/stale or guard-only adopted actor role')
+        return i
+    J=data(rec,job_id);need(J.get('format')==DJ.FORMAT and J.get('version')==DJ.RULES and J.get('jobs_sha256')==sha({k:v for k,v in J.items() if k!='jobs_sha256'}) and J.get('source_authorized') is True and J.get('plan_reviewed') is True and J.get('plan_sha256')==P['plan_sha256'] and J['roles']['plan']==plan_id and J['roles']['source_record']==source_id and {plan_id,source_id}<=m._upstream(job_id),'current canonical design work order not tied to this exact plan/source')
+    PC.wait(DA.approved_live(m,job_id,'design-jobs'),'current independent canonical design-work-order witness missing')
+    cast={a['id'] for a in P['characters']};jobs=[j for j in J['jobs'] if j['scope']['kind']=='character']
+    need(len(jobs)==len(cast) and {j['scope']['plan_subject'] for j in jobs}==cast and set(mapping)==cast and set(mapping.values())==set(rig_sha) and len(set(mapping.values()))==len(cast),'exact one canonical source character and rig per plan actor')
+    ents={j['scope']['canonical_entity'] for j in jobs};need(None not in ents and len(ents)==len(cast),'unresolved or duplicate canonical entity')
+    by={}
+    for i in adopts:
+        A=data(rec,i);entity=A.get('canonical_entity');need(entity in ents and entity not in by and A.get('format')==DA.ADOPT and A.get('authority')=='LINK_ONLY_EXISTING_CURRENT_APPROVED_C2_C3_ASSETS' and A.get('actor')==DA.stable_actor(entity) and A.get('production_release') is False,'foreign or duplicate canonical character adoption')
+        PC.wait(DA.approved_live(m,i,'design-adoption'),'current independently approved exact actor adoption missing')
+        by[entity]=(i,A)
+    need(set(by)==ents,'missing exact current adopted actor roster')
+    hashes={rec[i][1]['sha256']:i for i in rigs};need(len(hashes)==len(rigs)==len(cast) and set(hashes)==set(rig_sha.values()),'exact selected canonical skeleton roster mismatch')
+    out=[]
+    for j in sorted(jobs,key=lambda j:j['scope']['plan_subject']):
+        o=j['scope'];who=o['plan_subject'];entity=o['canonical_entity'];key=mapping[who];ri=hashes[rig_sha[key]];ai,A=by[entity]
+        need(j['job_id']=='design:'+sha({k:v for k,v in j.items() if k!='job_id'}) and j.get('dispatch_authorized') is False and j.get('source_spans') and set(j['holds'])<={'NO_UNIQUE_CURRENT_APPROVED_PACK','STATE_OR_AUTHORIZED_PACK_UNKNOWN','FUTURE_AUTHORING_TOOL_MODEL_NOT_PINNED'},'current canonical entity/wardrobe/source obligations unresolved')
+        need(A['skeleton']==pin(rec,ri) and ri in m._upstream(ai),'plan actor bound to another approved character skeleton')
+        K=data(rec,ri);need(K.get('format')=='skeleton-1' and K.get('fixture') is False and K.get('character')==A['actor'],'selected rig is not this exact adopted asset actor')
+        sh=exact_ref(A['sheet'],'character-sheet',ai);need(K['sheet']['sha256']==rec[sh][1]['sha256'] and sh in m._upstream(ri),'adopted skeleton not tied to exact selected character sheet')
+        rp=exact_ref(A['recipe'],'character-sheet-recipe',ai);R=data(rec,rp)
+        need(R.get('format')==DA.RECIPE and R.get('canonical_entity')==entity and R.get('actor')==A['actor'] and R.get('state')==A['state'] and R.get('holds')==[],'foreign current C2 source recipe actor or wardrobe')
+        PC.wait(DA.approved_live(m,rp,'design-recipe'),'current independently observed exact design recipe missing')
+        jp=R['job_set'];kind=jp.get('kind');need(kind in (DD.JOB_KIND,HCR.KIND),'unrecognized adopted character source job type')
+        ji=exact_ref(jp,kind,rp);Q=data(rec,ji);variants=j['requirements']['costume_variants'];state=A['state'];values={v['value_sha256'] for v in variants}
+        need(variants and len(values)==1,'current wardrobe changes/uncertainty require explicit per-shot asset state; cannot choose one arbitrarily')
+        if kind==DD.JOB_KIND:
+            need(Q.get('format')==DD.FORMAT and Q.get('version')==DD.RULES and Q.get('work_order')==pin(rec,job_id) and job_id in m._upstream(ji),'adopted design was produced from a foreign current canonical work order')
+            rows=[x for x in Q['jobs'] if x['work_job']==j['job_id'] and x['state']==state]
+            need(rows and state in {v['fact_id'] for v in variants} and all(x['subject']==o and x['requirements_sha256']==sha(j['requirements']) for x in rows),'adopted state/subject belongs to another current source work job')
+            PC.wait(DA.approved_live(m,ji,'design-art-jobs'),'current exact generated design job witness missing')
+        else:
+            need(Q.get('format')==HCR.RULES and Q.get('current_design_jobs')==pin(rec,job_id) and Q.get('current_design_job')==j['job_id'] and Q.get('current_source')==pin(rec,source_id) and Q.get('entity')==entity and Q.get('state')==state and sha(state) in values and job_id in m._upstream(ji),'historical candidate belongs to another current actor/wardrobe/source')
+            PC.wait(DA.approved_live(m,ji,'historical-readoption-jobs'),'current exact historical re-adoption job witness missing')
+        out.append(dict(plan_actor=who,canonical_entity=entity,asset_actor=A['actor'],state=state,work_job=j['job_id'],rig_key=key,rig=pin(rec,ri),adoption=pin(rec,ai),recipe=pin(rec,rp),source_job=pin(rec,ji)))
+    return out
+
 def request(m,c,rec,selected,guards):
     approved_inputs(m,c,rec,selected,guards)
     ids=[i for i in selected if rec[i][1]['kind']!='code'];p=one(rec,ids,'plan-2');s=one(rec,ids,'story-source')
@@ -89,8 +136,8 @@ def request(m,c,rec,selected,guards):
     else:need(src in m._upstream(p) and src in m._upstream(s),'wrong current chapter-source scope')
     need(s in m._upstream(p),'plan lacks exact selected story')
     k=pick(rec,ids,LA.FORMAT);b=pick(rec,ids,LR.FORMAT);pr=pick(rec,ids,'metric-prop-geometry-1');cl=pick(rec,ids,CLAIMS)
-    rigs=[i for i in ids if rec[i][1]['kind']=='skeleton'];cals=[i for i in ids if rec[i][1]['kind']=='data' and rec[i][0].suffix=='.json' and data(rec,i).get('format')==CAL]
-    need(rigs and cals and set(ids)=={p,s,src,k,b,pr,cl,*rigs,*cals},'extra or missing selected source geometry inputs')
+    rigs=[i for i in ids if rec[i][1]['kind']=='skeleton'];dj=one(rec,ids,'design-job-set');adopts=[i for i in ids if rec[i][1]['kind']=='candidate-design-adoption'];cals=[i for i in ids if rec[i][1]['kind']=='data' and rec[i][0].suffix=='.json' and data(rec,i).get('format')==CAL]
+    need(rigs and cals and set(ids)=={p,s,src,k,b,pr,cl,dj,*adopts,*rigs,*cals} and len(adopts)==len(rigs),'extra or missing selected source geometry inputs')
     # The calibration source cannot have been produced by the draft geometry
     # optimizer or selected kit/prop/binding data it pretends to corroborate.
     for i in cals:need(not ({k,b,pr,cl}&m._all_upstream(i)),'calibration derived from target geometry instead of independent source')
@@ -102,9 +149,10 @@ def request(m,c,rec,selected,guards):
     need(set(by)==set(B['rig_sha256'].values()),'missing/unrelated selected rig geometry')
     raw={j:by[h] for j,h in B['rig_sha256'].items()}
     mapping=LR.bindings(rec[b][0].read_bytes(),raw)
+    actor_bindings=current_actor_bindings(m,rec,P,p,src,dj,adopts,rigs,mapping,B['rig_sha256'])
     PC.keys(Pr,'format props','prop asset roster')
     C,L,_=LA.compile(rec[p][0].read_bytes(),rec[k][0].read_bytes(),pins=dict(plan=rec[p][1]['sha256'],kit=rec[k][1]['sha256']),skeletons=raw,rig_bindings=mapping,prop_assets=Pr['props'])
-    out=dict(format=REVIEW+'-1',source_event=m.d['source']['event'],roles={j:pin(rec,i) for j,i in [('plan',p),('story',s),('source',src),('kit',k),('bindings',b),('props',pr),('claims',cl)]},rigs=[pin(rec,i) for i in sorted(rigs)],calibrations=[pin(rec,i) for i in sorted(cals)],guards=[pin(rec,i) for i in sorted(guards) if rec[i][1]['kind']!='code'],fields=scope,constraints_sha256=sha(C),layout_sha256=sha(L),authority='EXACT_DOCUMENTARY_GEOMETRY_REVIEW_REQUEST',production_release=False)
+    out=dict(format=REVIEW+'-1',source_event=m.d['source']['event'],roles={j:pin(rec,i) for j,i in [('plan',p),('story',s),('source',src),('kit',k),('bindings',b),('props',pr),('claims',cl),('design_jobs',dj)]},actor_bindings=actor_bindings,rigs=[pin(rec,i) for i in sorted(rigs)],calibrations=[pin(rec,i) for i in sorted(cals)],guards=[pin(rec,i) for i in sorted(guards) if rec[i][1]['kind']!='code'],fields=scope,constraints_sha256=sha(C),layout_sha256=sha(L),authority='EXACT_DOCUMENTARY_GEOMETRY_REVIEW_REQUEST',production_release=False)
     return out,C,L
 
 def decision(role,d):
@@ -176,4 +224,4 @@ def layout_context(c):
     expect=layout(m,c,rec,PC.selected(a),PC.guarded(a));need(c.file.read_bytes()==W.canon(expect)+b'\n','approved metric layout independent replay differs')
     need(rec==PC.exact(Manifest(m.path,project=m.project,trust=m.trust),c,c.id),'current geometry changed')
     return expect
-REGISTRY=[dict(id=i,family='approved-adaptive-metric',purpose=p,applies_to=['studio'],inputs=['plan-2','skeleton',REVIEW,CONSTRAINT,CLAIMS,CAL],unit='artifact',tolerance='exact complete metric calibration scope and optimizer replay',tolerance_source='current source and distinct independently signed metric claim evidence',department='layout',severity='blocking',checker=WORKER+':gate',controls=['approved_adaptive_layout:test_exact_two_numeric_source_layouts','adaptive_supported_surfaces:test_registered_independent_source_review_then_stage'],faults=['approved_adaptive_layout:test_scope_and_signature_fault','adaptive_supported_surfaces:test_foreign_support_wrong_destination_and_manual_coordinates_refused']) for i,p in [('AAG-01','exact source and calibration-review roster'),('AAG-02','actual reviewed current metric constraints independent replay')]]
+REGISTRY=[dict(id=i,family='approved-adaptive-metric',purpose=p,applies_to=['studio'],inputs=['plan-2','skeleton',REVIEW,CONSTRAINT,CLAIMS,CAL],unit='artifact',tolerance='exact complete metric calibration scope and optimizer replay',tolerance_source='current source and distinct independently signed metric claim evidence',department='layout',severity='blocking',checker=WORKER+':gate',controls=['approved_adaptive_layout:test_exact_two_numeric_source_layouts','adaptive_supported_surfaces:test_registered_independent_source_review_then_stage'],faults=['approved_adaptive_layout:test_scope_and_signature_fault','adaptive_supported_surfaces:test_foreign_support_wrong_destination_and_manual_coordinates_refused','f_adopted_actor_binding:test_two_approved_equally_shaped_rigs_and_swapped_mapping','f_adopted_actor_binding:test_historical_current_source_and_wardrobe_exact','f_adopted_actor_binding:test_missing_foreign_job_or_guard_only_rig']) for i,p in [('AAG-01','exact source, canonical adopted actor bindings and calibration-review roster'),('AAG-02','actual reviewed current metric constraints independent replay')]]
