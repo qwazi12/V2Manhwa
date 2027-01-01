@@ -53,6 +53,23 @@ class Tests(unittest.TestCase):
                         q=copy.deepcopy(a);q[4][-1][1]['original_narrator_local']['original_narrator_fragments'][-1]['original']['id']='new-gap'
                         self.assertRaises(ValueError,R.scope,*q)
                     print(n,spoken,d['global_samples'],[(s['location'],s['global_samples']) for s in d['scenes']],len(d['original_word_ids']))
+    def test_actual_route_and_unsigned_roster(self):
+        from studio import run as RUN,department_graph as DG,media_authority as MA,policy,studio_app as APP,lineage as LIN
+        st=dict(id='sound-roster',run=['{py}',R.WORKER,R.MODE],inputs=['s1','s2'],makes=[R.declaration('o')],diagnostic=True)
+        self.assertEqual(RUN.coordinator_mode(st),R.MODE);self.assertTrue(RUN.media_stage(st));self.assertIn(R.MODE,RUN.PRIVATE_GATE_READ_MODES)
+        self.assertEqual(DG.declaration(R.MODE,st['id'],{'output_id':'o'})[2],st['makes'])
+        graph=dict(name='source-roster',stages=[st]);self.assertEqual(MA.roster(graph,[st['id']],RUN.coordinator_mode,RUN.MEDIA_MODES)[0]['mode'],R.MODE)
+        with self.assertRaises(MA.Refused):MA.narrator_graph_before_read(graph,R.W.canon(graph),None,None,RUN.coordinator_mode,RUN.MEDIA_MODES)
+        with self.assertRaises(APP.Held):APP.verify_data_graph(graph)
+        with tempfile.TemporaryDirectory() as td:
+            path=Path(td)/'project.json';path.write_bytes(R.W.canon(graph))
+            with patch.object(RUN,'load',side_effect=AssertionError('source tree accessed')),patch.object(RUN,'_run',side_effect=AssertionError('unauthorized roster')):
+                for q in ({},{'approved_media':True},{'approved_media':True,'media_authorization':{}}):
+                    report,status=RUN.run(path,quiet=True,**q);self.assertEqual(status,3);self.assertTrue(report['release']['blocked'])
+        o=st['makes'][0];pins=[pin(i,R.S.KIND) for i in st['inputs']];files={o['path']:dict(sha256='e'*64,bytes=10)}
+        receipt=R.receipt(o,'e'*64,pins,[]);self.assertTrue(LIN.scene_runtime_sound_roster_matches(st,receipt,files,list(reversed(pins)),[]))
+        bad=copy.deepcopy(receipt);bad['selected'][0]['version']+=1;self.assertFalse(LIN.scene_runtime_sound_roster_matches(st,bad,files,pins,[]))
+        for bad in (dict(st,diagnostic=False),dict(st,guard_inputs=['unseen']),dict(st,inputs=['s1'])):self.assertRaises(ValueError,RUN.coordinator_mode,bad)
     def test_no_scope(self):
         with patch.object(R.MA,'active',side_effect=R.MA.Refused('no owner scope')),patch.object(R.PC,'exact') as read,patch.object(R.TREE,'selected_tree') as tree:
             c=NS(m=NS(d={'artifacts':{'x':dict(kind=R.KIND,draft=True,version=1,sha256='a'*64,fp='b'*64)}}),id='x')

@@ -25,7 +25,7 @@ def roster(project,stage_ids,mode_fn,media_modes):
     out=[]
     for i in sorted(stage_ids):
         s=stages[i];mode=mode_fn(s)
-        need(mode in media_modes and (s.get('diagnostic') is True if mode in ('typed-scene-runtime-physical-work-order','typed-scene-runtime-actor-drawing-work','typed-scene-local-environment-view-work','typed-scene-runtime-sound-work','typed-scene-local-environment-input','typed-scene-runtime-camera-world-candidate','typed-scene-runtime-motion-candidate','scene-local-narration-timing','scene-narration-reviewed-global','depth-rank-raster','environment-rank-raster','environment-rank-ledger','native-optical-recipe','native-optical-style-proof','native-optical-receiver-proof','native-optical-raster','native-optical-pixel-review','optical-successor-provider','optical-candidate','semantic-review-job-set','performance-exposure','performance-work-orders','speech-performance','speech-mouth-work','local-sfx-duck-intent') else not s.get('diagnostic')),'only exact trusted media stage; rank and performance diagnostics must remain private draft')
+        need(mode in media_modes and (s.get('diagnostic') is True if mode in ('typed-scene-runtime-physical-work-order','typed-scene-runtime-actor-drawing-work','typed-scene-local-environment-view-work','typed-scene-runtime-sound-roster','typed-scene-runtime-sound-work','typed-scene-local-environment-input','typed-scene-runtime-camera-world-candidate','typed-scene-runtime-motion-candidate','scene-local-narration-timing','scene-narration-reviewed-global','depth-rank-raster','environment-rank-raster','environment-rank-ledger','native-optical-recipe','native-optical-style-proof','native-optical-receiver-proof','native-optical-raster','native-optical-pixel-review','optical-successor-provider','optical-candidate','semantic-review-job-set','performance-exposure','performance-work-orders','speech-performance','speech-mouth-work','local-sfx-duck-intent') else not s.get('diagnostic')),'only exact trusted media stage; rank and performance diagnostics must remain private draft')
         out.append(dict(id=i,mode=mode,declaration_sha256=SG.digest(s)))
     return out
 def payload(m,project,project_raw,ids,tools,issued,expiry,mode_fn,media_modes):
@@ -50,7 +50,7 @@ def narrator_graph_before_read(project,project_raw,doc,tools,mode_fn,media_modes
     """Signature-only early fence, before any private audio path or
     current source byte hash. The ordinary MA.verify still independently
     checks the actual current source grant later; this alone grants nothing."""
-    modes=('scene-narration-reviewed-global','scene-local-narration-timing','typed-scene-runtime-sound-work');workers=(['{py}','narration/scene_narration_review.py'],['{py}','narration/scene_local_timing.py'],['{py}','finish/scene_runtime_sound.py'])
+    modes=('scene-narration-reviewed-global','scene-local-narration-timing','typed-scene-runtime-sound-work','typed-scene-runtime-sound-roster');workers=(['{py}','narration/scene_narration_review.py'],['{py}','narration/scene_local_timing.py'],['{py}','finish/scene_runtime_sound.py'],['{py}','finish/scene_runtime_sound_roster.py'])
     ids=[s['id'] for s in project.get('stages',[]) if type(s) is dict and ((s.get('run') or [None,None])[:2] in workers or any(type(o) is dict and o.get('kind') in modes for o in s.get('makes',[])))]
     if not ids:return
     need(type(doc) is dict and set(doc)=={'payload','by','key_id','event','time','sig'},'private original narrator graph requires exact separate signed owner scope before any source read')
