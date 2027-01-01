@@ -11,9 +11,9 @@ from finish import production_cels as PC,production_cel_worker as CW
 from motion import chapter_scene_runtime as RT,scene_ordinary_motion as SOM,worker as W
 from studio import chapter_global_source_scope as CG,chapter_scene_ordinary as CO,media_authority as MA,role_output as RO
 from plan import chapter_scene_intrinsic_metric_work as CILM,schema as X
-from world import approved_native_state_join as J,scene_global_state_admission as G,prop_production as PP,precipitation_coordinator as TREE
+from world import approved_native_state_join as J,scene_global_state_admission as G,prop_production as PP,precipitation_coordinator as TREE,chapter_recurrence_review as REVIEW
 from grey3d.motion3_clock import MotionClock
-MODE=KIND='approved-chapter-global-state-admission';RULES=KIND+'-1';WORKER='world/chapter_global_state_admission.py'
+MODE=KIND='approved-chapter-global-state-admission';RULES=KIND+'-2';WORKER='world/chapter_global_state_admission.py'
 need=PC.need
 def declaration(i):
     need(PC.AD.ident(i),'invalid whole canonical chapter state identity');return dict(id=i,kind=KIND,path=RO.scoped(i,KIND+'.json'))
@@ -71,7 +71,7 @@ def local(global_scope,scene,workscene,payload):
     debts=[dict(lane='local-source-numeric',scope=x) for x in z['numeric_holds']]+[dict(lane='local-source-physical-visual',scope=x) for x in z['separate_source_physical_visual_review']]+[dict(lane='local-actor-separate-review',scope=x) for x in z['actor_separate_review']]
     if w is None:debts.append(dict(lane='independent-local-motion-physical-gates',reason='actual current independent physical witness unavailable'))
     else:need(type(w) is dict and set(w)==set(G.PHYSICAL_GATES) and all(x['artifact']==mp and x['verdict'] in ('PASS','NOT APPLICABLE') and PC.hx(x['rows_sha256']) and type(x['rule_version']) is str for x in w.values()),'malformed exact chapter local physical gate witness')
-    return dict(scene=scene['scene'],canonical_location=scene['canonical_location'],source_units=scene['source_units'],source_panels=scene['source_panels'],source_events=scene['source_events'],source_occurrences=scene['source_occurrences'],source_action_map=scene['source_action_map'],global_editorial_i=scene['global_native_range'],local_native_i=scene['local_native_range'],join=jp,runtime=rp,roles=want,identities=identities,physical_gate_witnesses=w,opening=opening,closing=closing,local_review_debts=debts,actual_physical_transfer_verified=False,production_release=False)
+    return dict(scene=scene['scene'],canonical_location=scene['canonical_location'],source_units=scene['source_units'],source_panels=scene['source_panels'],source_events=scene['source_events'],source_panel_roles=scene['source_panel_roles'],source_occurrences=scene['source_occurrences'],source_action_map=scene['source_action_map'],global_editorial_i=scene['global_native_range'],local_native_i=scene['local_native_range'],join=jp,runtime=rp,roles=want,identities=identities,physical_gate_witnesses=w,opening=opening,closing=closing,local_review_debts=debts,actual_physical_transfer_verified=False,production_release=False)
 
 def scope(cg,cgp,work,wp,inputs):
     docpin(cgp,CG.KIND,cg);docpin(wp,CILM.KIND,work)
@@ -108,7 +108,9 @@ def scope(cg,cgp,work,wp,inputs):
         lastloc[loc]=r
     debts=[dict(scene=r['scene'],debt=x) for r in rows for x in r['local_review_debts']]+[dict(recurrence=x) for x in recurrence+locations]
     if not cg['current_source_scope_verified']:debts.append(dict(lane='canonical-chapter-source-panels',reason='pure source scope is not actual current independently registered chapter panel authority'))
-    return dict(format=RULES,origin='canonical-chapter-panels',authority='EXACT_CURRENT_CHAPTER_LOCAL_NUMERICAL_AND_EDITORIAL_SOURCE_STATE_ONLY',source_work=cgp,chapter_metric_work=wp,join_sha256=cg['scope_sha256'],source=cg['source'],normalized=cg['normalized'],reading=cg['reading'],chapter_record=cg['chapter_record'],source_event=cg['source_event'],series=cg['series'],chapter=cg['chapter'],request_sha256=cg['request_sha256'],schedule_sha256=cg['schedule_sha256'],canonical_panels=cg['canonical_panels'],source_units=cg['source_units'],source_events=cg['source_events'],global_native_range=cg['global_native_range'],global_frames=cg['global_frames'],scenes=rows,editorial_cuts=cuts,source_identity_transitions=recurrence,recurring_location_transitions=locations,holds=debts,status='HOLD_EXACT_CHAPTER_PHYSICAL_OR_CROSS_CUT_PROOF' if debts else 'CURRENT_LOCAL_PHYSICAL_AND_CHAPTER_EDITORIAL_SCOPE_ONLY',source_panel_coverage_verified=cg['source_panel_coverage_verified'],global_physical_world=None,actual_global_transport_verified=False,actual_diegetic_elapsed_verified=False,physical_verified=False,visual_verified=False,production_release=False)
+    d=dict(format=RULES,origin='canonical-chapter-panels',authority='EXACT_CURRENT_CHAPTER_LOCAL_NUMERICAL_AND_EDITORIAL_SOURCE_STATE_ONLY',source_work=cgp,chapter_metric_work=wp,join_sha256=cg['scope_sha256'],source=cg['source'],normalized=cg['normalized'],reading=cg['reading'],chapter_record=cg['chapter_record'],source_event=cg['source_event'],series=cg['series'],chapter=cg['chapter'],request_sha256=cg['request_sha256'],schedule_sha256=cg['schedule_sha256'],canonical_panels=cg['canonical_panels'],source_units=cg['source_units'],source_events=cg['source_events'],global_native_range=cg['global_native_range'],global_frames=cg['global_frames'],scenes=rows,editorial_cuts=cuts,source_identity_transitions=recurrence,recurring_location_transitions=locations,holds=debts,status='HOLD_EXACT_CHAPTER_PHYSICAL_OR_CROSS_CUT_PROOF' if debts else 'CURRENT_LOCAL_PHYSICAL_AND_CHAPTER_EDITORIAL_SCOPE_ONLY',source_panel_coverage_verified=cg['source_panel_coverage_verified'],global_physical_world=None,actual_global_transport_verified=False,actual_diegetic_elapsed_verified=False,physical_verified=False,visual_verified=False,production_release=False)
+
+    d['chapter_recurrence_work']=REVIEW.work(d,cg,work);return d
 
 def derive(m,c,rec,s,g):
     from gateset import Ctx
@@ -161,7 +163,18 @@ def gate(c):
         rel=Path(a['path']);need(rel.parts[:2]==('.store',st['id']) and rel.parts[3:]==Path(o['path']).parts and not rel.is_absolute() and '..' not in rel.parts and rec[c.id][0]==m.root.resolve()/rel==Path(c.file).resolve(),'foreign exact chapter global state output path')
         d=derive(m,c,{i:r for i,r in rec.items() if i!=c.id},s,g)
         need(c.file.read_bytes()==W.canon(d)+b'\n' and PC.exact(Manifest(m.path,project=m.project,trust=m.trust),c,c.id)==rec and Manifest(m.path,project=m.project,trust=m.trust).d==m.d,'current canonical chapter state/source scope changed')
-        return [row('CGSA-01','PASS','exact current complete chapter local native state/actor/prop/world and editorial panel scope'),row('CGSA-02','NEEDS REVIEW' if d['holds'] else 'PASS',d['holds'][:2] if d['holds'] else 'exact independent local physical/world state scope, no recurrence debt or global physical transfer')]
+        a0=row('CGSA-01','PASS','exact current complete chapter local native state/actor/prop/world and editorial panel scope')
+        w=d['chapter_recurrence_work'];a1=row('CGSA-02','NEEDS REVIEW' if d['holds'] else 'PASS',d['holds'][:2] if d['holds'] else 'exact independent local physical/world state scope, no recurrence debt or global physical transfer')
+        if w['rows'] and not w['local_review_debts'] and w['source_panel_coverage_verified']:
+            try:
+                cg=read(rec,d['source_work']['id']);work=read(rec,d['chapter_metric_work']['id']);v=REVIEW.independent(m,c.id,d,pin(rec,c.id),cg,work)
+            except PC.Hold:return [a0,a1]
+            except (ValueError,KeyError,TypeError) as e:return [a0,row('CGSA-02','FAIL',e)]
+            # An actual signed documentary review identifies the original
+            # panel/identity scope only. It never resolves chapter temporal,
+            # causal, force, state, or unmeasured environment transitions.
+            a1['evidence']['documentary_review']=v
+        return [a0,a1]
     except (PC.Hold,MA.Refused) as e:return [row('CGSA-01','NEEDS REVIEW',e)]
     except (Exception,SystemExit) as e:return [row('CGSA-01','FAIL',e)]
-REGISTRY=[dict(id=i,family=KIND,department='world',purpose=p,applies_to=['studio'],inputs=[CG.KIND,J.KIND],unit='artifact',tolerance='exact whole canonical chapter panel/event/occurrence/local native and global editorial clock with current independent local physical/world witness',tolerance_source='approved canonical chapter local source and existing independent native physical/actor/world gates',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='real separately enrolled chapter/source-local physical/visual/transition authorities not available; pure numerical chapter fixtures do not grant approval',faults=['chapter_global_state_admission:test_two_chapter_state_scopes','chapter_global_state_admission:test_no_scope','chapter_global_state_admission:test_exact_private_role_and_receipt_routes']) for i,p in [('CGSA-01','exact complete current canonical chapter local world/native state scope'),('CGSA-02','separate current local physical and cross-cut chapter identity/environment state and elapsed causal evidence')]]
+REGISTRY=[dict(id=i,family=KIND,department='world',purpose=p,applies_to=['studio'],inputs=[CG.KIND,J.KIND],unit='artifact',tolerance='exact whole canonical chapter panel/event/occurrence/local native and global editorial clock with current independent local physical/world witness',tolerance_source='approved canonical chapter local source and existing independent native physical/actor/world gates',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='real separately enrolled chapter/source-local physical/visual/transition authorities not available; pure numerical chapter fixtures do not grant approval',faults=['chapter_global_state_admission:test_two_chapter_state_scopes','chapter_global_state_admission:test_no_scope','chapter_global_state_admission:test_exact_private_role_and_receipt_routes','chapter_recurrence_review:test_actual_chapter_recurrence_work','chapter_recurrence_review:test_no_recurrence_does_not_require_documentary_identity_review']) for i,p in [('CGSA-01','exact complete current canonical chapter local world/native state scope'),('CGSA-02','separate current local physical and cross-cut chapter identity/environment state and elapsed causal evidence')]]

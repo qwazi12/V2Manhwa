@@ -348,6 +348,7 @@ SUITES = {
     'chapter_scene_narration_record':'regress/chapter_scene_narration_record.py',
     'chapter_scene_timing':'regress/chapter_scene_timing.py',
     'chapter_global_state_admission':'regress/chapter_global_state_admission.py',
+    'chapter_recurrence_review':'regress/chapter_recurrence_review.py',
     'chapter_global_source_scope':'regress/chapter_global_source_scope.py',
     'chapter_global_audio_work':'regress/chapter_global_audio_work.py',
     'chapter_local_audio_work':'regress/chapter_local_audio_work.py',
