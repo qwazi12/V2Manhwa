@@ -41,13 +41,13 @@ class Tests(unittest.TestCase):
     def test_missing_subject_refused(self):
         self.base('A cook waits in a kitchen.')
         d=self.build();d['jobs'].pop();p=self.d/'jobs.json';p.write_bytes(PF.canon(d))
-        self.m.register('jobs',D.KIND,p.name,parents=['plan','story'])
+        self.m.register('jobs',D.KIND,p.name,parents=['plan','story'],draft=True)
         c=SimpleNamespace(m=self.m,id='jobs',file=p)
         self.assertEqual(D.gate(c)[0]['verdict'],'FAIL')
     def test_actual_registered_gate(self):
         self.base('A cook waits in a kitchen.')
         d=self.build();p=self.d/'jobs.json';p.write_bytes(PF.canon(d))
-        self.m.register('jobs',D.KIND,p.name,parents=['plan','story'])
+        self.m.register('jobs',D.KIND,p.name,parents=['plan','story'],draft=True)
         c=SimpleNamespace(m=self.m,id='jobs',file=p)
         self.assertEqual(D.gate(c)[0]['verdict'],'PASS')
 

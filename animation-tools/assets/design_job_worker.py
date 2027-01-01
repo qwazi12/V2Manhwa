@@ -1,0 +1,71 @@
+"""Trusted same-process design work-order metadata coordinator.
+
+No provider calls, media, character approval, signing or alternate art
+transport. A non-draft job set means the *inputs and work scope* were checked,
+not that the listed future artwork has been approved.
+"""
+import sys
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[1]
+sys.path[:0]=[str(ROOT),str(ROOT/'studio')]
+from finish import production_cels as PC,production_cel_worker as CW
+from motion import worker as W
+from assets import design_jobs as D
+
+RULES='design-job-worker-1';FILE='design-jobs.json';MODE='design-jobs'
+class Refused(ValueError):pass
+def need(ok,msg):
+    if not ok:raise Refused(msg)
+
+def select(m,selected,guards,rec):
+    """Resolve exact typed role descriptor; no hidden selected guard roles."""
+    need(len([*selected,*guards])==len(set([*selected,*guards])),'duplicate selected/guard identity')
+    found=[]
+    for i in selected:
+        p,a=rec[i]
+        if a['kind']!='data':continue
+        # Only JSON records, no source text/PNG read for discriminator.
+        if p.suffix.lower()!='.json':continue
+        try:d=W.exact_json(p.read_bytes(),'selected design metadata')
+        except ValueError:continue
+        if type(d) is dict and d.get('format')==D.SELECTION:found.append((i,d))
+    need(len(found)==1,'exactly one selected design role descriptor required')
+    i,d=found[0];need(set(d)=={'format','source_mode','roles'} and d['source_mode']=='chapter-package','non-draft design work needs current chapter source authority')
+    r=d['roles'];need(type(r) is dict and set(r)=={'plan','source','source_record','readers','candidates','intent'},'exact source/design role set required')
+    need(type(r['readers']) is list and len(r['readers'])==3 and type(r['candidates']) is list,'two independent reader records and register required')
+    need(all(type(r[k]) is str and r[k] for k in ('plan','source','source_record','intent')),'missing current source, plan or future tool/model intent')
+    ids=[i,r['plan'],r['source'],r['source_record'],*r['readers'],*r['candidates'],r['intent']]
+    need(len(ids)==len(set(ids)) and set(ids)=={j for j in selected if rec[j][1]['kind']!='code'},'selected design roles incomplete, duplicated or substituted')
+    need(not (set(ids)&set(guards)),'guard-only input cannot act as selected design role')
+    need(rec[r['plan']][1]['kind']=='plan-2' and rec[r['source_record']][1]['kind']=='chapter-source-record' and all(rec[j][1]['kind']=='asset-pack' for j in r['candidates']),'wrong typed role kind')
+    return i,d
+
+def prepare(m,root,project,selected,guards):
+    live,c,rec=CW.selected_tree(m,root,project,selected,guards)
+    need(all(not a.get('draft') for _,a in rec.values()),'draft ancestor cannot become approved work-order metadata')
+    i,s=select(live,selected,guards,rec);r=s['roles']
+    PC.approved(c,live,[*selected,*guards])
+    doc=D.build(live,r['plan'],r['source'],source_mode=s['source_mode'],source_record_id=r['source_record'],reader_ids=r['readers'],candidate_ids=r['candidates'],intent_id=r['intent'],selection_id=i,guard_ids=guards)
+    need(doc['source_authorized'] and doc['plan_reviewed'] and doc['jobs'],'current independent source and reading approval absent')
+    need({x['id'] for x in doc['inputs']}=={j for j in selected if rec[j][1]['kind']!='code'} and {x['id'] for x in doc['guard_inputs']}==set(guards),'work order selected/guard source roster differs')
+    CW.snapshot_same(live,c,rec,selected,guards)
+    return live,c,rec,doc
+
+def run_jobs(m,root,project,selected,guards=(),output=None,*,declared=None,code_only=True):
+    need(type(code_only) is bool,'explicit code-only flag required')
+    if code_only:
+        need(output is None,'code-only preview must not stage files')
+        return dict(format=RULES,mode=MODE,authority='CODE_ONLY_NO_WORK_ORDER_ARTIFACT',provider_authorized=False,production_eligible=False)
+    need(type(declared) is dict and set(declared)=={'id','kind','path'} and declared['kind']==D.KIND and declared['path']==FILE and type(declared['id']) is str and declared['id'],'exact design job output declaration required')
+    p=CW.attempt_folder(m,output);live,c,rec,doc=prepare(m,root,project,selected,guards)
+    CW.attempt_folder(live,p);raw=W.canon(doc)+b'\n';W.atomic_output(p,{FILE:raw})
+    f=p/FILE
+    try:
+        CW.snapshot_same(live,c,rec,selected,guards)
+        need(p.is_dir() and not p.is_symlink() and [x.name for x in p.iterdir()]==[FILE] and f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw),'staged job metadata changed')
+    except Exception:
+        if p.resolve()==p and f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw):f.unlink()
+        raise
+    return dict(format=RULES,mode=MODE,output=dict(id=declared['id'],kind=D.KIND,path=FILE,sha256=W.sha(raw),items=len(doc['jobs'])),
+                selected=[PC.pin(rec[i][1]) for i in selected],guards=[PC.pin(rec[i][1]) for i in guards],
+                provider_authorized=False,production_release=False,authority='NEW_PREPRODUCTION_METADATA_ONLY_NO_ART_APPROVAL')

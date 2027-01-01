@@ -18,7 +18,7 @@ from series import reader_bridge as RB
 from assets import pack as PACK
 from character import sheet as SH,skeleton as SK
 
-FORMAT='design-job-set-1';RULES='design-job-set-1';INTENT='design-authoring-intent-1'
+FORMAT='design-job-set-1';RULES='design-job-set-2';INTENT='design-authoring-intent-1';SELECTION='design-job-selection-1'
 KIND='design-job-set'
 class Invalid(ValueError):pass
 def need(ok,msg):
@@ -117,11 +117,21 @@ def _reusable(m,ids,entity,statefacts,asof,req):
         matches.append(p)
     return (matches[0],None) if len(matches)==1 else (None,'NO_UNIQUE_CURRENT_APPROVED_PACK')
 
-def build(m,plan_id,source_id,*,source_mode,source_record_id=None,reader_ids=(),candidate_ids=(),intent_id=None):
+def build(m,plan_id,source_id,*,source_mode,source_record_id=None,reader_ids=(),candidate_ids=(),intent_id=None,selection_id=None,guard_ids=()):
     from studio.manifest import Manifest
     need(Manifest(m.path,project=m.project,trust=m.trust).d==m.d,'manifest changed before design planning')
     pp,pr=pin(m,plan_id);sp,sr=pin(m,source_id);need(pp['kind']=='plan-2' and sp['kind']=='data','wrong plan/source role')
     refs=[pp,sp];pair=None
+    roles=dict(plan=plan_id,source=source_id,source_record=source_record_id,readers=list(reader_ids),candidates=list(candidate_ids),intent=intent_id)
+    if selection_id:
+        sel,raw=pin(m,selection_id);need(sel['kind']=='data' and not m.d['artifacts'][selection_id]['draft'],'invalid selected design role descriptor');refs.append(sel)
+        need(W.exact_json(raw,'design selection')==dict(format=SELECTION,source_mode=source_mode,roles=roles),'selected role descriptor differs')
+    guards=[]
+    from studio.manifest import record_fingerprint
+    for i in guard_ids:
+        a=m.d['artifacts'].get(i);need(a is not None and record_fingerprint(a)==a['fp'],'stale guard identity')
+        f=m.file(i);need(not any(x.is_symlink() for x in (f,*f.parents)) and W.regular(str(f.resolve()),'design job guard')[0]==a['sha256'],'stale guard file')
+        guards.append(dict(id=i,kind=a['kind'],version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))
     if reader_ids:
         need(len(reader_ids)==3 and len(set(reader_ids))==3,'exact two readers and register required')
         Q=[pin(m,i) for i in reader_ids];refs.extend(x[0] for x in Q);pair=dict(responses=[x[1] for x in Q[:2]],register=W.exact_json(Q[2][1],'readers'))
@@ -179,11 +189,11 @@ def build(m,plan_id,source_id,*,source_mode,source_record_id=None,reader_ids=(),
                 j['holds']=sorted(set(j['holds'])|{'CANONICAL_ENTITY_MULTI_SUBJECT_REVIEW'});j['status']='SOURCE_OR_DESIGN_REVIEW';j['reusable_pack']=None
                 j.pop('job_id');j['job_id']='design:'+W.sha(W.canon(j))
     procurement=[dict(kind=k[0],canonical_or_plan_id=k[1],job_ids=sorted(j['job_id'] for j in v),dispatch_authorized=False) for k,v in sorted(grouped.items())]
-    need(len({x['id'] for x in refs})==len(refs),'duplicated selected role')
+    need(len({x['id'] for x in refs+guards})==len(refs+guards),'duplicated selected/guard role')
     plan_reviewed=X.reviewed(P)[0] is not None and live(m,plan_id,'plan')
     out=dict(format=FORMAT,version=RULES,authority='PREPRODUCTION_WORK_ORDERS_ONLY_NO_ART_OR_RELEASE',source_mode=source_mode,
-             roles=dict(plan=plan_id,source=source_id,source_record=source_record_id,readers=list(reader_ids),candidates=list(candidate_ids),intent=intent_id),
-             inputs=sorted(refs,key=lambda x:x['id']),source_authorized=authorized,plan_reviewed=plan_reviewed,plan_sha256=P['plan_sha256'],jobs=jobs,procurement_groups=procurement,
+             roles=dict(roles,selection=selection_id),
+             inputs=sorted(refs,key=lambda x:x['id']),guard_inputs=sorted(guards,key=lambda x:x['id']),source_authorized=authorized,plan_reviewed=plan_reviewed,plan_sha256=P['plan_sha256'],jobs=jobs,procurement_groups=procurement,
              status='NEEDS REVIEW',dispatch_authorized=False)
     out['jobs_sha256']=W.sha(W.canon(out));need(Manifest(m.path,project=m.project,trust=m.trust).d==m.d,'manifest changed during design planning')
     for r in refs:need(pin(m,r['id'])[0]==r,'design input changed')
@@ -196,10 +206,15 @@ def gate(c):
         return [dict(rule='DJ-01',verdict=v,entity=c.id,shot='all',unit='item',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=why,expected='exact design obligations from selected independently grounded source and plan; no dispatch or artwork claim',evidence=dict(kind='measured',source='registered design work-order replay',checker='assets/design_jobs.py',checker_version=RULES,artifact=c.id,sha256=a['sha256'],version=a['version'],fingerprint=a['fp']))]
     try:
         m,S=snapshot(c);d=W.exact_json(c.file.read_bytes(),'design job set');a=S[c.id][0];need(a['kind']==KIND,'wrong job set kind')
-        r=d['roles'];ids={r['plan'],r['source'],*r['readers'],*r['candidates']}|{i for i in (r['source_record'],r['intent']) if i}
+        r=d['roles'];ids={r['plan'],r['source'],*r['readers'],*r['candidates']}|{i for i in (r['source_record'],r['intent'],r['selection']) if i};guards=[p['id'] for p in a.get('guard_parents',[])]
         need({p['id'] for p in a['parents'] if S[p['id']][0]['kind']!='code'}==ids,'selected job role closure differs')
-        wanted=build(m,r['plan'],r['source'],source_mode=d['source_mode'],source_record_id=r['source_record'],reader_ids=r['readers'],candidate_ids=r['candidates'],intent_id=r['intent'])
+        wanted=build(m,r['plan'],r['source'],source_mode=d['source_mode'],source_record_id=r['source_record'],reader_ids=r['readers'],candidate_ids=r['candidates'],intent_id=r['intent'],selection_id=r['selection'],guard_ids=guards)
         need(d==wanted,'design jobs differ from source obligations/current eligibility')
+        if not a['draft']:
+            from finish import production_cels as PC
+            need(r['selection'] and wanted['source_authorized'] and wanted['plan_reviewed'] and m.source_ok(),'non-draft design work order needs current source permission and independent reading approval')
+            need(all(not v[0]['draft'] for i,v in S.items() if i!=c.id),'draft input ancestry cannot authorize non-draft job metadata')
+            PC.approved(c,m,[*ids,*guards])
         return row('PASS','exact complete design work-order inventory; held/unsolved jobs remain explicitly blocked and no dispatch authorized')
     except (Exception,SystemExit):return row('FAIL','design work-order source/identity/eligibility replay failed')
-REGISTRY=[dict(id='DJ-01',family='design-jobs',purpose='exact preproduction design work scope derived from current source and plan',applies_to=['studio'],inputs=['plan-2','chapter-source-record','design-authoring-intent-1'],unit='item',tolerance='exact inventory and scope',tolerance_source='source-bound plan and current asset gate replay',department='assets',severity='blocking',checker='assets/design_jobs.py:gate',controls=['f_design_jobs:test_two_sources'],faults=['f_design_jobs:test_stale_and_foreign','f_design_jobs:test_missing_subject_refused'])]
+REGISTRY=[dict(id='DJ-01',family='design-jobs',purpose='exact preproduction design work scope derived from current source and plan',applies_to=['studio'],inputs=['plan-2','chapter-source-record','design-authoring-intent-1','design-job-selection-1'],unit='item',tolerance='exact inventory and scope',tolerance_source='source-bound plan and current asset gate replay',department='assets',severity='blocking',checker='assets/design_jobs.py:gate',controls=['f_design_jobs:test_two_sources'],faults=['f_design_jobs:test_stale_and_foreign','f_design_jobs:test_missing_subject_refused'])]
