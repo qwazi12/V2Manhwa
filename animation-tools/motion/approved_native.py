@@ -126,14 +126,15 @@ def motion(m,c,rec,selected,guards):
     rig=[i for i in ids if rec[i][1]['kind']=='skeleton'];sheets=[i for i in ids if rec[i][1]['kind']=='character-sheet'];arts=[i for i in ids if rec[i][1]['kind']=='articulation']
     model=[i for i in ids if rec[i][1]['kind']=='data' and rec[i][0].resolve()==W.MODEL.resolve()]
     need(rig and len(sheets)==len(arts)==len(rig) and len(model)==1 and set(ids)=={p,l,s,*rig,*sheets,*arts,*model},'exact current plan/layout/stage and direct character sheet/rig/articulation/model only')
-    from world import prop_calibration as PCAL,swept_body_authority as SBA,swept_world_authority as SWA
-    swept_roster=SBA.guard_roster(rec,guards);world_roster=SWA.guard_roster(rec,guards)
-    need(not swept_roster&world_roster,'body and world swept calibration must have distinct exact source documents')
+    from world import prop_calibration as PCAL,swept_body_authority as SBA,swept_world_authority as SWA,swept_contact_authority as SCA
+    swept_roster=SBA.guard_roster(rec,guards);world_roster=SWA.guard_roster(rec,guards);contact_roster=SCA.guard_roster(rec,guards)
+    need(not (swept_roster&world_roster or swept_roster&contact_roster or world_roster&contact_roster),'body, world and contact swept calibration must have distinct exact source documents')
     source_sweep=SBA.review_scope(m,c,rec,selected,guards,result_id=c.id)
     world_sweep=SWA.review_scope(m,c,rec,selected,guards,result_id=c.id)
+    contact_sweep=SCA.review_scope(m,c,rec,selected,guards,world_sweep,body=source_sweep,result_id=c.id,check_body=True)
     # Optional exact source-only calibration, never selected art/rig or
     # a producer assertion. If absent, normal physical holds remain.
-    PCAL.review_scope(m,rec,selected,[i for i in guards if i not in swept_roster|world_roster],result_id=c.id,strict=True)
+    PCAL.review_scope(m,rec,selected,[i for i in guards if i not in swept_roster|world_roster|contact_roster],result_id=c.id,strict=True)
     S=stage_context(m,c,rec,p,l,s);L=data(rec,l)['layout'];by={rec[i][1]['sha256']:i for i in rig}
     from motion import grounded_jump_motion as GJP
     jump=GJP.source_context(m,c,rec,p,l,s,S)
@@ -210,14 +211,15 @@ def stage_metadata(m,root,project,selected,guards,output,declared,*,mode,code_on
     def fresh():
         _,_,now=TREE.selected_tree(live,root,project,selected,guards);need(now==rec,'native source changed');AAG.approved_inputs(live,c,rec,selected,guards)
         if mode==MOTION:
-            from world import prop_calibration as PCAL,swept_body_authority as SBA,swept_world_authority as SWA
-            body_roster=SBA.guard_roster(rec,guards);world_roster=SWA.guard_roster(rec,guards);need(not body_roster&world_roster,'body/world source calibration alias');roster=body_roster|world_roster
+            from world import prop_calibration as PCAL,swept_body_authority as SBA,swept_world_authority as SWA,swept_contact_authority as SCA
+            body_roster=SBA.guard_roster(rec,guards);world_roster=SWA.guard_roster(rec,guards);contact_roster=SCA.guard_roster(rec,guards);need(not (body_roster&world_roster or body_roster&contact_roster or world_roster&contact_roster),'body/world/contact source calibration alias');roster=body_roster|world_roster|contact_roster
             authority=PCAL.review_scope(live,rec,selected,[i for i in guards if i not in roster],result_id=declared['id'],strict=True)
             source_sweep=SBA.review_scope(live,c,rec,selected,guards,result_id=declared['id'])
             if source_sweep is not None:need(SBA.commitment(d)==source_sweep['expected_motion'],'exact reviewed movement changed during production')
             world_sweep=SWA.review_scope(live,c,rec,selected,guards,result_id=declared['id'])
+            contact_sweep=SCA.review_scope(live,c,rec,selected,guards,world_sweep,body=source_sweep,result_id=declared['id'],check_body=True)
             if world_sweep is not None:need(SBA.commitment(d)==world_sweep['expected_motion'],'exact reviewed world movement changed during production')
-            if authority is not None or source_sweep is not None or world_sweep is not None:live.keep_events() # exact verified detached signature event ledger, no approval creation
+            if authority is not None or source_sweep is not None or world_sweep is not None or contact_sweep is not None:live.keep_events() # exact verified detached signature event ledger, no approval creation
     fresh();W.atomic_output(p,{declared['path']:raw});f=p/declared['path']
     try:fresh();need(f.read_bytes()==raw,'staged native output changed')
     except Exception:

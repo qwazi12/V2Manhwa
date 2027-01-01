@@ -10,7 +10,7 @@ ROOT=Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 from world import actor_state as ACT, motion3_air as AIR
 from grey3d.motion3_clock import MotionClock
-VERSION=RULES='world-record-4'
+VERSION=RULES='world-record-5'
 ACT_KIND='actor-state-tracks'; AIR_KIND='air-tracks'
 ACT_RULE_IDS=frozenset(('ACT-00','ACT-02','ACT-03','ACT-04','ACT-05','ACT-06','ACT-PROP','ACT-VIS'))
 AIR_RULE_IDS=frozenset(('AIR3-00','AIR3-01','AIR3-03','AIR3-04','AIR3-05','AIR3-06'))
@@ -181,3 +181,6 @@ for _row in REGISTRY:
     if _row['id']=='ACT-02':
         _row['controls'].append('f6_living_freeze:test_source_actor_nod_then_off_camera_has_distinct_native_living_idle')
         _row['faults']+=['f6_living_freeze:test_omitted_source_living_scope_actual_551_tick_freeze_blocks','f6_living_freeze:test_near_static_jitter_and_intentional_claim_do_not_bypass_native_freeze','f6_living_freeze:test_foreign_or_stale_physiology_binding_refused']
+
+# Source-clock absence is not permission to reset medical state.
+next(r for r in REGISTRY if r['id']=='ACT-05')['faults'] += ['actor_condition_continuity:test_condition_persists_or_explicit_hold','actor_condition_continuity:test_dead_cannot_reset_at_reentry']
