@@ -22,14 +22,6 @@
      "role": "design-tool-provider-quota-attestation"
     },
     {
-     "downstream": 898,
-     "role": "design-provider-request@aactor1"
-    },
-    {
-     "downstream": 898,
-     "role": "design-provider-request@aactor2"
-    },
-    {
      "downstream": 894,
      "role": "design-executor@aactor1"
     },
@@ -124,14 +116,6 @@
     {
      "downstream": 884,
      "role": "design-settlement@aactor2"
-    },
-    {
-     "downstream": 866,
-     "role": "component-provider-request@aactor1"
-    },
-    {
-     "downstream": 866,
-     "role": "component-provider-request@aactor2"
     },
     {
      "downstream": 862,
@@ -242,14 +226,6 @@
      "role": "art-provider-quota-attestation"
     },
     {
-     "downstream": 72,
-     "role": "environment-provider-request"
-    },
-    {
-     "downstream": 68,
-     "role": "art-provider-request"
-    },
-    {
      "downstream": 68,
      "role": "environment-executor"
     },
@@ -348,8 +324,8 @@
    ],
    "counts": {
     "held_by_policy": 129,
-    "no_planner": 84,
-    "not_reached": 1531,
+    "no_planner": 78,
+    "not_reached": 1537,
     "outside_stage_1": 2,
     "planner_refused": 1
    },
@@ -598,18 +574,6 @@
      "state": "no_planner"
     },
     {
-     "reason": "PROVIDER_REQUEST_PRODUCER_REQUIRED",
-     "roles": [
-      "art-provider-request",
-      "component-provider-request@aactor1",
-      "component-provider-request@aactor2",
-      "design-provider-request@aactor1",
-      "design-provider-request@aactor2",
-      "environment-provider-request"
-     ],
-     "state": "no_planner"
-    },
-    {
      "reason": "SETTLEMENT_EVIDENCE_REQUIRED",
      "roles": [
       "art-settlement",
@@ -833,6 +797,18 @@
       "design-authorization@aactor1",
       "design-authorization@aactor2",
       "environment-authorization"
+     ],
+     "state": "not_reached"
+    },
+    {
+     "reason": "PROVIDER_REQUEST_PRODUCER_REQUIRED",
+     "roles": [
+      "art-provider-request",
+      "component-provider-request@aactor1",
+      "component-provider-request@aactor2",
+      "design-provider-request@aactor1",
+      "design-provider-request@aactor2",
+      "environment-provider-request"
      ],
      "state": "not_reached"
     },
@@ -2278,10 +2254,6 @@
   {
    "blocking_order": [
     {
-     "downstream": 898,
-     "role": "design-provider-request@aactor1"
-    },
-    {
      "downstream": 894,
      "role": "design-executor@aactor1"
     },
@@ -2342,10 +2314,6 @@
      "role": "design-settlement@aactor1"
     },
     {
-     "downstream": 866,
-     "role": "component-provider-request@aactor1"
-    },
-    {
      "downstream": 862,
      "role": "component-executor@aactor1"
     },
@@ -2404,14 +2372,6 @@
     {
      "downstream": 82,
      "role": "art-provider-quota-attestation"
-    },
-    {
-     "downstream": 72,
-     "role": "environment-provider-request"
-    },
-    {
-     "downstream": 68,
-     "role": "art-provider-request"
     },
     {
      "downstream": 68,
@@ -2512,8 +2472,8 @@
    ],
    "counts": {
     "held_by_policy": 80,
-    "no_planner": 58,
-    "not_reached": 857,
+    "no_planner": 54,
+    "not_reached": 861,
     "outside_stage_1": 2,
     "planner_refused": 0
    },
@@ -2691,16 +2651,6 @@
       "component-readiness@aactor1",
       "design-readiness@aactor1",
       "environment-readiness"
-     ],
-     "state": "no_planner"
-    },
-    {
-     "reason": "PROVIDER_REQUEST_PRODUCER_REQUIRED",
-     "roles": [
-      "art-provider-request",
-      "component-provider-request@aactor1",
-      "design-provider-request@aactor1",
-      "environment-provider-request"
      ],
      "state": "no_planner"
     },
@@ -2917,6 +2867,16 @@
       "component-authorization@aactor1",
       "design-authorization@aactor1",
       "environment-authorization"
+     ],
+     "state": "not_reached"
+    },
+    {
+     "reason": "PROVIDER_REQUEST_PRODUCER_REQUIRED",
+     "roles": [
+      "art-provider-request",
+      "component-provider-request@aactor1",
+      "design-provider-request@aactor1",
+      "environment-provider-request"
      ],
      "state": "not_reached"
     },

@@ -2026,7 +2026,9 @@
           "optional": false,
           "profiles": "p24",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_request_stage.py"
+          ]
         }
       ]
     },
@@ -3349,7 +3351,9 @@
           "optional": false,
           "profiles": "p02",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_request_stage.py"
+          ]
         }
       ]
     },
@@ -3979,7 +3983,9 @@
           "optional": false,
           "profiles": "p02",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_request_stage.py"
+          ]
         }
       ]
     },
@@ -5009,7 +5015,9 @@
           "optional": false,
           "profiles": "p09",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_request_stage.py"
+          ]
         },
         {
           "department": "background",
@@ -5020,7 +5028,9 @@
           "optional": true,
           "profiles": "p12",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_request_stage.py"
+          ]
         }
       ]
     },

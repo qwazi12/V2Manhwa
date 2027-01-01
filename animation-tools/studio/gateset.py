@@ -166,7 +166,7 @@ from finish import sound_procurement as SPQ
 from finish import performance_record as PERFREC,speech_performance as SPE,mouth_calibration as MCL,speech_mouth_work as SMW,mouth_frame_proof as MFP,mouth_coverage as MCV,mouth_source_requirements as MSR,face_hand_proof as FHP,face_hand_coverage as FHC,optical_face_hand as OFH,optical_mouth as OMC
 from motion import blender_preview_worker as BP, preview_proof as PRV, camera_intent_worker as CAMI, layout_author_record as LAR
 from studio import legacy_on_record as LEG,provider_source_record as PSR,provider_doc_record as PDR
-from studio import provider_tool_validation as PTV, typed_audio_intent as TAI
+from studio import provider_tool_validation as PTV, provider_request_stage as PRQ, typed_audio_intent as TAI
 from finish import native_effect_work as NEW
 from finish import native_effect_material as NEM, native_effect_geometry as NEG
 from render import native_optical_recipe as NOR, native_optical_proof as NOP, native_optical_consumer as NCR, optical_successor as OSP
@@ -739,7 +739,8 @@ ROUTES={
  'cel-return-set':{'cel-returns':(CEL.returns_gate,CELCODE),'visual-art':(CVR.return_set,CELCODE+['finish/cel_visual_review.py','finish/cel_geometry_qc.py','finish/cel_join_qc.py'])},
  'cel-candidate':{'visual-art':(CVR.candidate,CELCODE+['finish/cel_visual_review.py','finish/cel_geometry_qc.py','finish/cel_join_qc.py'])},
  'art-execution-authorization':{'live-authority':(AEX.authorization_gate,PRODUCTIONCEL)},
- 'provider-request':{'source-record':(PSR.request_gate,['studio/provider_source_record.py','studio/provider_guard.py','studio/manifest.py','assets/pack_gate.py','finish/art_dispatch.py'])},
+ 'provider-request':{PRQ.GATE:(PRQ.gate,[PRQ.WORKER,'studio/provider_request_input.py',PTV.WORKER,'studio/character_code_guards.py','studio/code_closure.py','studio/role_output.py','studio/run.py','studio/lineage.py','studio/production_contract.py','studio/provider_source_record.py','studio/provider_executor_preflight.py','finish/production_cels.py','finish/production_cel_worker.py','finish/art_dispatch_store.py','finish/art_dispatch.py',*PDRCODE]),
+                     'source-record':(PSR.request_gate,['studio/provider_source_record.py','studio/provider_guard.py','studio/manifest.py','assets/pack_gate.py','finish/art_dispatch.py'])},
  'provider-billing-record':{'source-record':(PSR.billing_gate,['studio/provider_source_record.py','finish/production_cels.py','studio/provider_guard.py','studio/manifest.py','assets/pack_gate.py','studio/run.py'])},
  'production-cel-job-set':{'cel-jobs':(PCR.jobs_gate,PRODUCTIONCEL)},
  'native-cel-observer-capability':{'cel-observer-capability':(cel_independent_observer_gate,CEL_OBSERVER_CODE)},
