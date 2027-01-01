@@ -198,7 +198,8 @@ def _chapter_edges(m,project,ids):
             need(all(A[r['id']][k]==v for k,v in r.items()),'stale selected or guard source edge')
         if i in D:
             st,o=D[i];parts=Path(a['path']).parts
-            need(a['kind']==o['kind']!='code' and parts[:2]==('.store',st['id'])
+            need(isinstance(st.get('run'),list) and len(st['run'])>=2 and st['run'][0]=='{py}'
+                 and a['kind']==o['kind']!='code' and parts[:2]==('.store',st['id'])
                  and len(parts)>=4 and parts[3:]==Path(o['path']).parts and '..' not in parts
                  and a['draft'] is bool(st.get('diagnostic')),'foreign chapter source producer or draft')
         else:
@@ -271,6 +272,9 @@ def _chapter_local_scope(m,project,ids):
         data=producer(ri,C.RT,C.RT.PLAN,C.RT.declaration(C.RT.PLAN,ri))
         need(C.RT.roles(C.RT.PLAN,map(kind,data)) and ri not in runtimes.values(),
              'foreign or repeated chapter runtime')
+        review=S.one_exact(data,'chapter runtime review')
+        prior=producer(review,C.RT,C.RT.REVIEW,C.RT.declaration(C.RT.REVIEW,review))
+        need(C.RT.roles(C.RT.REVIEW,map(kind,prior)),'foreign chapter-local metric return')
         runtimes[pi]=ri
     boundaries=set()
     def audio(i,ci):
@@ -289,7 +293,9 @@ def _chapter_local_scope(m,project,ids):
              and {j for j in A if kind(j)=='audio-intent'}=={ai},
              'foreign or incomplete chapter audio source cohort')
         for j in shared-plans:
-            need(not S.actual_ancestors(live,j,guards=True)&plans,'chapter source hides another plan edge')
+            ancestors=S.actual_ancestors(live,j,guards=True)
+            need(not any(kind(k) in ('plan-2',C.RT.PLAN,S.RT.PLAN) for k in ancestors),
+                 'chapter source hides another plan edge')
             if j!=wi:need(wi in S.actual_ancestors(live,j),'chapter runtime does not select same metric work')
         boundaries.add((i,ci))
 
@@ -306,7 +312,7 @@ def _chapter_local_scope(m,project,ids):
     need(len(declared)==1 and declared==selected&plans==local&plans and len(boundaries)<=1,
          'ambiguous source-local ordinary plan ancestry')
     pi=next(iter(declared))
-    need({j for j in local if kind(j)==C.RT.PLAN}=={runtimes[pi]},'foreign local runtime ancestry')
+    need({j for j in local if kind(j) in (C.RT.PLAN,S.RT.PLAN)}=={runtimes[pi]},'foreign local runtime ancestry')
     return pi,boundaries
 
 
