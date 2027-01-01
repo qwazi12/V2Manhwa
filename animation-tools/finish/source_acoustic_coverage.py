@@ -5,11 +5,11 @@ audio reads, invented acoustic emitter, speech/silence, rights or listening.
 from fractions import Fraction
 import re
 from pathlib import Path
-from finish import sound_editorial as E,reviewed_sound as RS,sound_event_reuse as RE,sound_master as SM,shot_plan as SH,narrator_inputs as NI
+from finish import sound_editorial as E,reviewed_sound as RS,sound_event_reuse as RE,sound_master as SM,shot_plan as SH,narrator_inputs as NI,sound_scene_coverage as SC
 from world import record_worker as REC
 from narration import align as AL,source_review as SR
 from studio.manifest import Manifest
-RULES='source-acoustic-coverage-1'
+RULES='source-acoustic-coverage-2'
 # Additional source-language evidence, not an automatic sound classifier.
 # E already preserves familiar explicit acoustic vocabulary; preserve omitted
 # material/ambient words without duplicating exact spans or asserting sound.
@@ -199,7 +199,9 @@ def coverage(ed,docs,source,units,events,actions,obligations,narration=None,mean
             recorded_narration_meaning=meanings.get('unit:'+i) if meanings else None,source_only_or_unplaced=not native,actual_audible_source=None,actual_sound_scheduled=False,quiet_verified=False,
             status='SOURCE_ACOUSTIC_LANGUAGE_REVIEW_REQUIRED' if hits else 'SOURCE_UNIT_CONTEXT_ONLY_NO_AUTOMATIC_SOUND'))
     need([x['unit'] for x in unit_rows]==list(units) and set(tasks)=={x['id'] for x in task_rows},'silent source/acoustic coverage loss')
-    return dict(format=RULES,editorial_sha256=sha(ed),parents=ed.get('parents',{}),registered_native_parent_roster_present=bool(ed.get('parents')),source_edition=source['sha256'],sample_rate=48000,samples_per_channel=N,source_units=unit_rows,source_exclusions=source.get('excluded',[]),context_obligations=relation_rows,source_context_not_in_editorial_environment=[q['id'] for q in relation_rows if q['requires_sound_context_review'] and q['existing_environment_task'] is None],existing_acoustic_tasks=task_rows,unlocalized_acoustic_tasks=[x['id'] for x in task_rows if not x['source_units']],declared_narration_words=word_rows,declared_narration_gap_fragments=gap_rows,narration_metadata_sha256=narration['metadata_sha256'] if narration else None,stored_meaning_metadata_present=meanings is not None,reported_source_meaning_dispositions=meanings,
+    silence_rows=[dict(unit=i,source_spans=[E.SSE.source_anchor(units,i,m.group(),list(m.span())) for m in re.finditer(r'\b(?:silence|silent(?:ly)?|quiet(?:ly)?|inaudible)\b',u['text'],re.I)],actual_quiet_verified=False,status='SOURCE_SILENCE_LANGUAGE_REVIEW_ONLY_NOT_AUDIO_TIMING') for i,u in units.items() if re.search(r'\b(?:silence|silent(?:ly)?|quiet(?:ly)?|inaudible)\b',u['text'],re.I)]
+    scene=SC.derive(ed,docs,task_rows,relation_rows,word_rows,gap_rows,silence_rows)
+    return dict(format=RULES,scene_sound_coverage=scene,editorial_sha256=sha(ed),parents=ed.get('parents',{}),registered_native_parent_roster_present=bool(ed.get('parents')),source_edition=source['sha256'],sample_rate=48000,samples_per_channel=N,source_units=unit_rows,source_exclusions=source.get('excluded',[]),context_obligations=relation_rows,source_context_not_in_editorial_environment=[q['id'] for q in relation_rows if q['requires_sound_context_review'] and q['existing_environment_task'] is None],existing_acoustic_tasks=task_rows,unlocalized_acoustic_tasks=[x['id'] for x in task_rows if not x['source_units']],declared_narration_words=word_rows,declared_narration_gap_fragments=gap_rows,narration_metadata_sha256=narration['metadata_sha256'] if narration else None,stored_meaning_metadata_present=meanings is not None,reported_source_meaning_dispositions=meanings,
         authority='SOURCE_NATIVE_ACOUSTIC_WORK_AND_DECLARED_NARRATION_TIMING_METADATA_ONLY',audio_bytes_read=False,actual_word_timing_verified=False,rights_or_listening_verified=False,actual_silence_verified=False,production_eligible=False)
 
 def read_declared_narration(m,ed,docs,units,events):

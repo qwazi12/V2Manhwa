@@ -13,7 +13,7 @@ from motion import worker as W
 from world import record_worker as REC,source_state_effects as SSE,state_gate as WG
 from finish import sound_world_events as SWORLD,sound_spatial_context as SSC
 import soundplan as SP,sound_worker as SW,shot_plan as SH
-RULES='sound-editorial-8';KIND='sound-editorial';FORMAT=KIND+'-1'
+RULES='sound-editorial-9';KIND='sound-editorial';FORMAT=KIND+'-1'
 FILENAME='sound-editorial.json'
 # Conservative semantic questions only, not sound profile assignment.
 FAMILIES={
@@ -67,6 +67,9 @@ def build_ledger(source,plan,reading,stage,motion,shots,intent,sound,motion_sha,
     need(shots.get('format')=='shots-1' and shots.get('parents')==dict(plan=SH.semantic_plan(plan),stage=W.sha(W.canon(stage)),motion=W.sha(W.canon(motion)),intent=W.sha(W.canon(intent))),'foreign shots/audio intent')
     need(shots['shots']==[dict(id=s['id'],i=s['i']) for s in stage['shots']],'native shot cuts differ')
     need(intent.get('format')=='audio-intent-1' and intent.get('effects') is True and intent.get('narration') in ('spoken','wordless'),'explicit sound/narration intent required')
+    from finish import speech_performance as Speech
+    speech=Speech.treatment(plan,intent)
+    need(speech['mode'] in ('narrator_only','no_source_speech') and shots.get('dialogue')==[] and (shots.get('source_speech')==speech if intent.get('source_speech') is not None else 'source_speech' not in shots),'unsupported/foreign source speech or dialogue: canonical narrator-only route cannot invent diegetic slots')
     expected=SP.build(motion,shots,wind,skeletons,motion_sha)
     need(same(expected,sound),'sound-plan differs from exact native cue replay')
     need(all(f['verdict']!='FAIL' for f in SP.check(sound,motion,shots,wind,skeletons,motion_sha)),'causal sound plan failed')

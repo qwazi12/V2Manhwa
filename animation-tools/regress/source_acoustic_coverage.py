@@ -115,7 +115,7 @@ class Cases(unittest.TestCase):
             wind=dict(raw=raw,pin=dict(source=src,contract_sha256=WA.digest(contract)),contract=contract);sk={next(iter(M['skeletons'])):json.loads(Path(rig).read_bytes())};ms=E.W.sha(E.W.canon(M));sound=E.SP.build(M,shots,wind,sk,ms)
             ed=E.build_ledger(p['source'],p,None,st,M,shots,I,sound,ms,wind,sk)
             units,events,actions,_=E.SSE.event_map(p['source'],p,None);O=E.SSE.compile_obligations(p['source'],p,None)
-            d=S.coverage(ed,dict(plan=p,motion=M,shots=shots,sound=sound,intent=I),p['source'],units,events,actions,O)
+            d=S.coverage(ed,dict(plan=p,stage=st,motion=M,shots=shots,sound=sound,intent=I),p['source'],units,events,actions,O)
             self.assertEqual(len(d['context_obligations']),len(O['obligations']))
             self.assertTrue(any(x['field']=='prop_owner' and x['existing_environment_task'] is None and x['native_entity'] is not None for x in d['context_obligations']))
             objects=[q for q in d['existing_acoustic_tasks'] if q['id'].startswith('object:')]
@@ -132,7 +132,7 @@ class Cases(unittest.TestCase):
             src=dict(id='wind-source',version='1',commit='a'*40,sha256=E.W.sha(raw));contract=dict(format=WA.CONTRACT,source=src,motion_sha256=WA.digest(M),units='m/s',basis='rh-yup-m',hz=M['hz'],samples_n=M['samples_n'],span_convention='inclusive-native-partition',between_samples='linear-native-explicit',events=[],gusts=[],ramps=[])
             wind=dict(raw=raw,pin=dict(source=src,contract_sha256=WA.digest(contract)),contract=contract);sk={next(iter(M['skeletons'])):json.loads(Path(path).read_bytes())};ms=E.W.sha(E.W.canon(M));sound=E.SP.build(M,shots,wind,sk,ms)
             ed=E.build_ledger(p['source'],p,None,st,M,shots,I,sound,ms,wind,sk);units,events,actions,_=E.SSE.event_map(p['source'],p,None);O=E.SSE.compile_obligations(p['source'],p,None)
-            q=S.coverage(ed,dict(plan=p,motion=M,shots=shots,sound=sound,intent=I),p['source'],units,events,actions,O)
+            q=S.coverage(ed,dict(plan=p,stage=st,motion=M,shots=shots,sound=sound,intent=I),p['source'],units,events,actions,O)
             uid=p['source']['units'][-1]['id'];u=next(x for x in q['source_units'] if x['unit']==uid)
             self.assertEqual(u['source_events'],[]);self.assertTrue(u['source_only_or_unplaced']);self.assertIsNone(u['actual_audible_source'])
             self.assertEqual([x['anchor']['quote'] for x in u['source_language']],['Offscreen','rings'])

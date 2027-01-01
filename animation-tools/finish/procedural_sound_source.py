@@ -3,7 +3,7 @@ Never substitutes for independent listening or authorizes synthesis. Existing
 source editorial ledger is independently rederived, not promoted from draft.
 """
 from finish import sound_editorial as E
-RULES='procedural-source-sound-2'
+RULES='procedural-source-sound-3'
 KINDS={'story-source','story-reading','plan-2','stage','motion','shot-plan','audio-intent','sound-plan','wind-source','wind-contract','wind-pin','wind-field','skeleton'}
 EXTRA={'story-source','story-reading','plan-2','stage'}
 def need(ok,msg):
@@ -15,6 +15,7 @@ def require_focused_contact(q,source_events):
     need(ctx and ctx['actor']==q['actor'] and ctx['contact']==q['cause']['id'] and ctx['native_i']==q['native_i'] and ctx['sample']==q['samples'][0] and ctx['source_event_ids']==source_events and len(source_events)==1 and ctx['status']=='SOURCE_AND_PLANNED_SHOT_CONTEXT_ONLY' and not ctx['reasons'],'missing exact procedural contact source localization')
     cuts=ctx['shot_intersections']
     need(cuts and all(x['planned_role']=='FOCUS' for x in cuts),'background/off-camera acoustic perspective is not supported by the generic procedural profile')
+    need(len(cuts)==1,'cross-shot tail needs exact independent acoustic bridge; no automatic procedural gain/reset')
 
 def preflight(snapshot):
     entries={i:r for i,r in snapshot.items() if r['kind'] in KINDS}
