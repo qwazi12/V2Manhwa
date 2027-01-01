@@ -134,6 +134,16 @@ class Tests(unittest.TestCase):
         q=select(bad);self.assertTrue(q['applicable']);self.assertNotIn('plan',q['roles']);self.assertTrue(q['problems'])
         bad=copy.deepcopy(p);bad['stages'].append(copy.deepcopy(bad['stages'][0]));q=select(bad);self.assertTrue(q['applicable']);self.assertNotIn('plan',q['roles']);self.assertTrue(q['problems'])
         bad=copy.deepcopy(p);bad['stages']=[x for x in bad['stages'] if x['id']=='worker-final-plan'];bad['stages'][0]['run']=['untrusted'];q=select(bad);self.assertTrue(q['applicable']);self.assertNotIn('plan',q['roles'])
+    def test_standalone_source_plan_has_no_native_delivery_collision(self):
+        m,p,live,select=self.fixture('bloodshot',False,48)
+        simple=dict(name=p['name'],fps=24,stages=[x for x in p['stages'] if x['id']=='worker-final-plan'])
+        self.assertFalse(select(simple)['applicable'])
+        malformed=dict(simple,render_mode='bloodshot');q=select(malformed);self.assertTrue(q['applicable']);self.assertTrue(q['problems'])
+        # Even mocked live gate lookup cannot stand in for sealed receipt in
+        # ordinary selection without explicit test witness injection.
+        from unittest.mock import patch
+        with patch.object(S,'witness_default',return_value=True):
+            q=S.select(m,p,O.files_now(m));self.assertNotIn('plan',q['roles']);self.assertTrue(q['problems'])
     def test_current_actual_witness_required_not_mocked_by_default(self):
         m,p,live,_=self.fixture('bloodshot',False,24);q=S.select(m,p,O.files_now(m));self.assertNotIn('plan',q['roles']);self.assertNotIn('film',q['roles'])
 if __name__=='__main__':unittest.main(verbosity=2)

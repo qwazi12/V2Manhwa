@@ -34,16 +34,20 @@ def declarations(project):
         for o in s.get('makes',[]):
             i=o['id'];need(i not in out,'duplicate declared artifact '+i);out[i]=(s,o)
     return out
-def declared_current(m,files,i,pair):
+def declared_current(m,files,i,pair,*,require_lineage=True):
     s,o=pair;a=m.d['artifacts'][i];p=Path(a['path']).parts;want=Path(o['path']).parts
     need(a['kind']==o['kind'] and not s.get('diagnostic') and p[:2]==('.store',s['id']) and len(p)>=4 and p[3:]==want,'artifact not exact currently declared producer output '+i)
+    A=m.d['artifacts'];need(set(s.get('inputs',[]))=={r['id'] for r in a['parents'] if A[r['id']]['kind']!='code'} and set(s.get('guard_inputs',[]))=={r['id'] for r in a.get('guard_parents',[]) if A[r['id']]['kind']!='code'},'selected semantic or guard roles differ from exact declaration')
+    if require_lineage:
+        from studio import lineage
+        need(lineage.proven(m,i,s),'current ordinary immutable output lineage receipt missing or changed')
     return exact_pin(m,i,files)
 def witness_default(m,i,g):
     import gateset as GS,policy as PL
     a=m.d['artifacts'][i];v=PL.POLICY['gates'][a['kind']][g];rows=GS.witness_rows(m,i,a['version'],a['fp'],g,v)
     return bool(rows) and all(q['verdict'] in ('PASS','NOT APPLICABLE') for q in rows) and any(q['verdict']=='PASS' for q in rows)
 def data(m,i):return PC.strict(m.file(i).read_bytes())
-def pre_retime(m,D,files,original,final,inputs,construction,wit):
+def pre_retime(m,D,files,original,final,inputs,construction,wit,require_lineage):
     """Exact constructor scope only; metadata evidence, never an audio replay
     or permission to use original downstream. Caller supplies direct inputs,
     not the transitive dependency closure used for gate checks."""
@@ -58,7 +62,7 @@ def pre_retime(m,D,files,original,final,inputs,construction,wit):
     kind='reviewed-narration-timing' if worker==TIMING_WORKER else 'plan-2'
     need(stage.get('makes')==[o] and o==dict(id=j,kind=kind,path=path) and stage.get('cwd','.')=='.' and set(stage.get('inputs',[]))==direct and (worker==TIMING_WORKER or j==final),'constructor target or direct source roster differs')
     need(j not in files or files[j].get('stale') or not wit(j,'reviewed-timing' if worker==TIMING_WORKER else 'plan'),'constructor output already current and independently witnessed')
-    declared_current(m,files,original,D[original]);P=data(m,original)
+    declared_current(m,files,original,D[original],require_lineage=require_lineage);P=data(m,original)
     need(P.get('format')=='plan-2' and not P.get('unresolved') and wit(original,'plan'),'original source plan not independently witnessed')
     prior={i for i in parents(m,original) if A[i]['kind']!='code'}
     def one(ids,k):
@@ -70,7 +74,7 @@ def pre_retime(m,D,files,original,final,inputs,construction,wit):
         ni=one(direct,'narration')
     else:
         ti=one(direct,'reviewed-narration-timing');need(direct==prior|{ti},'reviewed successor must retain original selected source roles')
-        declared_current(m,files,ti,D[ti]);T=data(m,ti);need(tuple(D[ti][0].get('run',[]))==TIMING_WORKER and D[ti][1]['path']=='reviewed-narration-timing.json' and wit(ti,'reviewed-timing') and T.get('format')=='reviewed-narration-timing-1','exact current independently witnessed reviewed timing missing')
+        declared_current(m,files,ti,D[ti],require_lineage=require_lineage);T=data(m,ti);need(tuple(D[ti][0].get('run',[]))==TIMING_WORKER and D[ti][1]['path']=='reviewed-narration-timing.json' and wit(ti,'reviewed-timing') and T.get('format')=='reviewed-narration-timing-1','exact current independently witnessed reviewed timing missing')
         ni=one(parents(m,ti),'narration')
     ns=data(m,ni);roles={'text','audio','words','scope','plan'};need(ns.get('format')=='narration-set-1' and set(ns)==roles|{'format'},'invalid exact narration-set metadata')
     pp=parents(m,ni);refs=dict(nset=ni,original_plan=original,source=source,reader=reader)
@@ -89,22 +93,24 @@ def pre_retime(m,D,files,original,final,inputs,construction,wit):
 def select(m,project,files,*,witness=None,inputs=None,construction=None):
     """Read-only role result; pending output is not evidence or a global
     early-stage blocker. Caller retains every other per-rate gate."""
-    wit=witness or (lambda i,g:witness_default(m,i,g));A=m.d['artifacts']
+    wit=witness or (lambda i,g:witness_default(m,i,g));require_lineage=witness is None;A=m.d['artifacts']
     out=dict(applicable=False,roles={},projection_rate=None,pre_retime=None,rates={},source_roles={},problems=[],pending_roles=[])
     def issue(role,about,why,code='NOT ON RECORD'):
         out['problems'].append(dict(code=code,about=about,detail=str(why)[:300],role=role))
     try:
-        # Establish native intent before parsing unique declarations: a
-        # duplicate ID in a malformed canonical project must not fall back
-        # to legacy arbitrary role selection.
-        out['applicable']=any(isinstance(s,dict) and not s.get('diagnostic') and (tuple(s.get('run') or ()) in (*PLAN_WORKERS,NOI_WORKER) or project.get('render_mode') in ('bloodshot','optical','ordinary-prop') and any(isinstance(o,dict) and o.get('kind') in ('plan-2','native-obligation-intent') for o in (s.get('makes') or []))) for s in project.get('stages',[]))
+        # Scope to a real native delivery/profile or retiming graph. A
+        # standalone single canonical source-only plan has no role collision
+        # and stays on its existing exact source metadata policy route.
+        sts=[s for s in project.get('stages',[]) if isinstance(s,dict) and not s.get('diagnostic')]
+        plans=[o for s in sts if tuple(s.get('run') or ()) in PLAN_WORKERS for o in (s.get('makes') or []) if isinstance(o,dict) and o.get('kind')=='plan-2']
+        has_retime=any(tuple(s.get('run') or ())==PLAN_WORKERS[1] for s in sts)
+        has_noi=any(isinstance(o,dict) and o.get('kind')=='native-obligation-intent' for s in sts for o in (s.get('makes') or []))
+        out['applicable']=bool(project.get('render_mode') in ('bloodshot','optical','ordinary-prop') or has_noi or has_retime or len(plans)>1)
+        if not out['applicable']:return out
         D=declarations(project);plan_decls={i:p for i,p in D.items() if p[1]['kind']=='plan-2' and tuple(p[0].get('run',[])) in PLAN_WORKERS and not p[0].get('diagnostic')}
         noi_decls={i:p for i,p in D.items() if p[1]['kind']=='native-obligation-intent' and tuple(p[0].get('run',[]))==NOI_WORKER and not p[0].get('diagnostic')}
         declared_plans={i for i,p in D.items() if p[1]['kind'] in ('plan','plan-2') and not p[0].get('diagnostic')}
         declared_noi={i for i,p in D.items() if p[1]['kind']=='native-obligation-intent' and not p[0].get('diagnostic')}
-        intended=bool(declared_noi or project.get('render_mode') in ('bloodshot','optical','ordinary-prop') and any(D[i][1]['kind']=='plan-2' for i in declared_plans))
-        if not plan_decls and not noi_decls and not intended and not out['applicable']:return out
-        out['applicable']=True
         need(declared_plans==set(plan_decls) and declared_noi==set(noi_decls),'foreign/mixed canonical plan or expected-intent declaration')
         need(m.source_ok(),'current exact owner source permission required for canonical projection')
         rates=PC.rates_of(project);profile=project.get('render_mode','bloodshot');need(profile in ('bloodshot','optical','ordinary-prop'),'unsupported explicit render profile')
@@ -117,7 +123,7 @@ def select(m,project,files,*,witness=None,inputs=None,construction=None):
         if foreign:issue('plan','plan','foreign/ambiguous canonical plan records '+','.join(sorted(foreign)),code='MORE THAN ONE')
         elif retimed and construction in (TIMING_WORKER[-1],PLAN_WORKERS[1][-1]):
             try:
-                out['pre_retime']=pre_retime(m,D,files,original[0],fi,inputs,construction,wit)
+                out['pre_retime']=pre_retime(m,D,files,original[0],fi,inputs,construction,wit,require_lineage)
                 out['roles']['plan']=original[0]
                 out['pending_roles']=['final-plan','native-obligation-intent',*[f'film@{r}' for r in rates]]
                 return out
@@ -127,10 +133,10 @@ def select(m,project,files,*,witness=None,inputs=None,construction=None):
             out['pending_roles'].append('plan');issue('plan',fi,'canonical final plan not published; original cannot substitute retimed source')
         else:
             try:
-                declared_current(m,files,fi,plan_decls[fi]);P=data(m,fi)
+                declared_current(m,files,fi,plan_decls[fi],require_lineage=require_lineage);P=data(m,fi)
                 need(P['format']=='plan-2' and not P.get('unresolved') and wit(fi,'plan'),'canonical final source plan not independently witnessed')
                 if retimed:
-                    oi=original[0];declared_current(m,files,oi,plan_decls[oi]);need(wit(oi,'plan'),'current original source plan not witnessed')
+                    oi=original[0];declared_current(m,files,oi,plan_decls[oi],require_lineage=require_lineage);need(wit(oi,'plan'),'current original source plan not witnessed')
                     prior={i for i in parents(m,oi) if A[i]['kind']!='code'};direct={i for i in parents(m,fi) if A[i]['kind']!='code'}
                     ts=[i for i in direct if A[i]['kind']=='reviewed-narration-timing'];need(len(ts)==1 and direct==prior|set(ts),'retimed final did not retain exact original source and timing role')
                     ti=ts[0];exact_pin(m,ti,files);T=data(m,ti)
@@ -146,7 +152,7 @@ def select(m,project,files,*,witness=None,inputs=None,construction=None):
             if i not in files:out['pending_roles'].append('native-obligation-intent')
             else:
                 try:
-                    need(noi_decls[i][1]['path']=='native-obligation-intent.json','foreign exact native intent path');declared_current(m,files,i,noi_decls[i]);d=data(m,i);need(wit(i,'native-obligations') and d['format']=='native-obligation-intent-1' and d['authority']=='NATIVE_EXPECTED_OBLIGATIONS_ONLY_NOT_MEASURED_OUTPUT' and d['production_release'] is False,'expected delivery intent not independently witnessed')
+                    need(noi_decls[i][1]['path']=='native-obligation-intent.json','foreign exact native intent path');declared_current(m,files,i,noi_decls[i],require_lineage=require_lineage);d=data(m,i);need(wit(i,'native-obligations') and d['format']=='native-obligation-intent-1' and d['authority']=='NATIVE_EXPECTED_OBLIGATIONS_ONLY_NOT_MEASURED_OUTPUT' and d['production_release'] is False,'expected delivery intent not independently witnessed')
                     need(out['roles'].get('plan')==d['roles']['plan']['id'] and d['roles']['plan']==exact_pin(m,fi,files),'NOI final source plan differs')
                     need(set(d['roles'])=={'plan','motion','exposure','picture','sound'},'wrong exact native intent role roster')
                     for role,q in d['roles'].items():need(q==exact_pin(m,q['id'],files) and q['id'] in parents(m,i),'foreign/stale exact NOI role '+role)
@@ -178,7 +184,7 @@ def select(m,project,files,*,witness=None,inputs=None,construction=None):
                 j=ids[0]
                 if j not in files:out['pending_roles'].append(f'{role}@{r}');continue
                 try:
-                    need(valid_output(known[j]),'foreign exact profile output rate/path');declared_current(m,files,j,known[j]);slot['current']=True
+                    need(valid_output(known[j]),'foreign exact profile output rate/path');declared_current(m,files,j,known[j],require_lineage=require_lineage);slot['current']=True
                     need(noi is not None,'exact native rate/plan scope not yet witnessed')
                     scope=ancestors(m,j);need({noi['roles']['plan']['id'],noi['roles']['motion']['id']}<=scope,'output not derived from exact current canonical source/motion')
                     if role=='film':need(noi['roles']['sound']['id'] in scope,'final output not derived from exact native sound plan')
@@ -195,7 +201,7 @@ def select(m,project,files,*,witness=None,inputs=None,construction=None):
             ss=[i for i,p in D.items() if p[1]['kind']=='soundtrack' and p[0].get('run',['',''])[1:2]==['finish/sound_coordinator.py'] and not p[0].get('diagnostic')]
             if len(ss)==1 and ss[0] in files:
                 try:
-                    j=ss[0];declared_current(m,files,j,D[j]);need({noi['roles']['motion']['id'],noi['roles']['sound']['id']}<=ancestors(m,j),'soundtrack not exact current motion/sound plan');need(wit(j,'soundtrack'),'soundtrack independent witness missing');out['roles']['soundtrack']=j
+                    j=ss[0];declared_current(m,files,j,D[j],require_lineage=require_lineage);need({noi['roles']['motion']['id'],noi['roles']['sound']['id']}<=ancestors(m,j),'soundtrack not exact current motion/sound plan');need(wit(j,'soundtrack'),'soundtrack independent witness missing');out['roles']['soundtrack']=j
                 except Exception as e:issue('soundtrack',ss[0],e)
         return out
     except Exception as e:
