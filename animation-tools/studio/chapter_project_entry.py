@@ -319,6 +319,11 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
                 need(orders['profile']['rates']==sorted(f['fps']),'department delivery rates differ from entry')
                 write('department-orders.json',orders)
                 fs['department_profile']=write('department-profile.json',orders['profile'])
+                if orders['profile']['character_mode']!='supplied' and orders['scenes']:
+                    from studio import department_stage_bindings as DB
+                    preview=DB.preview_roster(orders['scenes'][0],orders['profile'])
+                    fs['preview_requests']=[write('preview-request-'+str(n)+'.json',request)
+                                            for n,request in enumerate(preview['source_requests'].values())]
         elif authority or f.get('chapter_scene_source_authority') is True:
             hold('department-setup','exact production choices required for remaining department orders')
         fs_raw=PF.canon(fs);fs_ref=publish('factory-spec.json',fs_raw)

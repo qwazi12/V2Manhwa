@@ -284,6 +284,16 @@ def verify_prepared(spec, report, home, current):
              and report['department_orders_sha256'] == entry.digest(orders),
              'department work orders differ from the current factory')
         from studio import department_stage_requests as DS
+        prepared=entry.parse(orders,'department orders')
+        expected=[]
+        if prepared['scenes'] and actual['character_mode']!='supplied':
+            from studio import department_stage_bindings as DB
+            roster=DB.preview_roster(prepared['scenes'][0],actual)
+            for n,request in enumerate(roster['source_requests'].values()):
+                ref=out['preview-request-'+str(n)+'.json']
+                need(read(ref,'native preview request')==request,'altered preview order')
+                expected.append(ref)
+        need(fs.get('preview_requests',[])==expected,'missing or changed preview request roster')
         need(report.get('department_stage_setup') == DS.prepare(
              current['project'],home,entry.parse(orders,'department orders'),current['department_orders_sha256']),
              'department stage setup differs from the current factory')

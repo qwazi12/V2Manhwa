@@ -475,6 +475,12 @@ def prepare(project, home, orders, expected_sha256, *, scope=None):
     reports, requests = [], list(diagnostic)
     for scene in scenes:
         report, proposed = _scene(project,home,scene,profile,graph,bound,fixed,shared,local=scope is not None)
+        if profile['character_mode']!='supplied':
+            from studio import department_stage_bindings as DB
+            preview=DB.preview_roster(scene,profile)
+            # Canonical JSON keys must survive disk replay.
+            preview['frame_counts']={str(k):v for k,v in preview['frame_counts'].items()}
+            report['preview']=preview
         reports.append(report)
         for request in proposed:
             if request not in requests:

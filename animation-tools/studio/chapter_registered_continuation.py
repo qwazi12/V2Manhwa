@@ -444,9 +444,11 @@ def discover(m,project,home,*,root=CP.ROOT):
                     records[scene]=evidence
                 inputs['scene_records']=records
 
+            plan=CP.continuation(project,home,inputs,pins,root=root)
+            from studio import department_stage_bindings as DB
+            plan=DB.registered(plan,home,work,pins,json_roots,R,envelope,unique_source)
             need(Manifest(m.path,project=m.project,trust=m.trust).d==m.d and m.source_ok(),'registered chapter source changed during discovery')
-    except (ValueError,OSError,TypeError,KeyError,AttributeError) as e:return held(e)
-    plan=CP.continuation(project,home,inputs,pins,root=root)
+    except (ValueError,OSError,TypeError,KeyError,AttributeError,MA.Refused,CEL.Hold) as e:return held(e)
     plan['holds'] += [dict(scope='registered-discovery',reason=x) for x in holds]
     plan['registered_discovery_holds']=holds;plan['registered_source_event']=m.d['source']['event'];plan['registered_source_grant_verified']=True
     return plan
