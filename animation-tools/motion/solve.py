@@ -457,6 +457,12 @@ class Solver:
                         pos[k]=quintic(p0,np.zeros(3),np.zeros(3),p1,v1,acc,T,q*T)
                     else: pos[k]=p0+(p1-p0)*e
                     profile=16*q*q*(1-q)**2
+                    if nx.get('grounded_turn_swing') is not None:
+                        # Explicit independently authored bounded diagnostic
+                        # turn swing; C2 at both material contact boundaries.
+                        clear=nx['grounded_turn_swing']
+                        if type(clear) not in (int,float) or not math.isfinite(clear) or not .005<=clear<=.1*M['leg']:raise Refused(None,'unproved grounded turn material swing clearance',actor=B.id)
+                        lift=clear;profile=A.bump(q)
                     if nx.get('run_swing'):
                         # Ease acceleration off both contact boundaries without
                         # discarding the high-clearance mid-flight trajectory.
@@ -1164,7 +1170,14 @@ class Solver:
                     for it in range(40):
                         got, why = self.pose(P, k, p)
                         if got is None: raise Refused(self.request_at(P.B, k), f'{P.id}: at sample {k} ({k / self.hz:.3f} s) {why}', actor=P.id, sample=k)
-                        err = P.C[k] - mass_centre(got[1])
+                        actual_centre=mass_centre(got[1])
+                        # Private diagnostic candidate attaches validated
+                        # independent body parcel geometry; no ordinary
+                        # source-stage flag or inferred body model.
+                        if getattr(P,'grounded_turn_numeric_parcels',None) is not None:
+                            rows=P.grounded_turn_numeric_parcels;J,frames=got[1],got[2]
+                            actual_centre=sum(np.einsum('ki,k->i',J[frame][None,:]+points@frames[frame].T,masses) for frame,points,masses in rows)/P.mass
+                        err = P.C[k] - actual_centre
                         if np.abs(err).max() < 2e-7: break
                         p = p + err
                     else: raise Refused(self.request_at(P.B, k), f'{P.id}: at sample {k} the body cannot be put where its centre of mass must be', actor=P.id, sample=k)
