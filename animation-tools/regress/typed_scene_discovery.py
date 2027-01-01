@@ -24,7 +24,7 @@ def fixture(test,story):
     _,args = F.Tests.prepare(test,home,spec)
     _,prepared,_ = F.APP.prepared(*args)
     before = F.load(dict(path=old/'setup-project.json'))
-    commands = [s for s in prior['stages'][len(before['stages']):] if 'run' in s]
+    commands = R.I.relocate_pose_history(home,prior['stages'][len(before['stages']):])
     project = dict(prepared,stages=prepared['stages']+commands)
     first = D.layout.continuation(project,home,packet,pins)
     test.assertEqual(len(first['requests']),2*len(story))
