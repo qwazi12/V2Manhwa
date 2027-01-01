@@ -24,6 +24,7 @@ SPECS={
  CAMERA:('motion/scene_runtime_camera.py',True,(MOTION,)),
  ENV:('world/scene_environment_input.py',True,()),
  VIEW:('world/scene_environment_views.py',True,(ENV,CAMERA)),
+ 'typed-scene-local-environment-roster':('world/scene_environment_roster.py',True,(ENV,VIEW)),
  PHYSICAL:('motion/scene_runtime_physical_work.py',True,(MOTION,)),
  'typed-scene-runtime-physical-calibration-candidate':('motion/scene_runtime_physical_intake.py',True,(PHYSICAL,)),
 }

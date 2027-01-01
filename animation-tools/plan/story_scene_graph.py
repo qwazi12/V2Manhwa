@@ -11,14 +11,14 @@ def need(ok,msg):
     if not ok:raise ValueError(msg)
 
 def applies(project):
-    kinds={'typed-scene-runtime-physical-calibration-candidate','typed-scene-runtime-acoustic-work','typed-scene-runtime-department-join','typed-scene-runtime-sound-roster','typed-scene-local-environment-input','typed-scene-local-environment-view-work','typed-scene-runtime-physical-work-order','typed-scene-runtime-sound-work','typed-story-scene-asset-binding','typed-story-native-candidate','typed-scene-asset-source-authority','typed-scene-design-work-orders','typed-scene-prop-geometry-review','approved-typed-scene-prop-intrinsic-binding','approved-typed-scene-intrinsic-asset-binding','typed-scene-local-metric-work-orders','typed-scene-local-metric-review','approved-typed-scene-local-metric-return','typed-scene-runtime-plan-review','approved-typed-scene-runtime-plan','approved-typed-scene-runtime-stage','typed-scene-runtime-motion-candidate','typed-scene-runtime-camera-world-candidate'}
+    kinds={'typed-scene-local-environment-roster','typed-scene-runtime-physical-calibration-candidate','typed-scene-runtime-acoustic-work','typed-scene-runtime-department-join','typed-scene-runtime-sound-roster','typed-scene-local-environment-input','typed-scene-local-environment-view-work','typed-scene-runtime-physical-work-order','typed-scene-runtime-sound-work','typed-story-scene-asset-binding','typed-story-native-candidate','typed-scene-asset-source-authority','typed-scene-design-work-orders','typed-scene-prop-geometry-review','approved-typed-scene-prop-intrinsic-binding','approved-typed-scene-intrinsic-asset-binding','typed-scene-local-metric-work-orders','typed-scene-local-metric-review','approved-typed-scene-local-metric-return','typed-scene-runtime-plan-review','approved-typed-scene-runtime-plan','approved-typed-scene-runtime-stage','typed-scene-runtime-motion-candidate','typed-scene-runtime-camera-world-candidate'}
     return any((s.get('run') or [])[-1:] in ([k] for k in kinds) or any(o.get('kind') in kinds for o in s.get('makes',[])) for s in project.get('stages',[]))
 
 def validate(project,home,root,*,outputs=None,selected=None,guards=None):
     if not applies(project):return
     from plan import story_scene_record as SR,story_scene_jobs_record as JR,story_scene_asset_binding as AB,story_scene_native_candidate as N
     from series import scene_asset_source as SAS
-    from world import scene_prop_intrinsic as SPI,scene_environment_input as EI,scene_environment_views as EV
+    from world import scene_prop_intrinsic as SPI,scene_environment_input as EI,scene_environment_views as EV,scene_environment_roster as ER
     from plan import scene_intrinsic_binding as CB,scene_metric_work as MW
     from motion import scene_local_metric as MR,scene_runtime as RT,scene_runtime_motion as NM,scene_runtime_camera as CW,scene_runtime_physical_work as FP,scene_runtime_physical_intake as FC
     from finish import scene_runtime_sound as RS,scene_runtime_sound_roster as RSR,scene_runtime_acoustic_work as RAW
@@ -93,6 +93,17 @@ def validate(project,home,root,*,outputs=None,selected=None,guards=None):
             need(len(os_)==1 and os_[0]['kind']==FP.KIND and s.get('run')==['{py}',FP.WORKER,FP.MODE] and s.get('makes')==[FP.declaration(os_[0]['id'])] and s.get('diagnostic') is True,'exact trusted diagnostic local physical work producer required')
             rr=typed_inputs(i);need(not guards[i] and FP.roles(o['kind'] for o in rr.values()),'exact sole current local native motion candidate required for physical work')
             ni=next(iter(rr));ns=exact_producer(ni,NM);need(NM.roles(o['kind'] for o in typed_inputs(ns).values()),'foreign local native candidate parent scope')
+        if ER.KIND in kinds or s.get('run')==['{py}',ER.WORKER,ER.MODE]:
+            need(len(os_)==1 and os_[0]['kind']==ER.KIND,'exact single whole-source environment roster required')
+            sid=exact_producer(os_[0]['id'],ER);rr=typed_inputs(sid)
+            need(ER.roles(o['kind'] for o in rr.values()),'exact selected whole-source metric and local environment/view roster required')
+            wi=next(j for j,o in rr.items() if o['kind']==MW.KIND);ee={j for j,o in rr.items() if o['kind']==EI.KIND};vv={j for j,o in rr.items() if o['kind']==EV.KIND};used=set()
+            for ei in ee:
+                _,_,mi=env_scope(ei);mr=next(iter(typed_inputs(owners[mi][0])));need(wi in typed_inputs(owners[mr][0]),'foreign local environment metric work in global roster')
+            for ci in vv:
+                cs=exact_producer(ci,EV);cr=typed_inputs(cs);need(EV.roles(o['kind'] for o in cr.values()),'foreign local view-work role')
+                ei=next(j for j,o in cr.items() if o['kind']==EI.KIND);need(ei in ee and ei not in used,'foreign or duplicate direct local environment/view roster pairing');used.add(ei)
+            need(used==ee,'incomplete direct environment/view roster pairing')
         if EI.KIND in kinds or s.get('run')==['{py}',EI.WORKER,EI.MODE]:
             need(len(os_)==1 and os_[0]['kind']==EI.KIND,'exact single local environment input required')
             env_scope(os_[0]['id'])
