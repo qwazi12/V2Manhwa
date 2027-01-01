@@ -11,7 +11,7 @@ def need(ok,msg):
     if not ok:raise ValueError(msg)
 
 def applies(project):
-    kinds={'typed-scene-runtime-sound-roster','typed-scene-local-environment-input','typed-scene-local-environment-view-work','typed-scene-runtime-physical-work-order','typed-scene-runtime-sound-work','typed-story-scene-asset-binding','typed-story-native-candidate','typed-scene-asset-source-authority','typed-scene-design-work-orders','typed-scene-prop-geometry-review','approved-typed-scene-prop-intrinsic-binding','approved-typed-scene-intrinsic-asset-binding','typed-scene-local-metric-work-orders','typed-scene-local-metric-review','approved-typed-scene-local-metric-return','typed-scene-runtime-plan-review','approved-typed-scene-runtime-plan','approved-typed-scene-runtime-stage','typed-scene-runtime-motion-candidate','typed-scene-runtime-camera-world-candidate'}
+    kinds={'typed-scene-runtime-department-join','typed-scene-runtime-sound-roster','typed-scene-local-environment-input','typed-scene-local-environment-view-work','typed-scene-runtime-physical-work-order','typed-scene-runtime-sound-work','typed-story-scene-asset-binding','typed-story-native-candidate','typed-scene-asset-source-authority','typed-scene-design-work-orders','typed-scene-prop-geometry-review','approved-typed-scene-prop-intrinsic-binding','approved-typed-scene-intrinsic-asset-binding','typed-scene-local-metric-work-orders','typed-scene-local-metric-review','approved-typed-scene-local-metric-return','typed-scene-runtime-plan-review','approved-typed-scene-runtime-plan','approved-typed-scene-runtime-stage','typed-scene-runtime-motion-candidate','typed-scene-runtime-camera-world-candidate'}
     return any((s.get('run') or [])[-1:] in ([k] for k in kinds) or any(o.get('kind') in kinds for o in s.get('makes',[])) for s in project.get('stages',[]))
 
 def validate(project,home,root,*,outputs=None,selected=None,guards=None):
@@ -26,6 +26,7 @@ def validate(project,home,root,*,outputs=None,selected=None,guards=None):
     from assets import scene_actor_intrinsic as A
     from motion import worker as W
     from studio import production_contract as PC,run as RUN,policy as PL
+    from studio import scene_department_join as DJ
     stages={s['id']:s for s in project['stages']}
     if outputs is None:outputs={i:PC.source_outputs(s,home,PL.POLICY,root) for i,s in stages.items()}
     owners={o['id']:(i,o) for i,os_ in outputs.items() for o in os_}
@@ -135,6 +136,16 @@ def validate(project,home,root,*,outputs=None,selected=None,guards=None):
                     need(stages[ps].get('run')==['{py}',RT.WORKER,RT.PLAN],'exact trusted runtime plan producer required')
                     ri=next(iter(typed_inputs(ps)));rs=owners[ri][0]
                     need(stages[rs].get('run')==['{py}',RT.WORKER,RT.REVIEW] and set(typed_inputs(rs))=={mi},'foreign local metric return in runtime stage')
+        if DJ.KIND in kinds or s.get('run')==['{py}',DJ.WORKER,DJ.MODE]:
+            need(len(os_)==1 and os_[0]['kind']==DJ.KIND and s.get('run')==['{py}',DJ.WORKER,DJ.MODE] and s.get('makes')==[DJ.declaration(os_[0]['id'])] and s.get('diagnostic') is True,'exact trusted diagnostic local department join required')
+            rr=typed_inputs(i);need(not guards[i] and DJ.roles(o['kind'] for o in rr.values()),'exact selected all local department roles required')
+            r={k:next(j for j,o in rr.items() if o['kind']==v) for k,v in DJ.ROLES.items()}
+            for k,(mod,_,__) in DJ.DRAFTS.items():
+                sid=owners[r[k]][0];st=stages[sid]
+                need(st.get('run')==['{py}',mod.WORKER,mod.MODE] and st.get('makes')==[mod.declaration(r[k])] and st.get('diagnostic') is True,'exact local diagnostic department predecessor '+k)
+                src=set(typed_inputs(sid))
+                wanted={'motion':{'plan','stage'},'camera_world':{'plan','stage','motion'},'actor_drawing':{'plan','stage','motion'},'environment_views':{'camera_world'},'sound':{'plan','stage'},'physical':{'motion'}}[k]
+                need({r[q] for q in wanted}<=src,'foreign declared local runtime predecessor '+k)
         for mode in MR.MODES:
             if mode in kinds or s.get('run')==['{py}',MR.WORKER,mode]:
                 need(len(os_)==1 and os_[0]['kind']==mode and s.get('run')==['{py}',MR.WORKER,mode] and s.get('makes')==[MR.declaration(mode,os_[0]['id'])] and not s.get('diagnostic'),'exact local metric return/review producer required')

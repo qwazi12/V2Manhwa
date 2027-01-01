@@ -42,6 +42,7 @@ def verify_data_graph(project):
         need(mode!=RUN.SCENE_PERFORMANCE_WORK_MODE,"actual local speech and actor ancestry require exact signed private media read scope")
         need(mode!=RUN.SCENE_ACTOR_VIEW_WORK_MODE,'actual source-local actor view ancestry requires exact signed private media scope')
         need(mode!=RUN.SCENE_ACTOR_DRAWING_WORK_MODE,'actual source-local actor drawing ancestry requires exact signed private media scope')
+        need(mode!=RUN.SCENE_DEPARTMENT_JOIN_MODE,'scene department join requires exact signed private source read scope; not code-only')
         need(mode!=RUN.SCENE_RUNTIME_PHYSICAL_MODE,'local physical procurement requires exact signed private source read scope; not code-only')
         need(mode!=RUN.SCENE_ACTOR_INTRINSIC_MODE,"actual private actor ancestry requires exact signed media read scope")
         need(mode!=RUN.SEMANTIC_REVIEW_MODE,'actual private final film review requires owner signed media scope')
