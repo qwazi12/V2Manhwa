@@ -49,7 +49,7 @@ ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path: sys.path.insert(0,str(ROOT))
 from grey3d.motion3_clock import MotionClock, ClockError, integer
 
-VERSION='actor-state-1.3'
+VERSION='actor-state-1.4'
 INPUT='actor-state-plan-1'; OUTPUT='actor-state-tracks-1'; VIS='actor-visibility-1'
 # Existing WLD engineering thresholds, not universally calibrated anatomy.
 CALM=.06; CALM_SECONDS=3.; BREATH=.004;
@@ -57,6 +57,10 @@ CALM=.06; CALM_SECONDS=3.; BREATH=.004;
 # Per-span test catches frozen tails even when an earlier gesture moved chest.
 FROZEN_SECONDS=.75; FROZEN_RADIUS_M=.00025; ATTENTION_ANGLE=45.; ATTENTION_SHARE=.6
 MAX_ROOT_SPEED=16.; MAX_RELATIVE_JOINT_SPEED=17.; COPY_SECONDS=.25; COPY_TOL=1e-8
+# Native joint positions are serialized at micrometre resolution. This bound
+# applies only to inverse rigid-frame reconstruction plus exact local pose
+# quaternions, not similarity of arbitrary animated poses.
+COPY_FRAME_TOL_M=8e-6
 RESPONSE_MOVE=.02; RESPONSE_SPEED=.20; RESPONSE_TURN=20.; ATTACH_TOL=.01
 CONDITIONS={'healthy','injured','exhausted','unconscious','dead'}
 POSTURES={'standing','kneeling','crouching','lying','moving','carried','thrown','floating','seated'}
@@ -469,13 +473,39 @@ def response_check(motion,M,speeds):
     return F
 
 
-def clones(M,speeds,J):
+def qinv(q):return (q[0],-q[1],-q[2],-q[3])
+def qrot(q,v):return qmul(qmul(q,(0.,*v)),qinv(q))[1:]
+def same_rotation(a,b):return min(norm(sub(a,b)),norm(add(a,b)))<=COPY_TOL
+
+def actor_frame(motion,w,k,joints):
+    a=motion['samples'][k]['actors'][w];q=quat(a.get('root',{}).get('q'));local=a.get('local') or {}
+    names=set(COPY_JOINTS)-{'pelvis'}
+    # Require exact full observed articulated core. Legacy partial-local
+    # fixtures retain existing world-pose comparison; no new certainty.
+    if q is None or not names<=set(local) or not set(COPY_JOINTS)<=set(joints):return None
+    r={j:quat(local[j]) for j in names}
+    if any(v is None for v in r.values()):return None
+    q=mul(q,1/norm(q));return q,{j:qrot(qinv(q),joints[j]) for j in COPY_JOINTS},r
+
+
+def rotated_copy(a,b,pa,pb,prev_a,prev_b):
+    if a is None or b is None:return False
+    qa,ja,ra=a;qb,jb,rb=b
+    if not all(same_rotation(ra[j],rb[j]) for j in ra):return False
+    if not all(norm(sub(ja[j],jb[j]))<=COPY_FRAME_TOL_M for j in ja):return False
+    if prev_a is None or prev_b is None:return True
+    u,v=prev_a[0],prev_b[0]
+    return (same_rotation(qmul(qinv(u),qa),qmul(qinv(v),qb)) and norm(sub(qrot(qinv(u),pa),qrot(qinv(v),pb)))<=COPY_FRAME_TOL_M)
+
+
+def clones(M,speeds,J,motion=None):
     F=[];clock=M['clock'];names=list(M['cast']);q=M['states'];p=M['loc']
+    frames={w:[actor_frame(motion,w,k,J[w][k]) if J[w][k] is not None else None for k in range(clock.samples_n)] for w in names} if motion is not None else {}
     for idx,w in enumerate(names):
         for v in names[idx+1:]:
-            same=[];incomplete=[]
+            same=[];rotated=[];incomplete=[]
             for k in range(clock.samples_n):
-                if not q[w][k] or not q[v][k]:same.append(False);incomplete.append(False);continue
+                if not q[w][k] or not q[v][k]:same.append(False);rotated.append(False);incomplete.append(False);continue
                 a,b=J[w][k],J[v][k];common=set(COPY_JOINTS)&set(a)&set(b)
                 # Avoid certifying similarity from a couple of points. Compare
                 # full shared core plus changes from the previous native tick.
@@ -483,11 +513,23 @@ def clones(M,speeds,J):
                 eq=len(common)>=8 and all(norm(sub(a[j],b[j]))<=COPY_TOL for j in common)
                 if k and q[w][k-1] and q[v][k-1]:eq=eq and norm(sub(sub(p[w][k],p[w][k-1]),sub(p[v][k],p[v][k-1])))<=COPY_TOL
                 same.append(eq)
+                frame_eq=False
+                if frames:
+                    prev=k and q[w][k-1] and q[v][k-1]
+                    frame_eq=rotated_copy(frames[w][k],frames[v][k],sub(p[w][k],p[w][k-1]) if prev else None,sub(p[v][k],p[v][k-1]) if prev else None,frames[w][k-1] if prev else None,frames[v][k-1] if prev else None)
+                rotated.append(frame_eq)
             if any(incomplete):F.append(finding('ACT-06','NEEDS REVIEW',w+'|'+v,'insufficient core joints to distinguish co-present actor motion'))
             for a,b in runs(same):
                 motion=max([speeds[w][k] or 0 for k in range(a,b+1)])
                 if motion>=BREATH and (b-a)/clock.hz>=COPY_SECONDS:F.append(finding('ACT-06','FAIL',w+'|'+v,'identical root-relative anatomy and translation changes across animated native interval',[a,b]))
                 elif motion>=BREATH and a==0 and b==clock.terminal_i:F.append(finding('ACT-06','NEEDS REVIEW',w+'|'+v,'entire short sequence is identical; insufficient duration to judge clone',[a,b]))
+            for a,b in runs(rotated):
+                if all(same[k] for k in range(a,b+1)):continue # existing exact world comparator owns this span
+                activity=max([max(speeds[w][k] or 0,speeds[v][k] or 0) for k in range(a,b+1)])
+                if activity>=BREATH and (b-a)/clock.hz>=COPY_SECONDS:
+                    F.append(finding('ACT-06','FAIL',w+'|'+v,'constant-frame rotated copy of exact full local pose and body-relative displacement across animated native interval',[a,b]))
+                elif activity>=BREATH and a==0 and b==clock.terminal_i:
+                    F.append(finding('ACT-06','NEEDS REVIEW',w+'|'+v,'entire short rotated copy needs longer native scope to distinguish motion',[a,b]))
             # Suspicious synchronized unrelated action spans get REVIEW, not
             # false certainty (two people can coincidentally start together).
             seen=set()
@@ -549,7 +591,7 @@ def check(motion,plan,artifact=None,visibility=None):
     """Fail closed on malformed obligations; distinguish unobserved semantics."""
     try:
         M=model(motion,plan,visibility);expected=emit(motion,plan,visibility,M)
-        F=list(M['findings']); speed,speeds,J=speed_evidence(motion,M);F+=speed+calm_check(motion,M,speeds,J)+response_check(motion,M,speeds)+clones(M,speeds,J)+transitions_check(M)
+        F=list(M['findings']); speed,speeds,J=speed_evidence(motion,M);F+=speed+calm_check(motion,M,speeds,J)+response_check(motion,M,speeds)+clones(M,speeds,J,motion)+transitions_check(M)
         if artifact is None:F.append(finding('ACT-00','NEEDS REVIEW','all','no emitted state artifact to inspect'))
         elif digest(artifact)!=digest(expected):F.append(finding('ACT-00','FAIL','all','artifact missing, stale, altered, duplicated or misordered relative to independently frozen cast/events and native motion'))
         else:F.append(finding('ACT-00','PASS','all','exact native cast/state/prop coverage, position lineage and stored provenance',[0,M['clock'].terminal_i]))

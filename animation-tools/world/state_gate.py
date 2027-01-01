@@ -10,7 +10,7 @@ ROOT=Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 from world import actor_state as ACT, motion3_air as AIR
 from grey3d.motion3_clock import MotionClock, exact_index, rational
-VERSION=RULES='world-record-9'
+VERSION=RULES='world-record-10'
 ACT_KIND='actor-state-tracks'; AIR_KIND='air-tracks'
 ACT_RULE_IDS=frozenset(('ACT-00','ACT-02','ACT-03','ACT-04','ACT-05','ACT-06','ACT-PROP','ACT-VIS'))
 AIR_RULE_IDS=frozenset(('AIR3-00','AIR3-01','AIR3-03','AIR3-04','AIR3-05','AIR3-06'))
@@ -233,7 +233,7 @@ REGISTRY=[
     _r('ACT-03','affected actors show a registered event response',['reaction'],'f6_actor_state:test_event_response_and_omission','f6_actor_state:test_event_claim_without_motion','world/actor_state.py native response proxy'),
     _r('ACT-04','no unexplained existence, root or joint jump through a cut',['character','cut'],'f6_actor_state:test_native_coverage_and_calm_distinct','f6_actor_state:test_root_cut_and_body_relative_jump','world/actor_state.py native threshold'),
     _r('ACT-05','body condition and action agree with declared story states',['physical-state','action'],'f6_actor_state:test_native_coverage_and_calm_distinct','f6_actor_state:test_death_injury_condition_causality','world/actor_state.py native conditions'),
-    _r('ACT-06','co-present characters do not clone unrelated locomotion',['character'],'f6_actor_state:test_native_coverage_and_calm_distinct','f6_actor_state:test_cloned_motion_rejected','world/actor_state.py root-relative motion'),
+    _r('ACT-06','co-present characters do not clone unrelated locomotion',['character'],'f6_actor_state:test_native_coverage_and_calm_distinct','f6_actor_state:test_cloned_motion_rejected','world/actor_state.py exact root-relative and inverse-rigid-frame full local pose motion'),
     _r('ACT-PROP','prop inventory, ownership and attachment stay continuous',['prop','attachment'],'f6_actor_state:test_native_coverage_and_calm_distinct','f6_actor_state:test_prop_stale_position_and_inventory','world/actor_state.py native proxy'),
     _r('ACT-VIS','offscreen presence does not erase actor state and visibility evidence remains review',['character','frame'],'f6_actor_state:test_appearance_disappearance_and_offscreen','f6_actor_state:test_explicit_leave_event_and_no_witness_review','independent visibility required'),
     _r('AIR3-00','native secondary-motion artifact complete and bound',['wind','particles'],'f6_air:test_dust_persists_lands_and_rigid_fixed','f6_air:test_bad_output_coverage_and_stale','exact artifact replay'),
@@ -258,3 +258,10 @@ next(r for r in REGISTRY if r['id']=='ACT-05')['faults'] += ['actor_condition_co
 # Exact independent source clock replays (legacy roster-only remains held).
 next(r for r in REGISTRY if r['id']=='WREC-ACT')['controls'].append('actor_source_presence:test_source_presence_actual_gate')
 next(r for r in REGISTRY if r['id']=='WREC-ACT')['faults'].append('actor_source_presence:test_source_presence_mutual_forgery')
+
+# Actual source known-cardinality dual controls include off-camera retained
+# individuality and constant-frame rotated copied native animation.
+for _rule in REGISTRY:
+    if _rule['id']=='ACT-06':
+        _case='f6_population_native:test_actual_distinct_native_group_members_and_offscreen_rotated_copy'
+        _rule['controls'].append(_case);_rule['faults'].append(_case)
