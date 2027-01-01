@@ -94,6 +94,41 @@ class Tests(unittest.TestCase):
         # A draft dependency is not admissible even if its raw bytes match.
         m.register('rig','skeleton',str(src.file('rig')),draft=True)
         with self.assertRaisesRegex(ValueError,'draft'):A.replay_non_draft_source_roles(m,selected)
+class GuardControls(unittest.TestCase):
+    def test_explicit_guard_scope_and_work_articulation_roster(self):
+        temp=tempfile.TemporaryDirectory();self.addCleanup(temp.cleanup);h=Path(temp.name)
+        m=Manifest(h/'manifest.json',project='guard-scope-disposable')
+        for i,kind,parents in (('plan','plan-2',()),('layout','metric-layout',('plan',)),('stage','stage',('plan','layout')),('rig','skeleton',()),('model','data',()),('motion','motion',('plan','layout','stage','rig','model'))):
+            f=write(h/(i+'.json'),{'requests':[{'params':{'grounded_target_turn':{}}}]} if i=='stage' else {'fixture':i});m.register(i,kind,str(f),parents=list(parents),draft=False)
+        art=write(h/'art.json',dict(format='articulation-2',skeleton=A.N.pin(m,'rig')))
+        m.register('art','articulation',str(art),parents=['rig'],draft=False)
+        self.assertRaises(ValueError,A.articulation_guards,m,['rig'],[],A.WORK)
+        self.assertRaises(ValueError,A.articulation_guards,m,['rig'],['art'],A.REVIEW)
+        self.assertRaises(ValueError,A.articulation_guards,m,['rig'],['art','art'],A.WORK)
+        self.assertRaises(ValueError,A.articulation_guards,m,['rig'],['model'],A.WORK)
+        # Scope-only mock verifies the callback seam, not actual articulation
+        # or live measured source authority. Exact actual unapproved art refuses.
+        with self.assertRaises(ValueError):A.articulation_guards(m,['rig'],['art'],A.WORK)
+        from gates import bodies as B
+        with patch.object(B,'guarded_articulation',return_value=True):
+            self.assertEqual(A.articulation_guards(m,['rig'],['art'],A.WORK),{'rig':'art'})
+            self.assertRaises(ValueError,A.articulation_guards,m,[],['art'],A.WORK)
+        forged=write(h/'forged.json',dict(motion=A.N.pin(m,'motion')))
+        m.register('authority',A.KIND,str(forged),parents=['motion'],draft=False)
+        self.assertTrue(A.production_hold(m,['motion'],[],qualification_scope=['authority']))
+        self.assertRaises(ValueError,A.verified_qualification_guards,m,['motion'],['authority'])
+        self.assertRaises(ValueError,A.verified_qualification_guards,m,['rig'],['authority'])
+        # Scope routing only: mocked verifier never implies actual clearance.
+        with patch.object(A,'verified_authority',return_value=True) as verify:
+            self.assertTrue(A.production_hold(m,['motion'],[],qualification_scope=[]))
+            verify.assert_not_called()
+            self.assertEqual(A.production_hold(m,['motion'],[],qualification_scope=['authority']),[])
+            self.assertEqual(A.verified_qualification_guards(m,['motion'],['authority']),('authority',))
+            self.assertRaises(ValueError,A.verified_qualification_guards,m,['rig'],['authority'])
+            self.assertRaises(ValueError,A.verified_qualification_guards,m,['motion'],['authority','authority'])
+            indirect=write(h/'indirect.json',{'format':'guard-only-fixture'})
+            m.register('indirect','data',str(indirect),parents=['rig'],guard_parents=['motion'],draft=False)
+            self.assertRaises(ValueError,A.verified_qualification_guards,m,['indirect'],['authority'])
 class MathControls(unittest.TestCase):
     def test_paired_math_contact_wrench_and_observed_trace(self):
         # Nonzero yaw torque from actual mathematically defined bilateral
