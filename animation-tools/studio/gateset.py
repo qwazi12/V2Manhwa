@@ -124,6 +124,7 @@ from finish import native_effect_work as NEW
 from finish import native_effect_material as NEM, native_effect_geometry as NEG
 from render import native_optical_recipe as NOR, native_optical_proof as NOP, native_optical_consumer as NCR, optical_successor as OSP
 from render import worker as RW, proof_on_record as RPO, raster_provenance as RPV, native_raster_plan as NRP, isolated_backend as IB, candidate_coordinator as BSC, environment_recipe as ENV, environment_visual as EV, native_occlusion_record as NOC, depth_rank_consumer as DRC, ranked_candidate as RC, environment_frame_plan as EFP, environment_rank_layers as ERL, environment_rank_consumer as ERC, actor_shadow as ASG
+from render import backend_qualification as BQ
 sys.path.insert(0,str(R/'film')); import final_on_record as FIN, mux_worker as MUX, semantic_on_record as SEM; sys.path.remove(str(R/'film'))
 NATIVE=['studio/native_gates.py','motion/native_turn_record.py','motion/native_turn_worker.py','motion/native_loaded_turn.py','motion/loaded_turn_author.py','plan/loaded_turn_source.py','world/body_parcels.py','world/rigid_angular.py','plan/chapter_intent.py','series/source_text.py','gates/rendered.py','motion/narrator_disposition.py','finish/speech_performance.py','narration/source_review.py']
 LEGCODE=['studio/legacy_on_record.py','plan/coverage.py','gates/timeline.py','world/state_gate.py']
@@ -181,7 +182,7 @@ PRODUCTIONCEL=ENVART+['motion/preview_technical.py',*CEL_OBSERVER_CODE,'finish/p
 BLOOD=['render/ordinary_auxiliary.py','render/bloodshot_layers.py','render/bloodshot_scene.py','render/request.py','gates/rendered.py']
 PDRCODE=['studio/provider_doc_record.py','studio/provider_source_record.py','studio/provider_guard.py','studio/manifest.py','studio/signer.py','assets/pack_gate.py','finish/art_dispatch.py']
 CSRCODE=['series/chapter_source_record.py','series/catalog.py','series/reader_bridge.py','series/legacy_catalog_adapter.py','studio/chapter_project_entry.py','studio/signer.py','studio/source_routes.py','studio/manifest.py']
-BSCODE=['render/isolated_backend.py','render/candidate_coordinator.py','render/worker.py','render/raster_provenance.py','render/proof_on_record.py','render/request.py','finish/production_cels.py','studio/manifest.py']
+BSCODE=['render/backend_qualification.py','render/isolated_backend.py','render/candidate_coordinator.py','render/worker.py','render/raster_provenance.py','render/proof_on_record.py','render/request.py','finish/production_cels.py','studio/manifest.py']
 SNCODE=list(dict.fromkeys(['studio/source_normalization.py','series/source_text.py','plan/story.py','plan/readings.py','plan/schema.py','plan/planner.py','studio/plan_compilation.py','series/research_record.py','plan/chapter_intent.py','world/state_gate.py','studio/signer.py','studio/manifest.py']+CSRCODE))
 CHSCCODE=list(dict.fromkeys(['plan/chapter_scene_record.py','plan/chapter_scene_assembly.py','plan/chapter_intent.py','plan/grounding_guard.py','plan/coverage.py','grey3d/motion3_clock.py']+SNCODE+CSRCODE))
 PERFCODE=['finish/speech_performance.py','finish/performance_record.py','finish/performance_exposure.py','finish/performance_work_orders.py','finish/native_guides.py','assets/design_jobs.py','studio/project_factory.py']+CELCODE+PACK+SNCODE
@@ -341,6 +342,7 @@ ROUTES={
  'candidate-design-adoption':{'design-adoption':(CSR.design_adoption_gate,['assets/design_adoption.py','assets/component_catalog.py','assets/design_returns.py','character/sheet.py','studio/source_routes.py']+PRODUCTIONCEL+PACK+CSRCODE)},
  'chapter-source-record':{'source-context':(CSR.csr_gate,CSRCODE)},
  'design-job-set':{'design-jobs':(CSR.design_gate,['assets/design_jobs.py','assets/original_authoring.py','series/original_source_record.py','assets/design_job_worker.py','finish/performance_exposure.py','studio/source_routes.py','assets/pack_gate.py','character/sheet.py','character/skeleton.py']+CSRCODE)},
+ BQ.KIND:{'runtime-qualification':(BQ.gate,BSCODE)},
  IB.EXE_KIND:{'source-record':(IB.executable_gate,BSCODE)},
  IB.KIND:{'backend':(IB.backend_gate,BSCODE)},
  'capability-preflight':{'inventory':(CAP.gate,['studio/capability_record.py','studio/capability_preflight.py','studio/project_factory.py','motion/stage.py','motion/actions.py','world/source_state_effects.py'])},

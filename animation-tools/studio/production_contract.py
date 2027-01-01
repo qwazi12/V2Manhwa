@@ -328,7 +328,8 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         OPT.add_metric_roles(r,native=native,source_mode=source_mode,optional=True,package_role='native-environment-surface-package' if native else 'optical-environment-package',include_package=not native)
         OPT.add_light_roles(r,optional=True,package_role='native-environment-surface-package' if native else 'optical-environment-package')
         r('renderer-executable','render','bloodshot-executable',mode='supplied')
-        r('renderer-backend','render','bloodshot-backend',direct=('render-request','layer-ledger','renderer-executable'),workers=('render/isolated_backend.py',),exact_parents={'renderrequest':1,'bloodshotlayers':1,'bloodshot-executable':1})
+        r('renderer-runtime-observation','render','bloodshot-runtime-observation',mode='supplied')
+        r('renderer-backend','render','bloodshot-backend',direct=('render-request','layer-ledger','renderer-executable','renderer-runtime-observation'),workers=('render/isolated_backend.py',),exact_parents={'renderrequest':1,'bloodshotlayers':1,'bloodshot-executable':1,'bloodshot-runtime-observation':1})
         r('render-candidate','render','bloodshot-render-candidate',direct=('render-request','layer-ledger'),guards=('renderer-backend',),workers=('render/candidate_coordinator.py',),exact_parents={'renderrequest':1,'bloodshotlayers':1})
         videos=[]
         for f in rates:
@@ -417,7 +418,7 @@ GATE_FLOOR={
  'story-source':{'normalize-source'},'story-reading':{'normalize-reading'},
  'sound-editorial':{'editorial','acoustic-review'},'sound-procurement-draft':{'procurement','source-asset-clearance'},'reviewed-sfx-binding':{'reviewed-binding'},'local-sfx-mix-plan':{'mix-intent'},'local-sfx-source':{'source','source-rights','source-listening','rights-listening'},'local-sfx-stem-pcm':{'pcm'},'local-sfx-stem-report':{'package','listening'},'local-sfx-master':{'master'},
  'sound-plan':{'soundplan'},'sound-worker-pcm':{'sound-worker-pcm'},'sound-worker-report':{'sound-worker-report','listening'},'sound-master':{'sound-master'},'soundtrack':{'soundtrack'},
- 'renderrequest':{'request','render'},'bloodshot-executable':{'source-record'},'bloodshot-backend':{'backend','bloodshot-isolation','bloodshot-execute'},'bloodshot-raster':{'bloodshot-raster'},'bloodshotlayers':{'bloodshot-pixels','bloodshot-art','raster-provenance'},'bloodshot-render-candidate':{'bloodshot-render-worker','render-proof','render-raster-provenance','isolated-execution'},
+ 'renderrequest':{'request','render'},'bloodshot-executable':{'source-record'},'bloodshot-runtime-observation':{'runtime-qualification'},'bloodshot-backend':{'backend','bloodshot-isolation','bloodshot-execute'},'bloodshot-raster':{'bloodshot-raster'},'bloodshotlayers':{'bloodshot-pixels','bloodshot-art','raster-provenance'},'bloodshot-render-candidate':{'bloodshot-render-worker','render-proof','render-raster-provenance','isolated-execution'},
  'ordinary-auxiliary-design':{'ordinary-auxiliary-design'},'ordinary-auxiliary-recipe':{'ordinary-auxiliary-recipe','ordinary-auxiliary-authority','ordinary-auxiliary-design-review'},'ordinary-auxiliary-paint':{'ordinary-auxiliary-paint','ordinary-auxiliary-art-review'},
  'video':{'delivered'},'rendered':{'rendered'},'native-render-observer-capability':{'native-render-capability','native-render-capability-review'},'native-render-visible-acquisition':{'native-visible-acquisition'},'native-render-frame-observation':{'independent-observation'},'native-render-visible-mask':{'observer-delivery'},'native-render-amodal-job':{'amodal-work-order','native-amodal-packet-review'},'native-render-amodal-mask':{'independent-amodal'},'native-render-empty-plate':{'plate-replay'},'final-mux-intent':{'master-intent','master-mux'},'film':{'timeline','final-decoded','sequence','shot','playback'},
  'semantic-review-job-set':{'semantic-jobs','semantic-review-queue-ack','dispatch'},'coverage':{'coverage-file'},'chapter-coverage':{'chapter-coverage-replay'},
@@ -436,7 +437,8 @@ def finishing_gate_versions():
     from render import observed_render as OBR
     import final_on_record as FIN
     import bodies,rendered,timeline
-    return {'bloodshot-executable':{'source-record':IB.RULES},
+    from render import backend_qualification as BQ
+    return {'bloodshot-runtime-observation':{'runtime-qualification':BQ.RULES},'bloodshot-executable':{'source-record':IB.RULES},
         'bloodshot-backend':{'backend':IB.RULES,IB.REVIEW:IB.REVIEW_RULE,IB.OWNER:IB.OWNER_RULE},
         'bloodshot-raster':{'bloodshot-raster':BL.RASTER_RULES},
         'bloodshotlayers':{'bloodshot-pixels':BL.RULES,'raster-provenance':RPV.RULES,'bloodshot-art':'owner-art-1'},
@@ -512,6 +514,7 @@ def project_structure(p,policy,root,home):
     return by,out,edges,closure(by,edges),selected,guards
 
 def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',character_mode='supplied',source_mode='typed-text',render_mode='bloodshot'):
+    if role=='renderer-backend':return 'bloodshot-backend'
     if role=='render-request':return 'approved-render-request'
     if character_mode!='supplied' and role in ('stage','motion','camera'):return 'approved-native-'+role
     if character_mode!='supplied' and role in ('adaptive-geometry-review','approved-adaptive-constraints','layout'):return 'approved-adaptive-layout' if role=='layout' else role
@@ -631,6 +634,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
             if (render_mode=='optical' and role.startswith('optical-') or role in OPT.SHARED_METRIC_ROLES) and v.mode=='supplied':
                 if 'files' not in st:issue('OPTICAL_INPUT_NOT_GIVEN',role,'independent typed supplied input cannot be self-produced by consuming stage',i)
                 elif any(Path(x['path']).suffix.lower()!=('.png' if x['kind'] in (OPT.OP.DELIVERY,OPT.O.DELIVERY,OPT.CA.DELIVERY) else '.json') for x in o):issue('OPTICAL_INPUT_FORMAT',role,'exact supplied optical source role path format required',i)
+            if role=='renderer-runtime-observation' and ('files' not in st or any(Path(x['path']).suffix.lower()!='.json' for x in o)):issue('RUNTIME_OBSERVATION_NOT_GIVEN',role,'independently supplied runtime observation required',i)
             if v.mode=='source' and 'files' not in st:issue('SOURCE_NOT_GIVEN',role,'exact source must be declared file input',i)
             if v.mode in ('production','diagnostic') and 'run' not in st:issue('NO_EXECUTABLE_STAGE',role,'required generated evidence cannot be hand-registered source',i)
             if v.mode=='production' and st.get('diagnostic'):issue('DRAFT_ONLY_STAGE',role,'declared diagnostic output cannot enter production',i,hold=True)
@@ -870,6 +874,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
     enrolled=len(AE.EXECUTOR_ENROLLED)
     issue('LIVE_EXECUTOR_UNPROVEN','art-authorization',f'{enrolled} enrolled executor registry entries; structural contract cannot prove actual isolated launch/terminal/charge/settlement, current signed provider evidence or live source authority.',hold=True)
     issue('NATIVE_RASTER_MATERIALIZATION_UNPROVEN','native-raster-plan','Fixed individual raster/ledger coordinator exists, but no actual authorized output readback/source-pixel/RPV/visual execution; all missing shadow/set/FX roles remain blocked.',hold=True)
+    if render_mode!='optical':issue('INDEPENDENT_LOCAL_RUNTIME_UNPROVEN','renderer-runtime-observation','Actual pinned independently observed local runtime verifier not enrolled; signed checked booleans are not a measured isolation witness.',hold=True)
     issue('ISOLATED_RENDER_EXECUTION_UNPROVEN','optical-execution' if render_mode=='optical' else 'render-candidate','Fixed candidate coordinator/Seatbelt backend contract is code only; no actual independently verified host isolation, current signed backend/owner scope, supervised output or semantic visual proof.',hold=True)
     issue('SOUND_EXECUTION_UNPROVEN','sound-worker','Exact sound coordinator and all-output receipt exist; actual authorized nonmusical stems, bounded pinned codecs and independent listening/source acceptance remain unproved.',hold=True)
     issue('FINAL_MUX_EXECUTION_UNPROVEN','film','Fixed exact mux intent/master coordinator exists; real installed tool pins, actual authorized source/audio/visual/decoded master and owner playback remain required.',hold=True)

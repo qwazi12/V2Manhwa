@@ -97,6 +97,10 @@ def declaration(mode,sid,params):
         from world import precipitation_coordinator as PP
         need(set(params)=={'output_id'} or set(params)=={'output_id','scoped'} and params['scoped'] is True,'exact diagnostic precipitation output declaration')
         return RUN.PRECIP_WORKER,'world',[PP.declaration(mode,params['output_id'],params.get('scoped',False))]
+    if mode==RUN.FIXED_BACKEND_MODE:
+        from render import backend_qualification as BQ
+        need(set(params)=={'output_id'},'exact fixed isolated backend output')
+        o=dict(id=params['output_id'],kind=mode,path=BQ.OUT);BQ.declaration(o);return RUN.FIXED_BACKEND_WORKER,'render',[o]
     if mode==RUN.SOURCE_SHADOW_MODE:
         from render import source_shadow_proof as S
         need(set(params)=={"output_id","fps","shot","i"},"exact independent full-shadow scope")
@@ -443,6 +447,9 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from film import optical_master as OM
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};OM.typed_roles([kinds[i] for i in selected],mode)
             rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates];need(makes[0]['fps'] in rates,'optical master rate outside project')
+        if mode==RUN.FIXED_BACKEND_MODE:
+            from render import backend_qualification as BQ
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};BQ.roles([kinds[i] for i in selected])
         if mode==RUN.SOURCE_SHADOW_MODE:
             from render import source_shadow_proof as S
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};S.roles([kinds[i] for i in selected])

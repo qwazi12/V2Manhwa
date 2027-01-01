@@ -26,13 +26,15 @@ def exact(a,b):return P.exact(a,b)
 
 def planned(m,root,project,selected,guards):
     """Exact current actual request + layer ledger, signed backend guard."""
+    from studio import media_authority as MA
+    MA.active('candidate')
     from gateset import Ctx,witness_rows
     from policy import POLICY
     live,c,rec=CW.selected_tree(m,root,project,selected,guards)
     need(all(not a.get('draft') for _,a in rec.values()),'draft selected or guarded source cannot render')
     by={rec[i][1]['kind']:i for i in selected}
     need(len(by)==len(selected) and set(by)=={'renderrequest','bloodshotlayers'},'exact selected request/ledger only; code/backend are guards')
-    qid,lid=by['renderrequest'],by['bloodshotlayers'];bids=[i for i in guards if rec[i][1]['kind']==IB.KIND];need(len(bids)==1,'exact signed backend guard required');bid=bids[0]
+    qid,lid=by['renderrequest'],by['bloodshotlayers'];bids=[i for i in guards if rec[i][1]['kind']==IB.KIND];need(len(bids)==1 and all(rec[i][1]['kind'] in ('code',IB.KIND) for i in guards) and list(selected)==[qid,lid],'exact selected request/ledger and signed backend/code guards required');bid=bids[0]
     need(qid in RPV.ids(rec[lid][1]),'ledger belongs to another request')
     PC.approved(c,live,[*selected,*guards])
     need(not RQ.permitted(live,POLICY,qid),'current owner render/source authorization missing')
@@ -40,11 +42,11 @@ def planned(m,root,project,selected,guards):
     need(rv==RPV.RULES,'current independent RPV gate missing')
     a=rec[lid][1];e=witness_rows(live,lid,a['version'],a['fp'],'raster-provenance',rv)
     need(e and all(x['verdict']=='PASS' for x in e) and any(x.get('rule')=='RPV-01' for x in e),'fresh independent complete RPV witness required')
-    lc=Ctx(root,project,rec[lid][0],m=live,id=lid);out,holds,verified=RPV.inspect(lc,POLICY)
-    need(verified and out and not holds,'actual independent source raster proof incomplete')
     bc=Ctx(root,project,rec[bid][0],m=live,id=bid)
     _,br,backend,exe=IB.authorize(bc)
     need(backend['request']==pin(rec[qid][1]) and backend['ledger']==pin(rec[lid][1]),'signed isolated backend from other native request/ledger')
+    lc=Ctx(root,project,rec[lid][0],m=live,id=lid);out,holds,verified=RPV.inspect(lc,POLICY)
+    need(verified and out and not holds,'actual independent source raster proof incomplete')
     q=RPV.jd(rec,qid);F=RQ.files(live,q);L=RPV.jd(rec,lid)
     groups=P.native(q,F['movement'],F['xsheet'],F['layerplan'],L)
     CW.snapshot_same(live,c,rec,selected,guards)
@@ -76,7 +78,7 @@ def staged_candidate(m,root,project,selected,guards,output,declared,*,approved_m
     ordinary immutable runner registration and existing BSW/RPO/RPV gates."""
     need(approved_media is True,'no explicit approved media invocation')
     from studio import media_authority as MA
-    MA.active('candidate')
+    MA.active('candidate');MA.require(m,project,'candidate',declared)
     p=CW.attempt_folder(m,output)
     need(isinstance(declared,dict) and declared.get('kind')=='bloodshot-render-candidate' and declared.get('path')==CANDIDATE and isinstance(declared.get('id'),str) and declared['id'],'exact declared candidate output required')
     need(type(timeout) is int and 0<timeout<=RW.MAX_TIME,'bounded explicit render timeout')
@@ -130,7 +132,10 @@ def gate(c):
         need(exact(d,want),'isolated sidecar scope differs')
         if SEEN_EXEC.get(key(m,d))!=PC.digest(d):return [row('NEEDS REVIEW','actual supervised execution not observed in this coordinator; persistent independent execution verifier not built')]
         return [row('PASS','actual same-process isolated candidate invocation and exact frame receipt witnessed; existing semantic/pixel requirements remain')]
-    except (Exception,SystemExit) as e:return [row('FAIL',str(e)[:250])]
+    except PC.Hold as e:return [row('NEEDS REVIEW',str(e)[:250])]
+    except (Exception,SystemExit) as e:
+        from studio import media_authority as MA
+        return [row('NEEDS REVIEW' if isinstance(e,MA.Refused) else 'FAIL',str(e)[:250])]
 
 REGISTRY=[dict(id='BSC-01',family='bloodshot-isolated-execution',purpose='exact actual in-process isolated candidate execution with private frame receipts',applies_to=['studio','frame'],inputs=['bloodshot-render-candidate','bloodshot-backend','renderrequest','bloodshotlayers'],unit='candidate-execution',tolerance='current exact source and runtime witness',tolerance_source='actual fixed supervisor invocation and immutable candidate bytes',department='render',severity='blocking',checker='render/candidate_coordinator.py:gate',controls=['candidate_coordinator:test_execution_receipt_no_approval'],faults=['candidate_coordinator:test_legacy_authority_rejected','candidate_coordinator:test_explicit_flag_before_access'])]
 

@@ -10,7 +10,7 @@ H='1'*64;H2='2'*64
 def pin(i,k):return dict(id=i,kind=k,version=1,fp=H,sha256=H2)
 def d():
     return dict(format=I.RULES,project='original',request=pin('q','renderrequest'),ledger=pin('l','bloodshotlayers'),executable=pin('e',I.EXE_KIND),
-        sandbox_sha256=H,host=dict(system='Darwin',release='original',machine='arm64'),policy_sha256=H2,checked={k:True for k in I.CHECKS},authority='INDEPENDENT_ISOLATION_REVIEW_REQUIRED')
+        runtime_observation=pin('runtime','bloodshot-runtime-observation'),transport_sha256=H2,sandbox_sha256=H,host=dict(system='Darwin',release='original',machine='arm64'),policy_sha256=H2,checked={k:True for k in I.CHECKS},authority='INDEPENDENT_ISOLATION_REVIEW_REQUIRED')
 class Tests(unittest.TestCase):
     def test_backend_exact_shape(self):
         x=d()

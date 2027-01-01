@@ -254,6 +254,10 @@ def environment_matches(st,w,files):
         from finish import native_effect_work as NEW,native_effect_geometry as NEG
         from render import native_optical_recipe as NOR,native_optical_proof as NOP,optical_successor as OSP
         o=st['makes'][0];f=files[o['path']];mode=st['run'][2]
+        from render import backend_qualification as BQ
+        if mode==BQ.MODE:
+            BQ.declaration(o);BQ.roles([p["kind"] for p in w["selected"]])
+            return not st.get("diagnostic") and w["format"]==BQ.RULES and w["mode"]==mode and w["production_eligible"] is False and w["authority"]=="INDEPENDENT_RUNTIME_BOUND_BACKEND_METADATA_ONLY" and [p["id"] for p in w["selected"]]==st["inputs"] and w["output"]==o|{"sha256":f["sha256"]}
         from render import source_shadow_proof as SSV
         if mode==SSV.KIND:return False # Actual independent full shadow instrument/observer not enrolled.
         from render import optical_physical_light as OPL

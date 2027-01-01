@@ -10,7 +10,7 @@ sys.path[:0]=[str(ROOT),str(ROOT/'studio'),str(ROOT/'render')]
 from manifest import Manifest
 from render import raster_provenance as RPV,proof_on_record as P,request as RQ
 from finish import production_cels as PC
-RULES='bloodshot-isolated-backend-1'
+RULES='bloodshot-isolated-backend-2'
 EXE_KIND='bloodshot-executable'
 KIND='bloodshot-backend'
 REVIEW='bloodshot-isolation';OWNER='bloodshot-execute'
@@ -55,22 +55,30 @@ def policy_hash():
     # Pin exact shipped implementation, not a caller-defined policy string.
     return sha(Path(__file__).resolve())
 def backend_shape(d,project,request,ledger,exe):
-    exact(d,'format project request ledger executable sandbox_sha256 host policy_sha256 checked authority')
+    exact(d,'format project request ledger executable runtime_observation sandbox_sha256 host policy_sha256 transport_sha256 checked authority')
     need(d['format']==RULES and d['project']==project and d['authority']=='INDEPENDENT_ISOLATION_REVIEW_REQUIRED','wrong backend scope')
     need(d['request']==request and d['ledger']==ledger and d['executable']==exe and exe['kind']==EXE_KIND,'backend from foreign exact source/executable')
-    need(P.validhex(d['sandbox_sha256']) and P.validhex(d['policy_sha256']) and d['host']==host() and d['host']['system']=='Darwin','actual supported pinned macOS host required')
+    need(isinstance(d['runtime_observation'],dict) and set(d['runtime_observation'])=={'id','kind','version','fp','sha256'} and d['runtime_observation']['kind']=='bloodshot-runtime-observation' and isinstance(d['runtime_observation']['id'],str) and d['runtime_observation']['id'] and type(d['runtime_observation']['version']) is int and d['runtime_observation']['version']>0 and P.validhex(d['runtime_observation']['fp']) and P.validhex(d['runtime_observation']['sha256']),'exact independent runtime observation pin required')
+    need(P.validhex(d['sandbox_sha256']) and P.validhex(d['policy_sha256']) and P.validhex(d['transport_sha256']) and d['host']==host() and d['host']['system']=='Darwin','actual supported pinned macOS host required')
     need(isinstance(d['checked'],dict) and set(d['checked'])==set(CHECKS) and all(v is True for v in d['checked'].values()),'independent isolation obligations incomplete')
     return d
 
 def checked(c):
+    from studio import media_authority as MA
+    from assets import historical_character_archive as HA
+    from render import backend_qualification as BQ
+    MA.active(KIND,'candidate');HA.require_read_scope(c.m,c.project,c.id,'render/isolated_backend.py',KIND)
     m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=RPV.closure(m,c.id,c.project,c.root);p,a=rec[c.id]
     need(a['kind']==KIND and a.get('draft') is False and p==Path(c.file).resolve(),'wrong pinned backend contract')
     need(all(c.m.d['artifacts'].get(i)==b and not b.get('draft') for i,(_,b) in rec.items()),'stale/draft backend ancestry')
     by={rec[x['id']][1]['kind']:x['id'] for x in a['parents'] if rec[x['id']][1]['kind']!='code'}
-    need(len(by)==sum(rec[x['id']][1]['kind']!='code' for x in a['parents']) and set(by)=={'renderrequest','bloodshotlayers',EXE_KIND},'exact backend request, ledger, executable parents required')
-    q,l,e=(by[k] for k in ('renderrequest','bloodshotlayers',EXE_KIND))
+    need(len(by)==sum(rec[x['id']][1]['kind']!='code' for x in a['parents']) and set(by)=={'renderrequest','bloodshotlayers',EXE_KIND,BQ.KIND},'exact backend request, ledger, executable parents required')
+    q,l,e,oi=(by[k] for k in ('renderrequest','bloodshotlayers',EXE_KIND,BQ.KIND))
     need(q in RPV.ids(rec[l][1]),'backend ledger from another request')
     d=RPV.jd(rec,c.id);backend_shape(d,m.project,pin(rec[q][1]),pin(rec[l][1]),pin(rec[e][1]))
+    need(d['runtime_observation']==pin(rec[oi][1]),'backend runtime proof is not exact selected current observation')
+    independent,_=BQ.require_current(m,c,rec,oi,d['executable'])
+    need(all(d[k]==independent[k] for k in ('host','sandbox_sha256','policy_sha256','transport_sha256')),'runtime observation disagrees with backend current tool/host/transport')
     ep=safe_path(rec[e][0]);need(ep.is_file() and os.access(ep,os.X_OK) and sha(ep)==d['executable']['sha256'],'actual executable bytes/mode changed')
     sp=safe_path(SANDBOX);need(sp.is_file() and os.access(sp,os.X_OK) and sha(sp)==d['sandbox_sha256'] and policy_hash()==d['policy_sha256'],'actual sandbox/profile implementation changed')
     again=Manifest(m.path,project=m.project,trust=m.trust);need(RPV.closure(again,c.id,c.project,c.root)==rec,'backend ancestry changed')
@@ -89,7 +97,10 @@ def executable_gate(c):
     except (Exception,SystemExit) as e:return [finding(c,'BSE-01','FAIL',str(e)[:250])]
 def backend_gate(c):
     try:checked(c);return [finding(c,'BSE-02','PASS','exact backend contract/host/tool/profile; independent reviewer and owner gates still required')]
-    except (Exception,SystemExit) as e:return [finding(c,'BSE-02','FAIL',str(e)[:250])]
+    except Exception as e:
+        from studio import media_authority as MA
+        from assets import historical_character_archive as HA
+        return [finding(c,'BSE-02','NEEDS REVIEW' if isinstance(e,(PC.Hold,MA.Refused,HA.Hold)) else 'FAIL',str(e)[:250])]
 
 def authorize(c):
     from policy import POLICY
@@ -100,7 +111,9 @@ def authorize(c):
     # M0 verifies signed exact reviewer/owner; additionally forbid one key
     # signing both actual isolation and permission as an independent review.
     v=m.verdict(c.id,REVIEW,REVIEW_RULE);o=m.verdict(c.id,OWNER,OWNER_RULE)
-    need(v and o and v['verdict']==o['verdict']=='PASS' and v.get('key_id') and o.get('key_id') and v.get('key_id')!=o.get('key_id'),'independent current reviewer and owner backend permission required')
+    from render import backend_qualification as BQ
+    _,independent_reviewer=BQ.require_current(m,c,rec,d['runtime_observation']['id'],d['executable'])
+    need(v and o and v['verdict']==o['verdict']=='PASS' and v.get('key_id') and o.get('key_id') and v.get('key_id')!=o.get('key_id') and independent_reviewer!=o.get('key_id'),'independent current runtime reviewer and owner backend permission required')
     return m,rec,d,exe
 
 def copied_tree(job):
@@ -125,6 +138,67 @@ def command_scope(argv,env,exe,job,out,size):
     frames=argv[4].split(',');need(0<len(frames)<=24 and len(set(frames))==len(frames) and all(re.fullmatch(r'f(?:0|[1-9][0-9]*)',x) for x in frames),'invalid isolated frame roster')
     return [o/(f+'.png') for f in frames]
 
+def job_contract(q,ledger_id,ledger_sha,request_id,exe,exe_sha,job,scenes,cache):
+    """Canonical copied job bytes/metadata from the existing exact BSW scene
+    compiler. No arbitrary scene, output path or self-reported export can
+    enter fixed transport. Pure helper; actual caller reads approved cels."""
+    from render import bloodshot_scene as BS
+    job=safe_path(job);files={};records=[];commands=[]
+    need(set(scenes)==set(q['rates']) and scenes,'copied job rate roster differs')
+    for rid,(h,raw,_,_) in cache.items():
+        need(P.validhex(h) and P.sha(raw)==h,'invalid copied approved raster identity');name=h+'.png'
+        files[name]=h;records.append(dict(id=rid,sha256=h,path=name))
+    for r,(slots,rows) in scenes.items():
+        need(len(rows)==q['rates'][r]['frames_n'] and all(rid in cache for rid in slots),'foreign copied scene frame/asset roster')
+        s=job/f'scene-{r}.txt';raw=BS.scene_text(r,slots,rows,lambda rid:job/f'{cache[rid][0]}.png');h=P.sha(raw)
+        files[s.name]=h;commands.append(dict(rate=r,scene=s.name,sha256=h,env={'HYBRID_SCENE':str(s)},argv=[str(exe),'--lint','--json','--size',f"{q['size'][0]}x{q['size'][1]}",'--shutter-samples','1']))
+    receipt=dict(format=BS.VERSION,request=q['id'],request_artifact=request_id,ledger=ledger_id,ledger_sha256=ledger_sha,exe_sha256=exe_sha,rasters=records,commands=commands,authority='EXPORT_ONLY_NO_RENDER_OR_PIXEL_APPROVAL')
+    files['scene-export.json']=P.sha(json.dumps(receipt,sort_keys=True).encode())
+    return dict(files=files,receipt=receipt,size=q['size'],rates={r:q['rates'][r]['frames_n'] for r in scenes})
+
+def actual_job(m,rec,d,exe,job):
+    """Recompute once from current exact approved source ledger. Actual
+    PNG reads occur only under current authorized candidate stage."""
+    from studio import media_authority as MA
+    from render import bloodshot_scene as BS
+    MA.active('candidate')
+    qi,li=d['request']['id'],d['ledger']['id'];a=rec[li][1];q=RPV.jd(rec,qi);F=RQ.files(m,q);ledger=RPV.jd(rec,li);used=set();parents=RPV.ids(a)
+    def read(ref):
+        j=ref['id'];need(j in parents and j!=qi and rec[j][1]['kind']=='bloodshot-raster' and rec[j][1]['sha256']==ref['sha256'],'foreign copied registered raster')
+        used.add(j);return RPV.stable(rec,j,P.MAX_PNG)
+    scenes,cache=BS.plan(q,F,ledger,read);need(parents==used|{qi},'unused/foreign copied ledger parent')
+    return job_contract(q,li,a['sha256'],qi,exe,d['executable']['sha256'],job,scenes,cache)
+
+def command_job(verified,argv,env,exe,job,out,size):
+    need(size==verified['size'],'foreign isolated requested canvas')
+    files=command_scope(argv,env,exe,job,out,size)
+    scene=Path(env['HYBRID_SCENE']).name;rows=[x for x in verified['receipt']['commands'] if x['scene']==scene]
+    need(len(rows)==1 and env==rows[0]['env'],'foreign exact approved compiled scene environment')
+    if out is None:need(argv==rows[0]['argv'],'foreign exact approved lint command')
+    else:need(all(0<=int(p.stem[1:])<verified['rates'][rows[0]['rate']] for p in files),'isolated batch outside exact native frame roster')
+    return files
+
+def exact_outputs(out,xs):
+    if out is None:need(not xs,'unexpected lint outputs');return
+    out=safe_path(out);need(set(out.iterdir())==set(xs),'isolated output roster differs')
+    total=0
+    for p in xs:
+        need(p==safe_path(p) and p.is_file() and not p.is_symlink() and p.stat().st_nlink==1 and p.stat().st_size>0,'unsafe alias or missing isolated output')
+        total+=p.stat().st_size
+    need(total<=MAX_OUTPUT,'isolated output byte limit')
+
+def group_absent(pid):
+    """A waited parent is not proof of an absent process group. Never
+    report group reaped while group survives or cannot be independently probed."""
+    try:os.killpg(pid,0)
+    except ProcessLookupError:return True
+    except PermissionError:return False
+    return False
+
+def stage(m,root,project,selected,guards,output,declared,*,mode,approved_media=False):
+    from render import backend_qualification as BQ
+    return BQ.stage(m,root,project,selected,guards,output,declared,mode=mode,approved_media=approved_media)
+
 class Supervisor:
     """Only shipped fixed supervisor. Constructor/execute both reverify
     current exact typed backend and signed independent approval. No mock or
@@ -134,7 +208,7 @@ class Supervisor:
         need(approved_media is True,'explicit approved media invocation required')
         from studio import media_authority as MA
         MA.active(self.MEDIA_MODE)
-        m,rec,d,exe=authorize(c);self.c=c;self.d=d;self.exe=exe;self.records=rec;self.invocations=[]
+        m,rec,d,exe=authorize(c);self.c=c;self.d=d;self.exe=exe;self.records=rec;self.invocations=[];self._job=None
     def verify_current(self,m,request,ledger,exe,exe_sha):
         from gateset import Ctx
         again,rec,d,p=authorize(Ctx(self.c.root,self.c.project,self.c.file,m=m,id=self.c.id))
@@ -148,7 +222,10 @@ class Supervisor:
         self.verify_current(m,self.d['request']['id'],self.d['ledger']['id'],self.exe,self.d['executable']['sha256'])
         job=safe_path(job);runtime=safe_path(runtime);need(runtime.is_dir() and not any(runtime.iterdir()) and runtime.parent==job.parent,'private runtime must be a fresh sibling of copied job')
         if out is not None:need(safe_path(out).parent==job.parent,'foreign output directory')
-        xs=command_scope(argv,env,self.exe,job,out,size);before=copied_tree(job)
+        if self._job is None:self._job=(job,actual_job(m,self.records,self.d,self.exe,job))
+        need(self._job[0]==job,'isolated supervisor cannot swap native copied job')
+        before=copied_tree(job);need(before==self._job[1]['files'],'actual copied files/scene/export differ from independently derived approved job')
+        xs=command_job(self._job[1],argv,env,self.exe,job,out,size)
         # Actual filesystem is readonly as extra protection; Seatbelt denies
         # all writes to job/system/executable regardless of permissions.
         for f in job.iterdir():f.chmod(0o444)
@@ -178,6 +255,9 @@ class Supervisor:
                     except ProcessLookupError:pass
                     proc.wait(timeout=5)
         need(not killed and proc.returncode is not None,'isolated process deadline/output cap; no publish')
+        # Do not signal a reused group ID after its leader was waited.
+        need(group_absent(proc.pid),'isolated process group survived or could not be independently verified absent; no publish')
+        if proc.returncode==0:exact_outputs(out,xs)
         need(P.sha(pp.read_bytes())==P.sha(pol.encode()) and copied_tree(job)==before,'readonly job/profile changed')
         MA.active(self.MEDIA_MODE)
         self.verify_current(Manifest(m.path,project=m.project,trust=m.trust),self.d['request']['id'],self.d['ledger']['id'],self.exe,self.d['executable']['sha256'])
