@@ -51,6 +51,21 @@ def fixture(h,label,actor,places,props):
     m.d['source']={'event':work['source_event']}
     return m,P,work
 
+def chapter_scope_fixture(h,label,actor,places,props):
+    from studio import chapter_global_source_scope as C
+    m,P,w=fixture(h,label,actor,places,props);source=S.read(m,'normalized');reading=S.read(m,'reading');q=S.read(m,'canonical-package')['request']
+    rows=[];ids=['work']
+    for j,x in enumerate(w['scenes']):
+        ri,pi,mi=f'runtime-{j}',f'plan-{j}',f'metric-{j}';ids.extend([ri,pi])
+        rows.append(dict(scene=x['scene'],runtime=S.read(m,ri),runtime_pin=S.pin(m,ri),metric=S.read(m,mi),metric_pin=S.pin(m,mi),plan=S.read(m,pi),plan_pin=S.pin(m,pi)))
+    d=C.scope(q,source,reading,w,S.pin(m,'work'),rows)
+    # Inert fixture-only current source receipt shape; actual selector
+    # without independent current private scope will refuse it.
+    d=C.CN.sealed(dict({k:v for k,v in d.items() if k!='scope_sha256'},current_source_scope_verified=True,source_panel_coverage_verified=True),'scope_sha256')
+    o=C.declaration('cgss');st=dict(id='cgss-stage',run=['{py}',C.WORKER,C.MODE],makes=[o],inputs=ids,diagnostic=False)
+    f=h/'.store'/st['id']/'fixture-attempt'/o['path'];f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(W.canon(d)+b'\n');m.register('cgss',C.KIND,str(f.relative_to(h)),parents=ids,draft=False);P['stages'].append(st);m.d['source']={'event':w['source_event']}
+    return m,P,w,d
+
 class Tests(unittest.TestCase):
     def test_two_canonical_chapter_sources_and_foreign_local_metric(self):
         with tempfile.TemporaryDirectory() as t:
@@ -142,4 +157,25 @@ class Tests(unittest.TestCase):
                         st['inputs']=old
                     data('original-actor',SOM.ACTOR);m.d['source']={'event':w['source_event']};st['inputs']=[i if i!='cab-0' else 'original-actor' for i in st['inputs']]
                     held=S.select(m,P,OB.files_now(m),inputs=st['inputs'],guards=[],construction=SOM.MOTION,stage_id=st['id'],witness=lambda *x:True);self.assertIsNone(held['scope']);self.assertIn('original role',str(held['problems']).replace('typed-original','original'))
+    def test_exact_global_chapter_audio_diagnostic_never_approval(self):
+        from finish import chapter_global_audio_work as A
+        with tempfile.TemporaryDirectory() as t:
+            for label,who,places,props in [('elm','Mira',['gallery'],['clock']),('cedar','Ivo',['station','yard'],['cup','pail'])]:
+                h=Path(t).resolve()/label;h.mkdir();m,P,w,d=chapter_scope_fixture(h,label,who,places,props)
+                intent=h/'audio-intent.json';intent.write_bytes(W.canon(dict(format='audio-intent-1',narration='wordless' if len(places)==1 else 'spoken',effects=True,reason='inert numerical source scope')));m.register('audio-intent','audio-intent',intent.name,draft=False);m.d['source']={'event':w['source_event']}
+                st=dict(id='audio-work',run=['{py}',A.WORKER,A.MODE],makes=[A.declaration('audio-work')],inputs=['cgss','audio-intent'],diagnostic=True);P['stages'].append(st);self.assertEqual(RUN.coordinator_mode(st),A.MODE)
+                def select():
+                    return S.select(m,P,OB.files_now(m),inputs=st['inputs'],guards=[],construction=A.MODE,stage_id=st['id'],witness=lambda *x:True)
+                with patch.object(m,'source_ok',return_value=True):
+                    z=select();self.assertEqual(z['scope'],'whole-source-diagnostic-construction',z['problems']);self.assertTrue(z['diagnostic']);self.assertFalse(z['actual_audio_verified']);self.assertFalse(z['roles']);self.assertFalse(z['production_release'])
+                    self.assertEqual([s['scene'] for s in z['global_constructor']['scenes']],[s['scene'] for s in w['scenes']]);self.assertFalse(any(s['direct_selected'] for s in z['global_constructor']['scenes']))
+                    self.assertFalse(z['global_constructor']['actual_narrator_verified'])
+                    st['diagnostic']=False;bad=select();self.assertIsNone(bad['scope']);self.assertTrue(bad['problems']);st['diagnostic']=True
+                    held=S.select(m,P,OB.files_now(m),inputs=st['inputs'],guards=[],construction=A.MODE,stage_id=st['id']);self.assertNotEqual(held['scope'],'whole-source-diagnostic-construction')
+                    # Exact same bytes cannot replace the unique original
+                    # given source intent, and draft output cannot be used.
+                    extra=h/'other-intent.json';extra.write_bytes(intent.read_bytes());m.register('other-intent','audio-intent',extra.name,draft=False);m.d['source']={'event':w['source_event']}
+                    z=select();self.assertIsNone(z['scope']);self.assertIn('ambiguous original',str(z['problems']))
+                    m.file('cgss').write_bytes(b'{"changed":true}')
+                    z=select();self.assertIsNone(z['scope']);self.assertIn('not exact current',str(z['problems']))
 if __name__=='__main__':unittest.main(verbosity=2)
