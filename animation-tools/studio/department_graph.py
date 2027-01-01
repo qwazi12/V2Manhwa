@@ -18,6 +18,9 @@ def identifier(x):
 # role schemas, current receipts and owner permissions are independently replayed
 # at runtime by their actual coordinators.
 SINGLE={
+ 'performance-exposure':(RUN.PERFORMANCE_WORKER,'animation','performance-exposure','performance-exposure.json'),
+ 'performance-work-orders':(RUN.PERFORMANCE_WORKER,'drawing','performance-native-work-orders','performance-work-orders.json'),
+ 'local-master':(RUN.LOCAL_PACKAGE_WORKER,'sound','local-sfx-master','sound/local-master/local-sfx-master.json'),
  'local-sfx-plan':(RUN.LOCAL_SFX_WORKER,'sound','local-sfx-mix-plan','sound/local-mix-plan/local-sfx-mix-plan.json'),
  'original-source':(RUN.ORIGINAL_SOURCE_WORKER,'intake','original-story-source-record','original-source-record.json'),
  'design-jobs':(RUN.DESIGN_JOB_WORKER,'character-design','design-job-set','design-jobs.json'),
@@ -36,6 +39,10 @@ def declaration(mode,sid,params):
         need(set(params)=={'output_id'},'exact metadata output identity required')
         worker,dept,kind,path=SINGLE[mode]
         return worker,dept,[dict(id=params['output_id'],kind=kind,path=path)]
+    if mode=='local-stems':
+        from finish import local_sfx_package as LP
+        need(set(params)=={'output_ids'} and type(params['output_ids']) is dict and set(params['output_ids'])==set(LP.FILES),'exact individual local sound output roster required')
+        return RUN.LOCAL_PACKAGE_WORKER,'sound',[dict(id=params['output_ids'][p],kind=k,path=p) for p,k in LP.FILES.items()]
     if mode=='sound-stems':
         need(set(params)=={'output_ids'} and type(params['output_ids']) is dict and set(params['output_ids'])==set(SC.STEMS),'exact individual sound output roster required')
         return RUN.SOUND_WORKER,'sound',[dict(id=params['output_ids'][p],kind=k,path=p) for p,k in SC.STEMS.items()]
@@ -76,6 +83,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None):
             rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates]
             need(makes[0]['fps'] in rates,'requested output rate outside project scope')
         st=dict(id=sid,department=dept,needs=list(q['needs']),inputs=list(selected),guard_inputs=sorted(available-set(selected)),run=['{py}',worker,'plan' if mode=='local-sfx-plan' else mode],makes=makes,retries=0)
+        if mode in RUN.PERFORMANCE_MODES:st['diagnostic']=True
         need(RUN.coordinator_mode(st)==mode,'declaration does not match actual trusted runner')
         doc['stages'].append(st)
         PC.project_structure(doc,policy,Path(root).resolve(),Path(home).resolve())

@@ -160,22 +160,35 @@ CANDIDATE_WORKER='render/candidate_coordinator.py'
 MUX_WORKER='film/mux_coordinator.py'
 SOUND_WORKER='finish/sound_coordinator.py'
 LOCAL_SFX_WORKER='finish/local_sfx_mix.py'
+LOCAL_PACKAGE_WORKER='finish/local_sfx_package.py'
+PERFORMANCE_WORKER='finish/performance_record.py'
+PERFORMANCE_MODES=('performance-exposure','performance-work-orders')
 DESIGN_MEDIA=('design-art-return-bytes','design-art-raw')
 DESIGN_METADATA=('design-candidate-batch','design-candidate-pack')
 DESIGN_ADOPTION=('character-sheet-recipe','candidate-design-adoption')
-CODE_GUARD_MODES=DESIGN_MEDIA+DESIGN_METADATA+DESIGN_ADOPTION+('original-source','local-sfx-plan','sound-stems','sound-master','design-jobs','design-art-jobs','raster','ledger','candidate','intent','master')
-MEDIA_MODES=DESIGN_MEDIA+('sound-stems','raster','ledger','candidate','master')
+CODE_GUARD_MODES=DESIGN_MEDIA+DESIGN_METADATA+DESIGN_ADOPTION+PERFORMANCE_MODES+('local-stems','local-master')+('original-source','local-sfx-plan','sound-stems','sound-master','design-jobs','design-art-jobs','raster','ledger','candidate','intent','master')
+MEDIA_MODES=DESIGN_MEDIA+('local-stems','sound-stems','raster','ledger','candidate','master')
 def design_draws(d):
     role=lambda x:isinstance(x,str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}',x) is not None
     return isinstance(d,dict) and set(d)=={'actor','side','part','item'} and role(d['actor']) and role(d['part']) and d['side'] in ('L','R','C') and isinstance(d['item'],str) and re.fullmatch(r'[a-f0-9]{64}',d['item']) is not None
 
 def coordinator_mode(st):
     """Closed in-process workers; no arbitrary Python callback."""
-    cmd=st.get('run');workers={LOCAL_SFX_WORKER:('plan',),ORIGINAL_SOURCE_WORKER:('original-source',),DESIGN_ADOPTION_WORKER:DESIGN_ADOPTION,DESIGN_RETURN_WORKER:DESIGN_MEDIA+DESIGN_METADATA,SOUND_WORKER:('sound-stems','sound-master'),DESIGN_ART_WORKER:('design-art-jobs',),DESIGN_JOB_WORKER:('design-jobs',),CEL_WORKER:('jobs','returns'),RASTER_WORKER:('raster','ledger'),CANDIDATE_WORKER:('candidate',),MUX_WORKER:('intent','master')}
+    cmd=st.get('run');workers={PERFORMANCE_WORKER:PERFORMANCE_MODES,LOCAL_PACKAGE_WORKER:('local-stems','local-master'),LOCAL_SFX_WORKER:('plan',),ORIGINAL_SOURCE_WORKER:('original-source',),DESIGN_ADOPTION_WORKER:DESIGN_ADOPTION,DESIGN_RETURN_WORKER:DESIGN_MEDIA+DESIGN_METADATA,SOUND_WORKER:('sound-stems','sound-master'),DESIGN_ART_WORKER:('design-art-jobs',),DESIGN_JOB_WORKER:('design-jobs',),CEL_WORKER:('jobs','returns'),RASTER_WORKER:('raster','ledger'),CANDIDATE_WORKER:('candidate',),MUX_WORKER:('intent','master')}
     if not isinstance(cmd,list) or len(cmd)<2 or not isinstance(cmd[1],str) or cmd[1] not in workers:return None
     path=cmd[1];modes=workers[path]
     if len(cmd)!=3 or cmd[0]!='{py}' or cmd[2] not in modes:raise ValueError('invalid trusted coordinator mode')
     mode='local-sfx-plan' if path==LOCAL_SFX_WORKER else cmd[2];makes=st.get('makes')
+    if mode in PERFORMANCE_MODES:
+        from finish import performance_record as worker
+        k,p=worker.MODES[mode]
+        if st.get('diagnostic') is not True or st.get('cwd','.')!='.' or not isinstance(st.get('inputs'),list) or not st['inputs'] or not isinstance(makes,list) or len(makes)!=1 or not isinstance(makes[0],dict) or set(makes[0])!={'id','kind','path'} or (makes[0]['kind'],makes[0]['path'])!=(k,p):raise ValueError('performance coordinator must remain exact diagnostic metadata')
+        return mode
+    if mode in ('local-stems','local-master'):
+        from finish import local_sfx_package as worker
+        worker.declarations({'stages':[st]},mode,makes)
+        if not st.get('inputs'):raise ValueError('local sound coordinator requires exact selected source roles')
+        return mode
     if mode in ('sound-stems','sound-master'):
         from finish import sound_coordinator as worker
         worker.declaration(mode,{'stages':[st]},makes)
@@ -208,13 +221,13 @@ def coordinator_mode(st):
             if type(rate) is not int or rate not in (24,48,60) or (kind,name)!=expected or set(o)!={'id','kind','path','fps'}:raise ValueError('wrong exact multirate mux declaration')
     return mode
 
-MATERIAL_MEDIA_KINDS={'film','video','bloodshot-raster','native-preview-frame','production-art-raw','production-cel','cel-candidate','cel','plate','sound-worker-pcm','narration-source-audio','local-sfx-source','environment-prop-rgba','environment-layer-rgba',*DESIGN_MEDIA}
+MATERIAL_MEDIA_KINDS={'film','video','bloodshot-raster','native-preview-frame','production-art-raw','production-cel','cel-candidate','cel','plate','sound-worker-pcm','narration-source-audio','local-sfx-source','local-sfx-stem-pcm','depth-ranked-raster','environment-prop-rgba','environment-layer-rgba',*DESIGN_MEDIA}
 def media_stage(st):
     """Any declared media materialization, even a legacy/direct command."""
     return coordinator_mode(st) in MEDIA_MODES or any(o.get('kind') in MATERIAL_MEDIA_KINDS or Path(o['path']).suffix.lower() in MEDIA for o in st.get('makes',[]))
 
 def coordinator_execution(mode):
-    return {'design-art-return-bytes':'in-process-design-return','design-art-raw':'in-process-design-return','sound-stems':'in-process-sound','sound-master':'in-process-sound','raster':'in-process-raster','ledger':'in-process-raster','candidate':'in-process-render','master':'in-process-mux'}.get(mode,'in-process-metadata' if mode else 'subprocess')
+    return {'local-stems':'in-process-sound','local-master':'in-process-sound','design-art-return-bytes':'in-process-design-return','design-art-raw':'in-process-design-return','sound-stems':'in-process-sound','sound-master':'in-process-sound','raster':'in-process-raster','ledger':'in-process-raster','candidate':'in-process-render','master':'in-process-mux'}.get(mode,'in-process-metadata' if mode else 'subprocess')
 
 def coordinator_call(mode,m,project,selected,guards,output,*,declared=None,approved_media=False,mux_tools=None,timeout=1800):
     if mode=='design-art-jobs':
@@ -227,6 +240,13 @@ def coordinator_call(mode,m,project,selected,guards,output,*,declared=None,appro
         from finish import production_cel_worker as worker
         return (worker.run_jobs if mode=='jobs' else worker.run_returns)(m,R,project,selected,guards,output,code_only=False)
     if mode in MEDIA_MODES and approved_media is not True:raise ValueError('code-only: real media worker execution not authorized')
+    if mode in PERFORMANCE_MODES:
+        from finish import performance_record as worker
+        return worker.stage_metadata(m,R,project,selected,guards,output,declared,mode=mode,code_only=False)
+    if mode in ('local-stems','local-master'):
+        from finish import local_sfx_package as worker
+        if mode=='local-stems':return worker.run_stems(m,R,project,selected,guards,output,declared=declared,approved_media=True)
+        return worker.run_master(m,R,project,selected,guards,output,declared=declared,code_only=False)
     if mode=='local-sfx-plan':
         from finish import local_sfx_mix as worker
         return worker.run_plan(m,R,project,selected,guards,output,declared=declared,code_only=False)
@@ -583,7 +603,7 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
                         try:
                             mode=coordinator_mode(st)
                             if mode:
-                                r=coordinator_call(mode,m,P,ins,omitted,sd,declared=st['makes'] if mode=='sound-stems' else st['makes'][0],approved_media=approved_media,mux_tools=mux_tools,timeout=st.get('timeout',1800));worker_proof=r;lf.write('trusted in-process worker: '+json.dumps(r,sort_keys=True)+'\n');rc=0
+                                r=coordinator_call(mode,m,P,ins,omitted,sd,declared=st['makes'] if mode in ('sound-stems','local-stems') else st['makes'][0],approved_media=approved_media,mux_tools=mux_tools,timeout=st.get('timeout',1800));worker_proof=r;lf.write('trusted in-process worker: '+json.dumps(r,sort_keys=True)+'\n');rc=0
                             else:rc=subprocess.run([fmt(x,sd) for x in st['run']],cwd=cwd,stdout=lf,stderr=subprocess.STDOUT,timeout=st.get('timeout',3600)).returncode
                         except subprocess.TimeoutExpired: rc=-1; lf.write('timed out\n')
                         except (ValueError,OSError,KeyError,TypeError,SystemExit) as e:

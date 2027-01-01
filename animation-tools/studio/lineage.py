@@ -166,8 +166,9 @@ def checks_of(st):
 def sound_proof_matches(st,w,files):
     """Sound receipts bind all staged outputs and roles, not only the first stem."""
     try:
-        from finish import sound_coordinator as SC
-        if w['format']!=SC.RULES or w['mode']!=st['run'][2] or w['provider_authorized'] is not False or w['release'] is not False:return False
+        from finish import sound_coordinator as SC,local_sfx_package as LP
+        expected=LP.RULES if st['run'][2] in ('local-stems','local-master') else SC.RULES
+        if w['format']!=expected or w['mode']!=st['run'][2] or w['provider_authorized'] is not False or w['release'] is not False:return False
         out=w['outputs']
         if set(out)!={o['id'] for o in st['makes']}:return False
         for o in st['makes']:
