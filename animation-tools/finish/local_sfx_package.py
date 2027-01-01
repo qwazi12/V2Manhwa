@@ -10,13 +10,13 @@ ROOT=Path(__file__).resolve().parents[1]
 for d in (ROOT,ROOT/'finish',ROOT/'studio',ROOT/'film',ROOT/'gates'):
     if str(d) not in sys.path:sys.path.insert(0,str(d))
 from studio import media_authority as MA
-from finish import local_sfx_mix as L,sound_master as SM,production_cel_worker as CW,production_cels as PC,sound_coordinator as SC
+from finish import local_sfx_mix as L,sound_master as SM,production_cel_worker as CW,production_cels as PC,sound_coordinator as SC,sound_waveform_qc as WF
 import mux_coordinator as MC
 import sound_worker as SW
 from manifest import Manifest
 from rendered import finding
 from world import state_gate as WG
-RULES='local-sfx-package-4';PCM_RULES='local-sfx-pcm-3';LISTEN_RULES='local-sfx-package-listening-4';MASTER_RULES='local-sfx-master-4'
+RULES='local-sfx-package-5';PCM_RULES='local-sfx-pcm-4';LISTEN_RULES='local-sfx-package-listening-5';MASTER_RULES='local-sfx-master-5'
 REPORT='local-sfx-stem-report';PCM='local-sfx-stem-pcm';MASTER='local-sfx-master'
 COMMAND='finish/local_sfx_package.py'
 BASE='sound/local-stems/'
@@ -43,7 +43,7 @@ def verify_arrays(P,source,original,stems,*,partial=False):
     slots=[];ordered=sorted(P['slots'],key=lambda s:s['samples']);cursor=0
     for s in ordered:
         a,b=s['samples'];need(type(a) is int and type(b) is int and cursor<=a<b<=N,'invalid protected voice samples');slots.append((a,b));cursor=b
-    cues=[];seen=set();causes=set();asset_refs={}
+    cues=[];seen=set();causes=set();asset_refs={};source_metrics={}
     for c in P['cues']:
         a,b=c['film_samples'];x,y=c['asset_samples'];z=source[c['asset']['id']];cause=c['cause'];key=(cause['type'],cause['id'])
         need(c['id'] not in seen and key not in causes and c['gain']==[1,1],'duplicate causal cue or unauthorized gain');seen.add(c['id']);causes.add(key)
@@ -52,6 +52,7 @@ def verify_arrays(P,source,original,stems,*,partial=False):
         asset_refs[i]=ref
         need(type(z) is np.ndarray and z.dtype==np.dtype('<i2') and z.ndim==2 and z.shape[1] in (1,2) and len(z)==c['asset_duration'],'source PCM geometry mismatch')
         need(all(type(i) is int for i in (a,b,x,y)) and 0<=a<b<=N and 0<=x<y<=len(z) and b-a==y-x and not any(max(a,s)<min(b,t) for s,t in slots),'cue bounds, duration or protected voice conflict')
+        if i not in source_metrics:source_metrics[i]=dict(asset=asset,transfer_pcm=WF.metrics(z))
         clip=z[x:y];need(np.any(clip),'silent assigned effect: actual onset/acoustic content missing')
         source_peak=int(np.max(np.abs(clip.astype(np.int32))))
         need(source_peak<32767,'assigned source slice clips despite aggregate level; no hidden normalization')
@@ -62,7 +63,7 @@ def verify_arrays(P,source,original,stems,*,partial=False):
         cues.append(dict(id=c['id'],cause=cause,asset=c['asset'],film_samples=[a,b],asset_samples=[x,y],
             asset_pcm_sha256=SM.pcm_hash(clip),source_slice_peak_abs_pcm16=source_peak,
             entry_step_from_zero_pcm16=stereo(clip[0]),exit_step_to_zero_pcm16=[-v for v in stereo(clip[-1])],
-            boundary_authority='EXACT_CUE_CONTRIBUTION_ONLY_NO_AUDIBLE_CLICK_OR_LISTENING_CLAIM'))
+            boundary_authority='EXACT_CUE_CONTRIBUTION_ONLY_NO_AUDIBLE_CLICK_OR_LISTENING_CLAIM',digital_activity=WF.contribution_activity(clip,a)))
     peak=0;protected=0
     for i in range(0,N,RATE*5):
         j=min(i+RATE*5,N);fx=np.zeros((j-i,2),dtype=np.int64);mask=np.zeros(j-i,bool)
@@ -81,7 +82,7 @@ def verify_arrays(P,source,original,stems,*,partial=False):
         need(np.max(np.abs(v))<32767 and np.max(np.abs(fx))<32767 and np.max(np.abs(mix))<32767,'source/effect/mix clips')
         expected={'effects':fx,'voice':v,'mix':mix};need(all(np.array_equal(z[i:j],expected[k]) for k,z in stems.items()),'actual PCM not exact authorized cue slices plus original narrator')
         peak=max(peak,int(np.max(np.abs(mix))));protected+=int(mask.sum())
-    return dict(samples_per_channel=N,channels=2,sample_rate=RATE,rates=[24,48,60],cue_scope=cues,voice_slots=P['slots'],protected_samples=protected,peak=peak,pcm_sha256={k:SM.pcm_hash(z) for k,z in stems.items()})
+    return dict(samples_per_channel=N,channels=2,sample_rate=RATE,rates=[24,48,60],cue_scope=cues,source_transfer_waveforms=[source_metrics[i] for i in sorted(source_metrics)],voice_slots=P['slots'],protected_samples=protected,peak=peak,pcm_sha256={k:SM.pcm_hash(z) for k,z in stems.items()})
 
 def exact_plan(m,plan_id):
     need(m.d['artifacts'][plan_id]['kind']==L.KIND,'wrong local mix plan role')
@@ -159,7 +160,7 @@ def listening_gate(c):
         _,P,R,st,pid=current_report(c.m,c.id)
         out=[_f('LSL-01','PASS','exact registered local mix scope and source PCM',R)]
         if R['unresolved_editorial']:out.append(_f('LSL-03','NEEDS REVIEW','unresolved source/editorial obligations require completion; no listening waiver'))
-        out.append(_f('LSL-02','NEEDS REVIEW','independent enrolled reviewer must listen to exact full local mix, cue/source scopes and measured source-slice insertion/end transitions; no automatic audible click judgment',R,review=True))
+        out.append(_f('LSL-02','NEEDS REVIEW','independent enrolled reviewer must listen to exact full local mix, cue/source scopes and measured digital onset/last-activity and source-slice insertion/end transitions; confirm exact cue timing independently; no automatic audible onset/click/quiet judgment',R,review=True))
         return out
     except (Exception,SystemExit) as e:return [_f('LSL-01','FAIL',str(e)[:500])]
 
@@ -210,7 +211,7 @@ def prepare(m,root,project,selected,guards,output,declared,mode):
     s,L0=declarations(project,mode,declared);p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
     need({i for i in selected if rec[i][1]['kind']!='code'}==set(s['inputs']),'direct local package selected roles differ')
     code={Path(rec[i][0]).resolve() for i in [*selected,*guards] if rec[i][1]['kind']=='code'}
-    need({Path(root).resolve()/x for x in (COMMAND,'finish/local_sfx_mix.py','finish/sound_assets.py','finish/sound_master.py','finish/sound_worker.py')}<=code,'missing exact local package independent checker code')
+    need({Path(root).resolve()/x for x in (COMMAND,'finish/local_sfx_mix.py','finish/sound_assets.py','finish/sound_master.py','finish/sound_worker.py','finish/sound_waveform_qc.py')}<=code,'missing exact local package independent checker code')
     PC.approved(c,live,[*selected,*guards]);CW.snapshot_same(live,c,rec,selected,guards);CW.attempt_folder(live,p)
     return p,live,c,rec,s,L0
 def run_stems(m,root,project,selected,guards=(),output=None,*,declared=None,approved_media=False):
