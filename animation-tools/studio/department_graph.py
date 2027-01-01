@@ -18,6 +18,12 @@ def identifier(x):
 # role schemas, current receipts and owner permissions are independently replayed
 # at runtime by their actual coordinators.
 SINGLE={
+ 'c2-design-draft':(RUN.C2_METADATA_WORKER,'character-design','c2-design-draft','design-set-draft.json'),
+ 'c2-design-set':(RUN.C2_METADATA_WORKER,'character-design','c2-design-set','design-set.json'),
+ 'c2-model-sheet':(RUN.C2_METADATA_WORKER,'character-design','c2-model-sheet','model-sheet.json'),
+ 'c2-sheet-unsigned':(RUN.C2_METADATA_WORKER,'character-design','c2-sheet-unsigned','character-sheet-unsigned.json'),
+ 'c2-sheet-signature':(RUN.C2_METADATA_WORKER,'character-design','c2-sheet-signature','character-sheet-signature.json'),
+ 'c2-sheet-approved':(RUN.C2_METADATA_WORKER,'character-design','character-sheet','character-sheet.json'),
  'c2-unsigned-package':(RUN.C2_PACKAGE_WORKER,'character-design','c2-unsigned-package','c2-unsigned-package.json'),
  'depth-rank-ledger':(RUN.DEPTH_RANK_WORKER,'compositing','depth-ranked-layer-ledger','depth-ranked-layer-ledger.json'),
  'continuity-authoring':(RUN.CONTINUITY_WORKER,'world','continuity-authoring','continuity-authoring.json'),

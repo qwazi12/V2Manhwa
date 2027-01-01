@@ -22,7 +22,7 @@ sys.path.insert(0,str(R/'studio'))
 from manifest import Manifest, record_fingerprint, dependency_refs, sha
 from assets import pack as P
 
-RULES='pack-record-5'
+RULES='pack-record-6'
 REGISTRY=[
  dict(id='PAC-01',family='asset',purpose='current catalog/pack and all required ancestor files are exactly on record',
       applies_to=['studio'],checker='assets/pack_gate.py:_check',inputs=['manifest.json','asset-catalog','asset-pack'],unit='asset',tolerance='exact',tolerance_source='exact manifest and content comparison',department='assets',severity='blocking',controls=['c3_pack_gate:test_exact_catalog_and_pack'],faults=['c3_pack_gate:test_unregistered_art','c3_pack_gate:test_stale_parent','c3_pack_gate:test_foreign_catalog']),
@@ -158,7 +158,7 @@ def _record_refs(c,mode):
         ident,record=hits[0]
         # Newly derived media is an explicit typed materialization, never
         # generic data and never raw provider output relabelled as a view.
-        approval={'design-view-materialized':'view-materialized','component-materialized':'component-materialized'}.get(record['kind'])
+        approval={'design-view-materialized':'view-materialized','component-materialized':'component-materialized','c2-design-set':'c2-metadata','c2-model-sheet':'c2-metadata'}.get(record['kind'])
         if approval is not None:require(c.found(ident,approval)=='PASS',label+': current typed media materialization witness missing')
         used.add(ident);return q
     # The signed original points to these exact C2 file versions. Derive
@@ -167,8 +167,8 @@ def _record_refs(c,mode):
     require(raw.get('sheet_sha256')==records[sheet][1]['sha256'] and raw.get('skeleton_sha256')==records[skel][1]['sha256'],'signed catalog C2 hashes disagree with current direct records')
     require(raw.get('actor')==s.get('character')==k.get('character'),'catalog actor differs from current C2 actor')
     sb=scoped_base(s,sp.parent,m.root)
-    dpath=exact_file(sb,s['design_set'],{'data','design'},'design set')
-    exact_file(sb,s['model_sheet'],{'data','sheet','design'},'model sheet')
+    dpath=exact_file(sb,s['design_set'],{'c2-design-set'} if root_scoped else {'data','design'},'design set')
+    exact_file(sb,s['model_sheet'],{'c2-model-sheet'} if root_scoped else {'data','sheet','design'},'model sheet')
     d=P.read_json(dpath);db=scoped_base(d,dpath.parent,m.root);src=[]
     from assets import original_provenance as OP, c2_package as C2P
     authored=OP.current_context(c,sheet)

@@ -33,7 +33,7 @@ def verify_data_graph(project):
         if 'run' not in st:continue
         cmd=st['run']
         need(isinstance(cmd,list) and len(cmd)>=2 and cmd[0]=='{py}','invalid data graph command')
-        metadata={'c2-unsigned-package','reviewed-sfx-binding','component-catalog-recipe','multiview-component-catalog','approved-multiview-asset-pack','local-master','local-sfx-plan','sound-master','design-jobs','design-art-jobs','design-candidate-batch','design-candidate-pack','character-sheet-recipe','candidate-design-adoption','original-source'}
+        metadata=set(RUN.C2_METADATA_MODES)|{'c2-unsigned-package','reviewed-sfx-binding','component-catalog-recipe','multiview-component-catalog','approved-multiview-asset-pack','local-master','local-sfx-plan','sound-master','design-jobs','design-art-jobs','design-candidate-batch','design-candidate-pack','character-sheet-recipe','candidate-design-adoption','original-source'}
         try:mode=RUN.coordinator_mode(st)
         except (ValueError,TypeError,KeyError) as e:raise Held('invalid trusted metadata coordinator: '+str(e)) from e
         if mode in ('performance-exposure','performance-work-orders','source-continuity','continuity-compile','continuity-authoring','continuity-directives','depth-rank-ledger'):

@@ -18,6 +18,12 @@ CDO_RULE='character-design-observation-2'
 CDR_RULE='character-sheet-recipe-2'
 CDA_RULE='candidate-design-adoption-4'
 C2P_RULE='c2-unsigned-package-1'
+C2M_RULE='c2-metadata-1'
+C2SIG_RULE='c2-sheet-signature-1'
+C2_DESIGN_OWNER='c2-design-owner'
+C2_DESIGN_OWNER_RULE='owner-c2-design-1'
+C2_SHEET_OWNER='c2-sheet-owner'
+C2_SHEET_OWNER_RULE='owner-c2-sheet-1'
 DVM_RULE='design-view-materialized-1'
 CCO_RULE='component-art-observation-1'
 CCR_RULE='component-catalog-recipe-1'
@@ -134,3 +140,8 @@ def c2_package_gate(c):
     from assets import c2_package as C2P
     need(C2P.RULES==C2P_RULE,'C2 package rule drift')
     return C2P.gate(c)
+
+def c2_metadata_gate(c):
+    from assets import c2_metadata as CM
+    need(CM.RULES==C2M_RULE and CM.SIG_RULES==C2SIG_RULE,'C2 metadata rule drift')
+    return CM.gate(c)
