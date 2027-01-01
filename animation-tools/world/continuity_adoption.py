@@ -11,7 +11,6 @@ ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 from world import continuity_directives as CD,plan_world as PW,state_gate as WG
 from plan import continuity_obligations as CO
-from assets import design_jobs as DJ,pack_gate as PG
 from studio.manifest import Manifest
 from motion import worker as W
 RULES='continuity-adoption-1'
@@ -27,6 +26,7 @@ def role(m,ids,want):
         vv=[i for i in rows if A[i]['kind']==kind];need(len(vv)==1,'missing/duplicate direct '+kind);ans[k]=vv[0]
     return ans
 def exact(m,root,project,ids,want):
+    from assets import design_jobs as DJ,pack_gate as PG
     from gateset import Ctx
     live=Manifest(m.path,project=m.project,trust=m.trust);need(live.d==m.d,'stale adoption manifest')
     rr=role(live,ids,want);c=Ctx(root,project,live.path,m=live,id=None);rec={};raw={};pins={}
@@ -35,6 +35,7 @@ def exact(m,root,project,ids,want):
         ref,b=DJ.pin(live,i);pins[k]=ref;raw[k]=b
     return live,c,rr,rec,raw,pins
 def fresh(m,c,rr,rec):
+    from assets import pack_gate as PG
     now=Manifest(m.path,project=m.project,trust=m.trust);out={}
     for i in rr.values():out.update(PG._closure(now,i,PG._declared(c)))
     need(now.d==m.d and out==rec,'continuity adoption dependency changed')
