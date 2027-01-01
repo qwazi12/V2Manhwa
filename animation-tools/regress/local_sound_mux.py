@@ -13,9 +13,9 @@ class Tests(unittest.TestCase):
         if spoken:plan['slots']=[dict(id='narrator',kind='narration',i=[10,20])]
         refs=I['roles'];source={'roles':{k:copy.deepcopy(refs[k]) for k in ('motion','shots','sound_plan')},'source_voice':dict(set={'id':'nar','version':1,'fingerprint':'a'*64,'sha256':'e'*64},audio={'id':'voice-audio','version':1,'fingerprint':'a'*64,'sha256':'f'*64}) if spoken else None}
         plan_pin=dict(id='local-plan',version=1,fingerprint='a'*64,sha256='9'*64);hashes={'effects':'e'*64,'voice':'e'*64,'mix':mix};ev=dict(samples_per_channel=4000,channels=2,sample_rate=48000,rates=[24,48,60],cue_scope=[],voice_slots=[dict(id='narrator',kind='narration',samples=[2000,4000])] if spoken else [],pcm_sha256={'effects':'f'*64,'voice':'f'*64,'mix':'d'*64})
-        report=LP.report_data(dict(samples_per_channel=4000,unresolved_editorial=[]),plan_pin,ev,hashes,source)
+        report=LP.report_data(dict(samples_per_channel=4000,unresolved_editorial=[],attribution_requirements=[]),plan_pin,ev,hashes,source)
         mr=dict(report=copy.deepcopy(refs['sound_report']),plan=plan_pin,mix=copy.deepcopy(refs['mix']),effects=dict(id='effects',version=1,fingerprint='a'*64,sha256='e'*64),voice=dict(id='voice',version=1,fingerprint='a'*64,sha256='e'*64))
-        master=dict(format=LS.FORMATS['sound_master'],version=LP.MASTER_RULES,authority='EXACT_APPROVED_LOCAL_SOURCE_PCM_MASTER_INTERNAL_ONLY',mode=LS.MODE,roles=mr,clock=report['clock'],pcm=ev,common_mix=report['common_mix'],source_lineage=source,listening=dict(signer='reviewer',event='fixture',finding='fixture',key_id='fixture'),report_sha256=refs['sound_report']['sha256'])
+        master=dict(format=LS.FORMATS['sound_master'],version=LP.MASTER_RULES,authority='EXACT_APPROVED_LOCAL_SOURCE_PCM_MASTER_INTERNAL_ONLY',mode=LS.MODE,roles=mr,clock=report['clock'],pcm=ev,common_mix=report['common_mix'],source_lineage=source,attribution_requirements=[],listening=dict(signer='reviewer',event='fixture',finding='fixture',key_id='fixture'),report_sha256=refs['sound_report']['sha256'])
         A[7]=report;A[8]=master;return A
     def test_local_three_rates_and_strict_mode(self):
         for spoken in (False,True):
@@ -25,7 +25,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(MW.mode_from_kinds(LS.KINDS),dict(format=LS.FORMAT,sound_mode=LS.MODE))
         with self.assertRaises(ValueError):MW.mode_from_kinds(dict(LS.KINDS,mix='sound-worker-pcm'))
     def test_local_faults(self):
-        for change in (lambda A:A[0].pop('sound_mode'),lambda A:A[7]['source_lineage']['roles']['motion'].update(id='other'),lambda A:A[7]['unresolved_editorial'].append('unresolved'),lambda A:A[8]['common_mix'].update({'60':'a'*64}),lambda A:A[8]['listening'].clear(),lambda A:A[8]['roles']['mix'].update(id='foreign'),lambda A:A[7]['evidence']['voice_slots'][0].update(samples=[1999,4000])):
+        for change in (lambda A:A[0].pop('sound_mode'),lambda A:A[7]['source_lineage']['roles']['motion'].update(id='other'),lambda A:A[7]['unresolved_editorial'].append('unresolved'),lambda A:A[8]['common_mix'].update({'60':'a'*64}),lambda A:A[8]['listening'].clear(),lambda A:A[7].pop('attribution_requirements'),lambda A:A[8].update(attribution_requirements=[dict(text='credit',verified_delivery='claimed')]),lambda A:A[8]['roles']['mix'].update(id='foreign'),lambda A:A[7]['evidence']['voice_slots'][0].update(samples=[1999,4000])):
             A=copy.deepcopy(self.fixture(True));change(A)
             with self.assertRaises(ValueError):MW.expected_rows(*A)
     def test_independent_final_protected_narration(self):

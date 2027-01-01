@@ -16,7 +16,7 @@ import sound_worker as SW
 from manifest import Manifest
 from rendered import finding
 from world import state_gate as WG
-RULES='local-sfx-package-3';PCM_RULES='local-sfx-pcm-2';LISTEN_RULES='local-sfx-package-listening-3';MASTER_RULES='local-sfx-master-3'
+RULES='local-sfx-package-4';PCM_RULES='local-sfx-pcm-3';LISTEN_RULES='local-sfx-package-listening-4';MASTER_RULES='local-sfx-master-4'
 REPORT='local-sfx-stem-report';PCM='local-sfx-stem-pcm';MASTER='local-sfx-master'
 COMMAND='finish/local_sfx_package.py'
 BASE='sound/local-stems/'
@@ -34,6 +34,7 @@ def verify_arrays(P,source,original,stems,*,partial=False):
     """Independent bounded chunked integer accumulation. Verify exact source
     slices including overlapping cues, not just mix = effects + voice."""
     need(P['format']==L.FORMAT and P['authority']=='LOCAL_SOURCE_MIX_INTENT_NO_OUTPUT_OR_RELEASE','foreign local mix intent')
+    need(P.get('attribution_requirements')==[],'missing or unfulfilled exact delivery attribution roster')
     N=P['samples_per_channel'];need(type(N) is int and 0<N<=L.MAX_N and P['sample_rate']==RATE and P['rates']==[24,48,60],'invalid exact rate or duration')
     need(set(stems)=={'effects','voice','mix'} or partial is True and len(stems)==1 and set(stems)<={'effects','voice','mix'},'missing/foreign stem roster')
     present(original,N)
@@ -112,7 +113,8 @@ def source_lineage(m,bid):
     return dict(roles=roles,source_voice=voice)
 def report_data(P,plan_pin,evidence,byte_refs,lineage):
     need(set(byte_refs)=={'effects','voice','mix'},'wrong stem byte roster')
-    return dict(format=REPORT+'-1',version=RULES,authority='EXACT_LOCAL_SOURCE_STEMS_CANDIDATE_NO_FILM_OR_RELEASE',mode='LOCAL_AUTHORIZED_SOURCE_ONLY',plan=plan_pin,source_lineage=lineage,clock=dict(sample_rate=RATE,channels=2,samples_per_channel=P['samples_per_channel'],rates=[24,48,60]),stems={k:dict(path=k+'.wav',sha256=byte_refs[k],pcm_sha256=evidence['pcm_sha256'][k]) for k in sorted(byte_refs)},common_mix={str(r):byte_refs['mix'] for r in (24,48,60)},evidence=evidence,unresolved_editorial=P['unresolved_editorial'],status='NEEDS REVIEW',production_eligible=False)
+    need(P.get('attribution_requirements')==[],'missing or unfulfilled exact delivery attribution roster')
+    return dict(format=REPORT+'-1',version=RULES,authority='EXACT_LOCAL_SOURCE_STEMS_CANDIDATE_NO_FILM_OR_RELEASE',mode='LOCAL_AUTHORIZED_SOURCE_ONLY',plan=plan_pin,source_lineage=lineage,clock=dict(sample_rate=RATE,channels=2,samples_per_channel=P['samples_per_channel'],rates=[24,48,60]),stems={k:dict(path=k+'.wav',sha256=byte_refs[k],pcm_sha256=evidence['pcm_sha256'][k]) for k in sorted(byte_refs)},common_mix={str(r):byte_refs['mix'] for r in (24,48,60)},evidence=evidence,unresolved_editorial=P['unresolved_editorial'],attribution_requirements=P['attribution_requirements'],status='NEEDS REVIEW',production_eligible=False)
 def plan_parent(m,i):
     parents=L.ids(m,i);got=[p for p in parents if m.d['artifacts'][p]['kind']==L.KIND]
     need(len(got)==1 and all(p in got or m.d['artifacts'][p]['kind']=='code' for p in parents),'exact direct local mix plan only')
@@ -185,8 +187,9 @@ def master_data(c,m,rid):
     PC.approved(c,live,[rid,pid,*st.values()]);listener=independent_listening(live,rid)
     return master_descriptor(live,rid,P,R,st,pid,listener)
 def master_descriptor(live,rid,P,R,st,pid,listener):
+    need(P.get('attribution_requirements')==R.get('attribution_requirements')==[],'missing or unfulfilled exact delivery attribution roster')
     refs={'report':pin(live,rid),'plan':pin(live,pid),**{k:pin(live,i) for k,i in st.items()}}
-    return dict(format=MASTER+'-1',version=MASTER_RULES,authority='EXACT_APPROVED_LOCAL_SOURCE_PCM_MASTER_INTERNAL_ONLY',mode='LOCAL_AUTHORIZED_SOURCE_ONLY',roles=refs,clock=R['clock'],pcm=R['evidence'],common_mix=R['common_mix'],source_lineage=R['source_lineage'],listening=listener,report_sha256=live.d['artifacts'][rid]['sha256'],production_eligible=False)
+    return dict(format=MASTER+'-1',version=MASTER_RULES,authority='EXACT_APPROVED_LOCAL_SOURCE_PCM_MASTER_INTERNAL_ONLY',mode='LOCAL_AUTHORIZED_SOURCE_ONLY',roles=refs,clock=R['clock'],pcm=R['evidence'],common_mix=R['common_mix'],source_lineage=R['source_lineage'],attribution_requirements=R['attribution_requirements'],listening=listener,report_sha256=live.d['artifacts'][rid]['sha256'],production_eligible=False)
 def master_gate(c):
     try:
         m,S=WG.snapshot(c);a=S[c.id][0];need(a['kind']==MASTER,'wrong local master kind');G=L.doc(m,c.id)

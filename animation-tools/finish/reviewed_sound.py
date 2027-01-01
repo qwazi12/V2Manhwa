@@ -15,7 +15,7 @@ from finish import sound_assets as A,sound_editorial as E,sound_master as SM
 from world import state_gate as WG,record_worker as REC
 from manifest import Manifest
 import signer as SG
-RULES='reviewed-local-sfx-binding-3';FORMAT='reviewed-local-sfx-binding-1';KIND='reviewed-sfx-binding';REQUEST='reviewed-sfx-request-1';REVIEW='reviewed-sfx-semantic-review-1'
+RULES='reviewed-local-sfx-binding-4';FORMAT='reviewed-local-sfx-binding-1';KIND='reviewed-sfx-binding';REQUEST='reviewed-sfx-request-1';REVIEW='reviewed-sfx-semantic-review-1'
 COMMAND='finish/reviewed_sound.py';OUTPUT='sound/reviewed-bindings/reviewed-sfx-binding.json'
 ASSET_FIELDS='id blob rights class material supplied_by original_locator acquired_on duration_samples onset_sample'.split()
 def need(ok,why):
@@ -71,6 +71,10 @@ def obligations(ed,assets,rows):
         # For source-mandated sounds not yet measured, no waiver. Existing
         # source-only environment/impact/voice/unknown rows remain blockers.
         add('source',x['id'],x,allowed,'source action must be completely represented; no unsupported audible onset or source silence inference')
+    # Credit is a delivery obligation, not a reviewable listening preference.
+    # No supported real fulfillment path exists; do not sign it away.
+    for x in A.attribution_requirements(assets,rows):
+        add('attribution',x['asset'],x,[],'exact required delivery attribution has no independently verified actual fulfillment; source license or listener signature is not publication credit')
     for u in ed['unheard']:
         add('unheard',u['event'],u,['RETAIN_EXACT_NATIVE_UNHEARD_REASON'] if isinstance(u.get('reason'),str) and u['reason'].strip() else [],'current independently rebuilt sound plan explicitly has no onset')
     for x in ed['environment']:
@@ -103,7 +107,7 @@ def derive(m,selected,request_id=None,review_id=None):
         from finish import sound_review_handoff as H
         ed,assets,rows,owner,review,decisions,payload_sha=H.derive(m,list(selected));dec={q['id']:q['decision'] for q in decisions};use={c['id'] for c in ed['cues'] if dec['cue:'+c['id']]=='USE_EXACT_LOCAL_CUE'}
         active=[r for r in rows if r['cue'] in use];active_ed=dict(ed,cues=[q for q in ed['cues'] if q['id'] in use])
-        return dict(format=FORMAT,version=RULES,authority='REVIEWED_LOCAL_SOURCE_EDITORIAL_BINDING_ONLY',parents={i:REC.pin(i,entries(m,[i])) for i in sorted(selected)},catalog=list(assets.values()),bindings=active,editorial=active_ed,full_editorial=ed,full_bindings=rows,request=owner,review=review,review_mode='LATE_MANIFEST_SOUND_PLAN_DECISIONS',review_payload_sha256=payload_sha,dispositions=decisions,unresolved=[],sample_rate=48000,samples_per_channel=ed['samples_per_channel'],rates=ed['rates'],production_eligible=False,status='REVIEWED_SOURCE_BINDING_NO_MIX_OR_RELEASE')
+        return dict(format=FORMAT,version=RULES,authority='REVIEWED_LOCAL_SOURCE_EDITORIAL_BINDING_ONLY',parents={i:REC.pin(i,entries(m,[i])) for i in sorted(selected)},catalog=list(assets.values()),bindings=active,attribution_requirements=A.attribution_requirements(assets,active),editorial=active_ed,full_editorial=ed,full_bindings=rows,request=owner,review=review,review_mode='LATE_MANIFEST_SOUND_PLAN_DECISIONS',review_payload_sha256=payload_sha,dispositions=decisions,unresolved=[],sample_rate=48000,samples_per_channel=ed['samples_per_channel'],rates=ed['rates'],production_eligible=False,status='REVIEWED_SOURCE_BINDING_NO_MIX_OR_RELEASE')
     need(request_id is not None and review_id is not None,'partial legacy reviewed request/review pair')
     m=Manifest(m.path,project=m.project,trust=m.trust);selected=list(selected);need(review_id not in selected and len(set(selected))==len(selected),'duplicate or aliased selected evidence roles')
     before=SM.security_closure(m,[*selected,review_id]);need(m.source_ok(),'exact owner source scope absent')
@@ -120,7 +124,7 @@ def derive(m,selected,request_id=None,review_id=None):
     dec={q['id']:q['decision'] for q in payload['decisions']};use={c['id'] for c in ed['cues'] if dec['cue:'+c['id']]=='USE_EXACT_LOCAL_CUE'}
     active=[r0 for r0 in rows if r0['cue'] in use];active_ed=dict(ed,cues=[q for q in ed['cues'] if q['id'] in use])
     need(before==SM.security_closure(m,[*selected,review_id]) and m.source_ok(),'source authority changed during successor creation')
-    return dict(format=FORMAT,version=RULES,authority='REVIEWED_LOCAL_SOURCE_EDITORIAL_BINDING_ONLY',parents={i:REC.pin(i,entries(m,[i])) for i in sorted([*selected,review_id])},catalog=list(assets.values()),bindings=active,editorial=active_ed,full_editorial=ed,full_bindings=rows,request=exact_ref(request_id,m),review=exact_ref(review_id,m),review_payload_sha256=SG.digest(payload),dispositions=payload['decisions'],unresolved=[],sample_rate=48000,samples_per_channel=ed['samples_per_channel'],rates=ed['rates'],production_eligible=False,status='REVIEWED_SOURCE_BINDING_NO_MIX_OR_RELEASE')
+    return dict(format=FORMAT,version=RULES,authority='REVIEWED_LOCAL_SOURCE_EDITORIAL_BINDING_ONLY',parents={i:REC.pin(i,entries(m,[i])) for i in sorted([*selected,review_id])},catalog=list(assets.values()),bindings=active,attribution_requirements=A.attribution_requirements(assets,active),editorial=active_ed,full_editorial=ed,full_bindings=rows,request=exact_ref(request_id,m),review=exact_ref(review_id,m),review_payload_sha256=SG.digest(payload),dispositions=payload['decisions'],unresolved=[],sample_rate=48000,samples_per_channel=ed['samples_per_channel'],rates=ed['rates'],production_eligible=False,status='REVIEWED_SOURCE_BINDING_NO_MIX_OR_RELEASE')
 
 def picks(m,parents):
     req=[];rev=[]

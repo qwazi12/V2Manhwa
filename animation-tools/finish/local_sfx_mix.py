@@ -18,7 +18,7 @@ from finish import sound_assets as A,sound_master as SM,sound_editorial as E
 from world import state_gate as WG
 from manifest import Manifest
 import signer as SG
-RULES='local-sfx-mix-plan-4';FORMAT='local-sfx-mix-plan-1';KIND='local-sfx-mix-plan';REVIEW='local-sfx-review-1'
+RULES='local-sfx-mix-plan-5';FORMAT='local-sfx-mix-plan-1';KIND='local-sfx-mix-plan';REVIEW='local-sfx-review-1'
 MAX_N=48000*900
 def need(ok,why):
     if not ok:raise ValueError(why)
@@ -84,6 +84,9 @@ def plan_data(D,ed):
     N=D['samples_per_channel'];need(type(N) is int and 0<N<=MAX_N,'invalid bounded film clock')
     cs=WG.rows(ed,'cues');assets=WG.rows(D,'catalog')
     rows={x['cue']:x for x in D['bindings']};need(len(rows)==len(D['bindings']) and set(rows)==set(cs),'missing or duplicate exact cue bindings')
+    credits=A.attribution_requirements(assets,D['bindings'])
+    need(D.get('attribution_requirements')==credits,'missing or changed exact selected attribution roster')
+    need(not credits,'required local source delivery attribution unfulfilled; no production mix before verified fulfillment')
     slots=ed['voice_slots'];prev=0
     for s in sorted(slots,key=lambda x:x['samples']):
         a,b=s['samples'];need(type(a) is int and type(b) is int and prev<=a<b<=N,'overlapping or invalid protected voice interval');prev=b
@@ -98,7 +101,7 @@ def plan_data(D,ed):
         # Unity gain is the exact authorized existing-source sample transfer.
         # Clipping is a hard failure; no hidden normalization or ducking.
         out.append(dict(id=i,cause=c['cause'],asset=A0['blob'],asset_duration=A0['measured_pcm']['samples_per_channel'],film_samples=[a,b],asset_samples=[x,y],gain=[1,1]))
-    return dict(format=FORMAT,version=RULES,samples_per_channel=N,sample_rate=48000,channels=2,rates=[24,48,60],slots=slots,cues=out,unresolved_editorial=D['unresolved'],authority='LOCAL_SOURCE_MIX_INTENT_NO_OUTPUT_OR_RELEASE',production_eligible=False)
+    return dict(format=FORMAT,version=RULES,samples_per_channel=N,sample_rate=48000,channels=2,rates=[24,48,60],slots=slots,cues=out,attribution_requirements=credits,unresolved_editorial=D['unresolved'],authority='LOCAL_SOURCE_MIX_INTENT_NO_OUTPUT_OR_RELEASE',production_eligible=False)
 
 def derive(m,bid,reviews):
     # All exact source/direct/guard dependencies, including omitted siblings.
@@ -114,6 +117,7 @@ def numerical_mix(P,arrays,voice):
     Caller must supply already authorized, exact source PCM arrays. Production
     calls go through execute_authorized; pure array testing is not approval."""
     need(P['format']==FORMAT and P['authority']=='LOCAL_SOURCE_MIX_INTENT_NO_OUTPUT_OR_RELEASE','wrong local mix intent')
+    need(P.get('attribution_requirements')==[],'missing or unfulfilled exact delivery attribution roster')
     N=P['samples_per_channel'];need(type(N) is int and 0<N<=MAX_N,'invalid film length')
     need(isinstance(voice,np.ndarray) and voice.dtype==np.dtype('<i2') and voice.shape==(N,2),'exact existing original voice or explicit silent numeric buffer required')
     need(set(arrays)=={c['asset']['id'] for c in P['cues']},'missing/foreign actual local audio array')

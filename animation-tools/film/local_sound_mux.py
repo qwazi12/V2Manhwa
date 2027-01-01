@@ -20,6 +20,7 @@ def binding(I,plan,report,master,N,mix_sha,motion=None):
     need(local(I),'explicit distinct local sound mux v3 mode required')
     need(report.get('format')==FORMATS['sound_report'] and report.get('version')==LP.RULES and report.get('mode')==MODE and report.get('authority')=='EXACT_LOCAL_SOURCE_STEMS_CANDIDATE_NO_FILM_OR_RELEASE' and report.get('status')=='NEEDS REVIEW' and report.get('unresolved_editorial')==[],'unresolved or foreign local SFX report')
     need(master.get('format')==FORMATS['sound_master'] and master.get('version')==LP.MASTER_RULES and master.get('mode')==MODE and master.get('authority')=='EXACT_APPROVED_LOCAL_SOURCE_PCM_MASTER_INTERNAL_ONLY','foreign or stale local master schema')
+    need(report.get('attribution_requirements')==master.get('attribution_requirements')==[],'missing or unfulfilled exact local source delivery attribution')
     clock=dict(sample_rate=48000,channels=2,samples_per_channel=N,rates=[24,48,60])
     need(report['clock']==master['clock']==clock,'local master/report exact PCM clock differs')
     lin=report['source_lineage'];need(lin==master['source_lineage'] and set(lin['roles'])=={'motion','shots','sound_plan'},'original local source lineage differs')

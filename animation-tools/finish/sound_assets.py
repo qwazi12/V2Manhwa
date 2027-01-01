@@ -12,7 +12,7 @@ for d in (ROOT,ROOT/'studio'):
     if str(d) not in sys.path:sys.path.insert(0,str(d))
 from motion import worker as W
 from world import record_worker as REC,state_gate as WG
-RULES='local-sfx-assets-1';KIND='sound-asset-bindings';FORMAT=KIND+'-1';FILENAME=KIND+'.json'
+RULES='local-sfx-assets-2';KIND='sound-asset-bindings';FORMAT=KIND+'-1';FILENAME=KIND+'.json'
 REQUEST='local-sfx-request-1'
 CLASSES={'footstep','slide','impact','bodyfall','pushoff','wind','cloth','mechanism','fracture','precipitation','residual_water','ambient'}
 MAX_BYTES=64*1024*1024
@@ -56,6 +56,38 @@ def pcm_header(b):
     if tag!=1 or ch not in (1,2) or hz!=48000 or bits!=16 or ba!=ch*2 or br!=hz*ba or not data or data%ba:return None
     return dict(rate=hz,channels=ch,samples_per_channel=data//ba,encoding='PCM16LE_RIFF_WAVE')
 
+def attribution_record(asset):
+    """Exact documentary requirement, never delivery fulfillment.
+    Null is an explicit recorded no-attribution term, not missing metadata.
+    Current release architecture has no verified credit-delivery role, so
+    nonnull requirements must stay held until such a role actually exists.
+    """
+    need(isinstance(asset,dict) and {'id','blob','rights','rights_record'}<=set(asset),'missing exact documentary attribution metadata')
+    rights=asset['rights_record']
+    need(isinstance(rights,dict) and rights.get('format')=='local-sfx-rights-1' and rights.get('asset_sha256')==asset['blob']['sha256'] and {'attribution','proof'}<=set(rights),'missing/foreign documentary attribution terms')
+    exact(asset['blob'],'id version fp sha256','attribution source pin')
+    exact(asset['rights'],'id version fp sha256','attribution rights pin')
+    exact(rights['proof'],'id version fp sha256','attribution proof pin')
+    credit=rights['attribution'];need(credit is None or text(credit),'invalid exact attribution text')
+    return dict(format='local-sfx-attribution-obligation-1',asset=asset['id'],source=asset['blob'],rights=asset['rights'],proof=rights['proof'],text=credit,
+        status='NOT_REQUIRED_BY_RECORDED_TERMS' if credit is None else 'HOLD_REQUIRED_DELIVERY_ATTRIBUTION_UNFULFILLED',
+        verified_delivery=None)
+
+def attribution_requirements(assets,bindings):
+    """Deduplicate exact selected asset terms, retaining every cue reference."""
+    result={}
+    for r in bindings:
+        i=r['asset']
+        if i is None:
+            need(r.get('attribution_requirement') is None,'unassigned cue cannot invent attribution evidence');continue
+        need(i in assets,'unknown exact attribution asset')
+        a=assets[i];q=attribution_record(a)
+        need(W.canon(a.get('attribution_requirement'))==W.canon(q) and W.canon(r.get('attribution_requirement'))==W.canon(q),'missing, stale or forged exact attribution obligation')
+        if q['text'] is not None:
+            v=result.setdefault(i,dict(q,cues=[]));need(r['cue'] not in v['cues'],'duplicate attribution cue')
+            v['cues'].append(r['cue'])
+    return [dict(x,cues=sorted(x['cues'])) for _,x in sorted(result.items())]
+
 def catalog(entries,items):
     need(type(items) is list and len(items)<=1000,'bounded explicit local asset inventory required')
     rows={};used=set();digests={}
@@ -88,7 +120,7 @@ def catalog(entries,items):
             # the catalog as unrelated source or differently licensed assets.
             raise ValueError('duplicate source bytes under different asset ID')
         digests[a['blob']['sha256']]=i;used.update([a['blob']['id'],a['rights']['id'],rights['proof']['id']])
-        rows[i]=dict(**a,rights_record=rights,rights_evidence_bytes=len(pb),bytes=len(bb),measured_pcm=meta,issues=issues,status='HOLD' if issues else 'DOCUMENTED_CANDIDATE_REQUIRES_RIGHTS_AND_LISTENING',listening='UNVERIFIED_NO_AUDIO_READBACK')
+        rows[i]=dict(**a,rights_record=rights,attribution_requirement=attribution_record(dict(a,rights_record=rights)),rights_evidence_bytes=len(pb),bytes=len(bb),measured_pcm=meta,issues=issues,status='HOLD' if issues else 'DOCUMENTED_CANDIDATE_REQUIRES_RIGHTS_AND_LISTENING',listening='UNVERIFIED_NO_AUDIO_READBACK')
     return rows,used
 
 def bind(editorial,assets,assignments):
@@ -109,7 +141,7 @@ def bind(editorial,assets,assignments):
         if c.get('status')!='CANDIDATE_EXACT_CAUSE':why.append('editorial cue is not independently resolved')
         if b>N:why.append('cue exceeds film sample scope')
         if c.get('voice_overlap'):why.append('protected voice slot; no mix or shift')
-        if q is None:why.append('no explicit local asset assignment');row=dict(cue=i,asset=None,film_samples=[a,b],asset_samples=None)
+        if q is None:why.append('no explicit local asset assignment');row=dict(cue=i,asset=None,film_samples=[a,b],asset_samples=None,attribution_requirement=None)
         else:
             A=assets[q['asset']];offset=q['asset_offset_samples'];stop=offset+b-a
             if c['kind']!=A['class']:why.append('asset class differs from exact cue')
@@ -117,7 +149,9 @@ def bind(editorial,assets,assignments):
             if offset!=A['onset_sample']:why.append('declared asset onset is not placed at exact causal sample')
             if stop>A['duration_samples'] or A['measured_pcm'] is None or stop>A['measured_pcm']['samples_per_channel']:why.append('asset length insufficient or unmeasured; no loop, trim, padding or retime')
             why.extend(A['issues'])
-            row=dict(cue=i,asset=A['id'],asset_source=A['blob'],rights_source=A['rights'],film_samples=[a,b],asset_samples=[offset,stop])
+            credit=attribution_record(A);need(W.canon(A.get('attribution_requirement'))==W.canon(credit),'missing or changed attribution metadata')
+            if credit['text'] is not None:why.append('required exact delivery attribution unfulfilled; no verified credit delivery route')
+            row=dict(cue=i,asset=A['id'],asset_source=A['blob'],rights_source=A['rights'],film_samples=[a,b],asset_samples=[offset,stop],attribution_requirement=credit)
         row.update(cause=c['cause'],status='HOLD' if why else 'CANDIDATE_LOCAL_BINDING',reasons=list(dict.fromkeys(why)),requires_independent_rights_review=True,requires_independent_listening=True)
         rows.append(row)
     return rows
@@ -133,7 +167,7 @@ def selected(entries):
     # Source-only environment/voice/unsupported action obligations are never
     # transformed into audio jobs by choosing a matching-sounding asset.
     unresolved=[dict(id=x['id'],family=x.get('family',x.get('field','object')),reason=x['reason']) for x in E['source_events'] if x['status']=='HOLD']+[dict(id=x['id'],family=x.get('field','object'),reason=x['reason']) for x in E['environment']+E['object_events']]
-    return dict(format=FORMAT,version=RULES,authority='LOCAL_BYTES_AND_EDITORIAL_CANDIDATES_ONLY',parents={i:REC.pin(i,entries) for i in sorted(used)},catalog=list(A.values()),bindings=B,unresolved=unresolved,source_permission_required=True,production_eligible=False,status='NEEDS REVIEW',sample_rate=48000,samples_per_channel=E['samples_per_channel'],rates=E['rates'])
+    return dict(format=FORMAT,version=RULES,authority='LOCAL_BYTES_AND_EDITORIAL_CANDIDATES_ONLY',parents={i:REC.pin(i,entries) for i in sorted(used)},catalog=list(A.values()),bindings=B,attribution_requirements=attribution_requirements(A,B),unresolved=unresolved,source_permission_required=True,production_eligible=False,status='NEEDS REVIEW',sample_rate=48000,samples_per_channel=E['samples_per_channel'],rates=E['rates'])
 
 def build(entries,*,diagnostic=False):
     need(diagnostic is True,'local SFX catalog is diagnostic metadata only')
@@ -223,7 +257,7 @@ def verify_source_reviews(m,asset):
     for g,rv in [('source-rights',SOURCE_RIGHTS),('source-listening',SOURCE_LISTEN)]:
         r=m.verdict(aid,g,rv);need(r['evidence'][0]['source_review']['asset']==asset,'local source approval belongs to another asset declaration')
     return True
-BIND_REVIEW='local-sfx-binding-review-1'
+BIND_REVIEW='local-sfx-binding-review-2'
 def binding_rights_gate(c):
     """Recompute every explicit binding and its source rights+listening.
     Diagnostic binding is never a permission to mix or generate media.
@@ -251,12 +285,14 @@ def binding_rights_gate(c):
                 try:ok=verify_source_reviews(m,{k:z[k] for k in fields})
                 except (ValueError,KeyError,TypeError,OSError):pass
             out.append(row('PASS' if ok else 'NEEDS REVIEW',b['cue'],'Current exact documentary rights and independent full source listening for explicit cue binding; no mix approval' if ok else 'Binding or independently signed source clearance absent or unresolved'))
+        for q in D['attribution_requirements']:
+            out.append(row('NEEDS REVIEW','attribution:'+q['asset'],'Exact recorded attribution text requires actual delivery fulfillment; no owner/listener-only waiver'))
         for i,u in enumerate(D['unresolved']):out.append(row('NEEDS REVIEW','unresolved:'+str(i),u['reason']))
         need(WG.snapshot(c)[1]==S and Manifest(m.path,project=m.project,trust=m.trust).d==m.d,'source permission or binding changed during review')
         return out
     except (Exception,SystemExit) as e:return [row('FAIL',c.id,e)]
 
-REGISTRY=[dict(id=i,family='sound-assets',department='sound',purpose=p,applies_to=['studio','sound-cue'],checker='finish/sound_assets.py:gate',inputs=['sound-editorial-1','local-sfx-request-1','local-sfx-rights-1','local-sfx-source'],unit='sound-cue',tolerance='exact bytes, declared provenance, native 48k clock; rights/listening independent',tolerance_source='registered source identity and editorial cue',severity='blocking',controls=['sound_assets:test_exact_registered_metadata'],faults=['sound_assets:test_faults']) for i,p in [('SA-01','complete exact local asset and causal cue binding metadata'),('SA-02','source rights, sound identity and independent listening remain review')]]
+REGISTRY=[dict(id=i,family='sound-assets',department='sound',purpose=p,applies_to=['studio','sound-cue'],checker='finish/sound_assets.py:gate',inputs=['sound-editorial-1','local-sfx-request-1','local-sfx-rights-1','local-sfx-source'],unit='sound-cue',tolerance='exact bytes, declared provenance, native 48k clock; rights/listening independent',tolerance_source='registered source identity and editorial cue',severity='blocking',controls=['sound_assets:test_exact_registered_metadata'],faults=['sound_assets:test_faults','sound_assets:test_required_attribution_registered_hold','sound_assets:test_missing_or_forged_credit_terms']) for i,p in [('SA-01','complete exact local asset and causal cue binding metadata'),('SA-02','source rights, sound identity and independent listening remain review')]]
 REGISTRY.append(dict(id='SAS-01',family='sound-assets',department='sound',purpose='exact original local SFX byte structure; no rights or acoustic approval',applies_to=['studio','sound-cue'],checker='finish/sound_assets.py:source_gate',inputs=['local-sfx-source'],unit='source-asset',tolerance='exact bytes and bounded RIFF PCM structural metadata',tolerance_source='local registered original source',severity='blocking',controls=['sound_assets:test_source_gate'],faults=['sound_assets:test_source_gate']))
 REGISTRY.append(dict(id='SAS-02',family='sound-assets',department='sound',purpose='exact owner documentary rights and separately enrolled full local source listening',applies_to=['studio','sound-cue'],checker='finish/sound_assets.py:source_review_gate',inputs=['local-sfx-source','local-sfx-rights-1','local documentary rights evidence'],unit='source-asset',tolerance='exact source version, current owner scope, documentary and full PCM sample clock, two signed decisions',tolerance_source='registered source bytes and actual independent human signatures',severity='blocking',controls=['sound_assets:test_source_signed_review'],faults=['sound_assets:test_source_signed_review']))
 REGISTRY.append(dict(id="SAB-01",family="sound-assets",department="sound",purpose="current owner documentary and independent listening on each exact explicit cue binding",applies_to=["studio","sound-cue"],checker="finish/sound_assets.py:binding_rights_gate",inputs=[KIND,"local-sfx-source"],unit="sound-cue",tolerance="exact source pin, current source scope, independent signatures and each assigned cue",tolerance_source="current owner source/rights plus independent source listening",severity="blocking",controls=["sound_procurement:test_binding_clearance_exact"],faults=["sound_procurement:test_binding_clearance_exact"]))

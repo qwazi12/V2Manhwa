@@ -86,7 +86,7 @@ POLICY=dict(
   ESTEP.KIND:{'elevated-step':ESTEP.RULES,'source-authority':'not-built'},
   GJUMP.KIND:{'grounded-jump':GJUMP.RULES,'source-authority':'not-built'},
   SCYCLE.KIND:{'seat-cycle':SCYCLE.RULES,'source-authority':'not-built'},
-  'sound-procurement-draft':{'procurement':'sound-procurement-1','source-asset-clearance':'sound-procurement-source-clearance-1'},
+  'sound-procurement-draft':{'procurement':'sound-procurement-2','source-asset-clearance':'sound-procurement-source-clearance-2'},
   RSB.KIND:{'reviewed-binding':RSB.RULES},
   LSP.PCM:{'pcm':LSP.PCM_RULES},
   LSP.REPORT:{'package':LSP.RULES,'listening':LSP.LISTEN_RULES},

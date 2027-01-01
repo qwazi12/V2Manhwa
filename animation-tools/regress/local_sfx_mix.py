@@ -12,8 +12,8 @@ class Tests(unittest.TestCase):
     def fixture(self):
         pin=dict(id='original',version=1,fp='a'*64,sha256='b'*64);rights=dict(id='rights',version=1,fp='c'*64,sha256='d'*64);cause=dict(type='contact',id='heel',i=1)
         c=dict(id='one',kind='footstep',status='CANDIDATE_EXACT_CAUSE',reasons=[],voice_overlap=[],samples=[2,5],cause=cause)
-        a=dict(id='asset',blob=pin,rights=rights,class_='footstep',issues=[],measured_pcm=dict(samples_per_channel=5),onset_sample=1);a['class']=a.pop('class_')
-        d=dict(format=A.FORMAT,authority='LOCAL_BYTES_AND_EDITORIAL_CANDIDATES_ONLY',samples_per_channel=8,sample_rate=48000,rates=[24,48,60],catalog=[a],bindings=[dict(cue='one',asset='asset',status='CANDIDATE_LOCAL_BINDING',reasons=[],asset_source=pin,rights_source=rights,cause=cause,film_samples=[2,5],asset_samples=[1,4])],unresolved=[])
+        a=dict(id='asset',blob=pin,rights=rights,class_='footstep',issues=[],measured_pcm=dict(samples_per_channel=5),onset_sample=1);a['class']=a.pop('class_');a['rights_record']=dict(format='local-sfx-rights-1',asset_sha256=pin['sha256'],attribution=None,proof=dict(id='proof',version=1,fp='e'*64,sha256='f'*64));a['attribution_requirement']=A.attribution_record(a)
+        d=dict(format=A.FORMAT,authority='LOCAL_BYTES_AND_EDITORIAL_CANDIDATES_ONLY',samples_per_channel=8,sample_rate=48000,rates=[24,48,60],catalog=[a],bindings=[dict(cue='one',asset='asset',status='CANDIDATE_LOCAL_BINDING',reasons=[],asset_source=pin,rights_source=rights,cause=cause,film_samples=[2,5],asset_samples=[1,4],attribution_requirement=a['attribution_requirement'])],attribution_requirements=[],unresolved=[])
         e=dict(samples_per_channel=8,sample_rate=48000,rates=[24,48,60],cues=[c],voice_slots=[dict(id='narrator',samples=[5,8])])
         v=np.array([[0,0]]*5+[[11,12]]*3,dtype='<i2');z=np.array([[1],[2],[3],[4],[5]],dtype='<i2')
         return d,e,v,z

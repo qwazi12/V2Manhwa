@@ -12,7 +12,7 @@ from narration import source_review as SR
 from motion import worker as W
 from studio.manifest import Manifest
 from world import state_gate as WG
-KIND='sound-procurement-draft';RULES='sound-procurement-1';INVENTORY='sound-procurement-inventory-1';PATH='sound-procurement.json'
+KIND='sound-procurement-draft';RULES='sound-procurement-2';INVENTORY='sound-procurement-inventory-1';PATH='sound-procurement.json'
 COMMAND='finish/sound_coordinator.py'
 
 def need(ok,msg):
@@ -47,9 +47,9 @@ def build(m,ids):
             for aid,z in sorted(catalog.items()):
                 if z['class']!=kind or z['material']!=mat:continue
                 bind=A.bind(narrowed,catalog,[dict(cue=c['id'],asset=aid,asset_offset_samples=z['onset_sample'])])[0]
-                options.append(dict(asset=aid,source=z['blob'],rights=z['rights'],offset_samples=z['onset_sample'],binding=bind,status='CURRENT_RIGHTS_LISTENING_CANDIDATE' if approved[aid] and bind['status']=='CANDIDATE_LOCAL_BINDING' else 'HOLD_SOURCE_CLEARANCE_OR_PCM'))
-            status='EXPLICIT_ASSIGNMENT_REVIEW_REQUIRED' if any(o['status']=='CURRENT_RIGHTS_LISTENING_CANDIDATE' for o in options) else 'ACQUIRE_OR_CLEAR_EXACT_LOCAL_ASSET'
-            key=(kind,mat,status);g=groups.setdefault(key,dict(class_=kind,material=mat,status=status,cues=[],minimum_post_onset_samples=0,rights='exact perpetual worldwide commercial synchronization/distribution and attribution evidence; owner rights plus independent full-asset listening',action='explicitly choose/review existing exact local candidate; no automatic assignment' if status=='EXPLICIT_ASSIGNMENT_REVIEW_REQUIRED' else 'supply or independently clear an authorized existing local nonmusical, nonvoice source; no automatic fetch or spend'))
+                options.append(dict(asset=aid,source=z['blob'],rights=z['rights'],offset_samples=z['onset_sample'],binding=bind,status='HOLD_REQUIRED_DELIVERY_ATTRIBUTION' if bind['attribution_requirement']['text'] is not None else 'CURRENT_RIGHTS_LISTENING_CANDIDATE' if approved[aid] and bind['status']=='CANDIDATE_LOCAL_BINDING' else 'HOLD_SOURCE_CLEARANCE_OR_PCM'))
+            status='EXPLICIT_ASSIGNMENT_REVIEW_REQUIRED' if any(o['status']=='CURRENT_RIGHTS_LISTENING_CANDIDATE' for o in options) else 'HOLD_REQUIRED_DELIVERY_ATTRIBUTION' if any(o['status']=='HOLD_REQUIRED_DELIVERY_ATTRIBUTION' for o in options) else 'ACQUIRE_OR_CLEAR_EXACT_LOCAL_ASSET'
+            key=(kind,mat,status);g=groups.setdefault(key,dict(class_=kind,material=mat,status=status,cues=[],minimum_post_onset_samples=0,rights='exact perpetual worldwide commercial synchronization/distribution and attribution evidence; owner rights plus independent full-asset listening',action='explicitly choose/review existing exact local candidate; no automatic assignment' if status=='EXPLICIT_ASSIGNMENT_REVIEW_REQUIRED' else 'exact required delivery attribution unavailable; supply a genuinely cleared alternative or wait for verified delivery fulfillment' if status=='HOLD_REQUIRED_DELIVERY_ATTRIBUTION' else 'supply or independently clear an authorized existing local nonmusical, nonvoice source; no automatic fetch or spend'))
             g['cues'].append(c['id']);g['minimum_post_onset_samples']=max(g['minimum_post_onset_samples'],b-a)
         else:status='HOLD_CAUSAL_MATERIAL_OR_PROTECTED_VOICE_NO_ACQUISITION'
         base.update(status=status,options=options,reasons=c['reasons']);rows.append(base)
@@ -86,7 +86,7 @@ def gate(c):
         ids=[p['id'] for p in a['parents'] if S[p['id']][0]['kind']!='code'];need(build(m,ids)==WG.read(c.file),'exact procurement plan differs from replay');need(WG.snapshot(c)[1]==S,'procurement lineage changed')
         return [row('PASS','exact selected native editorial and bounded local source inventory acquisition requirements'),row('NEEDS REVIEW','explicit local source acquisition, independent clearance and semantic cue assignment; no generated audio or release','declared')]
     except (Exception,SystemExit) as e:return [row('FAIL',e)]
-CLEARANCE_RULE='sound-procurement-source-clearance-1'
+CLEARANCE_RULE='sound-procurement-source-clearance-2'
 def clearance_gate(c):
     """Independently replay actual current clearance for each requested cue.
     A candidate is not a selection, an acoustic verdict or a mixed sound.
@@ -112,7 +112,7 @@ def clearance_gate(c):
                 need(A.verify_source_reviews(m,{k:z[k] for k in RS.ASSET_FIELDS}),'candidate documentary/independent listening changed')
                 valid.append(o['asset'])
             out.append(row('PASS' if valid else 'NEEDS REVIEW',q['cue'],
-                'Exact local documentary clearance and full independent listening for '+', '.join(valid)+'; assignment still requires review' if valid else 'No independently cleared exact local asset for this cue; acquisition/causal/voice hold remains'))
+                'Exact local documentary clearance and full independent listening for '+', '.join(valid)+'; assignment still requires review' if valid else 'Required exact delivery attribution is unfulfilled; source rights/listening cannot waive it' if q['status']=='HOLD_REQUIRED_DELIVERY_ATTRIBUTION' else 'No independently cleared exact local asset for this cue; acquisition/causal/voice hold remains'))
         for i,u in enumerate(d['unresolved']):
             out.append(row('NEEDS REVIEW','unresolved:'+str(i),'Unresolved '+u['domain']+' obligation; clearance cannot waive physical or acoustic evidence'))
         need(WG.snapshot(c)[1]==S and Manifest(m.path,project=m.project,trust=m.trust).d==m.d,'source or approval changed during clearance')
@@ -142,4 +142,4 @@ def stage(m,root,project,selected,guards,output,declared,*,code_only=True):
         raise
     return dict(format=RULES,authority='DIAGNOSTIC_METADATA_ONLY_NO_AUDIO',output=dict(**declared,sha256=W.sha(raw)),selected=[PC.pin(rec[i][1]) for i in selected],guards=[PC.pin(rec[i][1]) for i in guards],provider_authorized=False,production_release=False)
 
-REGISTRY.append(dict(id="PROC-SFX-02",family="sound-procurement",department="sound",purpose="exact current local candidate documentary clearance and listening per native cue",applies_to=["studio","sound-cue"],checker="finish/sound_procurement.py:clearance_gate",inputs=[KIND,"local-sfx-source"],unit="sound-cue",tolerance="exact source/version, causal cue, current distinct signed rights and listening",tolerance_source="independent current source receipt; no assignment or mix",severity="blocking",controls=["sound_procurement:test_clearance_exact_candidate"],faults=["sound_procurement:test_clearance_stale_or_unapproved"]))
+REGISTRY.append(dict(id="PROC-SFX-02",family="sound-procurement",department="sound",purpose="exact current local candidate documentary clearance and listening per native cue",applies_to=["studio","sound-cue"],checker="finish/sound_procurement.py:clearance_gate",inputs=[KIND,"local-sfx-source"],unit="sound-cue",tolerance="exact source/version, causal cue, current distinct signed rights and listening",tolerance_source="independent current source receipt; no assignment or mix",severity="blocking",controls=["sound_procurement:test_clearance_exact_candidate"],faults=["sound_procurement:test_clearance_stale_or_unapproved","sound_procurement:test_attribution_condition_survives_signed_source_clearance"]))

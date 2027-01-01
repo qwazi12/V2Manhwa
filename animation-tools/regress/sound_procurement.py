@@ -63,6 +63,22 @@ class Tests(unittest.TestCase):
             rows=P.clearance_gate(c);good={r['entity'] for r in rows if r['verdict']=='PASS'}
             self.assertEqual(good,{'source',*(r['cue'] for r in d['rows'])},rows)
             self.assertFalse(d['production_eligible']);self.assertFalse(d['provider_authorized'])
+    def test_attribution_condition_survives_signed_source_clearance(self):
+        meta=dict(rate=48000,channels=1,samples_per_channel=9600,encoding='PCM16LE_RIFF_WAVE')
+        with tempfile.TemporaryDirectory() as t,patch.object(A,'pcm_header',return_value=meta):
+            m,ids,put,people,assets=self.project(Path(t).resolve(),0)
+            rights=RS.doc(m,'rights');rights['attribution']='Fixture creator — exact licensed credit.'
+            put('rights','data',rights);assets[0]['rights']=RS.exact_ref('rights',m)
+            put('inventory','data',dict(format=P.INVENTORY,assets=assets))
+            m.source('current inert fixture conditional licensed source; no delivery',True,people['owner'])
+            self.sign_sources(m,people,assets)
+            self.assertTrue(A.verify_source_reviews(m,assets[0]))
+            d=P.build(m,ids)
+            self.assertTrue(d['rows']);self.assertTrue(all(r['status']=='HOLD_REQUIRED_DELIVERY_ATTRIBUTION' for r in d['rows']))
+            self.assertTrue(all(o['binding']['attribution_requirement']['text']==rights['attribution'] for r in d['rows'] for o in r['options']))
+            with self.assertRaises(ValueError):P.request(m,ids,[dict(cue=d['rows'][0]['cue'],asset=assets[0]['id'])])
+            put('procurement',P.KIND,d,ids,draft=True);c=Ctx(R,{},m.file('procurement'),m=m,id='procurement')
+            verdict=P.clearance_gate(c);self.assertTrue(all(x['verdict']=='NEEDS REVIEW' for x in verdict if x['entity']!='source'))
     def test_clearance_stale_or_unapproved(self):
         with tempfile.TemporaryDirectory() as t:
             m,ids,put,people,assets=self.project(Path(t).resolve(),0)
