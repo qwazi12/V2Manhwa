@@ -224,36 +224,8 @@ class Tests(unittest.TestCase):
                     z=S.select(m,P,OB.files_now(m),inputs=follow['inputs'],guards=[],stage_id=follow['id'],witness=lambda i,g:i!='local-audio')
                     self.assertIsNone(z['scope'])
     def test_canonical_pre_metric_narrator_source_is_not_typed_scene_partition(self):
-        from narration import chapter_scene_narration_record as N
-        from series import chapter_scene_asset_source as C
-        with tempfile.TemporaryDirectory() as t:
-            for label,who,places,props in [('elm','Mira',['gallery'],['clock']),('cedar','Ivo',['station','yard'],['cup','pail'])]:
-                h=Path(t).resolve()/label;h.mkdir();m,P,w,d=chapter_scope_fixture(h,label,who,places,props)
-                # Prior current source-only typed records. Actual source
-                # grant and independent signatures deliberately unavailable.
-                def put(i,o,parents,worker,mode,doc):
-                    f=h/'.store'/('s-'+i)/'fixture-attempt'/o['path'];f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(W.canon(doc)+b'\n');m.register(i,o['kind'],str(f.relative_to(h)),parents=parents,draft=False);P['stages'].append(dict(id='s-'+i,run=['{py}',worker,mode],inputs=parents,makes=[o],diagnostic=False));return S.pin(m,i)
-                src=S.read(m,'normalized');rd=S.read(m,'reading');q=S.read(m,'canonical-package')['request'];scope=C.source_scope(q,src,rd);natural,request=N.T.request(q,src,rd)
-                au=put('source-authority',C.declaration(C.SOURCE,'source-authority'),['canonical-package','chapter-record','normalized','reading'],C.WORKER,C.SOURCE,{})
-                doc=dict(format=C.WORK_RULE,source_authority=au,source=w['source'],normalized=w['normalized'],reading=w['reading'],chapter_record=w['chapter_record'],source_event=w['source_event'],scene_scope=scope,jobs=C.jobs(scope),production_release=False)
-                wp=put('source-work',C.declaration(C.WORK,'source-work'),['source-authority'],C.WORKER,C.WORK,doc)
-                for i,k,d0 in [('intent','audio-intent',dict(format='audio-intent-1',narration='spoken',effects=True,reason='inert original narrator scope')),('meta',N.R.SOURCE,{}),('original-audio',N.AUDIO,{})]:
-                    f=h/(i+'.json');f.write_bytes(W.canon(d0));m.register(i,k,f.name,draft=False)
-                m.d['source']={'event':w['source_event']}
-                st=dict(id='narrator-request',run=['{py}',N.WORKER,N.REQUEST],makes=[N.declaration(N.REQUEST,'nr')],inputs=['source-work','intent','meta'],diagnostic=False);P['stages'].append(st)
-                def select(st,wit=lambda *x:True):
-                    with patch.object(m,'source_ok',return_value=True):return S.select(m,P,OB.files_now(m),inputs=st['inputs'],guards=[],construction=RUN.coordinator_mode(st),stage_id=st['id'],witness=wit)
-                # Never call typed-original scene assembly on chapter panel
-                # source, even when underlying normalized text could parse.
-                with patch.object(S.SA,'compile',side_effect=AssertionError('typed scene partition cannot authorize chapter')) as wrong:
-                    z=select(st);self.assertEqual(z['scope'],'whole-source-source-construction',z['problems']);self.assertEqual(z['origin'],CH.ORIGIN);self.assertEqual(z['canonical_scenes'],[x['scene'] for x in natural['scenes']]);self.assertFalse(z['global_constructor']['source']['measured_narration_verified']);wrong.assert_not_called()
-                    self.assertNotEqual(select(st,None)['scope'],'whole-source-source-construction');self.assertIsNone(select(st,lambda i,g:i!='source-work')['scope'])
-                P['stages'].pop()
-                nr=dict(format=N.rules(N.REQUEST),work=wp,source=w['source'],reading=w['reading'],source_event=w['source_event'],global_audio_intent=S.pin(m,'intent'),original_metadata=S.pin(m,'meta'),timing={'request':request},actual_pcm_verified=False,independent_review_verified=False,production_release=False)
-                put('nr',N.declaration(N.REQUEST,'nr'),['source-work','intent','meta'],N.WORKER,N.REQUEST,nr);m.d['source']={'event':w['source_event']}
-                st=dict(id='narrator-return',run=['{py}',N.WORKER,N.NARRATOR],makes=[N.declaration(N.NARRATOR,'narrator')],inputs=['nr','original-audio'],diagnostic=False);P['stages'].append(st)
-                z=select(st);self.assertEqual(z['scope'],'whole-source-source-construction',z['problems']);self.assertFalse(z['global_constructor']['source']['measured_narration_verified']);self.assertIsNone(select(st,lambda i,g:i!='nr')['scope'])
-                m.file('nr').write_bytes(b'{}');self.assertIsNone(select(st)['scope'])
+        from regress.chapter_narrator_selector import check_pre_metric_narrator
+        check_pre_metric_narrator(self, chapter_scope_fixture)
     def test_current_chapter_global_audio_mux_and_complete_roles(self):
         from finish import chapter_local_audio_intent as CI,scene_local_effects_master as LM,scene_global_audio_production as G,scene_global_audio_mix as AM
         from film import scene_global_visual_admission as V,scene_global_visual_master as VM,scene_global_visual_review as VR,scene_global_mux as M,scene_global_final_review as F
