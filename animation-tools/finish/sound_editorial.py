@@ -276,7 +276,12 @@ ROLES={'source':(('data','story-source'),('story-source-1',)),'reading':(('data'
 WIND_ROLES=('wind_source','wind_contract','wind_pin','wind_field')
 OPTIONAL_ROLES={'reading',*WIND_ROLES}
 def selected(entries):
-    pairs={r:REC.pick(entries,k,f,optional=r in OPTIONAL_ROLES) for r,(k,f) in ROLES.items()}
+    from finish import local_audio_scope as LA
+    from motion import scene_runtime as RT
+    schema=dict(ROLES);local=any(a['kind']==LA.KIND for a in entries.values())
+    if local:
+        schema['intent']=((LA.KIND,),(LA.FORMAT,));schema['runtime_plan']=((RT.PLAN,),(RT.rules(RT.PLAN),))
+    pairs={r:REC.pick(entries,k,f,optional=r in OPTIONAL_ROLES) for r,(k,f) in schema.items()}
     ids={r:i for r,(i,_) in pairs.items() if i}; docs={r:d for r,(i,d) in pairs.items() if i}
     used=set(ids.values());need(len(used)==len(ids),'aliased role')
     winds=[r for r in WIND_ROLES if r in ids];need(not winds or len(winds)==len(WIND_ROLES),'partial selected native wind contract')
@@ -284,7 +289,16 @@ def selected(entries):
     # selected wind role cannot disappear into the no-field diagnostic.
     need(all(r['kind'] not in ('wind-source','wind-contract','wind-pin','wind-field') or i in used for i,r in entries.items()),'malformed or foreign selected wind role')
     def anc(child,*parents):REC.require_ancestors(entries,ids[child],[ids[p] for p in parents])
-    anc('plan','source',*(['reading'] if 'reading' in ids else []));anc('stage','plan');anc('motion','stage');anc('shots','plan','stage','motion','intent');anc('sound','motion','shots',*winds)
+    if local:
+        need('reading' in ids and not any(q['kind']=='audio-intent' for q in entries.values()),'local effects-only source requires one scoped original intent, no alias')
+        anc('plan','runtime_plan');anc('intent','runtime_plan');anc('runtime_plan','source','reading')
+        from studio import scene_ordinary_plan as OP
+        q=docs['runtime_plan'];rp={**REC.pin(ids['runtime_plan'],entries),'kind':RT.PLAN}
+        need(docs['intent']['plan']==rp and docs['intent']['source_event']==q['scope']['source_event'],'foreign local audio source plan/event')
+        need(docs['plan']==OP.scope(q,rp,docs['source'],docs['reading'],q['scope']['source_event']),'local source projection differs from canonical original source')
+        docs['source']=q['scope']['projection_source'];docs['reading']=q['scope']['projected_reader']
+    else:anc('plan','source',*(['reading'] if 'reading' in ids else []))
+    anc('stage','plan');anc('motion','stage');anc('shots','plan','stage','motion','intent');anc('sound','motion','shots',*winds)
     sk={}
     for actor,ref in docs['motion']['skeletons'].items():
         hit=[i for i,a in entries.items() if a['kind']=='skeleton' and a['sha256']==ref['sha256']]

@@ -18,8 +18,12 @@ def require_focused_contact(q,source_events):
     need(len(cuts)==1,'cross-shot tail needs exact independent acoustic bridge; no automatic procedural gain/reset')
 
 def preflight(snapshot):
-    entries={i:r for i,r in snapshot.items() if r['kind'] in KINDS}
-    for kind in KINDS-{'skeleton'}:
+    from finish import local_audio_scope as LA
+    from motion import scene_runtime as RT
+    local=any(r['kind']==LA.KIND for r in snapshot.values());kinds=KINDS-{'audio-intent'}|{LA.KIND,RT.PLAN} if local else KINDS
+    need(not local or not any(r['kind']=='audio-intent' for r in snapshot.values()),'local effects-only scope cannot alias original intent')
+    entries={i:r for i,r in snapshot.items() if r['kind'] in kinds}
+    for kind in kinds-{'skeleton'}:
         need(sum(r['kind']==kind for r in entries.values())==1,'missing/ambiguous exact procedural source role '+kind)
     need(all(not r.get('draft') for r in entries.values()),'draft source evidence cannot authorize procedural sound')
     D=E.selected(entries)

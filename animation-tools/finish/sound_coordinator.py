@@ -40,9 +40,10 @@ def one(rec,selected,kind,optional=False):
     need(len(a)==1 or optional and not a,'missing/duplicate selected '+kind)
     return a[0] if a else None
 def narration_roles(rec,selected,intent):
-    A=read_doc(rec,intent);need(A.get('format')=='audio-intent-1' and A.get('narration') in ('spoken','wordless'),'exact explicit audio intent missing')
+    from finish import local_audio_scope as LA
+    A=read_doc(rec,intent);has_voice=LA.voice_required(A)
     n=one(rec,selected,'narration',True)
-    if A['narration']=='wordless':
+    if not has_voice:
         need(n is None,'foreign narrator in explicit wordless project');return {}
     need(n is not None,'spoken audio requires exact approved original narrator')
     d=read_doc(rec,n);need(d.get('format')=='narration-set-1','wrong original narrator format')
@@ -51,7 +52,10 @@ def narration_roles(rec,selected,intent):
     out={'narration':n}|{'narration_'+k:i for k,i in roles.items()}
     need(len(set(out.values()))==6,'aliased narrator role');return out
 def roles(rec,selected,stage,mode,guards=()):
-    ids={r:one(rec,selected,k) for r,k in BASE.items()};narr=narration_roles(rec,selected,ids['audio_intent']);ids.update(narr)
+    from finish import local_audio_scope as LA
+    from motion import scene_runtime as RT
+    local=one(rec,selected,LA.KIND,True);orig=one(rec,selected,'audio-intent',True);need(bool(local)!=bool(orig),'exact original OR local effects-only intent required')
+    ids={r:one(rec,selected,k) for r,k in BASE.items() if r!='audio_intent'};ids['audio_intent']=local or orig;narr=narration_roles(rec,selected,ids['audio_intent']);ids.update(narr)
     P=read_doc(rec,ids['sound_plan']);M=read_doc(rec,ids['motion']);S=read_doc(rec,ids['shots'])
     need(P.get('format')=='sound-plan-2' and M.get('format')=='motion-3' and S.get('format')=='shots-1','wrong native source/plan roles')
     need(P.get('motion',{}).get('sha256')==rec[ids['motion']][1]['sha256'],'sound plan belongs to different movement')
@@ -74,9 +78,9 @@ def roles(rec,selected,stage,mode,guards=()):
         want={r['sha256'] for r in M['skeletons'].values()};got=[rec[i][1]['sha256'] for i in plan_par if rec[i][1]['kind']=='skeleton']
         need(set(got)==want and len(got)==len(want),'sound plan lacks exact current native skeleton roster')
         from finish import procedural_sound_source as PS
-        source_roles={one(rec,selected,k) for k in PS.EXTRA}
+        source_roles={one(rec,selected,k) for k in PS.EXTRA|({RT.PLAN} if local else set())}
         expected=set(ids.values())|set(plan_par)|source_roles
-        PS.preflight(snap(rec,[i for i in selected if rec[i][1]['kind'] in PS.KINDS]))
+        PS.preflight(snap(rec,[i for i in selected if rec[i][1]['kind'] in PS.KINDS|({LA.KIND,RT.PLAN} if local else set())]))
     else:
         ids['report']=one(rec,selected,'sound-worker-report');ids['soundtrack']=one(rec,selected,'soundtrack')
         stems=[i for i in selected if rec[i][1]['kind']=='sound-worker-pcm'];need(len(stems)==3,'exact three approved PCM stem records required')
@@ -99,7 +103,19 @@ def code_inputs(rec,selected,guards,root):
 def snap(rec,selected):
     return {i:dict(path=str(rec[i][0]),kind=rec[i][1]['kind'],version=rec[i][1]['version'],fingerprint=rec[i][1]['fp'],sha256=rec[i][1]['sha256'],parents=rec[i][1]['parents'],guard_parents=rec[i][1].get('guard_parents',[]),draft=rec[i][1].get('draft',False),draws=rec[i][1].get('draws')) for i in selected}
 def prepare(m,root,project,selected,guards,declared,mode):
-    s,L=declaration(mode,project,declared);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
+    s,L=declaration(mode,project,declared)
+    from finish import local_audio_scope as LA
+    A=m.d['artifacts'];loc=[i for i in selected if A[i]['kind']==LA.KIND]
+    if loc:
+        need(mode=='sound-stems','scene-local effects master requires distinct signed scoped metadata mode, never existing global sound-master')
+        need(len(loc)==1,'duplicate local audio scope')
+        # The master selects shots, not raw plan. Both must name precisely
+        # the same approved local plan and audio intent used to build shots.
+        shot=[i for i in selected if A[i]['kind']=='shot-plan'];need(len(shot)==1,'missing scene-local native shot plan')
+        ps=[p['id'] for p in A[shot[0]]['parents'] if A[p['id']]['kind']=='plan-2']
+        need(len(ps)==1 and loc[0] in [p['id'] for p in A[shot[0]]['parents']],'foreign scene-local native shot scope')
+        LA.current_scope(m,root,project,loc[0],ps[0])
+    live,c,rec=CW.selected_tree(m,root,project,selected,guards)
     code_inputs(rec,selected,guards,root)
     ids,P,M=roles(rec,selected,s,mode,guards)
     PC.approved(c,live,[*selected,*guards])

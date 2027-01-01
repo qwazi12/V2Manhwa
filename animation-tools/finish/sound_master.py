@@ -174,7 +174,8 @@ def assemble(D,B,refs,paths):
     for k in ('effects','voice','mix'):
         need(Path(paths[k]).resolve()==base/(k+'.wav') and st[k]['path']==k+'.wav' and st[k]['sha256']==refs[k]['sha256'],'registered stem path or bytes differ '+k);arrays[k]=pcm(B[k],N);need(pcm_hash(arrays[k])==st[k]['pcm_sha256'],'actual source PCM hash differs '+k)
     original,voice=_narration(D,B,refs,M,P,R,N,slots);e=pcm_evidence(N,slots,cues,arrays['effects'],arrays['voice'],arrays['mix'],original)
-    return dict(format=FORMAT,version=VERSION,authority='EXACT_EXISTING_SOUND_MASTER_INPUT_ONLY_NO_FILM_OR_RELEASE',roles=refs,soundtrack_ref=refs['soundtrack'],soundtrack=S,clock=dict(sample_rate=RATE,channels=2,samples_per_channel=N,rates=[24,48,60],seconds_exact=P['seconds_exact']),source_voice=voice,cue_scope=cues,voice_slots=slots,pcm=e)
+    from finish import local_audio_scope as LA
+    return dict(format=FORMAT,version=VERSION,authority='EXACT_EXISTING_SOUND_MASTER_INPUT_ONLY_NO_FILM_OR_RELEASE',roles=refs,soundtrack_ref=refs['soundtrack'],soundtrack=S,clock=dict(sample_rate=RATE,channels=2,samples_per_channel=N,rates=[24,48,60],seconds_exact=P['seconds_exact']),source_voice=voice,cue_scope=cues,voice_slots=slots,pcm=e,**({'local_audio_scope':LA.marker(A),'global_mix_authorized':False} if LA.local(A) else {}))
 
 def from_snapshot(snapshot,ids):
     """Read exact provided source-role snapshots; does not sign/approve."""

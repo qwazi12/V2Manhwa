@@ -59,3 +59,15 @@ def registered_bind(m,project,plan_id,intent_id):
     need(producer(plan_id,OP)['inputs']==ps and set(producer(intent_id,I)['inputs'])==set(ins),'local source declaration differs from current selected parents')
     need(not any(A[r['id']]['kind']!='code' for a in (p,i) for r in a.get('guard_parents',[])),'local source guard cannot stand for selected source')
     return ps[0]
+
+def current_scope(m,root,project,intent_id,plan_id):
+    """Require actual separate current source scope before any local media read."""
+    from studio import media_authority as MA
+    from finish import scene_local_audio_intent as I,production_cels as PC
+    from gateset import Ctx
+    registered_bind(m,project,plan_id,intent_id)
+    with MA.stage_scope(m,project,I.MODE,I.declaration(intent_id)):
+        c=Ctx(root,project,m.file(intent_id),m=m,id=intent_id)
+        PC.approved(c,m,[intent_id,plan_id])
+        rows=I.gate(c)
+        need([(r['rule'],r['verdict']) for r in rows]==[('TSLAI-01','PASS')],'actual current approved source-local audio scope held')
