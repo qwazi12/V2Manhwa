@@ -4,7 +4,8 @@ Takes an independently authored/solved acquisition pose and exact physical
 trace. The held body retains its actual articulated geometry/orientation, with
 its COM lowered by the force-integrated displacement. Holder's actual wrist
 follows the named material point; a full shoulder/elbow/pronation/wrist IK
-solve keeps the real palm/fingers attached, fixed feet and all other joints.
+solve keeps the real palm/fingers attached. Calibrated holder COM response
+uses both legs' IK to keep the actual feet fixed while pelvis and arms react.
 Requires one already acquired grip; no fabricated acquisition or multiple
 hands/landing/pull-up. The full solver requires actual prefix history of
 finite support followed by airborne entry and all original F3 checks plus
@@ -81,7 +82,52 @@ def solve_hand(sk,pose,s,wanted_wrist,wanted_R,old_bend):
     pp=assign(result.x);J,F=sk.fk(pp,frames=True)
     need(np.linalg.norm(J[s+'wrist']-wanted_wrist)<.00002 and np.linalg.norm(F[s+'wrist']-want)<.0001,'re-solved hand detached from requested material anchor')
     return pp,J,F
-def extend_rows(holder_sk,held_sk,holder_row,held_row,side,target_patch,descent):
+def fixed_leg(sk,pose,s,target,orientation):
+    """Exact six DOF leg chain with fixed real ankle pose. Unknown spread
+    or unreachable/buckled knee is refused, not silently replanted."""
+    hip,knee,ankle=s+'hip',s+'knee',s+'ankle'
+    J,F=sk.fk(pose,frames=True);base=F[SK.PARENT[hip]];start=J[hip]
+    fields=[(hip,'flex'),(hip,'abd'),(hip,'rot'),(knee,'flex'),(ankle,'flex'),(ankle,'inv')]
+    lim=[SK.limit(*q) for q in fields];lo=np.array([q.hard_lo for q in lim]);hi=np.array([q.hard_hi for q in lim])
+    def chain(v):
+        a=dict(zip(('flex','abd','rot'),v[:3]));b=dict(flex=v[3]);c=dict(flex=v[4],inv=v[5])
+        U=base@SK.turn(hip,a);middle=start+U@sk.offset[knee];L=U@SK.turn(knee,b);point=middle+L@sk.offset[ankle];E=L@SK.turn(ankle,c)
+        return point,E
+    def residual(v):
+        p,A=chain(v)
+        return np.r_[p-target,.15*Rotation.from_matrix(A.T@orientation).as_rotvec()]
+    x0=np.array([pose.get(j,{}).get(k,0.) for j,k in fields]);x0=np.clip(x0,lo,hi)
+    fit=least_squares(residual,x0,bounds=(lo,hi),ftol=1e-10,gtol=1e-10,xtol=1e-10,max_nfev=60)
+    point,rot=chain(fit.x);need(fit.success and np.linalg.norm(point-target)<.000004 and np.linalg.norm(rot-orientation)<.00004,'fixed ankle pose impossible during load response')
+    out=dict(pose)
+    for j,k in fields:out[j]=dict(out.get(j,{}))
+    for (j,k),v in zip(fields,fit.x):out[j][k]=float(v)
+    return out
+
+def holder_pose(sk,pose,side,wrist,orientation,bend,feet,com_target):
+    """Solve real leg and arm constraints simultaneously by iterative root
+    translation and exact segment-model COM. Both soles stay fixed; moving
+    COM is not a translated skeleton or a surrogate acceleration report."""
+    old=pose
+    for _ in range(25):
+        q=dict(old);q['root']=dict(old['root'])
+        for s,(p,R) in feet.items():q=fixed_leg(sk,q,s,p,R)
+        q,J,F=solve_hand(sk,q,side,wrist,orientation,bend)
+        miss=np.asarray(com_target)-SOL.mass_centre(J)
+        if np.linalg.norm(miss)<.000004:return q,J,F
+        q['root']['pos']=(np.asarray(q['root']['pos'])+miss).tolist()
+        old=q
+    raise Refused('actual full holder COM/feet/grip constraints did not converge')
+
+def integrate_holder(acceleration,hz,initial_v=0.):
+    """Native trapezoidal acceleration/velocity integration, exact sourced
+    holder response. No default body dip or extra ground load."""
+    a=np.asarray(acceleration,float);need(a.ndim==1 and len(a)>=2 and np.isfinite(a).all() and np.isfinite(initial_v),'holder acceleration/initial velocity missing')
+    dt=1/float(hz);v=np.r_[initial_v,initial_v+np.cumsum(.5*(a[:-1]+a[1:])*dt)]
+    y=np.r_[0.,np.cumsum(.5*(v[:-1]+v[1:])*dt)]
+    return y
+
+def extend_rows(holder_sk,held_sk,holder_row,held_row,side,target_patch,descent,holder_com_descent=None):
     """Real FK/IK at every supplied native displacement. Descent is not a pose
     approval; caller binds it to the physical force trace and original F3.
     Returns actual joint rows, not motion labels or a 2D proxy."""
@@ -97,18 +143,22 @@ def extend_rows(holder_sk,held_sk,holder_row,held_row,side,target_patch,descent)
     initial_bend=H[side+'elbow']-H[side+'shoulder'];arm=H[side+'wrist']-H[side+'shoulder'];initial_bend-=arm*np.dot(initial_bend,arm)/np.dot(arm,arm)
     need(np.linalg.norm(initial_bend)>.0001,'straight arm has no stable bend side; calibrated bend required')
     rows=[];old=p
+    feet={s:(H[s+'ankle'],HF[s+'ankle']) for s in 'LR'};com0=SOL.mass_centre(H)
+    response=None if holder_com_descent is None else np.asarray(holder_com_descent,float)
+    need(response is None or response.shape==v.shape and np.isfinite(response).all() and abs(response[0])<1e-8,'holder COM response lacks exact native coverage')
     for n,y in enumerate(v):
         d=np.array([0.,y,0.]);held_q=translate(held_sk,held_row,d);target_new=target['center']+d;wanted=target_new+off
         if n==0:
             # Exact acquired boundary pose, no unnecessary IK jump at join.
             actor=copy.deepcopy(holder_row);J,F=H,HF
         else:
-            old,J,F=solve_hand(holder_sk,old,side,wanted,want_R,initial_bend)
+            if response is None:old,J,F=solve_hand(holder_sk,old,side,wanted,want_R,initial_bend)
+            else:old,J,F=holder_pose(holder_sk,old,side,wanted,want_R,initial_bend,feet,com0+np.array([0.,response[n],0.]))
             actor=serialize(holder_sk,old)
         got=holder_sk.patch(side+'palm',J,F)
         need(np.linalg.norm((got['center']-target_new)-(palm['center']-target['center']))<.00003,'palm slides relative to actual target material')
         # Holder feet, root, opposite hand never acquire an undeclared path.
-        for j in ('Lankle','Rankle','Ltoe','Rtoe',('R' if side=='L' else 'L')+'wrist'):
+        for j in ('Lankle','Rankle','Ltoe','Rtoe')+((('R' if side=='L' else 'L')+'wrist',) if response is None else ()):
             need(np.linalg.norm(J[j]-H[j])<.00002,'non-gripping support/limb moved')
         rows.append((actor,held_q))
     return rows
@@ -163,7 +213,12 @@ def build_candidate(seed_path,spec,trace,*,seed_sha256):
     dv=(3*C[a]-4*C[a-1]+C[a-2])*float(c.hz)/2
     need(abs(dv[1]-spec['initial']['velocity_y_mps'])<.02 and np.linalg.norm(dv[[0,2]])<.02,'seed incoming velocity differs from physical trace')
     y=[v['y_m']-trace['samples'][0]['y_m'] for v in trace['samples']]
-    ext=extend_rows(skh,sko,rows[a]['actors'][h],rows[a]['actors'][o],side,ct['patch'],y)
+    # Actual incoming holder COM velocity plus exact calibrated acceleration
+    # determine response. A load cannot be relabelled as a fixed-root hold.
+    CH=S.mass_centre(lambda j:M.joint(h,j));vh=(3*CH[a]-4*CH[a-1]+CH[a-2])*float(c.hz)/2
+    need(np.linalg.norm(vh[[0,2]])<.02,'holder has unsupported horizontal COM velocity at acquisition')
+    response=integrate_holder([q['a_y_mps2'] for q in spec['holder_accel']['samples']],c.hz,float(vh[1]))
+    ext=extend_rows(skh,sko,rows[a]['actors'][h],rows[a]['actors'][o],side,ct['patch'],y,response)
     motion=copy.deepcopy(M.data);motion['samples']=copy.deepcopy(rows[:a])+[dict(i=i,actors={h:x,o:y}) for i,(x,y) in zip(range(a,z+1),ext)];motion['samples_n']=z+1
     # Keep exact prefix events; no declared fall extends through artificial
     # future positions. Preserve ground support for holder only if it was an
@@ -195,7 +250,7 @@ def build_candidate(seed_path,spec,trace,*,seed_sha256):
     findings=[]
     for checker in (T.check,S.check,G.check):findings.extend(checker(motion,base=path.parent))
     fail=[(f['rule'],f['observed']) for f in findings if f['verdict']=='FAIL'];need(not fail,'strict F3 refuses continued vertical pose '+str(fail[:4]))
-    motion['solver']=dict(version=RULES,diagnostic_only=True,source_prefix_sha256=M.sha,arrest_spec_sha256=V.digest(spec),force_trace_sha256=V.digest(trace),strict_f3_review=sum(f['verdict']=='NEEDS REVIEW' for f in findings))
+    motion['solver']=dict(version=RULES,diagnostic_only=True,holder_native_response='actual COM and fixed two-foot IK; no per-foot force claim',source_prefix_sha256=M.sha,arrest_spec_sha256=V.digest(spec),force_trace_sha256=V.digest(trace),strict_f3_review=sum(f['verdict']=='NEEDS REVIEW' for f in findings))
     # An independent VP readback still needs exact matching current actual
     # output hash calibration; this function does not fabricate its values.
     return motion,findings
