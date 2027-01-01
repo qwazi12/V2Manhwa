@@ -99,8 +99,17 @@ class Tests(unittest.TestCase):
                     with patch.object(CA.Q.D,'verified_request',return_value=(q,F)),patch.object(CA.M,'expected_environment',side_effect=AssertionError('no pixel source projection')),patch.object(CA.OP.RW,'read_png',side_effect=AssertionError('no media decode')):
                         grant0=copy.deepcopy(m.d['source']);live,c,rec=CW.selected_tree(m,ROOT,project,ids,[]);req=R.context(live,c,rec,ids,[],ro);self.assertGreaterEqual(len(req['available_world_controls']),6);self.assertFalse(req['independent_camera_observed'])
                         output=home/'.staging'/('fixture-'+str(os.getpid()))/'request-1';output.mkdir(parents=True)
-                        r=R.stage_metadata(m,ROOT,project,ids,[],output,ro,code_only=False);self.assertFalse(r['production_release'])
-                        f=home/ro['path'];f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes((output/ro['path']).read_bytes());m.register(ro['id'],R.KIND,ro['path'],parents=ids,shot=shot,frames=[0,0]);ctx=Ctx(ROOT,project,f,m=m,id=ro['id']);self.assertEqual(R.gate(ctx)[0]['verdict'],'PASS');self.assertEqual(m.d['source'],grant0)
+                        from studio import run as RUN,department_graph as DG,lineage as LIN,studio_app as APP,policy as PL
+                        import gateset as GS
+                        actual=project['stages'][-2]
+                        worker,dept,declared=DG.declaration(R.KIND,actual['id'],dict(output_id=ro['id'],fps=24,shot=shot,i=0,logical=logical,view='oblique'))
+                        self.assertEqual((worker,declared),(R.WORKER,[ro]));self.assertEqual(RUN.coordinator_mode(actual),R.KIND);self.assertFalse(RUN.media_stage(actual));self.assertTrue(APP.verify_data_graph({'stages':[actual]}))
+                        with self.assertRaises(ValueError):RUN.coordinator_mode(dict(actual,diagnostic=True))
+                        r=RUN.coordinator_call(R.KIND,m,project,ids,[],output,declared=ro);self.assertFalse(r['production_release'])
+                        files={ro['path']:dict(sha256=r['output']['sha256'])}
+                        self.assertTrue(LIN.optical_camera_request_matches(actual,r,files,[pin(i) for i in ids],[]));bad=copy.deepcopy(r);bad['selected'][6]['id']='foreign'
+                        self.assertFalse(LIN.optical_camera_request_matches(actual,bad,files,[pin(i) for i in ids],[]))
+                        f=home/ro['path'];f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes((output/ro['path']).read_bytes());m.register(ro['id'],R.KIND,ro['path'],parents=ids,shot=shot,frames=[0,0]);ctx=Ctx(ROOT,project,f,m=m,id=ro['id']);self.assertEqual(R.gate(ctx)[0]['verdict'],'PASS');self.assertEqual(GS.run_gates(m,ro['id'],PL.POLICY,ctx)['calibrated-camera-request'],'PASS');self.assertEqual(m.d['source'],grant0)
                         def response():
                             ll,cc,rr=CW.selected_tree(m,ROOT,project,ids+[ro['id']],[]);return R.response(ll,cc,rr,ids+[ro['id']],jobout)
                         with self.assertRaises(PC.Hold):response()

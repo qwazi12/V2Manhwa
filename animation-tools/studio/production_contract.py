@@ -529,7 +529,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     # is an exact mandatory guard, not a source raster/selected candidate role.
     if render_mode=='optical':OPT.add(r,rates,sound_mode,native=native,source_mode=source_mode,packs=packs,rigs=rigs,audio_mode=audio_mode)
     elif render_mode=='bloodshot':
-        OPT.add_metric_roles(r,native=native,source_mode=source_mode,optional=True,package_role='native-environment-surface-package' if native else 'optical-environment-package',include_package=not native)
+        OPT.add_metric_roles(r,native=native,source_mode=source_mode,optional=True,package_role='native-environment-surface-package' if native else 'optical-environment-package',include_package=not native,packs=packs)
         OPT.add_light_roles(r,native=native,optional=True,package_role='native-environment-surface-package' if native else 'optical-environment-package')
         r('renderer-executable','render','bloodshot-executable',mode='supplied')
         r('renderer-runtime-observation','render','bloodshot-runtime-observation',mode='supplied')
@@ -577,7 +577,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
             r(f'film@{f}','final','film',direct=(*parents,mi),rate=f,workers=('film/mux_coordinator.py',),exact_parents={**k,'final-mux-intent':1})
             r(f'semantic-review-jobs@{f}','visual-qc','semantic-review-job-set',direct=(f'film@{f}',),rate=f,mode='diagnostic',optional=True,workers=('film/semantic_jobs_record.py',),exact_parents={'film':1})
     if prop_mode:
-        OPT.add_metric_roles(r,native=native,source_mode=source_mode,optional=True,package_role='native-environment-surface-package',include_package=False)
+        OPT.add_metric_roles(r,native=native,source_mode=source_mode,optional=True,package_role='native-environment-surface-package',include_package=False,packs=packs)
         OPT.add_light_roles(r,native=native,optional=True,package_role='native-environment-surface-package')
     # No invented release stage. Actual last film gates and existing
     # studio/run.py --release are the only release boundary.
@@ -961,6 +961,26 @@ def native_frame_attestation_links(by,selected,bound):
         own=by[i].get('makes',[{}])[0];aid=own.get('id')
         if sum(aid in selected[j] for j in down)!=1:
             issue('optical-frame-attestation',i,'each current native frame request must be selected by exactly one aggregate')
+    return faults
+
+def native_camera_request_links(by,selected,bound):
+    """Optional source-acquisition branch, exact once present, never raw alias."""
+    faults=[];up=set(bound.get('optical-camera-intent',[]));down=set(bound.get('optical-calibrated-view-job',[]))
+    packs={j for k,v in bound.items() if k.startswith(('asset-pack@','multiview-link@')) for j in v}
+    def issue(role,stage,why):faults.append(dict(code='NATIVE_CAMERA_REQUEST_SCOPE',role=role,stage=stage,detail=why))
+    for i in up:
+        own=by[i].get('makes',[{}])[0];aid=own.get('id')
+        hits=[j for j in down if aid in selected[j]]
+        if len(hits)!=1:issue('optical-camera-intent',i,'each current derived camera request must have exactly one selected view job');continue
+        j=hits[0];target=by[j].get('makes',[{}])[0]
+        srcpack=[dep for dep,x in selected[i].values() if x['kind'] in ('asset-pack','approved-multiview-asset-pack')]
+        if len(srcpack)!=1 or srcpack[0] not in packs:issue('optical-camera-intent',i,'exact selected canonical actor pack role, never all cast or a foreign alias')
+        if target.get('kind')!=OPT.CA.JOB or own.get('kind')!=OPT.CR.KIND or any(own.get(k)!=target.get(k) for k in ('fps','shot','frames','logical','view')) or list(selected[j])!=[*selected[i],aid]:
+            issue('optical-calibrated-view-job',j,'exact current native camera request pose/frame/view and ordered selected source IDs')
+    for j in down:
+        refs=[(dep,x) for dep,x in selected[j].values() if x['kind']==OPT.CR.KIND]
+        if len(refs)!=1 or refs[0][0] not in up:
+            issue('optical-calibrated-view-job',j,'exact current corresponding native camera request selected, not legacy or guard-only')
     return faults
 
 def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,current_manifest=None):
@@ -1350,6 +1370,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
             if sorted(clip_rates)!=s['rates']:issue('OPTICAL_CLIP_ROSTER_SCOPE','optical-parts','one exact visual-only clip per requested rate',i)
     if character_mode!='supplied':
         for q in native_metric_request_links(by,selected,bound):issue(q['code'],q['role'],q['detail'],q['stage'])
+        for q in native_camera_request_links(by,selected,bound):issue(q['code'],q['role'],q['detail'],q['stage'])
         if render_mode=='optical':
             for q in native_frame_attestation_links(by,selected,bound):issue(q['code'],q['role'],q['detail'],q['stage'])
     # Scoped attempts may be parallel and each exact return uses only its own

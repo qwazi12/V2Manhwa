@@ -125,6 +125,40 @@ class Tests(unittest.TestCase):
         self.assertEqual(PL.POLICY['gates'][FR.KIND],OPT.GATES[FR.KIND]);self.assertEqual(PL.POLICY['human'][FR.OWNER],'owner');self.assertEqual(PL.POLICY['human'][FR.REVIEW],'reviewer')
         self.assertEqual(GS.ROUTES[FR.KIND]['frame-attestation-request'][0],FR.gate)
         for rule in FR.REGISTRY:self.assertFalse(REG.checker_problem(rule))
+    def test_native_calibrated_camera_request_exact_job_and_shared_profiles(self):
+        import copy
+        from studio import optical_profile as OPT,department_graph as DG,run as RUN,policy as PL,gateset as GS,registry as REG
+        CR=OPT.CR;CA=OPT.CA
+        for src,mode in [('typed-text','native-generated'),('chapter-package','native-generated'),('chapter-package','native-reuse')]:
+            for profile in ('bloodshot','optical','ordinary-prop'):
+                roles=C.requirements(src,'wordless',['actor','other'],[24,48,60],character_mode=mode,render_mode=profile)
+                r=roles['optical-camera-intent'];self.assertEqual(dict(r.kinds),{CR.KIND:1});self.assertEqual(r.mode,'production');self.assertTrue(r.optional);self.assertIn('asset-pack@actor',r.ancestors);self.assertIn('asset-pack@other',r.ancestors);self.assertNotIn('asset-pack@other',r.any_direct)
+                j=roles['optical-calibrated-view-job'];self.assertIn('asset-pack@actor',j.ancestors);self.assertIn('asset-pack@other',j.ancestors);self.assertNotIn('asset-pack@other',j.any_direct)
+                anc=C.closure(roles,{i:set(v.direct+v.guard_direct+v.ancestors+v.any_direct+v.any_ancestors) for i,v in roles.items()})
+                self.assertIn('optical-camera-intent',anc['optical-calibrated-view-job']);self.assertNotIn('optical-calibrated-view-job',anc['optical-camera-intent'])
+                self.assertIn('actor-raster',anc['optical-camera-intent']);self.assertIn('cel-painted',anc['optical-camera-intent'])
+                self.assertEqual(C.expected_coordinator('optical-camera-intent',character_mode=mode,source_mode=src,render_mode=profile),CR.KIND)
+                self.assertIn(CR.KIND,OPT.SCOPED);self.assertNotIn(CR.KIND,OPT.forbidden(profile))
+                for pack in ('asset-pack','approved-multiview-asset-pack'):
+                    kinds=CA.BASE+[pack,'background-layout']
+                    self.assertTrue(OPT.exact_roles('optical-camera-intent',kinds,native=True))
+                    self.assertTrue(OPT.exact_roles('optical-calibrated-view-job',kinds+[CR.KIND],native=True));self.assertFalse(OPT.exact_roles('optical-calibrated-view-job',kinds+[CA.CAMERA_INTENT],native=True))
+                    self.assertTrue(OPT.exact_roles('optical-calibrated-view-job',kinds+[CA.CAMERA_INTENT],native=False));self.assertFalse(OPT.exact_roles('optical-calibrated-view-job',kinds+[CR.KIND],native=False))
+        old=C.requirements('typed-text','wordless',['actor'],[24,48,60],character_mode='supplied',render_mode='optical')['optical-camera-intent'];self.assertEqual(old.mode,'supplied');self.assertEqual(dict(old.kinds),{CA.CAMERA_INTENT:1})
+        for rate,shot in ((24,'corridor'),(60,'station')):
+            kinds=CA.BASE+['asset-pack','background-layout'];parents={f'source-{n}':(f'source-{n}',dict(id=f'source-{n}',kind=k)) for n,k in enumerate(kinds)}
+            w,_,a=DG.declaration(CR.KIND,'request-stage',dict(output_id='request',fps=rate,shot=shot,i=0,logical='actor.head',view='oblique'))
+            v,_,b=DG.declaration(CA.JOB,'job-stage',dict(output_id='job',fps=rate,shot=shot,i=0,logical='actor.head',view='oblique'))
+            by={'request-stage':dict(id='request-stage',run=['{py}',w,CR.KIND],inputs=list(parents),makes=a),'job-stage':dict(id='job-stage',run=['{py}',v,CA.JOB],inputs=[*parents,'request'],makes=b)}
+            selected={'request-stage':parents,'job-stage':{**parents,'request':('request-stage',a[0])}};bound={'optical-camera-intent':['request-stage'],'optical-calibrated-view-job':['job-stage'],'asset-pack@actor':['source-6'],'asset-pack@other':['some-other-pack-stage']}
+            self.assertEqual(RUN.coordinator_mode(by['request-stage']),CR.KIND);self.assertFalse(RUN.media_stage(by['request-stage']));self.assertTrue(RUN.media_stage(by['job-stage']))
+            self.assertEqual(C.native_camera_request_links(by,selected,bound),[])
+            bad=copy.deepcopy(by);bad['job-stage']['makes'][0]['view']='foreign';self.assertTrue(C.native_camera_request_links(bad,selected,bound))
+            bad=copy.deepcopy(selected);bad['job-stage']['foreign']=bad['job-stage'].pop('source-6');self.assertTrue(C.native_camera_request_links(by,bad,bound))
+            bad=copy.deepcopy(selected);bad['job-stage'].pop('request');self.assertTrue(C.native_camera_request_links(by,bad,bound))
+            bad=copy.deepcopy(bound);bad['asset-pack@actor']=['foreign'];self.assertTrue(C.native_camera_request_links(by,selected,bad))
+        self.assertEqual(PL.POLICY['gates'][CR.KIND],OPT.GATES[CR.KIND]);self.assertEqual(PL.POLICY['human'][CR.OWNER],'owner');self.assertEqual(PL.POLICY['human'][CR.REVIEW],'reviewer');self.assertEqual(GS.ROUTES[CR.KIND]['calibrated-camera-request'][0],CR.gate)
+        for rule in CR.REGISTRY:self.assertFalse(REG.checker_problem(rule))
     def test_reuse_requires_real_chapter_profile(self):
         with self.assertRaises(ValueError):C.requirements('typed-text','spoken',['guard'],[24,48,60],character_mode='native-reuse')
 if __name__=='__main__':unittest.main(verbosity=2)
