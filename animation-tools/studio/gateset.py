@@ -111,7 +111,7 @@ from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NG
 from finish import performance_record as PERFREC
 from motion import blender_preview_worker as BP, preview_proof as PRV, camera_intent_worker as CAMI, layout_author_record as LAR
 from studio import legacy_on_record as LEG,provider_source_record as PSR,provider_doc_record as PDR
-from render import worker as RW, proof_on_record as RPO, raster_provenance as RPV, native_raster_plan as NRP, isolated_backend as IB, candidate_coordinator as BSC, environment_recipe as ENV, environment_visual as EV, native_occlusion_record as NOC, depth_rank_consumer as DRC, ranked_candidate as RC
+from render import worker as RW, proof_on_record as RPO, raster_provenance as RPV, native_raster_plan as NRP, isolated_backend as IB, candidate_coordinator as BSC, environment_recipe as ENV, environment_visual as EV, native_occlusion_record as NOC, depth_rank_consumer as DRC, ranked_candidate as RC, environment_frame_plan as EFP
 sys.path.insert(0,str(R/'film')); import final_on_record as FIN, mux_worker as MUX, semantic_on_record as SEM; sys.path.remove(str(R/'film'))
 NATIVE=['studio/native_gates.py','gates/rendered.py']
 LEGCODE=['studio/legacy_on_record.py','plan/coverage.py','gates/timeline.py','world/state_gate.py']
@@ -131,6 +131,7 @@ SNCODE=['studio/source_normalization.py','series/source_text.py','plan/story.py'
 PERFCODE=['finish/performance_record.py','finish/performance_exposure.py','finish/performance_work_orders.py','finish/native_guides.py','assets/design_jobs.py','studio/project_factory.py']+CELCODE+PACK+SNCODE
 NOCCODE=['render/native_occlusion_record.py','render/native_occlusion.py','render/environment_recipe.py','render/environment_visual.py','render/native_raster_worker.py','render/native_raster_materialize.py','render/raster_provenance.py','render/proof_on_record.py','studio/observer.py','studio/signer.py','finish/background_observation.py','studio/manifest.py']+PRODUCTIONCEL
 DRCCODE=['render/depth_rank_consumer.py','render/bloodshot_layers.py','render/request.py']+NOCCODE
+EFPCODE=['render/environment_frame_plan.py','render/environment_recipe.py','render/environment_visual.py','render/environment_raster.py','finish/planar_shadow.py','finish/background_projection_preflight.py','world/background_contracts.py','studio/signer.py']+NOCCODE
 RCCODE=['render/ranked_candidate.py','render/candidate_coordinator.py','render/isolated_backend.py','render/worker.py','render/bloodshot_scene.py']+DRCCODE
 LSPCODE=['finish/local_sfx_package.py','finish/local_sfx_mix.py','finish/sound_assets.py','finish/sound_editorial.py','finish/sound_world_events.py','finish/sound_worker.py','finish/sound_master.py','studio/manifest.py','studio/signer.py','gates/soundtrack.py']
 CCCODE=['assets/component_catalog.py','assets/component_jobs.py','assets/design_adoption.py','assets/design_returns.py','assets/design_dispatch.py','studio/source_routes.py']+PRODUCTIONCEL+PACK+CSRCODE
@@ -168,6 +169,9 @@ ROUTES={
  'design-art-return-bytes':{'design-return-source':(CSR.design_return_source_gate,['assets/design_returns.py','studio/source_routes.py']+PRODUCTIONCEL+CSRCODE)},
  'design-art-raw':{'raw-provenance':(CSR.design_raw_gate,['assets/design_returns.py','studio/source_routes.py']+PRODUCTIONCEL+CSRCODE)},
  'design-art-candidate-pack':{'design-candidate-pack':(CSR.design_candidate_pack_gate,['assets/design_returns.py','studio/source_routes.py']+PRODUCTIONCEL+CSRCODE)},
+ EFP.INTENT:{'light-intent':(EFP.intent_gate,EFPCODE)},
+ EFP.LIGHT:{'light-design':(EFP.light_gate,EFPCODE)},
+ EFP.KIND:{'environment-frame-plan':(EFP.gate,EFPCODE)},
  ENV.KIND:{'environment-source':(ENV.gate,['render/environment_recipe.py','render/request.py','world/background_contracts.py','world/background_plan.py','studio/manifest.py','gates/rendered.py'])},
  EV.KIND:{'environment-visual':(EV.gate,['render/environment_visual.py','render/environment_recipe.py','render/request.py','studio/observer.py','studio/manifest.py','gates/rendered.py'])},
  'original-design-intent':{'original-intent-data':(CSR.original_design_intent_gate,['assets/original_authoring.py','series/original_source_record.py','studio/source_routes.py','assets/design_jobs.py','studio/manifest.py','studio/signer.py']+PRODUCTIONCEL+SNCODE)},

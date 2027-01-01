@@ -169,6 +169,8 @@ NARRATION_MODES=('narration-set','reviewed-narration-timing','reviewed-narration
 DEPTH_RANK_WORKER='render/depth_rank_worker.py'
 RANK_MODES=('depth-rank-raster','depth-rank-ledger')
 RANK_PROVIDER_MODE='rank-provider'
+ENVIRONMENT_WORKER='render/environment_frame_plan.py'
+ENVIRONMENT_MODES=('environment-frame-plan','environment-light-design')
 C2_PACKAGE_WORKER='assets/c2_package.py'
 ARTICULATION_WORKER='assets/articulation_pipeline.py'
 ARTICULATION_MODES=('articulation-assembly-jobs','articulation-pose-evidence','articulation-adopt')
@@ -184,7 +186,7 @@ PERFORMANCE_MODES=('performance-exposure','performance-work-orders')
 DESIGN_MEDIA=('design-art-return-bytes','design-art-raw')
 DESIGN_METADATA=('design-candidate-batch','design-candidate-pack')
 DESIGN_ADOPTION=('character-sheet-recipe','candidate-design-adoption')
-CODE_GUARD_MODES=NARRATION_MODES+ARTICULATION_MODES+RIG_SUCCESSOR_MODES+C2_METADATA_MODES+DESIGN_MEDIA+DESIGN_METADATA+DESIGN_ADOPTION+PERFORMANCE_MODES+CONTINUITY_MODES+COMPONENT_META+RANK_MODES+(RANK_PROVIDER_MODE,)+('c2-unsigned-package',)+('component-materialized','design-view-materialized')+('local-stems','local-master')+('original-source','local-sfx-plan','reviewed-sfx-binding','sound-stems','sound-master','design-jobs','design-art-jobs','raster','ledger','candidate','intent','master')
+CODE_GUARD_MODES=NARRATION_MODES+ARTICULATION_MODES+RIG_SUCCESSOR_MODES+C2_METADATA_MODES+DESIGN_MEDIA+DESIGN_METADATA+DESIGN_ADOPTION+PERFORMANCE_MODES+CONTINUITY_MODES+COMPONENT_META+RANK_MODES+(RANK_PROVIDER_MODE,)+ENVIRONMENT_MODES+('c2-unsigned-package',)+('component-materialized','design-view-materialized')+('local-stems','local-master')+('original-source','local-sfx-plan','reviewed-sfx-binding','sound-stems','sound-master','design-jobs','design-art-jobs','raster','ledger','candidate','intent','master')
 MEDIA_MODES=DESIGN_MEDIA+('depth-rank-raster',)+('design-view-materialized','component-materialized','local-stems','sound-stems','raster','ledger','candidate','master')
 def design_draws(d):
     role=lambda x:isinstance(x,str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}',x) is not None
@@ -192,11 +194,20 @@ def design_draws(d):
 
 def coordinator_mode(st):
     """Closed in-process workers; no arbitrary Python callback."""
-    cmd=st.get('run');workers={ARTICULATION_WORKER:ARTICULATION_MODES,NARRATION_WORKER:NARRATION_MODES,RIG_SUCCESSOR_WORKER:RIG_SUCCESSOR_MODES,C2_METADATA_WORKER:C2_METADATA_MODES,DEPTH_RANK_WORKER:RANK_MODES,C2_PACKAGE_WORKER:('c2-unsigned-package',),DESIGN_VIEW_WORKER:('design-view-materialized',),CONTINUITY_WORKER:CONTINUITY_MODES,REVIEWED_SOUND_WORKER:('build',),COMPONENT_WORKER:COMPONENT_META+('component-materialized',),PERFORMANCE_WORKER:PERFORMANCE_MODES,LOCAL_PACKAGE_WORKER:('local-stems','local-master'),LOCAL_SFX_WORKER:('plan',),ORIGINAL_SOURCE_WORKER:('original-source',),DESIGN_ADOPTION_WORKER:DESIGN_ADOPTION,DESIGN_RETURN_WORKER:DESIGN_MEDIA+DESIGN_METADATA,SOUND_WORKER:('sound-stems','sound-master'),DESIGN_ART_WORKER:('design-art-jobs',),DESIGN_JOB_WORKER:('design-jobs',),CEL_WORKER:('jobs','returns'),RASTER_WORKER:('raster','ledger'),CANDIDATE_WORKER:('candidate',RANK_PROVIDER_MODE),MUX_WORKER:('intent','master')}
+    cmd=st.get('run');workers={ENVIRONMENT_WORKER:ENVIRONMENT_MODES,ARTICULATION_WORKER:ARTICULATION_MODES,NARRATION_WORKER:NARRATION_MODES,RIG_SUCCESSOR_WORKER:RIG_SUCCESSOR_MODES,C2_METADATA_WORKER:C2_METADATA_MODES,DEPTH_RANK_WORKER:RANK_MODES,C2_PACKAGE_WORKER:('c2-unsigned-package',),DESIGN_VIEW_WORKER:('design-view-materialized',),CONTINUITY_WORKER:CONTINUITY_MODES,REVIEWED_SOUND_WORKER:('build',),COMPONENT_WORKER:COMPONENT_META+('component-materialized',),PERFORMANCE_WORKER:PERFORMANCE_MODES,LOCAL_PACKAGE_WORKER:('local-stems','local-master'),LOCAL_SFX_WORKER:('plan',),ORIGINAL_SOURCE_WORKER:('original-source',),DESIGN_ADOPTION_WORKER:DESIGN_ADOPTION,DESIGN_RETURN_WORKER:DESIGN_MEDIA+DESIGN_METADATA,SOUND_WORKER:('sound-stems','sound-master'),DESIGN_ART_WORKER:('design-art-jobs',),DESIGN_JOB_WORKER:('design-jobs',),CEL_WORKER:('jobs','returns'),RASTER_WORKER:('raster','ledger'),CANDIDATE_WORKER:('candidate',RANK_PROVIDER_MODE),MUX_WORKER:('intent','master')}
     if not isinstance(cmd,list) or len(cmd)<2 or not isinstance(cmd[1],str) or cmd[1] not in workers:return None
     path=cmd[1];modes=workers[path]
     if len(cmd)!=3 or cmd[0]!='{py}' or cmd[2] not in modes:raise ValueError('invalid trusted coordinator mode')
     mode='local-sfx-plan' if path==LOCAL_SFX_WORKER else 'reviewed-sfx-binding' if path==REVIEWED_SOUND_WORKER else cmd[2];makes=st.get('makes')
+    if mode in ENVIRONMENT_MODES:
+        from render import environment_frame_plan as EF
+        if st.get('cwd','.')!='.' or not isinstance(st.get('inputs'),list) or len(set(st['inputs']))!=len(st['inputs']) or not isinstance(makes,list) or len(makes)!=1 or not isinstance(makes[0],dict):raise ValueError('environment metadata requires exact selected roles and one output')
+        if mode=='environment-frame-plan':
+            if st.get('diagnostic') is not True or len(st['inputs']) not in (2,3):raise ValueError('environment frame plan is diagnostic only')
+            EF.declaration(makes[0])
+        else:
+            if st.get('diagnostic') or len(st['inputs'])<3 or set(makes[0])!={'id','kind','path'} or (makes[0]['kind'],makes[0]['path'])!=(EF.LIGHT,EF.LIGHT_PATH):raise ValueError('exact non-diagnostic signed author light design import required')
+        return mode
     if mode==RANK_PROVIDER_MODE:
         from render import ranked_candidate as RC
         if st.get('diagnostic') is not True or st.get('cwd','.')!='.' or not isinstance(st.get('inputs'),list) or len(st['inputs'])!=3 or len(set(st['inputs']))!=3 or not isinstance(makes,list) or len(makes)!=1 or not isinstance(makes[0],dict) or set(makes[0])!={'id','kind','path'} or (makes[0]['kind'],makes[0]['path'])!=(RC.PROVIDER,RC.PROVIDER_PATH):raise ValueError('rank provider requires exact diagnostic metadata and three explicit selected source roles')
@@ -274,7 +285,7 @@ def media_stage(st):
     return coordinator_mode(st) in MEDIA_MODES or any(o.get('kind') in MATERIAL_MEDIA_KINDS or Path(o['path']).suffix.lower() in MEDIA for o in st.get('makes',[]))
 
 def coordinator_execution(mode):
-    return {'rank-provider':'in-process-depth-rank','depth-rank-raster':'in-process-depth-rank','depth-rank-ledger':'in-process-depth-rank','design-view-materialized':'in-process-design-view','component-materialized':'in-process-component-materialization','local-stems':'in-process-sound','local-master':'in-process-sound','design-art-return-bytes':'in-process-design-return','design-art-raw':'in-process-design-return','sound-stems':'in-process-sound','sound-master':'in-process-sound','raster':'in-process-raster','ledger':'in-process-raster','candidate':'in-process-render','master':'in-process-mux'}.get(mode,'in-process-metadata' if mode else 'subprocess')
+    return {'environment-frame-plan':'in-process-environment-metadata','environment-light-design':'in-process-environment-metadata','rank-provider':'in-process-depth-rank','depth-rank-raster':'in-process-depth-rank','depth-rank-ledger':'in-process-depth-rank','design-view-materialized':'in-process-design-view','component-materialized':'in-process-component-materialization','local-stems':'in-process-sound','local-master':'in-process-sound','design-art-return-bytes':'in-process-design-return','design-art-raw':'in-process-design-return','sound-stems':'in-process-sound','sound-master':'in-process-sound','raster':'in-process-raster','ledger':'in-process-raster','candidate':'in-process-render','master':'in-process-mux'}.get(mode,'in-process-metadata' if mode else 'subprocess')
 
 def coordinator_call(mode,m,project,selected,guards,output,*,declared=None,approved_media=False,mux_tools=None,timeout=1800):
     if mode in MEDIA_MODES:
@@ -305,6 +316,10 @@ def _coordinator_call(mode,m,project,selected,guards,output,*,declared=None,appr
         from assets import component_catalog as worker
         if mode=='component-materialized':return worker.stage_materialized(m,R,project,selected,guards,output,declared,approved_media=True)
         return worker.stage_metadata(m,R,project,selected,guards,output,declared,mode=mode,code_only=False)
+    if mode in ENVIRONMENT_MODES:
+        from render import environment_frame_plan as worker
+        call=worker.stage if mode=='environment-frame-plan' else worker.stage_light
+        return call(m,R,project,selected,guards,output,declared,code_only=False)
     if mode==RANK_PROVIDER_MODE:
         from render import candidate_coordinator as worker
         return worker.staged_ranked_provider(m,R,project,selected,guards,output,declared,code_only=False)

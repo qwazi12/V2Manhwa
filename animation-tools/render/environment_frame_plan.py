@@ -16,8 +16,10 @@ from motion import worker as MW
 RULES='environment-frame-plan-1'
 KIND='environment-frame-plan'
 LIGHT='environment-light-design'
+INTENT='environment-light-intent'
+LIGHT_PATH='environment-light-design.json'
 PATH='environment-frame-plan.json'
-RULE='EFP-01';HOLD='EFP-02';LIGHT_RULE='EFP-LIGHT-01'
+RULE='EFP-01';HOLD='EFP-02';LIGHT_RULE='EFP-LIGHT-01';INTENT_RULE='EFP-LIGHT-INTENT-01'
 MAX_ROWS=150000
 need=PC.need
 keys=PC.keys
@@ -56,24 +58,76 @@ def light_facts(project,d,layout,role):
         rule_version=RULES,entity=layout['id'],unit='environment-light-state',units=[x['location']+'/'+x['state'] for x in d['states']],
         decision='PASS',evidence=B.digest({k:v for k,v in d.items() if k not in ('owner','reviewer')}))
 
-def checked_light(c,m,rec,lid,aid,layout):
-    a=rec[aid][1];need(a['kind']==LIGHT and a.get('draft') is False,'light design must be exact typed declared source')
-    d=RPV.jd(rec,aid);selected=PC.noncode(a,rec)
-    src=[i for i in selected if i!=lid]
-    need(lid in selected and src and all(rec[i][1]['kind'] in ('panel','data','world-source-evidence') and not rec[i][1].get('draft') for i in src),'light design missing selected source evidence')
-    allowed=set(G.closure(m,lid,G.declared_paths(c)))
-    need(set(src)<=allowed,'light evidence not in native layout source ancestry; foreign/later source')
-    PC.approved(c,m,[lid,*src])
-    pins=[pin(rec[i][1]) for i in sorted(src)]
-    states=light_shape(d,pin(rec[lid][1]),pins,layout);signers=[]
+def intent_shape(d):
+    """Standalone given signed declaration structure only; cannot certify
+    signature, source or physical light before exact layout/source join."""
+    keys(d,'format layout sources states authority owner reviewer','environment light intent')
+    need(d['format']==LIGHT+'-1' and d['authority']=='AUTHOR_DECLARED_DIRECTIONAL_CANDIDATE','unsupported light intent authority')
+    def ref(x):
+        return isinstance(x,dict) and set(x)=={'id','kind','version','fp','sha256'} and isinstance(x['id'],str) and x['id'] and type(x['version']) is int and x['version']>0 and PC.hx(x['fp']) and PC.hx(x['sha256'])
+    need(ref(d['layout']) and d['layout']['kind']=='background-layout','light intent exact layout pin missing')
+    need(isinstance(d['sources'],list) and d['sources'] and all(ref(x) and x['kind'] in ('panel','data','world-source-evidence') for x in d['sources']) and [x['id'] for x in d['sources']]==sorted({x['id'] for x in d['sources']}),'light intent exact ordered source pins missing')
+    need(isinstance(d['states'],list) and 0<len(d['states'])<=10000,'missing light state records')
+    for r in d['states']:
+        keys(r,'location state lighting toward_world opacity_u8 receivers casters','directional state')
+    for role in ('owner','reviewer'):
+        sig=d[role];PC.wait(isinstance(sig,dict) and set(sig)==set(SG.FORM)|{'sig'},'signed '+role+' declaration structure missing')
+    return d
+
+def verify_light_signatures(m,d,layout):
+    signers=[]
     for role in ('owner','reviewer'):
         sig=d[role];PC.wait(sig is not None,'independent light '+role+' review missing')
-        want=light_facts(m.project,d,rec[lid][1],role)
+        want=light_facts(m.project,d,layout,role)
         need(isinstance(sig,dict) and set(sig)==set(SG.FORM)|{'sig'} and all(sig.get(k)==v for k,v in want.items() if k not in ('signer','key_id','event','time')),'light design signature from different source/state')
         need(not SG.counts({k:sig[k] for k in SG.FORM},sig['sig'],m.trust,role,m.ledger()),'untrusted current light design review')
         signers.append(sig['key_id'])
     need(signers[0]!=signers[1],'light owner/design review must be independent')
+
+def selected_light(c,m,rec,selected,layout):
+    by={k:[i for i in selected if rec[i][1]['kind']==k] for k in ('background-layout',INTENT,'panel','data','world-source-evidence')}
+    need(len(by['background-layout'])==len(by[INTENT])==1 and len(selected)==sum(map(len,by.values())),'exact selected light layout, signed intent and source refs required')
+    lid,iid=by['background-layout'][0],by[INTENT][0];src=sorted(by['panel']+by['data']+by['world-source-evidence'])
+    need(src and list(selected)==[lid,iid,*src] and all(not rec[i][1].get('draft') for i in selected),'light design role order/draft source differs')
+    allowed=set(G.closure(m,lid,G.declared_paths(c)))
+    need(set(src)<=allowed,'light evidence not in native layout source ancestry; foreign/later source')
+    PC.approved(c,m,[lid,iid,*src])
+    d=intent_shape(RPV.jd(rec,iid))
+    states=light_shape(d,pin(rec[lid][1]),[pin(rec[i][1]) for i in src],layout)
+    verify_light_signatures(m,d,rec[lid][1])
+    return d,states,lid,iid
+
+def checked_light(c,m,rec,lid,aid,layout):
+    a=rec[aid][1];need(a['kind']==LIGHT and a.get('draft') is False,'light design must be exact typed declared source')
+    d=RPV.jd(rec,aid);raw,states,selected_layout,iid=selected_light(c,m,rec,PC.noncode(a,rec),layout)
+    need(selected_layout==lid and PC.same(d,raw),'light design differs from exact signed selected intent/current layout')
     return states
+
+def stage_light(m,root,project,selected,guards,output,declared,*,code_only=True):
+    """Canonical signed authored metadata import only, no new signatures.
+    Source intent must be independently verified against its selected layout
+    and sources. Consumer physical lighting remains explicitly unproven."""
+    need(code_only is False,'code-only preview cannot write light metadata')
+    need(isinstance(declared,dict) and set(declared)=={'id','kind','path'} and declared['kind']==LIGHT and declared['path']==LIGHT_PATH,'wrong exact light design declaration')
+    p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
+    need(all(rec[i][1]['kind']=='code' for i in guards),'light implementation guard only')
+    lids=[i for i in selected if rec[i][1]['kind']=='background-layout'];need(len(lids)==1,'exact selected native light layout required')
+    from world import background_contracts as BC
+    lp,la=rec[lids[0]];ids,data=BC.geometry(rec,la);L,_=BC.layout_data(rec,la,lp,ids,data)
+    d,states,lid,iid=selected_light(c,live,rec,selected,L)
+    raw=MW.canon(d)+b'\n';f=W.atomic_stage(live,p,LIGHT_PATH,raw)
+    try:
+        again,_,now=CW.selected_tree(live,root,project,selected,guards)
+        need(now==rec,'signed light import source changed')
+        check,_,_,_=selected_light(c,again,now,selected,L)
+        need(PC.same(check,d) and f.resolve()==f and f.is_file() and not f.is_symlink() and P.sha(f.read_bytes())==P.sha(raw),'signed light content changed')
+    except Exception:
+        if f.resolve()==f and f.is_file() and not f.is_symlink() and P.sha(f.read_bytes())==P.sha(raw):f.unlink()
+        raise
+    return dict(format=RULES,mode=LIGHT,output=dict(id=declared['id'],kind=LIGHT,path=LIGHT_PATH,sha256=P.sha(raw)),
+        selected=[pin(rec[i][1]) for i in selected],guards=[pin(rec[i][1]) for i in guards],
+        states=len(states),source_intent=pin(rec[iid][1]),physical_light_approved=False,production_eligible=False,authority='SIGNED_AUTHOR_LIGHT_DESIGN_ONLY')
+
 
 def masks(g,sid):
     j=g['ids'].index(sid)
@@ -243,6 +297,15 @@ def gate(c):
     except PC.Hold as e:return [row(c,HOLD,'NEEDS REVIEW',str(e))]
     except (Exception,SystemExit) as e:return [row(c,RULE,'FAIL',str(e)[:300])]
 
+def intent_gate(c):
+    try:
+        m=G.Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=G.closure(m,c.id,G.declared_paths(c));p,a=rec[c.id]
+        need(a['kind']==INTENT and not a.get('draft') and not PC.selected(a) and not PC.guarded(a) and p==Path(c.file).resolve() and m.d['artifacts'][c.id]==c.m.d['artifacts'][c.id],'wrong registered given light intent')
+        intent_shape(RPV.jd(rec,c.id))
+        return [row(c,INTENT_RULE,'PASS','exact declared signed metadata structure only; typed light import independently verifies actual source and signatures')]
+    except PC.Hold as e:return [row(c,INTENT_RULE,'NEEDS REVIEW',str(e))]
+    except (Exception,SystemExit) as e:return [row(c,INTENT_RULE,'FAIL',str(e)[:300])]
+
 def light_gate(c):
     """Typed authored light-design metadata; no physical light observation."""
     try:
@@ -271,4 +334,8 @@ REGISTRY=[
  dict(id=LIGHT_RULE,token='LIGHT_RULE',family='world',department='lighting',purpose='independent signed authored directional state and material opacity, no physical light inference',
       applies_to=['environment','material'],checker='render/environment_frame_plan.py:light_gate',inputs=[LIGHT,'background-layout','world-source-evidence'],unit='environment-frame',
       tolerance='exact source refs, native state/material and signed author declaration',tolerance_source='independent owner/reviewer scope of authored light and source material',severity='blocking',
-      controls=['environment_frame_plan:test_light_source_state_material'],faults=['environment_frame_plan:test_light_missing_layout'])]
+      controls=['environment_frame_plan:test_light_source_state_material','environment_light_route:test_signature_exactness'],faults=['environment_frame_plan:test_light_missing_layout','environment_light_route:test_light_intent_source_swap']),
+ dict(id=INTENT_RULE,token='INTENT_RULE',family='world',department='lighting',purpose='given exact light intent metadata structure, not approval',
+      applies_to=['studio','environment'],checker='render/environment_frame_plan.py:intent_gate',inputs=[INTENT],unit='environment-frame',
+      tolerance='strict typed declaration and independent signature structure',tolerance_source='registered given author light intent',severity='blocking',
+      controls=['environment_light_route:test_given_intent_structure'],faults=['environment_light_route:test_given_intent_missing_signature'])]

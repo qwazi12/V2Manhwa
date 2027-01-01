@@ -21,6 +21,7 @@ SINGLE={
  'articulation-assembly-jobs':(RUN.ARTICULATION_WORKER,'character-design','articulation-assembly-jobs','articulation-assembly-jobs.json'),
  'articulation-pose-evidence':(RUN.ARTICULATION_WORKER,'character-design','articulation-pose-evidence','articulation-pose-evidence.json'),
  'articulation-adopt':(RUN.ARTICULATION_WORKER,'character-design','articulation','articulation.json'),
+ 'environment-light-design':(RUN.ENVIRONMENT_WORKER,'lighting','environment-light-design','environment-light-design.json'),
  'canonical-skeleton':(RUN.RIG_SUCCESSOR_WORKER,'character-design','skeleton','skeleton.json'),
  'articulation-work-orders':(RUN.RIG_SUCCESSOR_WORKER,'character-design','articulation-work-orders','articulation-work-orders.json'),
  'canonical-asset-catalog':(RUN.RIG_SUCCESSOR_WORKER,'character-design','asset-catalog','asset-catalog.json'),
@@ -60,6 +61,13 @@ SINGLE={
  'candidate':(RUN.CANDIDATE_WORKER,'render','bloodshot-render-candidate','candidate/render-candidate.json'),
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 def declaration(mode,sid,params):
+    if mode=='environment-frame-plan':
+        from render import environment_frame_plan as EF
+        need(set(params) in ({'output_id'},{'output_id','shot','frames'}),'environment work needs exact output or inclusive native shot scope')
+        out=dict(id=params['output_id'],kind=EF.KIND,path=EF.PATH)
+        if 'shot' in params:out.update(shot=params['shot'],frames=copy.deepcopy(params['frames']))
+        EF.declaration(out)
+        return RUN.ENVIRONMENT_WORKER,'background',[out]
     if mode in SINGLE:
         need(set(params)=={'output_id'},'exact metadata output identity required')
         worker,dept,kind,path=SINGLE[mode]
@@ -114,6 +122,11 @@ def extend(project,requests,home,*,root=ROOT,policy=None):
         worker,dept,makes=declaration(mode,sid,q['params'])
         need(all(identifier(o['id']) or (mode=='raster' and re.fullmatch('native-raster-[a-f0-9]{64}',o['id'])) or (mode=='depth-rank-raster' and re.fullmatch('depth-rank-[a-f0-9]{64}',o['id'])) for o in makes),'invalid output identity')
         need(all(o['kind'] in policy['gates'] for o in makes),'typed actual gate not registered yet')
+        if mode in RUN.ENVIRONMENT_MODES:
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            roles=[kinds[i] for i in selected]
+            if mode=='environment-frame-plan':need(roles in (['renderrequest','environment-surface-package'],['renderrequest','environment-surface-package','environment-light-design']),'exact ordered environment request, source package and optional light design required')
+            else:need(roles[:2]==['background-layout','environment-light-intent'] and len(roles)>2 and all(k in ('panel','data','world-source-evidence') for k in roles[2:]) and selected[2:]==sorted(selected[2:]),'light design needs selected layout, signed given intent and exact ordered source refs')
         if mode==RUN.RANK_PROVIDER_MODE:
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
             need([kinds[i] for i in selected]==['renderrequest','depth-ranked-layer-ledger','bloodshot-executable'],'rank provider exact selected request, ranked ledger, executable order required')
@@ -121,7 +134,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None):
             rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates]
             need(makes[0]['fps'] in rates,'requested output rate outside project scope')
         st=dict(id=sid,department=dept,needs=list(q['needs']),inputs=list(selected),guard_inputs=sorted(available-set(selected)),run=['{py}',worker,'plan' if mode=='local-sfx-plan' else 'build' if mode=='reviewed-sfx-binding' else mode],makes=makes,retries=0)
-        if mode in RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+(RUN.RANK_PROVIDER_MODE,):st['diagnostic']=True
+        if mode in RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+(RUN.RANK_PROVIDER_MODE,'environment-frame-plan'):st['diagnostic']=True
         need(RUN.coordinator_mode(st)==mode,'declaration does not match actual trusted runner')
         doc['stages'].append(st)
         PC.project_structure(doc,policy,Path(root).resolve(),Path(home).resolve())
