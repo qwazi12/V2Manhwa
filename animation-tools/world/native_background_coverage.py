@@ -52,12 +52,13 @@ def build(m,c,rec,selected,guards,mode):
     PC.approved(c,m,[*selected,*guards]);work=A.data(rec,common[J.KIND]);geo=tuple(common[k] for k in ('background-layout','motion','camera','picture-plan'))
     need(all(work['inputs'][k]==PC.pin(rec[i][1]) for k,i in zip(('background-layout','motion','camera','picture-plan'),geo)),'changed exact source work geometry')
     cat,ids=RPV.plate_catalog(m,rec,common['background-plate-catalog'],RPV.Context(c,POLICY))
-    need(all(v['approval']['format']==A.NATIVE_OWNER for v in cat.values()),'not current native source art')
-    plates=[]
+    from world import supplied_background_adoption as SBA
+    need(all(v['approval']['format'] in (A.NATIVE_OWNER,SBA.PLATE_OWNER) for v in cat.values()),'not current native source art')
+    plates=[];source_evidence={}
     for i,v in cat.items():
-        base,op,D=A.plate_unsigned(rec,i,c,m);o=HA.require_read_scope(m,c.project,i,A.WORKER,A.PLATE)
+        base,op,D,u=A.plate_evidence(rec,i,c,m);source_evidence[i]=D
         need(D['work_orders']==PC.pin(rec[common[J.KIND]][1]),'foreign native artwork work set')
-        plates.append(dict(plate=PC.pin(rec[i][1]),observation=op,scope=D['guide'],uses=D['uses'],use=o['use'],shot=base['guide_shot'],i=base['guide_i']))
+        plates.append(dict(plate=PC.pin(rec[i][1]),observation=op,scope=D['guide'],uses=D['uses'],use=u,shot=base['guide_shot'],i=base['guide_i']))
     rows=roster(work,plates)
     plan=dict(format=PLAN+'-1',inputs={k:PC.pin(rec[i][1]) for k,i in common.items()},rows=rows,rates=work['rates'],authority='EXACT_CURRENT_SOURCE_VIEW_ROSTER_NO_FINAL_FILM_AUTHORITY')
     if mode==PLAN:return plan
@@ -72,7 +73,7 @@ def build(m,c,rec,selected,guards,mode):
     from world import set_landmark_continuity as SLC
     results=[];cache={};measured={};landmark_measures={};continuity_rows=[]
     for r in rows:
-        i=r['plate']['id'];oid=r['observation']['id'];D=A.data(rec,oid);A.current_review(m,rec,D)
+        i=r['plate']['id'];D=source_evidence[i]
         p=rec[i][0];key=rec[i][1]['sha256']
         if r['job'] not in measured and key not in cache:
             raw=CEL.RD.steady(p);need(W.sha(raw)==key,'native background bytes changed')

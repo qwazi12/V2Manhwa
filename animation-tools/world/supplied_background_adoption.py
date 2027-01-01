@@ -20,7 +20,11 @@ SOURCE='supplied-background-source'
 REQUEST='supplied-background-adoption-request'
 OBS='supplied-background-source-observation'
 ADOPT='supplied-background-adoption'
+PLATE='supplied-background-plate-materialize'
+PLATE_OWNER='environment-supplied-owner-plate-1'
+PLATE_RULES='supplied-background-plate-1'
 MEDIA_MODES=(OBS,ADOPT)
+PLATE_ROLES=[ADOPT,OBS,REQUEST,SOURCE,J.KIND,'background-layout','motion','camera','picture-plan']
 OBS_RULES='supplied-background-observation-1'
 ADOPT_RULES='supplied-background-observation-adoption-1'
 ADOPT_OWNER='supplied-background-observed-owner'
@@ -254,6 +258,17 @@ def verify_adoption(m,c,ids,declared):
     MA.active(ADOPT);MA.require(m,c.project,ADOPT,declared)
     need(Path(m.trust).resolve()==Path(SG.PINNED).resolve(),'current enrolled production trust required')
     A=m.d['artifacts'];media_roles(ADOPT,[A[i]['kind'] for i in ids]);producer(c.project,ADOPT,declared,ids)
+    out=adoption_doc(m,c,ids)
+    MA.active(ADOPT);return out
+
+def adoption_doc(m,c,ids,*,adoption_id=None):
+    # Exact separately signed scope before any source closure is opened.
+    if adoption_id is None:MA.active(ADOPT)
+    else:
+        a=record(m.d['artifacts'],adoption_id,ADOPT)
+        need([i for i in PC.selected(a) if m.d['artifacts'][i]['kind']!='code']==list(ids),'foreign adoption selected record scope')
+        o=HA.require_read_scope(m,c.project,adoption_id,WORKER,ADOPT)
+        producer(c.project,ADOPT,o,ids)
     obs,req,source,work=ids;a=record(A,obs,OBS);rec=PC.exact(m,c,obs)
     need(PC.noncode(a,rec)==[req,source,work] and all(rec[i][1]['kind']=='code' for i in PC.guarded(a)),'observation exact source ancestry differs')
     PC.approved(c,m,[obs,req,source,work])
@@ -267,7 +282,7 @@ def verify_adoption(m,c,ids,declared):
     observed_shape(z,PC.pin(rec[req][1]),d,m.d['source']['event'],rv['event'],ov['event']);need(z['observation']==p,'source observation packet no longer exact')
     wait(m.verdict(obs,ADOPT_OWNER,ADOPT_RULES) is not None,'separate current owner observation adoption required')
     v=signed(m,a,ADOPT_OWNER,ADOPT_RULES,'owner');need(v['evidence']==observed_owner_evidence(z,PC.pin(a)) and v['key_id']==m.d['source']['key_id']==ov['key_id'] and v['by']==m.d['source']['by']==ov['by'] and v['key_id']!=rv['key_id'] and principal(v['by'])!=principal(rv['by']),'foreign owner adopted source scope or reviewer independence differs')
-    MA.active(ADOPT);need(rec==PC.exact(m,c,obs),'actual source observation changed during adoption')
+    need(rec==PC.exact(m,c,obs),'actual source observation changed during adoption')
     need(signed(m,a,ADOPT_OWNER,ADOPT_RULES,'owner')==v,'owner adopted scope changed during replay')
     return dict(format=ADOPT+'-1',observation=PC.pin(a),request=z['request'],source=z['source'],work=z['work'],job=z['job'],guide=z['guide'],uses=z['uses'],surface_ids=z['surface_ids'],source_event=z['source_event'],review_event=z['review_event'],owner_observation_event=v['event'],actual_source_pixels_verified=True,
                 provider_return=False,plate_emitted=False,all_rate_coverage_verified=False,production_release=False,authority='EXACT_SUPPLIED_SOURCE_ADOPTION_ONLY')
@@ -312,3 +327,85 @@ def media_gate(c):
 REGISTRY.extend([
  dict(id='SBA-OBS-01',family='world',department='background',purpose='actual independently reviewed supplied source pixels and source/native geometry readback',applies_to=['studio'],checker=WORKER+':media_gate',inputs=[SOURCE,J.KIND,REQUEST,OBS],unit='artifact',tolerance='exact actual PNG, full independent ownership and landmark review; no raster or release approval',tolerance_source='original registered source and exact current independent owner/reviewer and native work',severity='blocking',controls=[],no_control_reason='actual independently reviewed supplied source and signed current media scope unavailable; no fabricated positive',faults=['supplied_background_adoption:test_observation_adoption_routes_refuse_before_access']),
  dict(id='SBA-ADOPT-01',family='world',department='background',purpose='exact owner adoption of current independently replayed actual supplied observation',applies_to=['studio'],checker=WORKER+':media_gate',inputs=[OBS,REQUEST,SOURCE,J.KIND,ADOPT],unit='artifact',tolerance='exact current live observation witness and separate current source owner adoption; no all-rate coverage or raster',tolerance_source='registered independently replayed actual source observation and enrolled source owner',severity='blocking',controls=[],no_control_reason='actual independently reviewed observation and actual owner decision unavailable',faults=['supplied_background_adoption:test_observation_adoption_routes_refuse_before_access'])])
+
+def plate_declaration(id,job,use):
+    from world import environment_art_returns as EAR
+    # Reuse exact native use validation; distinct typed producer and path.
+    x=EAR.declaration(EAR.PLATE,id,job,use)
+    return dict(x,path=RO.scoped(id,'supplied-plate-'+job+'-'+W.sha(W.canon(use))+'.png'))
+
+def supplied_plate(a,A):
+    return a['kind']=='plate' and any(A[p['id']]['kind']==ADOPT for p in a['parents'])
+
+def plate_inputs(m,c,rec,ids,o):
+    need(o==plate_declaration(o['id'],o['job'],o['use']) and [rec[i][1]['kind'] for i in ids]==PLATE_ROLES,'exact supplied plate selected roles and job/use')
+    hits=[z for z in c.project['stages'] if z.get('makes')==[o] and z.get('run')==['{py}',WORKER,PLATE]]
+    need(len(hits)==1 and not hits[0].get('diagnostic') and not hits[0].get('guard_inputs') and hits[0]['inputs']==list(ids),'exact supplied plate producer')
+    MA.require(m,c.project,PLATE,o)
+    ad,ob,r,s,w,*geo=ids;a=rec[ad][1]
+    need(PC.noncode(a,rec)==[ob,r,s,w] and all(rec[i][1]['kind']=='code' for i in PC.guarded(a)),'foreign supplied adoption inputs')
+    PC.approved(c,m,ids)
+    from gateset import witness_rows
+    v=witness_rows(m,ad,a['version'],a['fp'],'supplied-background-adoption',ADOPT_RULES)
+    wait(v and len(v)==1 and v[0]['rule']=='SBA-ADOPT-01' and v[0]['verdict']=='PASS','actual current supplied adoption witness missing')
+    d=adoption_doc(m,c,[ob,r,s,w],adoption_id=ad);need(d==W.exact_json(rec[ad][0].read_bytes(),'current supplied adoption'),'actual supplied adoption changed')
+    job=o['job'];u=o['use'];need(job==d['job'] and u in d['uses'],'supplied plate requested another job or native view')
+    req=W.exact_json(rec[r][0].read_bytes(),'exact supplied request');need(all(req['geometry'][k]==PC.pin(rec[i][1]) for k,i in zip(('background-layout','motion','camera','picture-plan'),geo)),'plate exact geometry differs from reviewed source')
+    # Same job/use reuse was derived from complete work guide; no cross-view
+    # projection or additional clock row. Pixel owner decisions remain exact.
+    z=W.exact_json(rec[ob][0].read_bytes(),'exact actual supplied observation')
+    packet,review,owner=decisions(m,rec[r][1],req)
+    need(packet==z['observation'],'supplied observation packet differs')
+    return dict(adoption=d,observation=z,source=PC.pin(rec[s][1]),adoption_pin=PC.pin(a),observation_pin=PC.pin(rec[ob][1]),reviewer=dict(event=review['event'],reviewer_key_id=review['key_id'],reviewer=review['by']),use=u,work=PC.pin(rec[w][1]))
+
+def plate_stage(m,root,project,selected,guards,output,o,*,approved_media=False):
+    need(approved_media is True,'current signed supplied plate materialization required')
+    MA.active(PLATE);MA.require(m,project,PLATE,o)
+    from finish import production_cel_worker as CW
+    from render import raster_provenance as RPV,proof_on_record as P
+    p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
+    need(all(rec[i][1]['kind']=='code' for i in guards),'supplied plate code-only guards')
+    d=plate_inputs(live,c,rec,selected,o)
+    raw=RPV.stable(rec,d['source']['id'],P.MAX_PNG);need(W.sha(raw)==d['source']['sha256'],'exact original source changed')
+    MA.active(PLATE);W.atomic_output(p,{o['path']:raw});f=p/o['path']
+    try:
+        MA.active(PLATE);CW.snapshot_same(live,c,rec,selected,guards);need(plate_inputs(live,c,rec,selected,o)==d and W.sha(f.read_bytes())==W.sha(raw),'supplied original bytes or adoption changed')
+    except Exception:
+        if f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw):f.unlink()
+        raise
+    return dict(format=PLATE_RULES,mode=PLATE,output=dict(o,sha256=W.sha(raw)),selected=[PC.pin(rec[i][1]) for i in selected],guards=[PC.pin(rec[i][1]) for i in guards],source=d['source'],adoption=d['adoption_pin'],authority='EXACT_SUPPLIED_SAME_VIEW_ORIGINAL_BYTES_ONLY',all_rate_coverage_verified=False,production_release=False)
+
+def plate_unsigned(rec,i,c,m):
+    """Exact current supplied materialization, independent source evidence.
+    No provider receipt, no legacy detached owner record."""
+    a=rec[i][1];need(supplied_plate(a,m.d['artifacts']),'not supplied plate')
+    o=HA.require_read_scope(m,c.project,i,WORKER,PLATE)
+    s=PC.noncode(a,rec);d=plate_inputs(m,c,rec,s,o);u=o['use'];g=d['adoption']['guide'];z=d['observation']
+    need(a['sha256']==d['source']['sha256'] and a.get('shot')==u['shot'] and a.get('frames')==[u['i'],u['i']],'materialized supplied source bytes/native scope differ')
+    from world import background_gate as BG
+    parents={k:BG.pin(rec[j][1]) for k,j in zip(('layout','motion','camera','plan'),s[-4:])}
+    row=dict(id=i,version=a['version'],asset=BG.pin(a),parents=parents,scene=g['scene'],location=g['location'],state=g['state']['id'],guide_shot=u['shot'],guide_i=u['i'],size=g['canvas'],surfaces=z['surface_ids'],role='background-only',actor_placeholders=False)
+    D=dict(guide=g,uses=d['adoption']['uses'],work_orders=d['work'],observation=z['observation'],surface_ids=z['surface_ids'],review=d['reviewer'],source_kind=SOURCE,source=d['source'],adoption=d['adoption_pin'])
+    return row,d['observation_pin'],D,u
+
+def plate_row(rec,i,c,m):
+    row,op,D,_=plate_unsigned(rec,i,c,m);a=rec[i][1];v=signed(m,a,EAR.OWNER,EAR.OWNER_RULE,'owner')
+    need(v['evidence']==EAR.owner_evidence(row,op) and v['key_id']==m.d['source']['key_id'] and v['by']==m.d['source']['by'] and v['key_id']!=D['review']['reviewer_key_id'] and principal(v['by'])!=principal(D['review']['reviewer']),'supplied materialized plate owner/reviewer scope differs')
+    return dict(row,approval=dict(format=PLATE_OWNER,artifact=PC.pin(a),owner_event=v['event'],reviewer_observation=op,source=D['source'],adoption=D['adoption'],evidence_sha256=W.sha(W.canon(v['evidence']))))
+
+def plate_gate(c):
+    a=c.m.d['artifacts'][c.id]
+    def row(v,msg):return [dict(rule='SBA-PLATE-01',verdict=v,entity=c.id,shot=a.get('shot') or 'all',unit='artifact',units=[c.id] if v=='PASS' else [],missing=[] if v=='PASS' else [c.id],observed=str(msg),expected='exact previously independently verified supplied source bytes for one source view; not all-rate projection/occlusion',evidence=dict(kind='measured' if v=='PASS' else 'declared',source='current supplied original source adoption and exact registered output bytes',checker=WORKER,checker_version=PLATE_RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))]
+    try:
+        MA.active(PLATE);HA.require_read_scope(c.m,c.project,c.id,WORKER,PLATE)
+        m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=PC.exact(m,c,c.id)
+        need(rec[c.id][0]==Path(c.file).resolve(),'foreign supplied plate output')
+        base,op,D,u=plate_unsigned(rec,c.id,c,m)
+        from render import raster_provenance as RPV,proof_on_record as P
+        raw=RPV.stable(rec,D['source']['id'],P.MAX_PNG);out=RPV.stable(rec,c.id,P.MAX_PNG)
+        need(raw==out and W.sha(out)==a['sha256'],'supplied plate is not exact original source bytes')
+        MA.active(PLATE);need(rec==PC.exact(m,c,c.id),'supplied materialized source changed')
+        return row('PASS','exact source view original bytes only, independent owner plate decision separate')
+    except (PC.Hold,MA.Refused,HA.Hold) as e:return row('NEEDS REVIEW',e)
+    except (Exception,SystemExit) as e:return row('FAIL',e)
+REGISTRY.append(dict(id='SBA-PLATE-01',family='world',department='background',purpose='exact supplied original plate bytes at a reviewed native source view',applies_to=['studio'],checker=WORKER+':plate_gate',inputs=[ADOPT,OBS,REQUEST,SOURCE,J.KIND,'plate'],unit='artifact',tolerance='exact unchanged original bytes and approved source view; no reprojection or all-rate coverage',tolerance_source='current independently observed and owner-adopted supplied source only',severity='blocking',controls=[],no_control_reason='no actual authorized source plate materialization executed',faults=['supplied_background_adoption:test_supplied_plate_route_and_missing_coverage']))

@@ -116,7 +116,7 @@ class Test(unittest.TestCase):
                 u=dict(rate='24',shot=f['shot'],i=0,frame=0)
                 D=dict(uses=[u],surface_ids=[sky['id']],guide=dict(sky=copy.deepcopy(sky),source_refs=[]),observation=dict(surface_runs=[],rgba_sha256='a'*64,review=dict(source_design='OBSERVED_MATCH',palette_and_light='OBSERVED_MATCH',actor_prop_free='OBSERVED_MATCH',visible_surface_ownership='OBSERVED_MATCH')),review={})
                 approval=dict(approval={'fixture':True})
-                with patch.object(A,'data',return_value=D),patch.object(A,'native_plate_row',return_value=approval),patch.object(NEP.HA,'require_read_scope',return_value={'use':u}):
+                with patch.object(A,'plate_evidence',return_value=(None,None,D,u)),patch.object(A,'native_plate_row',return_value=approval):
                     row=NEP.row(c,None,rec,'plate',{'plate':approval},L,'24')
                     self.assertEqual(row['material_refs'],{sky['id']:sky['material']})
                     self.assertEqual(row['scope'],scope);R.observation_scope(L,f,row)

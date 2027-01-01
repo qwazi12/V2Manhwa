@@ -16,21 +16,21 @@ need=PC.need
 def declaration(id):return dict(id=id,kind=E.KIND,path=RO.scoped(id,'environment-surface-package.json'))
 def source_scope(m,c,asset):
     a=m.d['artifacts'][asset]
-    return any(m.d['artifacts'][p['id']]['kind']=='background-plate-catalog' and any(m.d['artifacts'][v['id']]['kind']=='plate' and any(m.d['artifacts'][k['id']]['kind']==A.OBS for k in m.d['artifacts'][v['id']]['parents']) for v in m.d['artifacts'][p['id']]['parents']) for p in a['parents'])
+    return any(m.d['artifacts'][p['id']]['kind']=='background-plate-catalog' and any(m.d['artifacts'][v['id']]['kind']=='plate' and any(m.d['artifacts'][k['id']]['kind'] in (A.OBS,'supplied-background-adoption') for k in m.d['artifacts'][v['id']]['parents']) for v in m.d['artifacts'][p['id']]['parents']) for p in a['parents'])
 def require(c,m,asset):
     return HA.require_read_scope(m,c.project,asset,WORKER,MODE)
 def row(c,m,rec,i,catalog,L,rate):
-    a=rec[i][1];kind=a['kind'];s=PC.selected(a);oi=A.one(rec,s,A.OBS);D=A.data(rec,oi)
+    a=rec[i][1];kind=a['kind'];s=PC.selected(a)
     # Require exact signed current owner and independent review from original
     # materialization; no raw old approval metadata becomes a new signature.
     if kind=='plate':
         approval=A.native_plate_row(rec,i,c,m);need(catalog[i]==approval,'plate catalog independent owner row changed')
-        o=HA.require_read_scope(m,c.project,i,A.WORKER,A.PLATE)
+        _,_,D,u=A.plate_evidence(rec,i,c,m)
     else:
-        need(kind==A.PROP_KIND,'wrong native source art role')
+        need(kind==A.PROP_KIND,'wrong native source art role');oi=A.one(rec,s,A.OBS);D=A.data(rec,oi)
         approval=A.native_prop_row(rec,i,c,m)
-        o=HA.require_read_scope(m,c.project,i,A.WORKER,A.PROP)
-    u=o['use'];need(u['rate']==rate and u in D['uses'],'source exact native use changed')
+        o=HA.require_read_scope(m,c.project,i,A.WORKER,A.PROP);u=o['use']
+    need(u['rate']==rate and u in D['uses'],'source exact native use changed')
     f=E.frame_record(L,u['shot'],u['i']);g,scope=ER.scope(L,f)
     obs=D['observation'];ids=D['surface_ids']
     # Observed source RLE uses string surface IDs. Geometry replay confirms
@@ -46,14 +46,16 @@ def derive(m,c,rec,selected,guards):
     PC.approved(c,m,[*selected,*guards]);qid,lid,cid=(common[k] for k in ('renderrequest','background-layout','background-plate-catalog'))
     from policy import POLICY
     q=RPV.jd(rec,qid);cat,geo=RPV.plate_catalog(m,rec,cid,RPV.Context(c,POLICY))
-    need(set(cat) and all(v['approval']['format']==A.NATIVE_OWNER for v in cat.values()),'native package cannot promote legacy plate row')
+    from world import supplied_background_adoption as SBA
+    need(set(cat) and all(v['approval']['format'] in (A.NATIVE_OWNER,SBA.PLATE_OWNER) for v in cat.values()),'native package cannot promote legacy plate row')
     need(lid in PC.selected(rec[cid][1]) and all(geo[k]==q['inputs'][v]['id'] for k,v in [('motion','movement'),('camera','camera'),('plan','layerplan')]),'foreign native request/catalog')
     data={k:RPV.jd(rec,i) for k,i in geo.items()};layout=RPV.jd(rec,lid);M,C,P=(data[k] for k in ('motion','camera','plan'))
     inputs={k:PC.pin(rec[i][1]) for k,i in common.items()};props=[i for i in ids if rec[i][1]['kind']==A.PROP_KIND]
     rows=[];sources={}
     for i in sorted([*cat,*props]):
-        o=HA.require_read_scope(m,c.project,i,A.WORKER,A.PLATE if i in cat else A.PROP)
-        rate=o['use']['rate'];need(rate in q['rates'],'foreign source art rate')
+        if i in cat:_,_,_,u=A.plate_evidence(rec,i,c,m)
+        else:u=HA.require_read_scope(m,c.project,i,A.WORKER,A.PROP)['use']
+        rate=u['rate'];need(rate in q['rates'],'foreign source art rate')
         L=B.Layout(M,layout,P,C,B.MotionClock.from_motion(M),B.export_rate(int(rate)),*P['size'])
         r=row(c,m,rec,i,cat,L,rate)
         for ref in r['source_refs']:

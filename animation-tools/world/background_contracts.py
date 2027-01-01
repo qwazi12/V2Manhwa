@@ -48,7 +48,7 @@ def layout(c):
 def catalog(c):
     try:
         a0=c.m.d['artifacts'][c.id];A=c.m.d['artifacts']
-        native0=any(A[x['id']]['kind']=='plate' and any(A[y['id']]['kind']=='environment-art-observation' for y in A[x['id']]['parents']) for x in a0['parents'])
+        native0=any(A[x['id']]['kind']=='plate' and any(A[y['id']]['kind'] in ('environment-art-observation','supplied-background-adoption') for y in A[x['id']]['parents']) for x in a0['parents'])
         if native0:
             from world import environment_art_returns as ER
             from assets import historical_character_archive as HA
@@ -75,7 +75,7 @@ def catalog(c):
         for i in plate_ids:
             f,z=D[i];reg[i]=dict(kind='background-plate',version=z['version'],sha256=z['sha256'],path=str(f.relative_to(base)))
         native=None
-        if any(isinstance(q.get('approval'),dict) and q['approval'].get('format')=='environment-native-owner-plate-1' for q in cd['plates']):
+        if any(isinstance(q.get('approval'),dict) and q['approval'].get('format') in ('environment-native-owner-plate-1','environment-supplied-owner-plate-1') for q in cd['plates']):
             from world import environment_art_returns as ER
             native=ER.catalog_native(c,m,D,a)
         approved,issues=B.approved_plates(cd,parents,L,reg,base,m.trust,verified_native=native)

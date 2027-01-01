@@ -168,6 +168,46 @@ class Tests(unittest.TestCase):
                 with self.assertRaises(ValueError):DG.extend(base,[dict(obs,inputs=[src,'req','work'])],root)
                 # An unresolved packet can never be relabeled as observed.
                 with self.assertRaises(ValueError):A.observed_shape({'actual_source_pixels_verified':False},A.PC.pin(m.d['artifacts']['req']),d,None,None,None)
+    def test_supplied_plate_route_and_missing_coverage(self):
+        from studio import run as RUN,department_graph as DG,studio_app as APP,gateset as GS,policy as PL,lineage as LIN
+        from world import native_background_coverage as NBC,environment_art_returns as EAR
+        from render import native_environment_package as NEP
+        from types import SimpleNamespace
+        for k in (0,1):
+            with self.subTest(scene=k),tempfile.TemporaryDirectory() as tmp:
+                root=Path(tmp).resolve();m,put,bg,_=self.fixture(root,k)
+                path=root/'candidate.png';path.write_bytes(b'inert-source-not-png')
+                src=A.SOURCE+':candidate';m.register(src,A.SOURCE,path.name)
+                sp=A.PC.pin(m.d['artifacts'][src]);d=A.request(m,src,'work',bg['id'])
+                put('req',A.REQUEST,d,[src,'work']);put('obs',A.OBS,{'not':'observation'},['req',src,'work'])
+                put('ad',A.ADOPT,{'not':'adoption'},['obs','req',src,'work'])
+                ids=['ad','obs','req',src,'work','layout','motion','camera','picture']
+                p=put('plate','plate',{'not':'materialized artwork'},ids)
+                put('catalog','background-plate-catalog',{'not':'catalog'},['plate','layout','motion','camera','picture'])
+                put('package','environment-surface-package',{'not':'package'},['catalog'])
+                self.assertTrue(NEP.source_scope(m,None,'package'))
+                self.assertTrue(A.supplied_plate(m.d['artifacts']['plate'],m.d['artifacts']))
+                u=bg['uses'][0];worker,dept,makes=DG.declaration(A.PLATE,'stage',{'output_id':'plate','job':bg['id'],'use':u})
+                st=dict(id='stage',department=dept,run=['{py}',worker,A.PLATE],inputs=ids,makes=makes)
+                self.assertEqual(RUN.coordinator_mode(st),A.PLATE);self.assertTrue(RUN.media_stage(st));self.assertIn(A.PLATE,RUN.PRIVATE_GATE_READ_MODES)
+                with self.assertRaises(APP.Held):APP.verify_data_graph({'stages':[st]})
+                with self.assertRaises(ValueError):RUN.coordinator_mode(dict(st,diagnostic=True))
+                with self.assertRaises(ValueError):RUN.coordinator_mode(dict(st,inputs=ids[:-1]))
+                c=SimpleNamespace(m=m,id='plate',file=m.file('plate'),project={'stages':[st]},root=Path.cwd())
+                with patch.object(Path,'read_bytes',side_effect=AssertionError('permission before reads')),patch.object(A.PC,'exact',side_effect=AssertionError('must not open source closure')):
+                    with self.assertRaises(ValueError):A.plate_stage(m,Path.cwd(),c.project,ids,[],None,makes[0],approved_media=True)
+                    with self.assertRaises(ValueError):RUN.coordinator_call(A.PLATE,m,c.project,ids,[],None,declared=makes[0])
+                    for gate in (EAR.plate_gate,EAR.gate):
+                        self.assertEqual(gate(c)[0]['verdict'],'NEEDS REVIEW')
+                self.assertFalse(LIN.supplied_background_plate_matches(st,{}, {},[],[]))
+                work=A.W.exact_json(m.file('work').read_bytes(),'fixture work')
+                # One correct numerical source-view row does not prove
+                # coverage of a distinct native job or missing rate/tick.
+                # Inert record pins are deliberately not signed art evidence.
+                row=dict(shot=u['shot'],i=u['i'],scope=bg['scope'],uses=bg['uses'],use=u,plate=p,observation=A.PC.pin(m.d['artifacts']['obs']))
+                with self.assertRaisesRegex(ValueError,'coverage incomplete'):NBC.roster(work,[row])
+                with self.assertRaisesRegex(ValueError,'rate/tick'):NBC.roster(work,[dict(row,use=dict(u,rate='120'))])
+                self.assertEqual(PL.POLICY['gates']['background-projection-preflight']['actual-raster'],'not-built')
     def test_future_read_requires_current_media_scope_before_io(self):
         with patch.object(A.PC,'exact',side_effect=AssertionError('must not read')):
             with self.assertRaisesRegex(ValueError,'authorized current stage'):A.verify_observation(None,None,'foreign',{})
