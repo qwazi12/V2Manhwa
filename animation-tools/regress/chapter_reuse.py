@@ -35,7 +35,7 @@ def design_project(home):
                        ('source', 'data'), ('source_authority', planner.C.SOURCE)):
         artifact = name.replace('_', '-')
         refs[name] = pins[artifact] = pin(artifact, kind)
-        stages.append(dict(id=artifact, department='intake', run=['{py}', 'fixture.py'],
+        stages.append(dict(id=artifact, department='intake', run=['{py}', 'plan/schema.py'],
                            makes=[dict(id=artifact, kind=kind, path=artifact + '.json')]))
     subject = dict(subject=dict(kind='character', canonical_entity='actor'), registry={},
                    source_panels=[dict(panel='a')], scene_uses=[dict(panels=['a'])],
