@@ -16,7 +16,8 @@ ODI_OWNER='original-design-authority'
 ODI_OWNER_RULE='owner-original-design-intent-1'
 CDO_RULE='character-design-observation-2'
 CDR_RULE='character-sheet-recipe-2'
-CDA_RULE='candidate-design-adoption-3'
+CDA_RULE='candidate-design-adoption-4'
+C2P_RULE='c2-unsigned-package-1'
 DVM_RULE='design-view-materialized-1'
 CCO_RULE='component-art-observation-1'
 CCR_RULE='component-catalog-recipe-1'
@@ -128,3 +129,8 @@ def plan_gate(c):
     from narration import timing_record as NTR
     return NTR.plan_gate(c)+chapter_plan(c)
 REGISTRY=[dict(id='CPS-01',family='chapter-plan-source-record',purpose='require exact direct chapter source and current source replay for native plan',applies_to=['studio'],inputs=['plan-2','chapter-reader-package-1','chapter-source-record-1'],unit='item',tolerance='exact selected source package version fingerprint hash plus live source permit',tolerance_source='current signed authority source replay',department='intake',severity='blocking',checker='studio/source_routes.py:chapter_plan',controls=['source_routes:test_current_signed_record_exact_plan'],faults=['source_routes:test_missing_or_foreign_record']) ]
+
+def c2_package_gate(c):
+    from assets import c2_package as C2P
+    need(C2P.RULES==C2P_RULE,'C2 package rule drift')
+    return C2P.gate(c)

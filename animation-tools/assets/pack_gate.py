@@ -22,7 +22,7 @@ sys.path.insert(0,str(R/'studio'))
 from manifest import Manifest, record_fingerprint, dependency_refs, sha
 from assets import pack as P
 
-RULES='pack-record-4'
+RULES='pack-record-5'
 REGISTRY=[
  dict(id='PAC-01',family='asset',purpose='current catalog/pack and all required ancestor files are exactly on record',
       applies_to=['studio'],checker='assets/pack_gate.py:_check',inputs=['manifest.json','asset-catalog','asset-pack'],unit='asset',tolerance='exact',tolerance_source='exact manifest and content comparison',department='assets',severity='blocking',controls=['c3_pack_gate:test_exact_catalog_and_pack'],faults=['c3_pack_gate:test_unregistered_art','c3_pack_gate:test_stale_parent','c3_pack_gate:test_foreign_catalog']),
@@ -139,7 +139,9 @@ def _record_refs(c,mode):
     require(len(candidates)==1,'expected one original signed catalog among direct registered data inputs')
     raw_id,raw_path,raw=candidates[0]
     require(records[raw_id][1]['sha256']==ca['sha256'],'registered catalog is not immutable original signed file copy')
-    base=raw_path.parent
+    from assets.design_paths import scoped_base,SCOPE
+    s=P.read_json(sp);k=P.read_json(kp);root_scoped=s.get("path_scope")==SCOPE
+    base=scoped_base(s,raw_path.parent,m.root)
     # Side files must be ancestors of the catalog, not merely related to the
     # pack. The catalog gate can only credit exactly what it depended on.
     catalog_records=_closure(m,cat_id,declared);by_path=defaultdict(list)
@@ -163,28 +165,32 @@ def _record_refs(c,mode):
     # rechecks all actual content, including owner/reviewer signatures.
     require(sp.resolve().is_relative_to(base) and kp.resolve().is_relative_to(base),'C2 records are outside catalog root')
     require(raw.get('sheet_sha256')==records[sheet][1]['sha256'] and raw.get('skeleton_sha256')==records[skel][1]['sha256'],'signed catalog C2 hashes disagree with current direct records')
-    s=P.read_json(sp);k=P.read_json(kp)
     require(raw.get('actor')==s.get('character')==k.get('character'),'catalog actor differs from current C2 actor')
-    dpath=exact_file(sp.parent,s['design_set'],{'data','design'},'design set')
-    exact_file(sp.parent,s['model_sheet'],{'data','sheet','design'},'model sheet')
-    d=P.read_json(dpath);src=[]
-    from assets import original_provenance as OP
+    sb=scoped_base(s,sp.parent,m.root)
+    dpath=exact_file(sb,s['design_set'],{'data','design'},'design set')
+    exact_file(sb,s['model_sheet'],{'data','sheet','design'},'model sheet')
+    d=P.read_json(dpath);db=scoped_base(d,dpath.parent,m.root);src=[]
+    from assets import original_provenance as OP, c2_package as C2P
     authored=OP.current_context(c,sheet)
     for b in d['assets']:
-        exact_file(dpath.parent,b,{'design-view-materialized'} if authored is not None else {'data','design-view-materialized'},'design '+b['id']);src+=b.get('sources') or []
+        exact_file(db,b,{'design-view-materialized'} if authored is not None or root_scoped else {'data','design-view-materialized'},'design '+b['id']);src+=b.get('sources') or []
     for b in s['hands']:
-        exact_file(sp.parent,b,{'design-view-materialized'} if authored is not None else {'data','design-view-materialized'},'hand '+b['id']);src+=b.get('sources') or []
+        exact_file(sb,b,{'design-view-materialized'} if authored is not None or root_scoped else {'data','design-view-materialized'},'hand '+b['id']);src+=b.get('sources') or []
     for b in s['uneven']:src+=b.get('sources') or []
     # Panel verifier scans the panel folder by stem. Require every matching
     # candidate to be registered and exactly one exact source. No unregistered
     # same-stem file can stand in for a source record.
-    pd=sp.parent/'panels'
+    pd=C2P.panel_paths(c,sheet) if root_scoped else sp.parent/'panels'
     if authored is not None:
         require(not src,'original authored designs cannot claim fabricated panel regions')
         pd=None
-    else:require(pd.is_dir() and not pd.is_symlink(),'current registered source panels folder missing')
+    else:require(isinstance(pd,dict) or (pd.is_dir() and not pd.is_symlink()),'current registered source panels folder missing')
     for v in src:
         pid=v['panel'];h=v['sha256']
+        if isinstance(pd,dict):
+            q=pd.get(pid);require(q is not None,'source panel '+pid+': missing authorized crop')
+            exact_file(base,dict(file=q.relative_to(base).as_posix(),sha256=h),{'panel','data'},'source panel '+pid)
+            continue
         paths=[q for q in pd.rglob('*') if q.is_file() and q.stem==pid]
         require(len(paths)==1,'source panel '+pid+': missing or ambiguous named file')
         q=paths[0]; exact_file(pd,dict(file=q.relative_to(pd).as_posix(),sha256=h),{'panel'},'source panel '+pid)
@@ -195,7 +201,7 @@ def _record_refs(c,mode):
         arts += [b['art'] for b in st['costume']]
         if st['hair']['art'] is not None:arts.append(st['hair']['art'])
     arts += [p['art'] for p in raw['props']]
-    for art in arts:exact_file(base,art,{'component-materialized'} if authored is not None else {'data','component-materialized'},'component art '+str(art.get('file')))
+    for art in arts:exact_file(base,art,{'component-materialized'} if authored is not None or root_scoped else {'data','component-materialized'},'component art '+str(art.get('file')))
     # Reviewer records are optional only when no SHT-10 uncertainty exists.
     # A single exact raw direct catalog source can supply them; pack.verify checks scope.
     reviews=[]

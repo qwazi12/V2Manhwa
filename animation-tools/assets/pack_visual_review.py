@@ -12,7 +12,7 @@ for p in (ROOT,ROOT/'studio',ROOT/'gates'):
     if str(p) not in sys.path:sys.path.insert(0,str(p))
 from assets import pack as P, pack_gate as PG
 from rendered import finding,on_record
-RULES=VERSION='pack-visual-review-2'
+RULES=VERSION='pack-visual-review-3'
 
 class Missing(ValueError):pass
 def need(ok,msg):
@@ -139,10 +139,13 @@ def gate(c):
         rows=GS.witness_rows(m,c.id,a['version'],a['fp'],'pack',rv)
         have(c.found(c.id,'pack')=='PASS' and rows is not None and all(any(x['rule']==r and x['verdict']=='PASS' for x in rows) for r in ('PAC-01','PAC-02')),'current technical PAC-01/02 PASS witness not available')
         have(not any(b.get('draft') for p,b in records.values()),'draft source/package cannot enable review')
-        pack=P.read_json(c.file);sheet=P.read_json(sp);skel=P.read_json(kp);dp=sp.parent/sheet['design_set']['file'];design=P.read_json(dp)
+        pack=P.read_json(c.file);sheet=P.read_json(sp);skel=P.read_json(kp);
+        from assets.design_paths import scoped_base,SCOPE
+        sb=scoped_base(sheet,sp.parent,m.root);root_scoped=sheet.get('path_scope')==SCOPE
+        dp=P.safe_file(sb,sheet['design_set']['file'],'design set');design=P.read_json(dp)
         from assets import original_provenance as OP
         authored=OP.current_context(c,sid)
-        folders={'pack':base,'design':dp.parent,'hand':sp.parent}
+        folders={'pack':base,'design':scoped_base(design,dp.parent,m.root),'hand':sb}
         # Exact catalog ancestor subset (not unrelated pack-only parents).
         R=PG._closure(m,cid,PG._declared(c));by_path={}
         selected=m._upstream(cid)|{cid}
@@ -158,11 +161,15 @@ def gate(c):
         def resolve(ref,role):
             path=P.safe_file(folders[role],ref['file'],'visual review')
             types={'component-materialized'} if role=='pack' else {'design-view-materialized'}
-            if authored is None:types.add('data')
+            if authored is None and not root_scoped:types.add('data')
             r=checked(path,ref['sha256'],types)
             return dict(**r,path=path.relative_to(base).as_posix(),size=ref['size'])
         def panel(ref):
-            pn=ref['panel'];hits=[p for p in by_path if p.is_relative_to(pd) and p.stem==pn and any(b['kind']=='panel' and b['sha256']==ref['sha256'] for b in by_path[p])]
+            pn=ref['panel']
+            if isinstance(pd,dict):
+                path=pd.get(pn);have(path is not None,'missing authorized source panel '+pn)
+                return dict(**checked(path,ref['sha256'],{'panel','data'}),panel=pn,region=ref['region'])
+            hits=[p for p in by_path if p.is_relative_to(pd) and p.stem==pn and any(b['kind']=='panel' and b['sha256']==ref['sha256'] for b in by_path[p])]
             have(len(hits)==1,'missing/ambiguous source panel '+pn)
             return dict(**checked(hits[0],ref['sha256'],{'panel'}),panel=pn,region=ref['region'])
         result,missing=scope(pack,sheet,skel,design,resolve,panel,authored=authored)
