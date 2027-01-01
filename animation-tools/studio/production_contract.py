@@ -321,7 +321,12 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     r('precipitation-exposure','world','precipitation-exposure',direct=(*weather,'precipitation-spec','precipitation-tracks','stage',*rigs),mode='diagnostic',optional=True,workers=('world/precipitation_coordinator.py',))
     r('precipitation-contact-budget','world','precipitation-contact-budget',direct=(*weather,'precipitation-spec','precipitation-tracks','precipitation-exposure','stage',*rigs),mode='diagnostic',optional=True,workers=('world/precipitation_contact.py',))
     r('weather-source-state-evidence','world','source-state-effects',direct=('source-normalized','reading-comparison','plan','precipitation-tracks','precipitation-exposure'),workers=('world/record_worker.py',),mode='diagnostic',optional=True)
-    r('audio-intent','sound','audio-intent',workers=('studio/project_factory.py',))
+    if native and not chapter:
+        from studio import typed_audio_intent as TAI
+        r(TAI.INTENT,'sound',TAI.INTENT,mode='source')
+        r(TAI.KIND,'sound',TAI.KIND,direct=(TAI.INTENT,'department-work-profile','source'),
+          workers=(TAI.WORKER,),exact_parents={TAI.INTENT:1,'data':2})
+    else:r('audio-intent','sound','audio-intent',workers=('studio/project_factory.py',))
     if native:
         r('source-performance-requirements','planning','source-performance-requirements',direct=('plan','source-normalized','reading-comparison','audio-intent'),workers=('motion/source_performance.py',),exact_parents={'plan-2':1,'story-source':1,'story-reading':1,'audio-intent':1})
         r('source-reaction-scope','world','source-reaction-scope',direct=('plan','source-normalized','reading-comparison','audio-intent','source-performance-requirements','stage','motion','actor-plan','actor-tracks','actor-visibility',*rigs),workers=('world/source_reaction_scope.py',),exact_parents={**dict.fromkeys(('plan-2','story-source','story-reading','audio-intent','source-performance-requirements','stage','motion','actor-state-plan','actor-state-tracks','actor-visibility'),1),'skeleton':len(rigs)})
@@ -619,6 +624,7 @@ def closure(nodes,edges):
 # Non-negotiable minimum gate inventory, independent of the policy a caller
 # supplies. Removing an entire gate from policy is not a legitimate completion.
 GATE_FLOOR={
+ 'typed-audio-intent-check':{'typed-audio-intent-check'},
  'supplied-background-source':{'supplied-background-source'},'supplied-background-adoption-request':{'supplied-background-request','supplied-background-source-review','supplied-background-source-owner'},'supplied-background-source-observation':{'supplied-background-observation','supplied-background-observed-owner'},'supplied-background-adoption':{'supplied-background-adoption'},'supplied-background-projection-request':{'supplied-projection-request','supplied-projection-model-review','supplied-projection-model-owner'},'supplied-background-projection-candidate':{'supplied-projection-candidate','supplied-projection-target-review','supplied-projection-target-owner'},'supplied-background-projection-observation':{'supplied-projection-observation'},'supplied-background-frame-proof':{'supplied-background-frame-proof'},
  'ordinary-prop-playback-jobs':{'playback-jobs','ordinary-prop-audiovisual-review'},'ordinary-prop-playback-review':{'playback-review'},'ordinary-prop-owner-review-work-order':{'owner-review-preparation'},
  'ordinary-prop-master-intent':{'prop-master-intent','ordinary-prop-master-owner'},'ordinary-prop-mixed-master':{'prop-master-candidate'},'ordinary-prop-master-decoded':{'prop-master-decoded'},
@@ -1066,6 +1072,8 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
     sound_mode=s.get('sound_mode','procedural');character_mode=s.get('character_mode','supplied');render_mode=s.get('render_mode','bloodshot');environment_mode=environment_profile(character_mode,render_mode,s.get('environment_mode'));supplied_env=environment_mode=='supplied-source';req=requirements(s['source_mode'],s['audio_mode'],s['cast'],s['rates'],sound_mode,character_mode,render_mode,environment_mode)
     pcm_kind='local-sfx-stem-pcm' if sound_mode=='local-sfx' else 'sound-worker-pcm';report_kind='local-sfx-stem-report' if sound_mode=='local-sfx' else 'sound-worker-report'
     by,outs,edges,anc,selected,guards=project_structure(p,policy,root,home)
+    from studio import typed_audio_intent as TAI
+    TAI.verify_scope(p,s,home,by,outs)
     faults=[];holds=[];rows=[];mapped={};bound={};versions=finishing_gate_versions();versions.update(OPT.GATES)
     def issue(code,role,detail,stage=None,hold=False):
         (holds if hold else faults).append(dict(code=code,role=role,stage=stage,detail=detail))

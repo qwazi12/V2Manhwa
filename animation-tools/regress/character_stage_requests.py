@@ -53,6 +53,10 @@ class Tests(unittest.TestCase):
                     doc = json.loads(Path(stage['files'][0]).read_bytes())
                     self.assertEqual((doc['rate'],doc['pose']),(rate,pose))
                     bindings[name] = [sid]
+        if any(st['id']=='typed-audio-intent-check' for st in project['stages']):
+            bindings.update({'audio-intent':['src-audio-intent'],
+                             'typed-audio-intent-check':['typed-audio-intent-check'],
+                             'department-work-profile':['src-department-profile']})
         assigned = {sid for ids in bindings.values() for sid in ids}
         return dict(format=PC.FORMAT, project=project['name'], project_sha256=PC.digest(project),
                     source_mode=work['source_mode'], source_sha256=source, rates=work['rates'],

@@ -62,6 +62,8 @@ def prepared_scope(project_raw, work, home):
     bindings.update(preview)
     from studio import design_work_inputs as DWI
     bindings.update(DWI.bindings(by,out,home))
+    from studio import typed_audio_intent as TAI
+    bindings.update(TAI.bindings(project,by,out,home,profile))
     assigned={s for row in bindings.values() for s in row}
     scope=dict(format=PC.FORMAT,project=project['name'],project_sha256=PC.sha(project_raw),
                source_mode='typed-text',source_sha256=out['src-story'][0]['hash'],cast=cast,
@@ -73,6 +75,8 @@ def propose(project_raw,scope_raw,scope_sha,home,*,manifest=None):
     p=PC.strict(project_raw);s=PC.scope_data(scope_raw,scope_sha,project_raw,p)
     home=Path(home).resolve();graph=PC.project_structure(p,PL.POLICY,ROOT,home)
     by,out,edges,anc,_,_=graph
+    from studio import typed_audio_intent as TAI
+    TAI.verify_scope(p,s,home,by,out)
     ctx=(s['source_mode'],s['audio_mode'],s['cast'],s['rates'],s.get('sound_mode','procedural'),s.get('character_mode','supplied'),s.get('render_mode','bloodshot'))
     req=PC.requirements(*ctx,environment_mode=s.get('environment_mode'));bound=s['bindings'];seen=set()
     need(set(bound)<=set(req),'unknown canonical role binding')

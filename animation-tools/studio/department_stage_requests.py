@@ -417,6 +417,8 @@ def prepare(project, home, orders, expected_sha256, *, scope=None):
     graph = PC.project_structure(project,PL.POLICY,DG.ROOT,home)
     by,out = graph[:2]
     roots, diagnostic = _source_graph(project,home,profile,graph)
+    from studio import typed_audio_intent as TAI
+    if TAI.KIND in by:roots.update(TAI.bindings(project,by,out,home,profile))
     from studio import department_stage_bindings as DB
     preview_roots = DB.prepared_bindings(by,out,profile['rates'],home)
     need(not preview_roots or profile['character_mode']!='supplied', 'foreign preview profile')

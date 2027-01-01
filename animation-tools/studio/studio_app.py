@@ -28,6 +28,7 @@ def read(path,pin,home):
 def ref(x,home):
     need(type(x) is dict and set(x)=={'path','sha256'},'invalid path/hash reference');return read(x['path'],x['sha256'],home)
 def verify_data_graph(project):
+    from studio import typed_audio_intent as TAI
     need(type(project) is dict and isinstance(project.get('stages'),list) and project['stages'],'missing actual project graph')
     for st in project['stages']:
         need(st.get('kind') not in (RUN.AMODAL_PACKET,'production-optical-source-delivery','production-optical-mask-delivery','optical-calibrated-view-delivery'),'private material source not code-only')
@@ -102,6 +103,8 @@ def verify_data_graph(project):
             need(st.get('diagnostic') is True,'exact elevation force procurement is diagnostic metadata only')
         elif mode is not None:
             need(mode in metadata and (not st.get('diagnostic') or mode in RUN.NORMALIZATION_MODES),'only closed non-diagnostic metadata coordinators are supported: '+st['id'])
+        elif st['id']==TAI.KIND:
+            TAI.exact_stage(project)
         elif cmd[1]=='motion/elevated_step_record.py':
             outs=st.get('makes');o=outs[0] if isinstance(outs,list) and len(outs)==1 and isinstance(outs[0],dict) else {}
             i=o.get('id','');folders=[i]+(['elevated-step'] if i=='elevated-step-proof' else [])
@@ -152,6 +155,8 @@ def prepared(entry_spec_path,entry_spec_sha,report_path,report_sha):
         CS.verify_prepared(spec,r,home)
     from studio import chapter_department_orders as DO
     DO.verify_prepared(spec,r,home,current)
+    from studio import typed_audio_intent as TAI
+    TAI.verify_prepared(spec,r,home)
     if 'character_order_scope' in project:
         from studio import next_metadata as NM
         scope=NM.prepared_scope(praw,r['character_setup']['character_work'],home)
