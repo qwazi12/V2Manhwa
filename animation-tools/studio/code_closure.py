@@ -30,6 +30,10 @@ def imports(p,root,skip=()):
     dirs=[p.parent,*sorted(x for x in root.iterdir() if x.is_dir() and x.name not in skip and not x.name.startswith('.'))]
     found=set();allowed={root,p.parent}
     def record(q):
+        # Most broad bare-name and qualified candidates do not exist. Avoid
+        # resolving every nonexistent candidate; for real files retain the
+        # same canonical containment and file check (including symlinks).
+        if not q.is_file():return
         q=q.resolve()
         if q.is_file() and q.suffix=='.py' and any(b in q.parents for b in allowed):found.add(q)
     for d in dirs:

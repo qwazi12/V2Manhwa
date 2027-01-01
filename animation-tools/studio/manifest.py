@@ -316,6 +316,38 @@ class Manifest:
         IDs are resolved from current actual registered inputs under the lock.
         """
         with s._tx(): return s._register(i,kind,path,parents,shot,frames,draft,note,draws,guard_parents)
+    def register_source_batch(s,records):
+        """Register explicit root source/code files in one manifest transaction.
+        No approval is created or retained when any source identity changes.
+        A failed batch writes nothing; unchanged batches do not rewrite the
+        ledger. Every file is hashed on every call, not trusted by mtime."""
+        rows={}
+        for i,kind,path in records:
+            if not isinstance(i,str) or not i.startswith('src:') or kind not in ('code','data','panel','report') or not isinstance(path,str):
+                raise ValueError('batch requires exact root source identities')
+            if i in rows and rows[i]!=(kind,path):raise ValueError('conflicting source identity in batch')
+            rows[i]=(kind,path)
+        if not rows:return []
+        def locked():
+            A=s.d['artifacts'];changed=False
+            for i,(kind,path) in rows.items():
+                old=A.get(i)
+                if old:
+                    if old['kind']!=kind or old['path']!=path or dependency_refs(old) or old.get('draft') or old.get('draws'):
+                        raise ValueError('existing source root has different exact identity or lineage: '+i)
+                if not old or sha(s.root/path)!=old['sha256']:
+                    s._register(i,kind,path,(),None,None,False,'')
+                    changed=True
+            return changed
+        if s._held:locked()
+        else:
+            with s._lock():
+                s._held=True;s._load()
+                try:
+                    if locked():s._write()
+                except BaseException:s._load();raise
+                finally:s._held=False
+        return list(rows)
     def _register(s,i,kind,path,parents,shot,frames,draft,note,draws=None,guard_parents=()):
         A=s.d['artifacts']; f=s.root/path; old=A.get(i)
         if not f.exists(): raise Blocked([dict(code='MISSING FILE',artifact=i,detail=f'{path} does not exist, so it cannot be registered')])

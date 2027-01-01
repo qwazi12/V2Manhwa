@@ -42,6 +42,11 @@ Exit code: 0 everything ran and nothing blocks a release; 3 everything ran but a
 1 a stage failed or was blocked; 2 the project file is not valid and nothing was run."""
 import sys,os,re,json,ast,subprocess,hashlib,time,random,uuid,datetime,shutil,unicodedata; from pathlib import Path
 R=Path(__file__).resolve().parent.parent; sys.path[:0]=[str(R/'studio')]
+if __name__=='__main__':
+    # Fresh CLI process must import the pinned checker sources, never stale
+    # timestamp-valid caches written by an earlier edit. No cache is created.
+    import tempfile
+    sys.pycache_prefix=str(Path(tempfile.gettempdir())/('studio-no-pyc-'+uuid.uuid4().hex));sys.dont_write_bytecode=True
 import policy as PL, gateset, obligations, bodies, conversion, voice; from manifest import Manifest,sha,Blocked,promote,dependency_refs,record_fingerprint
 SKIP={'out','archive','audit','projects'}
 MEDIA={'.png','.jpg','.jpeg','.webp','.gif','.exr','.tif','.tiff','.bmp','.heic','.heif','.avif','.mp4','.m4v','.mov','.mkv','.webm','.avi','.mpeg','.mpg','.ts','.mts','.m2ts','.wmv','.flv','.wav','.mp3','.aac','.m4a','.flac','.ogg','.opus','.aif','.aiff'}      # a file of these is a picture, a film or a sound, and is made as such: never as a raw kind, which no gate looks at
@@ -105,11 +110,11 @@ def closure(p,seen):
     p=Path(p).resolve()
     if p in seen or not p.is_file() or p.suffix!='.py': return seen
     seen[p]=1
-    try: T=ast.parse(p.read_text())
-    except SyntaxError: return seen
     if str(R) not in sys.path:sys.path.append(str(R))
     from studio.code_closure import imports
-    for q in imports(p,R,SKIP):closure(q,seen)
+    try: children=imports(p,R,SKIP)
+    except SyntaxError:return seen
+    for q in children:closure(q,seen)
     return seen
 now=lambda:datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 def seal(g):
@@ -1086,18 +1091,28 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
     lost=views()
     if not lost: sweep()
     rel=lambda p:os.path.relpath(p,out); fmt=lambda x,stage:x.replace('{py}',sys.executable).replace('{out}',str(out)).replace('{root}',str(R)).replace('{stage}',str(stage)).replace('{inputs}',str(stg/'inputs.json')); made={}; S=[]
+    def worker_argv(args,stage):
+        # A rapid same-size edit/revert can otherwise import a timestamp-based
+        # stale .pyc even when manifest SHA/version correctly force a rerun.
+        # Runner accepts only {py}; use a unique, nonexisting cache prefix and
+        # disable writes. The Python script's own argv is unchanged.
+        argv=[fmt(x,stage) for x in args]
+        cache=stg/('unused-pycache-'+uuid.uuid4().hex)
+        return [argv[0],'-B','-X','pycache_prefix='+str(cache),*argv[1:]]
+
     def given(f,kind,shows=None):                                          # a file the project is given that has gates of its own (a model sheet): registered under its own id, a fixture as a DRAFT
         p=(R/f).resolve(); i=f'{kind}:{p.stem}'; a=m.d['artifacts'].get(i)
         try: fx=json.loads(p.read_text()).get('fixture') is True
         except Exception: fx=False
         if not a or sha(p)!=a['sha256'] or bool(a.get('draft'))!=fx or a.get('draws')!=shows: m.register(i,kind,rel(p),draft=fx,draws=shows,note='given to the project'+(' as a FIXTURE: a draft, never releasable' if fx else ''))
         return i
-    def source(f,declared=None):
-        p=(R/f).resolve(); i='src:'+(os.path.relpath(p,R) if inside(p,(R,)) else os.path.relpath(p,home)); a=m.d['artifacts'].get(i)
-        kind=declared if declared in ('panel','data','report') else 'code' if p.suffix=='.py' else 'data'
-        if a and a['kind']!=kind: raise ValueError(f'{i} was registered as {a["kind"]}; not as {kind}. Register a new typed artifact through migration, not relabeling.')
-        if not a or sha(p)!=a['sha256']:m.register(i,kind,rel(p))
-        return i
+    def sources(files,declared=None):
+        rows=[]
+        for f in files:
+            p=(R/f).resolve(); i='src:'+(os.path.relpath(p,R) if inside(p,(R,)) else os.path.relpath(p,home))
+            kind=declared if declared in ('panel','data','report') else 'code' if p.suffix=='.py' else 'data'
+            rows.append((i,kind,rel(p)))
+        return m.register_source_batch(rows)
     def a_film(more=()): return bool(P.get('plan') or P.get('coverage')) or any(k not in POL['raw'] and k not in POL['parts'] for k in [a['kind'] for a in m.d['artifacts'].values()]+list(more))
     def above(ids): return list(dict.fromkeys([*ids,*sorted(set().union(*(m._all_upstream(i) for i in ids)))])) if ids else []
     def data_above(ids): return list(dict.fromkeys([*ids,*sorted(set().union(*(m._upstream(i) for i in ids)))])) if ids else []
@@ -1145,7 +1160,7 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
                     made[sid]=[given(f,kind,((st.get('assets') or {}).get(f) or {}).get('draws')) for f in st['files']]; row.update(state='REGISTERED',makes=made[sid],draft=any(m.d['artifacts'][i].get('draft') for i in made[sid]))
                     for i in made[sid]: row['gates'][i]=gateset.run_gates(m,i,POL,gateset.Ctx(R,P,m.file(i),None,m,i))
                     log('INFO',f"{len(made[sid])} {kind} file(s) on record"+(' (FIXTURE: draft)' if row['draft'] else ''),stage=sid,state='REGISTERED'); continue
-                made[sid]=[source(f,kind) for f in st['files']]; row.update(state='REGISTERED',makes=made[sid]); log('INFO',f"{len(made[sid])} source files on record",stage=sid,state='REGISTERED'); continue
+                made[sid]=sources(st['files'],kind); row.update(state='REGISTERED',makes=made[sid]); log('INFO',f"{len(made[sid])} source files on record",stage=sid,state='REGISTERED'); continue
             need=st.get('needs',[]); dead=[n for n in need if n not in made]
             if dead: row.update(state='BLOCKED',why=[f'needs stage {n}, which did not complete' for n in dead]); log('WARN','blocked',stage=sid,state='BLOCKED'); continue
             dependency_ids=list(dict.fromkeys(i for n in need for i in made[n]))
@@ -1158,11 +1173,12 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
                 from studio import media_authority as MA
                 MA.require(m,P,mode,st['makes'][0])
             ins=selected_inputs(st,made); cwd=R/st.get('cwd','.')
+            scripts_to_register=[]
             for x in st['run'][1:]:                                 # every script the command names is an input too
                 if '{out}' in x or '{stage}' in x: continue
                 c=Path(fmt(x,'')); c=c if c.is_absolute() else cwd/c
-                if c.suffix=='.py' and c.is_file() and inside(c,(R,home)): ins+=[source(f) for f in closure(c,{})]
-            ins=list(dict.fromkeys(ins));code_guards=[]
+                if c.suffix=='.py' and c.is_file() and inside(c,(R,home)): scripts_to_register.extend(closure(c,{}))
+            ins.extend(sources(dict.fromkeys(scripts_to_register)));ins=list(dict.fromkeys(ins));code_guards=[]
             if mode in CODE_GUARD_MODES:
                 code_guards=[i for i in ins if m.d['artifacts'][i]['kind']=='code'];ins=[i for i in ins if i not in code_guards]
             if 'inputs' in st:
@@ -1220,7 +1236,7 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
                             mode=coordinator_mode(st)
                             if mode:
                                 r=coordinator_call(mode,m,P,ins,omitted,sd,declared=st['makes'] if mode in ('sound-stems','local-stems') else st['makes'][0],approved_media=approved_media,mux_tools=mux_tools,timeout=st.get('timeout',1800));worker_proof=r;lf.write('trusted in-process worker: '+json.dumps(r,sort_keys=True)+'\n');rc=0
-                            else:rc=subprocess.run([fmt(x,sd) for x in st['run']],cwd=cwd,stdout=lf,stderr=subprocess.STDOUT,timeout=st.get('timeout',3600)).returncode
+                            else:rc=subprocess.run(worker_argv(st['run'],sd),cwd=cwd,stdout=lf,stderr=subprocess.STDOUT,timeout=st.get('timeout',3600)).returncode
                         except subprocess.TimeoutExpired: rc=-1; lf.write('timed out\n')
                         except (ValueError,OSError,KeyError,TypeError,SystemExit) as e:
                             if not coordinator_mode(st):raise
@@ -1276,7 +1292,7 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
                 log('INFO',('ran' if row['state']=='RAN' else 'made by another run meanwhile')+(' (DRAFT: a diagnostic preview)' if diag else ' (DRAFT: its inputs are not clean)' if draft else ''),stage=sid,state=row['state'])
             made[sid]=[o['id'] for o in st['makes']]; row['makes']=made[sid]
             def rerun(t,st=st,cwd=cwd):
-                subprocess.run([fmt(x,t) for x in st['run']],cwd=cwd,capture_output=True); return Path(t)/st['makes'][0]['path']
+                subprocess.run(worker_argv(st['run'],t),cwd=cwd,capture_output=True); return Path(t)/st['makes'][0]['path']
             if mode in PRIVATE_GATE_READ_MODES:
                 from studio import media_authority as MA
                 with MA.stage_scope(m,P,mode,st['makes'][0]):
@@ -1294,12 +1310,12 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
             for z in raw:
                 sid=z['id']; cwd=R/z.get('cwd','.')
                 q=dict(department=z.get('department','data'),capabilities=['python-data'],resources={'cpu':1},quote_micro=0)
-                requirements[sid]=q;code[sid]=[]
+                requirements[sid]=q;code[sid]=[];scripts_to_register=[]
                 for x in z['run'][1:]:
                     if any(marker in x for marker in ('{out}','{stage}','{inputs}')):continue
                     c=Path(fmt(x,''));c=c if c.is_absolute() else cwd/c
-                    if c.suffix=='.py' and c.is_file() and inside(c,(R,home)):code[sid]+=[source(f) for f in closure(c,{})]
-                code[sid]=list(dict.fromkeys(code[sid]))
+                    if c.suffix=='.py' and c.is_file() and inside(c,(R,home)):scripts_to_register.extend(closure(c,{}))
+                code[sid]=sources(dict.fromkeys(scripts_to_register))
                 stages.append(D.Stage(sid,tuple(n for n in z.get('needs',[]) if any(r['id']==n for r in raw)),tuple(D.Output(o['id'],o['path']) for o in z['makes']),tuple(q['resources'].items()),M.digest(dict(project=P['name'],stage=z,requirements=q)),1+z.get('retries',1),z.get('timeout',3600),bool(z.get('diagnostic'))))
                 rows[sid]=dict(stage=sid,state='',why=[],attempts=0,draft=True,makes=[],gates={})
             def deps_of(z,deps):
