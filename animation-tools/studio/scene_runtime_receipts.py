@@ -125,7 +125,14 @@ def inputs_ok(mode,S,G,A,*,st=None):
     worker,draft,draft_roles=SPECS[mode];u=module(worker)
     roster(S);roster(G);si={x['id'] for x in S};gi={x['id'] for x in G}
     semantic=[x for x in G if x['kind']!='code'];semantic_ids={x['id'] for x in semantic}
-    need(not si&gi and all(x['kind']!='code' for x in S) and (u.guard_roles(mode,(x['kind'] for x in semantic),rigs=sum(x['kind']=='skeleton' for x in S)) if worker==SCENE_ORDINARY_MOTION else not semantic),'runtime semantic source/implementation guards overlap or wrong kind')
+    allowed = not semantic
+    if worker==SCENE_ORDINARY_MOTION:
+        allowed = u.guard_roles(mode,(x['kind'] for x in semantic),rigs=sum(x['kind']=='skeleton' for x in S))
+    elif mode=='approved-scene-global-audio-pcm' and semantic:
+        from studio import chapter_sound_requests as sound
+        allowed = sound.pcm_receipt_siblings(S,G,A)
+    need(not si&gi and all(x['kind']!='code' for x in S) and allowed,
+         'runtime semantic source/implementation guards overlap or wrong kind')
     need({'src:'+worker,'src:studio/scene_runtime_receipts.py'}<=gi,'exact worker and receipt implementation guards missing')
     need(roles(mode,[x['kind'] for x in S],u),'wrong exact runtime selected role kinds/count')
     if st is not None:need(type(st.get('inputs')) is list and len(st['inputs'])==len(si) and set(st['inputs'])==si and set(st.get('guard_inputs',[]))==semantic_ids and len(st.get('guard_inputs',[]))==len(semantic_ids),'runtime receipt selected role declaration differs')

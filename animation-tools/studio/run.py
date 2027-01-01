@@ -1755,7 +1755,9 @@ def coordinator_mode(st):
         n=st.get('inputs');o=makes[0] if isinstance(makes,list) and len(makes)==1 else None
         want=(N.declaration(mode,o.get('id')) if mode in GLOBAL_NARRATOR_MODES else M.declaration(mode,o.get('id')) if mode in GLOBAL_AUDIO_MIX_MODES else A.declaration(o.get('id'))) if isinstance(o,dict) else None
         count_ok=isinstance(n,list) and (len(n)==4 if mode==N.REQUEST else len(n)==2 if mode in (N.NARRATOR,M.MASTER) else len(n)>=2 if mode==M.PCM else len(n)>=4)
-        if st.get('diagnostic') or st.get('guard_inputs') or st.get('cwd','.')!='.' or not count_ok or len(set(n))!=len(n) or o!=want:raise ValueError('exact non-draft whole-source global audio stage required')
+        from studio import chapter_sound_requests as sound
+        guard_ok = not st.get('guard_inputs') or (mode == M.PCM and sound.pcm_guard_shape(st))
+        if st.get('diagnostic') or not guard_ok or st.get('cwd','.')!='.' or not count_ok or len(set(n))!=len(n) or o!=want:raise ValueError('exact non-draft whole-source global audio stage required')
         return mode
     if mode in GLOBAL_VISUAL_MODES:
         from film import scene_global_visual_master as G,scene_global_visual_review as Q
@@ -3168,6 +3170,9 @@ def load(project,out,expected_project_sha=None):
                 if coordinator_mode(st) in CHAPTER_DESIGN_MODES:chapter_design_inputs(st,S,chosen,home)
                 if coordinator_mode(st) in (CHAPTER_LOCAL_AUDIO_INTENT_MODE,CHAPTER_LOCAL_AUDIO_WORK_MODE):chapter_local_audio_inputs(st,S,chosen,home)
                 if coordinator_mode(st)==GLOBAL_AUDIO_ADMISSION_MODE:global_audio_admission_inputs(st,S,chosen,home)
+                if coordinator_mode(st)==GLOBAL_AUDIO_MIX_MODES[0] and st.get('guard_inputs'):
+                    from studio import chapter_sound_requests as sound
+                    sound.pcm_siblings(S,chosen,st['guard_inputs'])
                 if coordinator_mode(st)==CHAPTER_GLOBAL_AUDIO_WORK_MODE:chapter_global_audio_inputs(st,S,chosen,home)
                 if coordinator_mode(st)==CHAPTER_GLOBAL_STATE_MODE:chapter_global_state_inputs(st,S,chosen)
                 if coordinator_mode(st)==CHAPTER_GLOBAL_SOURCE_MODE:chapter_global_source_inputs(st,S,chosen)
