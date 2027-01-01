@@ -19,7 +19,7 @@ STEP_MAX, STANCE_RUN = .4, .4 # share of the leg a flat-footed step, and the hip
 PHASES = dict(idle=('breathe',), look=('turn_to', 'hold'), turn=('pivot',), walk=('start', 'cycle', 'settle'), run=('start', 'cycle', 'settle'), stop=('brake', 'settle'),
               plant=('lift', 'swing', 'set'), brace=('set', 'lower', 'hold'), slip=('unweight', 'slide', 'lost'), fall=('lean', 'tip', 'flight'), stand_up=('rise', 'settle'),
               reach=('extend', 'hover'), grab=('approach', 'close', 'hold'), carry=('lift', 'hold'), give=('offer', 'hold'), support=('take_load', 'hold'), pull=('load', 'draw', 'settle'),
-              release=('open', 'withdraw'), recover=('step', 'settle'))
+              release=('open', 'withdraw'), hold_prop=('hold',), recover=('step', 'settle'))
 SHARES = dict(look=(.4, .6), brace=(.45, .35, .2), slip=(.2, .5, .3), fall=(.35, .25, .4), stand_up=(.8, .2), reach=(.8, .2), grab=(.45, .25, .3), carry=(.5, .5), give=(.6, .4),
               support=(.4, .6), pull=(.2, .6, .2), release=(.4, .6), plant=(.15, .6, .25), recover=(.7, .3), stop=(.8, .2))
 
@@ -352,6 +352,15 @@ def carry(B, W, rq, pose='carry'):
     grip['goal'].setdefault('moves', []).append(dict(a=first[0], b=first[1], pose=pose, to=to, request=rq['id'])); B.state(rq, 'carries' if pose == 'carry' else 'offers', dict(thing=grip['thing']))
 
 
+def hold_prop(B,W,rq):
+    """Maintain an actual already-established prop grip over the whole request."""
+    phases(rq);g=_held_thing(B,W,rq['i'][0],rq)
+    if g is None or g['hold'][1] is not None and g['hold'][1]<rq['i'][1]:
+        raise Refused(rq['id'],'prop hold requires an existing exact grip throughout the interval',actor=B.id)
+    if not rq.get('target',{}).get('thing') or rq.get('part') not in ('L','R'):
+        raise Refused(rq['id'],'prop hold requires explicit prop and physical hand',actor=B.id)
+    B.state(rq,'holds',dict(thing=g['thing']))
+
 def give(B, W, rq):
     """offer: the hand brings the thing toward the other person, inside both their reaches. hold: it waits for them to take it."""
     carry(B, W, rq, pose='offer')
@@ -403,4 +412,4 @@ def pull(B, W, rq):
 
 
 VERBS = dict(idle=idle, look=look, turn=turn, walk=walk, run=run, stop=stop, plant=plant, brace=brace, slip=slip, fall=fall, stand_up=stand_up, reach=reach, grab=grab, carry=carry, give=give,
-             support=support, pull=pull, release=release, recover=recover)
+             support=support, pull=pull, release=release, recover=recover, hold_prop=hold_prop)

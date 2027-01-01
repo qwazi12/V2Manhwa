@@ -61,7 +61,7 @@ ID, IDS, WORDS, TEXT, FLAG, PLACES = 'id', 'ids', 'words', 'text', 'flag', 'plac
 FIELDS = dict(
     entity=dict(what=('person', 'thing', 'place', 'surface'), name=TEXT, traits=WORDS, owner=ID, pronoun=('he', 'she', 'they')),
     reference=dict(means=IDS, among=IDS),
-    event=dict(verb=tuple(X.ACTIONS), actor=ID, target=ID, giver=ID, receiver=ID, part=TEXT, hand=('left', 'right', 'free', 'any'), how=WORDS, places=PLACES, says=TEXT, face=TEXT, both=FLAG, already=FLAG, moves=IDS),
+    event=dict(verb=tuple(X.ACTIONS), actor=ID, target=ID, giver=ID, receiver=ID, part=TEXT, hand=('left', 'right', 'free', 'any', 'both'), how=WORDS, places=PLACES, says=TEXT, face=TEXT, both=FLAG, already=FLAG, moves=IDS),
     order=dict(first=ID, second=ID, relation=('before', 'during', 'together')),
     cause=dict(cause=ID, effect=ID),
     negation=dict(verb=tuple(X.ACTIONS), actor=ID),
@@ -257,7 +257,7 @@ def offline(text):
         if a['entity'] in named and w in story.PRON | story.POSS | {'both'}: said.setdefault((a['unit'], *a['span']), set()).add(a['entity'])
     for (u, a, b), who in sorted(said.items()): add('reference', u, [a, b], means=sorted(who))
     for e in r['events']:
-        way = [m.rsplit(' ', 1) for m in e['manner'] if m.split()[-1] in named and ' ' in m]; give = e['verb'] in ('give', 'throw')
+        way = [m.rsplit(' ', 1) for m in e['manner'] if m.split()[-1] in named and ' ' in m]; give = e['verb'] in ('give', 'offer', 'throw')
         add('event', e['unit'], e['prov']['span'], id=e['id'], verb=e['read_as'] if e['already'] and e['verb'] == 'wait' else e['verb'], actor=e['actor'], target=e['target'], giver=e['actor'] if give else None, receiver=e['recipient'], part=e['target_part'], hand=e['own_hand'],
             how=[m for m in e['manner'] if m.split()[-1] not in named and m not in X.LEX['manner']], places=way, says=e['words'], both=e['mutual'], already=e['already'], moves=e['affects'])
         if e['join']['type'] != 'next': add('order', e['unit'], e['prov']['span'], first=e['join']['to'], second=e['id'], relation='together' if e['join']['type'] == 'with' else 'during')
@@ -353,6 +353,14 @@ def ground(records, text):
         for k, i in [('actor', e['actor']), ('target', e['target']), ('giver', e['giver']), ('receiver', e['receiver']), *(('place', i) for w, i in e['places']), *(('moved', i) for i in e['moves'])]:
             if i and i != 'world' and (u, i) not in mentions and not (k in ('actor', 'giver') and i in {x['actor'] for x in events if x is not e and x['unit'] == u}): bad(e, k, f'{i} is not mentioned in this sentence: no entity and no reference record says so')
         line=units[u].lower()
+        if e.get('hand') in ('left','right','both') and e.get('target') in E and E[e['target']]['what']=='thing':
+            try:from .prop_semantics import HAND
+            except ImportError:from prop_semantics import HAND
+            end=min([len(line)]+[r['span'][0] for r in events if r['unit']==u and r['id']!=e['id'] and r['span'][0]>v])
+            stop=re.search(r'[.!?;]|(?:and|but|then)',line[v:end])
+            if stop:end=v+stop.start()
+            if not any(m[1].lower()==e['hand'] and (m[2].lower()=='hands')==(e['hand']=='both') for m in HAND.finditer(line,v,end)):
+                bad(e,'hand','explicit prop hand is not stated in the exact event clause',bind=True)
         if e['actor']=='world' and e['verb']=='calm':
             # Only local explicit precipitation subject, not arbitrary co-occurrence
             # with a genuine wind event elsewhere in the sentence.
@@ -375,8 +383,8 @@ def ground(records, text):
         if e['actor'] != 'world' and not e['both'] and not by and first(e['actor']) is not None and first(e['actor']) > v: bad(e, 'actor', f"{e['actor']} is named only after the verb: the one before it acts")
         clause = re.split(r'[,.;!?]|\band\b|\bbut\b', units[u][:v].lower().replace('\u2019', "'"))[-1]
         if NEGATIVE & set(re.findall(r"[\w']+", clause)): bad(e, 'negation', 'the text says that this does not happen, or not for certain')
-        if e['verb'] in ('give', 'throw') and e['giver'] != e['actor']: bad(e, 'giver', 'whoever gives is the actor')
-        if e['verb'] in ('give', 'throw') and e['receiver'] is None and not inside(T[0], u, of(records, 'unresolved')): bad(e, 'receiver', 'who receives it is not said, and the reading does not say that', 'ambiguous')
+        if e['verb'] in ('give', 'offer', 'throw') and e['giver'] != e['actor']: bad(e, 'giver', 'whoever gives is the actor')
+        if e['verb'] in ('give', 'offer', 'throw') and e['receiver'] is None and not inside(T[0], u, of(records, 'unresolved')): bad(e, 'receiver', 'who receives it is not said, and the reading does not say that', 'ambiguous')
         for w in e['how']:
             if not re.search(rf'\b{re.escape(w.lower())}\b', units[u].lower()): bad(e, 'how', f'"{w}" is not in the sentence')
         if e['says'] and re.sub(r'\W+', ' ', e['says']).strip().lower() not in re.sub(r'\W+', ' ', units[u]).lower(): bad(e, 'words', 'these words are not spoken in the sentence')
@@ -590,7 +598,7 @@ def to_reading(source, records, un):
         verb = 'wait' if e['already'] and e['verb'] in ('sit', 'lie', 'kneel', 'crouch', 'rise') else e['verb']; target = e['target']; back = next((i for w, i in e['places'] if w.lower() in ('back onto', 'back on')), None); words = {w.lower() for w, i in e['places']}
         target = target or next((i for w, i in e['places'] if E[i]['kind'] in X.ACTIONS[verb]['target'] and w.lower() not in story.NO_AIM and i != back and i != e['receiver']), None); near = target in E and E[target]['kind'] in ('character', 'prop')
         manner = [x for w in e['how'] for x in dict.fromkeys((story.MANNER.get(w.lower(), w.lower()), w.lower()))] + [f'{w.lower()} {i}' for w, i in e['places']]; j = joins.get(e['id'], dict(type='next', to=None)); j = j if j['to'] in told else dict(type='next', to=None); told.add(e['id'])
-        events.append(dict(id=e['id'], unit=e['unit'], actor=e['actor'], verb=verb, read_as=e['verb'], target=target, recipient=e['receiver'] if e['verb'] in ('give', 'throw', 'put_down', 'carry') else None, target_part=X.LEX['body'].get(e['part'], e['part']) if e['part'] else None, own_hand=e['hand'],
+        events.append(dict(id=e['id'], unit=e['unit'], actor=e['actor'], verb=verb, read_as=e['verb'], target=target, recipient=e['receiver'] if e['verb'] in ('give', 'offer', 'throw', 'put_down', 'carry') else None, target_part=X.LEX['body'].get(e['part'], e['part']) if e['part'] else None, own_hand=e['hand'],
                            arrives=verb in ('walk', 'run', 'step', 'enter') and near and not words & {'past', 'around', 'across', 'along', 'toward', 'towards'}, mutual=e['both'], manner=manner, words=e['says'], expression=X.LEX['expressions'].get(e['face']), affects=e['moves'], already=e['already'], enters=False,
                            over_edge=verb in ('fall', 'slip', 'stumble') and bool(words & {'over', 'off'}) and any(E[i]['edge'] for w, i in e['places']), back_onto=back, join=j, prov=prov(e)))
         if e['face'] and e['face'] not in X.LEX['expressions']: open_(e, f"the planner has no expression \"{e['face']}\"")
@@ -628,7 +636,7 @@ class Account:
                 if t.l == e['face'] and e['face'] in X.LEX['expressions']: self.put(e['unit'], t, 'expression', e['id'])
                 if t.k == 'q' and e['says'] and re.sub(r'\W+', ' ', t.w).strip().lower() in re.sub(r'\W+', ' ', e['says']).lower(): self.put(e['unit'], t, 'words', e['id'])
                 if e['part'] and t.l in (e['part'], *[w for w, p in X.LEX['body'].items() if p == e['part']]): self.put(e['unit'], t, 'target_part', e['id'])
-                if e['hand'] and t.l in (e['hand'], 'hand'): self.put(e['unit'], t, 'own_hand', e['id'])
+                if e['hand'] and t.l in (e['hand'], 'hand','hands'): self.put(e['unit'], t, 'own_hand', e['id'])
             for w, i in e['places']:
                 noun = min((r['span'][0] for r in of(self.records, 'entity', 'reference') if r['unit'] == e['unit'] and i in ([r['id']] if r['type'] == 'entity' else r['means'])), default=None); before = [t for t in T[e['unit']] if noun is not None and t.e <= noun and t.l in w.lower().split()]
                 for t in before[-len(w.split()):]: self.put(e['unit'], t, 'manner', e['id'], i)

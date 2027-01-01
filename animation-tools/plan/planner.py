@@ -26,8 +26,8 @@ Everything here is rules and whole-number arithmetic; the same input gives the s
 import copy, json, math, re, sys
 from fractions import Fraction
 from pathlib import Path
-try: from . import schema as X, story, readings, approach
-except ImportError: import schema as X, story, readings, approach
+try: from . import schema as X, story, readings, approach, prop_semantics
+except ImportError: import schema as X, story, readings, approach, prop_semantics
 ACTIONS, LIB, LEX, CAM, FPS = X.ACTIONS, X.LIB, X.LEX, X.CAM, X.FPS
 KEEP = ('target', 'recipient', 'target_part', 'arrives', 'mutual', 'manner', 'words', 'expression', 'affects')
 CLOSE = ('close-up', 'extreme close-up', 'insert')
@@ -82,7 +82,7 @@ def source_effects(reading):
         spec=ACTIONS[e['read_as']].get('source_effect')
         if not spec:continue
         row=dict(event=e['id'],actor=e['actor'],target=e['target'],verb=e['read_as'],
-                 field=spec['field'],value=spec['value'],phase='initial/continuing' if e['already'] else 'transition',
+                 field=spec['field'],value=e['recipient'] if e['read_as']=='give' else spec['value'],phase='initial/continuing' if e['already'] else 'transition',
                  source=copy.deepcopy(e['prov']),causes=copy.deepcopy(causes.get(e['id'],[])),physical_status='HOLD',why=spec['why'])
         rows.append(row);hold(e['prov'],spec['why'])
     for r in reading.get('relations',[]):
@@ -107,7 +107,7 @@ def source_effects(reading):
                     hold(r,'explicit temporal relation is not executable in the current event schedule')
     return rows,holds
 
-def initial_holding(reading,people,props):
+def initial_holding(reading,people,props,source=None):
     """Explicit initial held-object assertions, distinct from later transitions.
     No nearest-noun guess, no inference that all hands are empty. Conflicts
     are held and their target is not silently inferred from a later action.
@@ -116,17 +116,19 @@ def initial_holding(reading,people,props):
     def hold(r,why):
         row=dict(unit=r['unit'],words=r['quote'],why=why,kind='unread',reason='ambiguous')
         if row not in holds:holds.append(row)
-    def add(who,target,hand,source,event=None):
-        claims.setdefault(target,[]).append(dict(actor=who,target=target,hand=hand,source=source,event=event,authority='SOURCE_EXPLICIT'))
+    def add(who,target,hand,source,event=None,hand_source=None):
+        claims.setdefault(target,[]).append(dict(actor=who,target=target,hand=hand,source=source,event=event,authority='SOURCE_EXPLICIT',hand_source=hand_source))
     for n,e in enumerate(reading['events']):
         # An initial ongoing hold/carry is not a new grip acquisition.
-        if not e.get('already') or e['read_as'] not in ('hold','carry'):continue
+        if e['read_as'] not in ('hold','carry') or not (e.get('already') or e['read_as']=='carry' and source and e['unit']==source['units'][0]['id'] and not e.get('enters') and not any(x['actor']==e['actor'] for x in reading['events'][:n])):continue
         target=e.get('target');who=e['actor'];prov=e['prov']
         if target not in objects or who not in persons:
             hold(prov,'initial holding has no exact registered holder and prop');continue
         if any(x.get('target')==target and not x.get('already') and x['read_as'] in ('grip','take','give','release','drop','put_down','forced_release') for x in reading['events'][:n]):
             hold(prov,'initial holding conflicts with an earlier told ownership transition');continue
-        add(who,target,e.get('own_hand'),copy.deepcopy(prov),e['id'])
+        hand_source=prop_semantics.hand_evidence(source,reading,e)
+        if e.get('own_hand') in ('left','right','both') and hand_source is None:hold(prov,'declared physical hand lacks event-bound exact source evidence')
+        add(who,target,e.get('own_hand') if hand_source else None,copy.deepcopy(prov),e['id'],hand_source)
     for r in reading.get('relations',[]):
         if r['type']!='state' or r.get('about')!='holding' or r.get('when')!='start':continue
         who=r['of'];value=r['value'];targets=[i for i,p in objects.items() if i==value or p['name'].casefold()==value.casefold()]
@@ -140,21 +142,21 @@ def initial_holding(reading,people,props):
         add(who,target,None,dict(kind='source',unit=r['unit'],quote=r['quote'],span=r.get('span')))
     valid={}
     for target,L in claims.items():
-        actors={x['actor'] for x in L};hands={x['hand'] for x in L if x['hand'] in ('left','right')}
+        actors={x['actor'] for x in L};hands={x['hand'] for x in L if x['hand'] in ('left','right','both')}
         if len(actors)!=1 or len(hands)>1:
             for c in L:hold(c['source'],'conflicting initial owner or claimed hand for the same prop')
             continue
-        valid[target]=dict(L[0],hand=next(iter(hands),None),evidence=[c['source'] for c in L])
+        valid[target]=dict(L[0],hand=next(iter(hands),None),hand_source=next((x['hand_source'] for x in L if x.get('hand_source')),None),evidence=[c['source'] for c in L])
     return claims,valid,holds
 
-def opening(reading, people, props, places,ownership=None,issues=None):
+def opening(reading, people, props, places,ownership=None,issues=None,source=None):
     """who is there, how, and with what, on the first frame"""
     ground = places[0]['surfaces'][0]['id']; E = {e['id']: e for e in reading['entities']}; ev = reading['events']; P = {}
     for p in people:
         e = E[p['id']]; first = next((x for x in ev if x['actor'] == p['id']), None); P[p['id']] = X.person(ground, e['present'], e['posture'] or 'standing')
         if first and first['target'] in E and (first['already'] or first['verb'] == 'wait'): P[p['id']]['near'] = first['target']
     T = {t['id']: X.thing(t['owner'][0] if t['owner'] and t['kind'] == 'worn' else ground) for t in props}
-    claims,explicit,hold=initial_holding(reading,people,props)
+    claims,explicit,hold=initial_holding(reading,people,props,source)
     if issues is not None:issues.extend(hold)
     ownership=ownership if ownership is not None else []
     # Explicit props claim authored side when given; otherwise a bookkeeping
@@ -162,20 +164,24 @@ def opening(reading, people, props, places,ownership=None,issues=None):
     for t,cl in sorted(explicit.items(),key=lambda x:(x[1]['hand'] is None,x[0])):
         who=cl['actor'];hands=P[who]['hands'];named={'left':'Lhand','right':'Rhand'}.get(cl['hand'])
         free=[h for h in X.HANDS if hands[h] is None and (named is None or h==named)]
-        if not free:
+        if not free or cl['hand']=='both' and len(free)!=2:
             if issues is not None:issues.append(dict(unit=cl['source']['unit'],words=cl['source']['quote'],why='initial explicit holding cannot fit the declared/free hand',kind='unread',reason='ambiguous'))
             continue
-        h=free[0];hands[h]=t;T[t].update(held_by=who,at=who)
-        ownership.append(dict(cl,bookkeeping_hand=h,hand_authority='SOURCE_EXPLICIT' if named else 'INFERRED_SLOT_ONLY'))
+        chosen=free if cl['hand']=='both' else free[:1]
+        for h in chosen:hands[h]=t
+        T[t].update(held_by=who,at=who)
+        ownership.append(dict(cl,bookkeeping_hand=chosen[0] if len(chosen)==1 else None,bookkeeping_hands=chosen,hand_authority='SOURCE_EXPLICIT_BOTH' if len(chosen)==2 else 'SOURCE_EXPLICIT' if named else 'INFERRED_SLOT_ONLY',physical_status='SOURCE_SIDE_ONLY' if named else 'HOLD',why='exact two-hand source requires coupled physical grip' if len(chosen)==2 else 'source side still needs rig and contact proof' if named else 'abstract bookkeeping slot only; approved single-hand prop/rig/mass evidence required'))
     for t in T:          # legacy first-use preparation, NOT a source claim
         if t in claims:continue
         handling = {'holds_target', 'hold_target', 'take_target'}; first = next((x for x in ev if x['target'] == t and handling & set(ACTIONS[x['verb']]['pre'] + ACTIONS[x['verb']]['effects'])), None)
         if first is None or first['actor'] not in P or 'holds_target' not in ACTIONS[first['verb']]['pre'] + ACTIONS[first['read_as']]['pre']: continue
         who = first['actor']; hands = P[who]['hands']; free = [h for h in X.HANDS if hands[h] is None]
         if not free: continue
-        for h in free[:2 if first['read_as'] in ('carry', 'pull') else 1]: hands[h] = t
+        # A semantic precondition is not a measured opening grip. One slot
+        # only, never a guessed two-hand carry; native stage must hold it.
+        h=free[0];hands[h]=t
         T[t].update(held_by=who, at=who)
-        ownership.append(dict(actor=who,target=t,event=first['id'],authority='INFERRED_PRECONDITION',source=first['prov'],hand_authority='INFERRED_SLOT_ONLY'))
+        ownership.append(dict(actor=who,target=t,event=first['id'],authority='INFERRED_PRECONDITION',source=first['prov'],bookkeeping_hand=h,bookkeeping_hands=[h],hand_authority='INFERRED_SLOT_ONLY',physical_status='HOLD',why='initial holding and exact physical hand are unproved'))
     return dict(people=P, things=T, world=dict(ground=ground, surfaces={s['id']: p['id'] for p in places for s in p['surfaces']}, wind='calm', sky='clear', light_level='steady'))
 
 
@@ -257,7 +263,11 @@ class Builder:
         return self.A
     def told(self, n, e):
         verb, who = e['verb'], e['actor']; k = {x: copy.deepcopy(e[x]) for x in KEEP}; c = self.sim.people.get(who)
+        if e.get('own_hand') in ('left','right','both'):k['hand']={'left':'Lhand','right':'Rhand','both':'both'}[e['own_hand']]
         if verb == 'lunge' and k['target'] is None: k['target'] = c['attention'] if c['attention'] in self.names else None
+        if c and not k.get('hand') and e.get('target') in self.sim.things:
+            held=[h for h,v in c['hands'].items() if v==e['target']]
+            if held:k['hand']='both' if len(held)==2 else held[0]
         if c and not e['already']:
             if not c['present'] and verb != 'enter': self.between('enter', who, 'they were not in the scene before: they come in')
             ready=self.ready(dict(k, verb=verb, actor=who)) is not False; to = self.sim.people.get(k['recipient'])
@@ -269,7 +279,7 @@ class Builder:
         parents=self.explicit_causes.get(e['id'],[])
         if len(parents)==1 and parents[0] in self.own and parents[0]!=e['id']:
             r['because_of']=self.own[parents[0]]['id']
-        if c and e['target'] and self.sim.holds(who, e['target']): r['hand'] = next(h for h in X.HANDS if c['hands'][h] == e['target'])
+        if c and not r.get('hand') and e['target'] and self.sim.holds(who, e['target']): r['hand'] = next(h for h in X.HANDS if c['hands'][h] == e['target'])
         if fall: fall['relations'].append(dict(type='before', to=r['id'], at='effect'))
         caught = verb == 'fall' and c and self.catcher(n, who)          # the help is already on its way while they fall
         if not caught and (not e['already'] or self.prev is None): self.prev = r
@@ -582,7 +592,7 @@ def make(source, reader=None, seconds=None, reading=None, delivery_rates=(24,)):
     reading = copy.deepcopy(reading or (reader or story.OfflineReader()).read(source))
     if not reading['events']: raise PlanError('PLN-02', 'at least one action read from the source', 'nothing was read: ' + '; '.join(f'"{x["words"]}" ({x["why"]})' for x in reading['unresolved'])[:600])
     effect_rows,physical_holds=source_effects(reading);ownership=[];initial_issues=[]
-    people, props, places = cast(reading); start = opening(reading,people,props,places,ownership,initial_issues)
+    people, props, places = cast(reading); start = opening(reading,people,props,places,ownership,initial_issues,source)
     reading['unresolved'] += [x for x in physical_holds+initial_issues if x not in reading['unresolved']]
     B = Builder(reading, start); A = B.build(); give_time(A, reading)
     facts, light = world_facts(reading); order = [p['id'] for p in people]; axis = dict(left=order[0] if order else 'world', right=order[-1] if order else 'world', direction=[1, 0, 0], rule='the camera stays on one side of the line from left to right')
@@ -629,7 +639,7 @@ def validate_source_effects(plan,reading):
     if plan['reader']['events']!=story.ledger(reading):issues.append('source event ledger differs')
     if plan['reader'].get('relations',[])!=reading.get('relations',[]):issues.append('source state/cause/order relation ledger differs')
     rows,holds=source_effects(reading);ownership=[];initial_issues=[]
-    people,props,places=cast(reading);start=opening(reading,people,props,places,ownership,initial_issues)
+    people,props,places=cast(reading);start=opening(reading,people,props,places,ownership,initial_issues,plan['source'])
     if plan['reader'].get('source_effects')!=rows:issues.append('typed source effects missing or changed')
     if plan['reader'].get('initial_ownership')!=ownership:issues.append('initial ownership source/assumption inventory differs')
     if plan['opening']!=start:issues.append('initial replay state differs from exact source assertions and declared assumptions')

@@ -2147,8 +2147,7 @@
    "words": [
     "give",
     "hand",
-    "pass",
-    "offer"
+    "pass"
    ],
    "phrases": [],
    "actor": [
@@ -2200,7 +2199,12 @@
    "silent": null,
    "ends_with": [
     "hands"
-   ]
+   ],
+   "source_effect": {
+    "field": "prop_transfer",
+    "value": "recipient",
+    "why": "completed source handoff requires measured recipient acquisition, load/contact ownership transfer and giver release; native give only offers"
+   }
   },
   "take": {
    "words": [
@@ -4511,6 +4515,97 @@
     "value": "detachment",
     "physical_status": "HOLD",
     "why": "an external force and exact holder/object/contact/load transfer must be independently established; no voluntary release proxy"
+   }
+  },
+  "offer": {
+   "words": [
+    "offer"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "prop"
+   ],
+   "needs_target": true,
+   "channel": "hands",
+   "purpose": "work",
+   "weight": 2,
+   "pre": [
+    "conscious",
+    "holds_target"
+   ],
+   "effects": [],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.35,
+    "contact": 0.25,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 1.2,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [
+    {
+     "part": "hand",
+     "on": "target",
+     "mode": "grip"
+    }
+   ],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": null,
+   "silent": "offer keeps the prop with its current holder; no transfer sound",
+   "ends_with": [
+    "hands"
+   ]
+  },
+  "refuse": {
+   "words": [
+    "refuse",
+    "decline"
+   ],
+   "phrases": [],
+   "actor": [
+    "character"
+   ],
+   "target": [
+    "prop"
+   ],
+   "needs_target": true,
+   "channel": "hands",
+   "purpose": "work",
+   "weight": 2,
+   "pre": [
+    "conscious"
+   ],
+   "effects": [],
+   "phases": {
+    "anticipation": 0.05,
+    "action": 0.35,
+    "contact": 0.25,
+    "follow_through": 0.1,
+    "settle": 0
+   },
+   "natural": 1.2,
+   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "elastic": false,
+   "contacts": [],
+   "salient": false,
+   "reach": 0,
+   "reactions": {},
+   "sound": null,
+   "silent": "offer keeps the prop with its current holder; no transfer sound",
+   "ends_with": [
+    "hands"
+   ],
+   "source_effect": {
+    "field": "prop_refusal",
+    "value": "no_transfer",
+    "why": "source refusal preserves ownership; native refusal gesture/intent is not built"
    }
   }
  }

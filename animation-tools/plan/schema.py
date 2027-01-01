@@ -112,11 +112,19 @@ class Sim:
 
     def _hold(self, who, what, a):
         c = self.people[who]
-        if what in self.things and self.things[what]['held_by'] not in (None, who): self._let_go(self.things[what]['held_by'], what)
+        named=a.get('hand') or {'left':'Lhand','right':'Rhand','both':'both'}.get(a.get('own_hand'))
+        if what in self.things:
+            required=list(HANDS) if named=='both' else [named] if named in HANDS else []
+            if any(c['hands'][h] not in (None,what) for h in required) or not required and not self.holds(who,what) and self.free_hand(who) is None:return
+            # No invisible switch from an established hand to another one.
+            existing=[h for h in HANDS if c['hands'][h]==what]
+            if existing and required and not set(required)<=set(existing):return
+            if self.things[what]['held_by'] not in (None,who):self._let_go(self.things[what]['held_by'],what)
         if not self.holds(who, what):
-            both = any(k['part'] == 'hands' for k in ACTIONS[a['verb']]['contacts']); first = self.free_hand(who)
+            both=named=='both' or what not in self.things and any(k['part']=='hands' for k in ACTIONS[a['verb']]['contacts'])
+            first=named if named in HANDS else self.free_hand(who)
             for h in HANDS:
-                if c['hands'][h] is None and (h == first or both): c['hands'][h] = what
+                if c['hands'][h] is None and (h==first or both):c['hands'][h]=what
         c['near'] = what
         if what in self.things: self.things[what].update(held_by=who, at=who, motion='still')
         elif what in self.people:
@@ -157,7 +165,7 @@ class Sim:
     _do_take_target = _do_hold_target
     def _do_give_target(self, a, c, t):
         self._let_go(a['actor'], t)
-        if a.get('recipient') in self.people: self._hold(a['recipient'], t, a)
+        if a.get('recipient') in self.people: self._hold(a['recipient'], t, dict(a,hand=None,own_hand=None))
         else: self.things[t]['at'] = self.ground
     def _do_bring_up_target(self, a, c, t):
         o = self.people.get(t)
@@ -270,8 +278,8 @@ def owed_contacts(a, sim):
         if k['on'] == 'target':
             if t is None: continue
             to = ('actor', t) if t in sim.people else ('prop', t) if t in sim.things else ('surface', t if t in sim.world['surfaces'] else sim.ground)
-            hands = [h for h in HANDS if sim.people[who]['hands'][h] == t and t is not None] or [a.get('hand') or 'Rhand']
-            parts = hands if k['part'] == 'hands' else [a['hand'] if a.get('hand') in hands else hands[0]]
+            hands = [h for h in HANDS if sim.people[who]['hands'][h] == t and t is not None] or (list(HANDS) if a.get('hand')=='both' else [a.get('hand') or 'Rhand'])
+            parts = hands if k['part'] == 'hands' or a.get('hand')=='both' else [a['hand'] if a.get('hand') in hands else hands[0]]
         else:
             to = ('surface', t if k['on'] == 'surface' and t in sim.world['surfaces'] else under); parts = PART[k['part']]
         held = sim.people[to[1]]['held_by'].get(who) if to[0] == 'actor' else None
@@ -519,6 +527,7 @@ def meaning(V, J):
         if len(got) != 1: continue
         a = got[0]; d = [f'{k}: {a[k]!r}, told {e[k]!r}' for k in ('unit', 'actor', 'verb', 'target', 'recipient', 'target_part', 'mutual', 'words', 'manner', 'expression') if a[k] != e[k]]
         if e['target'] is None and a['target'] is not None and a['target'] == V.before[a['id']]['people'].get(a['actor'], {}).get('attention'): d = [x for x in d if not x.startswith('target:')]          # aimed at what they were looking at
+        if e['own_hand'] in ('left','right','both') and a['hand']!={'left':'Lhand','right':'Rhand','both':'both'}[e['own_hand']]:d.append('explicit source hand differs')
         if e['own_hand'] == 'free' and a['hand'] and any(p and p[0] == a['hand'][0] for p in V.before[a['id']]['people'][a['actor']]['held_by'].values()): d.append(f"{a['hand']} is the hand being held, the source says the free one")
         J.one(not d, e['id'], f"what \"{e['quote']}\" says", '; '.join(d))
         J.one(any(a['id'] in s['actions'] and e['unit'] in s['units'] for s in P['shots']), e['id'], 'a named shot that lists the action and its sentence', 'none')

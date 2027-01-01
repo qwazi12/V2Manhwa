@@ -113,7 +113,7 @@ KNOWN = set(X.VERB_FORMS) | DET | POSS | PRON | SELF | PREP | ADV | AUX | START 
 THINGS = SURFACES | FIXTURES | set(LEX['worn']) | set(LEX['loose']) | set(LEX['objects']); NOUNS = PEOPLE | set(PLACES) | THINGS | set(BODY) | set(WORLD) | set(LEX['weak_nouns'])
 GENDER = {w: p for p, W in LEX['gendered'].items() for w in W}
 LIGHT = LIGHT_; MUTUAL = {f for w in LEX['mutual_verbs'] for f in X.forms(w)}; CALM = {f for w in LEX['world_verbs']['calm'] for f in X.forms(w)}
-TRAVEL = ('walk', 'run', 'step', 'carry', 'climb', 'enter', 'leave', 'jump'); STILL = ('sit', 'rise', 'kneel', 'crouch', 'lie', 'wait'); PLACED = ('put_down', 'throw', 'give', 'drop')
+TRAVEL = ('walk', 'run', 'step', 'carry', 'climb', 'enter', 'leave', 'jump'); STILL = ('sit', 'rise', 'kneel', 'crouch', 'lie', 'wait'); PLACED = ('put_down', 'throw', 'give', 'offer', 'drop')
 FACING = ('look', 'notice', 'turn', 'point', 'shout', 'speak', 'smile', 'nod', 'wave', 'laugh', 'shake_head', 'lunge', 'flinch', 'reach')
 OTHERWARD = ('grip', 'touch', 'hit', 'pull', 'push', 'hold', 'take', 'reinforce', 'lift', 'hug')
 POSTURE = dict(sit='sitting', rise='standing', kneel='kneeling', crouch='crouching', lie='lying', wait='standing')
@@ -235,6 +235,7 @@ class OfflineReader:
         return j >= 0 and T[j].l in (DET | POSS) - {'these', 'those', 'some'} and not (j and T[j - 1].l == 'and')
     def is_verb(self, T, i, gerund=False):
         if self.strange(T, i) or self.participle(T, i): return True
+        if i>=2 and T[i].l=='hands' and T[i-1].l=='both' and T[i-2].l in ('with','in'):return False
         if not self.verbish(T, i) or self.noun_here(T, i) or self.compound(T, i): return False
         l = T[i].l; p = T[i - 1] if i else None
         if l.endswith('ing') and l not in ('spring', 'fling', 'bring', 'swing'): return gerund or p is None or p.k != 'w' or p.l in AUX | {'and', 'then'} | START
@@ -246,6 +247,7 @@ class OfflineReader:
         a = i; det = num = None
         if i >= end or T[i].k != 'w': return None
         l = T[i].l
+        if l=='both' and i+1<end and T[i+1].l=='hands':return NP(a,i+2,det='both',head='hands')
         if l in SELF: return NP(a, i + 1, head=l)
         if l in PRON:
             owns = l in POSS and i + 1 < end and T[i + 1].k == 'w' and T[i + 1].l not in PREP | ADV | THEN | CLAUSE | DET | POSS | PRON | SELF | NEG and not (self.verbish(T, i + 1) and X.stem(T[i + 1].l) not in NOUNS)
@@ -729,7 +731,7 @@ class OfflineReader:
             self.use(objs[0].a, objs[0].b); self.fail(self.quote(v, objs[0].b, T), 'a gesture with a part of their own body: not in the library'); return []
         k = dict(mutual=l in MUTUAL and verb in ('look', 'nod', 'smile', 'hug'), manner=manner, expression=next((x for x in inner.adjs if x in LEX['expressions']), None) if inner else None)
         target = None; fields = fields0 + ([(n, 'actor')] if n else [])
-        if objs and verb in ('give', 'throw') and len(objs) > 1:
+        if objs and verb in ('give', 'offer', 'throw') and len(objs) > 1:
             o = objs.pop(0); k['recipient'] = (self.resolve(o, T, 'object', None, subj)[0] or [None])[0]; fields.append((o, 'recipient'))
             if o.part or self.E.get(k['recipient'], {}).get('kind') != 'character': self.use(v, hi); self.fail(self.quote(v, hi, T), 'who receives this is not read'); return []
         if len(objs) > 1:          # 'brings him a cup': the first noun is not what is brought, so no action is planned from half of it
@@ -751,13 +753,24 @@ class OfflineReader:
     def place_phrase(self, T, pp, verb, act, subj, target, k, fields):
         """one prepositional phrase: it may give the target, who receives, which hand, or over which edge -> the target"""
         prep, o, back = pp; s = X.stem(o.head); before = (target, dict(k))
+        # A prop in the actor's own hand is not a body-part target. Bind the
+        # source side (or explicitly both hands) rather than infer a default.
+        if s in BODY and BODY[s]=='hand' and prep in ('in','with') and target in self.sim.things and verb in ('hold','carry','take','lift','grip','give','offer','put_down','drop','release','reach'):
+            if o.det in POSS and any(self.E[x]['pronoun'] not in (None,FORM[o.det]) for x in subj):return target
+            sides={x for x in o.adjs if x in ('left','right')}
+            both=o.det=='both' or 'both' in o.adjs or X.stem(o.head)!=o.head
+            if len(sides)>1 or both and sides:return target
+            k['own_hand']='both' if both else next(iter(sides)) if sides else 'free' if 'free' in o.adjs else 'any'
+            self.use(o.a,o.b)
+            k.setdefault('parts',[]).extend((j,'own_hand') for j in range(o.a-1,o.b))
+            return target
         if s in BODY and prep in ('by', 'with', 'in', 'on', 'across') and (prep in ('by', 'with') or target in self.sim.people and verb in ('hit', 'touch')):
             self.use(o.a, o.b); whose = subj if prep == 'with' else [target]; h = (o.of.a - 1 if o.of else o.b) - 1; both = o.det == 'both' or s != X.stem(o.head)
             if o.det in POSS and any(self.E[x]['pronoun'] not in (None, FORM[o.det]) for x in whose if x): return target          # someone else's hand: left unread
             if prep != 'with' and target: k['part'] = BODY[s]; how = 'target_part'
-            elif prep == 'with' and BODY[s] == 'hand': k['own_hand'] = 'free' if 'free' in o.adjs else 'any'; how = 'own_hand'
+            elif prep == 'with' and BODY[s] == 'hand': k['own_hand'] = next((x for x in o.adjs if x in ('left','right')), 'free' if 'free' in o.adjs else 'any'); how = 'own_hand'
             else: return target
-            k.setdefault('parts', []).extend((j, how) for j in range(o.a - 1, h + 1) if T[j].l not in DET - {'both'} and (T[j].l not in ADJ or T[j].l == 'free')); return target
+            k.setdefault('parts', []).extend((j, how) for j in range(o.a - 1, h + 1) if T[j].l not in DET - {'both'} and (T[j].l not in ADJ or T[j].l in ('free','left','right','both'))); return target
         if s in ('edge', 'side') and verb in ('fall', 'slip', 'stumble'):
             self.use(o.a, o.b); k['over_edge'] = prep in ('over', 'off'); k['manner'] = k['manner'] + [f'{prep} the {o.head}']; self.where(T, o.of.a - 1, o.of, self.resolve(o.of, T, 'on')[0]) if o.of else None
             if o.of and o.of.ids == [self.place]: self.claim(T, (o.of.a - 1, o.of.b - 1), 'named', entity=self.place)

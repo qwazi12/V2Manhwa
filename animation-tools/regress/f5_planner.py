@@ -201,7 +201,10 @@ attempt('F5-U08', 'a noun outside the word list is said to be a guess', unlisted
 
 # every word has a place: faults planted in a finished plan, then in the source
 GIVE = plan('An old man and a girl stand in a garden. The man slowly hands the girl his umbrella. The girl smiles.')
-control('F5-W01', 'a gift, its receiver, its owner and its manner are all held', GIVE, None, 3)
+def gift_semantics_hold():
+    e=told(GIVE,'give')
+    return GIVE['status']=='BLOCKED' and e['actor']=='man' and e['recipient']=='girl' and e['target']=='umbrella' and 'slowly' in e['manner'] and GIVE['beats'][-1]['state']['things']['umbrella']['held_by']=='girl' and any('completed source handoff' in x['why'] for x in GIVE['unresolved']),show(fired(GIVE))
+attempt('F5-W01','a gift, its receiver, owner and manner are retained; physical transfer remains held',gift_semantics_hold)
 def row(P, word, how=None): return next(r for r in P['reader']['account'] if next(u for u in P['source']['units'] if u['id'] == r['unit'])['text'][slice(*r['span'])] == word and how in (None, r['how']))
 fault('F5-F43', 'a word dropped from the account', 'PLN-21', GIVE, lambda P: rm(P['reader']['account'], row(P, 'umbrella')))
 fault('F5-F44', 'a possessor passed off as a plain word', 'PLN-21', GIVE, lambda P: row(P, 'his').update(how='plain'))
@@ -386,7 +389,7 @@ def rec_of(P): return next(f for f in X.check(P) if f['rule'] == 'PLN-18')
 def told(C): return [(r['relation'], r['conflict'], r['words']) for r in C['disagreements']]
 def agreeing():
     C = compared(H, two()); D = compared(H, two()[::-1]); P = plan_of(C); F = fired(P); f = rec_of(P)
-    return not C['disagreements'] and not C['ungrounded'] and X.sha(C) == X.sha(D) and [(e['actor'], e['verb'], e['recipient']) for e in C['reading']['events'][2:]] == [('old', 'give', 'young'), ('young', 'drink', None)] and P['status'] == 'COMPLETE' and X.verdict(X.check(P)) == 'NEEDS REVIEW' and ('PLN-18', 'NEEDS REVIEW') in F and not any(v == 'FAIL' for _, v in F) and f['evidence']['kind'] == 'proxy', f"{show(F)}; {told(C)}; {C['ungrounded']}; {C['reading']['unresolved']}"[:400]
+    return not C['disagreements'] and not C['ungrounded'] and X.sha(C) == X.sha(D) and [(e['actor'], e['verb'], e['recipient']) for e in C['reading']['events'][2:]] == [('old', 'give', 'young'), ('young', 'drink', None)] and P['status'] == 'BLOCKED' and any('completed source handoff' in x['why'] for x in P['unresolved']) and X.verdict(X.check(P)) == 'NEEDS REVIEW' and ('PLN-18', 'NEEDS REVIEW') in F and not any(v == 'FAIL' for _, v in F) and f['evidence']['kind'] == 'proxy', f"{show(F)}; {told(C)}; {C['ungrounded']}; {C['reading']['unresolved']}"[:400]
 attempt('F5-T01', 'two readings agree, with other ids and other quotes: carried, NEEDS REVIEW, evidence proxy', agreeing)
 def differs(id, name, change, relation, words, gone=()):
     """a planted difference is reported with its relation and exact words, is not carried, and blocks"""
@@ -469,7 +472,7 @@ def with_offline(): C = compared(H, two() + [readings.offline(H)]); return len(C
 attempt('F5-T20', 'the offline reader as a third: what it could not read blocks, whoever else agrees', with_offline)
 def signed_review():
     PIN = SG.TRUST; trust, people = keys.make(T / 'people', dict(examiner='reviewer', stranger=None, readerone='reviewer')); WHY = 'compared word by word with the story'
-    P = plan_of(compared(H, two())); good = readings.review(P, people['examiner'], WHY); judge = lambda review, change=None: X.verdict(X.check(plan_of(compared(H, two(change), review))))
+    P = plan_of(compared(H, two())); good = readings.review(P, people['examiner'], WHY); judge = lambda review, change=None: rec_of(plan_of(compared(H, two(change), review)))['verdict']
     try:
         pinned = judge(good); SG.TRUST = trust; f = rec_of(plan_of(compared(H, two(), good)))
         out = dict(good=judge(good), kind=f['evidence']['kind'], by=f['evidence'].get('reviewer'), pinned=pinned, stranger=judge(readings.review(P, people['stranger'], WHY)), reader=judge(readings.review(P, people['readerone'], WHY)),

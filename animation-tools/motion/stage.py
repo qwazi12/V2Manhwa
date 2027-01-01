@@ -28,7 +28,7 @@ SIZES = ('extreme close-up', 'insert', 'close-up', 'medium', 'over-shoulder', 'f
 MOVES = ('static', 'dolly in', 'dolly out', 'boom', 'truck', 'tilt', 'pan', 'zoom', 'tracking')
 # plan-2 verb -> the action of this engine. General body verbs only; a verb with no entry is listed as unresolved, never guessed.
 VERB = dict(walk='walk', run='run', stop='stop', step='plant', brace='brace', slip='slip', fall='fall', rise='stand_up', recover='recover', reach='reach', grip='grab', hold='support',
-            pull='pull', release='release', carry='carry', look='look', notice='look', turn='turn', wait='idle', breathe='idle', give='give', take='grab', drop='release')
+            pull='pull', release='release', carry='carry', look='look', notice='look', turn='turn', wait='idle', breathe='idle', give='give', offer='give', take='grab', drop='release')
 
 
 def clock(stage):
@@ -115,6 +115,37 @@ def visual_only(plan,a):
     T=plan.get('timing',{}).get('actions',{}).get(a['id'],{}).get('f')
     return bool(T and any(a['id'] in s.get('actions',[]) and a['unit'] in s.get('units',[]) and s['f'][0]<=T[0]<s['f'][1] for s in plan.get('shots',[])))
 
+def event_side(plan,a):
+    """Exact source action's physical hand phrase; not a material proof."""
+    sys.path.insert(0,str(HERE.parent)) if str(HERE.parent) not in sys.path else None
+    from plan.prop_semantics import hand_evidence
+    try:
+        actions={b.get('event'):b for b in plan.get('actions',[]) if b.get('role')=='told'}
+        records=[dict(e,prov=actions[e['id']]['prov']) for e in plan['reader']['events']]
+        evt=next(e for e in records if e['id']==a.get('event'))
+        return hand_evidence(plan['source'],dict(events=records,account=plan['reader']['account']),evt)
+    except (KeyError,StopIteration,TypeError):return None
+
+def initial_source_side(plan,prop,who,hand):
+    """Single exact source side, not independent grip approval."""
+    rows=[r for r in plan.get('reader',{}).get('initial_ownership',[]) if r.get('target')==prop]
+    if len(rows)!=1:return False
+    r=rows[0];h=r.get('hand_source') or {};want={'L':'left','R':'right'}.get(hand)
+    if not (r.get('actor')==who and r.get('authority')=='SOURCE_EXPLICIT' and r.get('hand_authority')=='SOURCE_EXPLICIT' and r.get('physical_status')=='SOURCE_SIDE_ONLY' and r.get('hand')==h.get('hand')==want and r.get('bookkeeping_hands')==[hand+'hand'] and r.get('event')==h.get('event')):return False
+    unit=next((u for u in plan.get('source',{}).get('units',[]) if u['id']==h.get('unit')),None)
+    span=h.get('span');events=[e for e in plan['reader'].get('events',[]) if e['id']==r.get('event') and e['actor']==who and e['target']==prop and e.get('own_hand')==want and e['unit']==h.get('unit')]
+    if not (unit and len(events)==1 and isinstance(span,list) and len(span)==2 and all(type(i) is int for i in span) and 0<=span[0]<span[1]<=len(unit['text']) and unit['text'][slice(*span)]==h.get('quote')):return False
+    sys.path.insert(0,str(HERE.parent)) if str(HERE.parent) not in sys.path else None
+    from plan.prop_semantics import HAND,hand_evidence
+    m=HAND.fullmatch(h['quote'])
+    actions={a.get('event'):a for a in plan.get('actions',[]) if a.get('role')=='told'}
+    try:
+        records=[dict(e,prov=actions[e['id']]['prov']) for e in plan['reader']['events']]
+        evt=next(e for e in records if e['id']==r['event'])
+        exact=hand_evidence(plan['source'],dict(events=records,account=plan['reader']['account']),evt)
+    except (KeyError,StopIteration,TypeError):return False
+    return bool(m and m[1].lower()==want and m[2].lower()=='hand' and exact==h)
+
 def from_plan(plan, layout=None):
     """A plan says who does what and when. It gives no metres, kilograms or polygons, so everything of that kind comes from `layout`
     (the same sections as a stage, each record found by its id; requests: {action id: {target, part, params}}) or is listed as unresolved.
@@ -162,7 +193,12 @@ def from_plan(plan, layout=None):
         if len(owners)!=1:
             un.append(dict(field=f'things.{v}.at',why=f'initial source has {len(owners)} holding hands/owners; native prop model permits one exact hand, coupled multi-hand grip is not built'))
             dec.append(dict(field=f'things.{v}.source_holds',value=[list(o) for o in owners],reason='all plan holding claims preserved; none selected arbitrarily'))
-        else:held[v]=owners[0]
+        else:
+            who,hand=owners[0]
+            if not initial_source_side(plan,v,who,hand):
+                un.append(dict(field=f'things.{v}.at',why='initial held prop has no exact source-bound physical hand; semantic slot only, approved prop/rig/mass grip evidence required'))
+                dec.append(dict(field=f'things.{v}.source_holds',value=[list(owners[0])],reason='semantic slot is not a physical grip'))
+            else:held[v]=owners[0]
     things = []
     for p in plan['props']:
         place = dict(held_by=held[p['id']][0], hand=held[p['id']][1]) if p['id'] in held else take('things', p['id'], 'at', 'a plan gives no position for a prop')
@@ -178,9 +214,31 @@ def from_plan(plan, layout=None):
         if visual_only(plan,a):
             dec.append(dict(field=f'requests.{a["id"]}.visual_hold',value=dict(i=[at(T['f'][0]),at(T['f'][1])],unit=a['unit'],source_actions=a['prov']['from']),reason='source-plan connecting show is visual time only, not a physical world action; shot coverage remains mandatory'))
             continue
-        if a['verb']=='hold' and a.get('target') in {q['id'] for q in plan['props']}:
-            un.append(dict(field=f'requests.{a["id"]}.verb',why='prop holding is not person load support; exact active prop grip and hold behavior are not mapped'))
+        prop=a.get('target') in {q['id'] for q in plan['props']}
+        engine=VERB.get(a['verb'])
+        if a['verb']=='give':
+            un.append(dict(field=f'requests.{a["id"]}.verb',why='completed source give needs actual recipient acquisition, coupled ownership/load transfer and giver release; native offer alone cannot satisfy it'))
             continue
+        if a['verb']=='carry' and prop:
+            un.append(dict(field=f'requests.{a["id"]}.verb',why='source carry includes locomotion; native carry pose alone is not loaded travel; route and coupled locomotion required'))
+            continue
+        if a['verb']=='hold' and prop:
+            h=held.get(a['target'])
+            source_event=next((e for e in plan.get('reader',{}).get('events',[]) if e['id']==a.get('event')),None)
+            if not (h and h[0]==a['actor'] and source_event and source_event.get('already') is True and a.get('hand')==h[1]+'hand'):
+                un.append(dict(field=f'requests.{a["id"]}.verb',why='prop holding needs exact active source-bound grip; a new hold is not person load support'))
+                continue
+            engine='hold_prop'
+        if a['verb']=='offer' and prop:
+            h=held.get(a['target'])
+            if not (h and h[0]==a['actor'] and a.get('recipient') in {c['id'] for c in plan['characters']}):
+                un.append(dict(field=f'requests.{a["id"]}.verb',why='offer requires exact existing holder, physical hand and recipient; offer is not a transfer'))
+                continue
+        if a['verb']=='take' and prop:
+            prev=[b for b in plan['actions'] if b['id']!=a['id'] and b.get('target')==a['target'] and b.get('actor')!=a['actor'] and b['verb'] in ('hold','carry','offer','give','take','grip','lift') and plan['timing']['actions'][b['id']]['f'][0]<=T['f'][0]]
+            if prev or a['target'] in claims and any(w!=a['actor'] for w,_ in claims[a['target']]):
+                un.append(dict(field=f'requests.{a["id"]}.verb',why='taking an already held prop needs measured handoff overlap and giver release; unsupported transfer'))
+                continue
         if a['verb'] not in VERB: un.append(dict(field=f"requests.{a['id']}.verb", why=f"no movement is built for the plan verb {a['verb']!r}")); continue
         if a['actor'] not in {c['id'] for c in plan['characters']}: continue          # weather and the like: not a body
         target = extra.get('target')
@@ -193,11 +251,16 @@ def from_plan(plan, layout=None):
             un.append(dict(field=f"requests.{a['id']}.target",why='locomotion needs an exact metric route goal or distance; a named prop/person is not a walk destination'))
         if VERB[a['verb']]=='turn' and target is None:
             un.append(dict(field=f"requests.{a['id']}.target",why='the plan gives no angle, place or person'))
-        part = extra.get('part') or ({'Rhand': 'R', 'Lhand': 'L'}.get(a.get('hand')))
+        stated={'Rhand':'R','Lhand':'L'}.get(a.get('hand'))
+        if prop and extra.get('part') and stated and extra['part']!=stated:
+            un.append(dict(field=f'requests.{a["id"]}.part',why='layout changes source-bound action hand'))
+        part = extra.get('part') or stated
+        if prop and a['verb'] in ('take','grip') and not ((event_side(plan,a) or {}).get('hand')=={'L':'left','R':'right'}.get(part) and part in ('L','R')):
+            un.append(dict(field=f'requests.{a["id"]}.part',why='prop acquisition lacks exact source hand or approved physical binding'))
         authored={k:[at(v[0]),at(v[1])] for k,v in (T.get('phases') or {}).items()}
         engine_phases=extra.get('motion_phases') or {}
         if authored and not engine_phases:dec.append(dict(field=f"requests.{a['id']}.phases",value=authored,reason='generic plan phases are retained; solver chooses its own action phases within the exact authored action window; requires phase review'))
-        requests.append(dict(id=a['id'], actor=a['actor'], verb=VERB[a['verb']], i=[at(T['f'][0]), at(T['f'][1])], phases=engine_phases, source_phases=authored,
+        requests.append(dict(id=a['id'], actor=a['actor'], verb=engine, i=[at(T['f'][0]), at(T['f'][1])], phases=engine_phases, source_phases=authored,
                              target=target, recipient=a.get('recipient'), part=part, params=extra.get('params') or {}))
     shots = [dict(id=s['id'], i=[at(s['f'][0]), at(s['f'][1])], size=s['size'], angle=s['angle'], move=s['move'], lens=s['lens'], subject=[s['focus']] + [x for x in s.get('extra') or [] if x != s['focus']],
                   axis=dict(left=s['axis'].get('left'), right=s['axis'].get('right')) if isinstance(s.get('axis'), dict) and s['axis'].get('left') and s['axis'].get('left')!=s['axis'].get('right') else None) for s in plan['shots']]
