@@ -3,7 +3,7 @@ import sys,tempfile,unittest,copy
 from pathlib import Path
 R=Path(__file__).resolve().parents[1];sys.path[:0]=[str(R/'studio'),str(R/'finish'),str(R)]
 from studio import production_contract as P,optical_profile as O,department_graph as DG
-from film import ordinary_prop_master as PM
+from film import ordinary_prop_master as PM,ordinary_prop_playback as PB
 import policy as PL,gateset as GS
 
 class T(unittest.TestCase):
@@ -17,6 +17,12 @@ class T(unittest.TestCase):
                     v=q[f'{k}@{r}'];self.assertFalse(v.optional);self.assertEqual(v.rate,r)
                     self.assertIn(f'ordinary-prop-visual-video@{r}',v.direct)
                     self.assertIn('ordinary-prop-rendered',v.direct)
+                for k in PB.MODES:
+                    v=q[f'{k}@{r}'];self.assertFalse(v.optional);self.assertEqual(v.rate,r)
+                self.assertIn(f'{PM.DECODED}@{r}',q[f'{PB.JOB}@{r}'].direct)
+                self.assertIn(f'{PB.REVIEW}@{r}',q[f'{PB.OWNER_JOB}@{r}'].direct)
+                for v in (q[f'{PB.JOB}@{r}'],q['ordinary-prop-actor-frame-semantics'],q['ordinary-prop-actor-sequence-semantics']):
+                    self.assertEqual('narration' in v.direct,audio=='spoken');self.assertNotIn('narration-audio',v.direct);self.assertNotIn('narration-text',v.direct)
             self.assertEqual('typed-story-scene-assembly' in q,source=='typed-text')
             old=P.requirements(source,audio,cast,[24,48,60],sound,character,'bloodshot')
             optical=P.requirements(source,audio,cast,[24,48,60],sound,character,'optical')
@@ -45,10 +51,11 @@ class T(unittest.TestCase):
             p['stages'].append(dict(id='legacy',department='final',run=['{py}','film/mux_coordinator.py','master'],needs=['source'],makes=[dict(id='legacy-film',kind='film',path='legacy.mov',fps=24)]))
             self.assertTrue(any(x['code']=='MIXED_RENDER_PROFILE' for x in report()['structural_faults']))
     def test_exact_actual_department_master_declarations(self):
-        for mode in PM.MODES:
+        for mode in (*PM.MODES,*PB.MODES):
+            obj=PM if mode in PM.MODES else PB
             for rate in (24,48,60):
                 worker,dept,outputs=DG.declaration(mode,'s',{'output_id':'o','fps':rate})
-                self.assertEqual((worker,dept,outputs),(PM.WORKER,'final',[PM.declaration(mode,'o',rate)]))
+                self.assertEqual((worker,dept,outputs),(obj.WORKER,'final',[obj.declaration(mode,'o',rate)]))
         with self.assertRaises(ValueError):DG.declaration(PM.INTENT,'s',{'output_id':'o','fps':30})
     def test_diagnostic_story_declaration(self):
         from plan import story_scene_record as SR

@@ -108,6 +108,10 @@ SINGLE={
  'sound-procurement':(RUN.SOUND_WORKER,'sound','sound-procurement-draft','sound-procurement.json'),
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 def declaration(mode,sid,params):
+    if mode in RUN.PROP_PLAYBACK_MODES:
+        from film import ordinary_prop_playback as PB
+        need(set(params)=={'output_id','fps'},'exact distinct prop playback output and delivery rate')
+        return RUN.PROP_PLAYBACK_WORKER,'final',[PB.declaration(mode,params['output_id'],params['fps'])]
     if mode in getattr(RUN,'PROP_MASTER_MODES',()):
         from film import ordinary_prop_master as PM
         need(set(params)=={'output_id','fps'},'exact distinct prop master output and delivery rate')
@@ -630,6 +634,11 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
             from world import finite_occlusion as FO
             need(tuple(kinds[i] for i in selected) in (FO.ROLES,(*FO.ROLES,'world-geometry-role-candidate')) and set(selected)==available,'exact ordered current finite source/material geometry scope')
+        if mode in RUN.PROP_PLAYBACK_MODES:
+            from film import ordinary_prop_playback as PB
+            records={o['id']:o for n in q['needs'] for o in out[n]};z=PB.roles({i:(None,o) for i,o in records.items()},selected,mode)
+            need(set(selected)==available and all(records[z[k]].get('fps')==makes[0]['fps'] for k in ('master','decoded','intent','job','review') if k in z),'exact selected distinct same-rate audiovisual playback scope')
+            rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates];need(makes[0]['fps'] in rates,'prop playback rate outside project')
         if mode in getattr(RUN,'PROP_MASTER_MODES',()):
             from film import ordinary_prop_master as PM
             kinds={o['id']:o for n in q['needs'] for o in out[n]}

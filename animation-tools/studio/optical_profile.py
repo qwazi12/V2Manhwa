@@ -35,7 +35,7 @@ SHARED_METRIC_ROLES={'optical-environment-props','optical-environment-package-in
 # renderer executable/runtime proof, world/request and observer capability
 # may be shared, but no legacy flattened/observed/mixed film artifact aliases
 # or optional whole-prop escape hatch are accepted.
-PROP_ONLY={k for k in NONOPTICAL if k.startswith('ordinary-prop-') or k in ('native-prop-contact-force-proof','prop-layer-rgba')}|{'ordinary-prop-master-intent','ordinary-prop-mixed-master','ordinary-prop-master-decoded'}
+PROP_ONLY={'ordinary-prop-playback-jobs','ordinary-prop-playback-review','ordinary-prop-owner-review-work-order'}|{k for k in NONOPTICAL if k.startswith('ordinary-prop-') or k in ('native-prop-contact-force-proof','prop-layer-rgba')}|{'ordinary-prop-master-intent','ordinary-prop-mixed-master','ordinary-prop-master-decoded'}
 LEGACY_ORDINARY=(NONOPTICAL-PROP_ONLY)-{'bloodshot-runtime-observation'}
 def forbidden(mode):
     if mode=='optical':return NONOPTICAL|PROP_ONLY

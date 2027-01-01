@@ -475,7 +475,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         if audio_mode=='spoken':
             from finish import mouth_calibration as CL
             r('mouth-calibration','visual-qc',CL.KIND,many=True,optional=True,workers=(CL.WORKER,),exact_parents={'asset-pack':1,'approved-multiview-asset-pack':1,'multiview-component-catalog':1,'component-materialized':1})
-        prop_actors=('ordinary-prop-render-candidate','ordinary-prop-amodal-complete','plan','stage','motion','camera','picture','audio-intent',*narr)
+        prop_actors=('ordinary-prop-render-candidate','ordinary-prop-amodal-complete','plan','stage','motion','camera','picture','audio-intent',*(('narration',) if audio_mode=='spoken' else ()))
         r('ordinary-prop-actor-frame-semantics','visual-qc','ordinary-prop-actor-frame-semantics',direct=(*prop_actors,*packs,*rigs),any_=('ordinary-prop-scene-frame-proof',),many=True,workers=('render/ordinary_prop_actor_semantics.py',))
         r('ordinary-prop-actor-sequence-semantics','visual-qc','ordinary-prop-actor-sequence-semantics',direct=(*prop_actors,'ordinary-prop-actor-frame-semantics'),workers=('render/ordinary_prop_actor_semantics.py',))
         r('ordinary-prop-visual-story-jobs','visual-qc','ordinary-prop-visual-story-jobs',direct=(*prop_scene,'ordinary-prop-scene-frame-proof',*clips,'plan','shots'),guards=('ordinary-prop-actor-sequence-semantics',),workers=('render/ordinary_prop_visual_story_review.py',))
@@ -483,13 +483,19 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('ordinary-prop-rendered','visual-qc','ordinary-prop-rendered',direct=(*prop_scene,'ordinary-prop-scene-frame-proof',*clips),guards=('ordinary-prop-actor-sequence-semantics','ordinary-prop-visual-story-review'),workers=('render/ordinary_prop_scene_bridge.py',))
     if not prop_mode:r('layer-ledger','compositing','bloodshotlayers',direct=('render-request','actor-raster','background-raster','transparent-raster','effect-raster'),workers=('render/native_raster_worker.py',))
     if prop_mode:
-        from film import ordinary_prop_master as PM
+        from film import ordinary_prop_master as PM,ordinary_prop_playback as PB
         for f in rates:
             parents=('motion','shots','render-request','ordinary-prop-render-candidate','ordinary-prop-rendered',f'ordinary-prop-visual-video@{f}','sound-plan','sound-worker','sound-master')
             k={v:1 for v in dict(PM.VISUAL_ROLES,**(PM.LOCAL if sound_mode=='local-sfx' else PM.PROCEDURAL)).values()}
             mi=r(f'{PM.INTENT}@{f}','final',PM.INTENT,direct=parents,rate=f,workers=(PM.WORKER,),exact_parents=k)
             ma=r(f'{PM.MASTER}@{f}','final',PM.MASTER,direct=(*parents,mi),rate=f,workers=(PM.WORKER,),exact_parents={**k,PM.INTENT:1})
-            r(f'{PM.DECODED}@{f}','final',PM.DECODED,direct=(*parents,mi,ma),rate=f,workers=(PM.WORKER,),exact_parents={**k,PM.INTENT:1,PM.MASTER:1})
+            md=r(f'{PM.DECODED}@{f}','final',PM.DECODED,direct=(*parents,mi,ma),rate=f,workers=(PM.WORKER,),exact_parents={**k,PM.INTENT:1,PM.MASTER:1})
+            jp=(*('plan','audio-intent','sound-plan','motion','shots','sound-master','ordinary-prop-rendered','ordinary-prop-visual-story-review'),mi,ma,md,*(('narration',) if audio_mode=='spoken' else ()))
+            pk={v:1 for v in PB.BASE.values()};pk[PM.LOCAL['sound_master'] if sound_mode=='local-sfx' else PM.PROCEDURAL['sound_master']]=1
+            if audio_mode=='spoken':pk['narration']=1
+            jobs=r(f'{PB.JOB}@{f}','final',PB.JOB,direct=jp,rate=f,workers=(PB.WORKER,),exact_parents=pk)
+            review=r(f'{PB.REVIEW}@{f}','final',PB.REVIEW,direct=(jobs,ma,md),rate=f,workers=(PB.WORKER,),exact_parents={PB.JOB:1,PM.MASTER:1,PM.DECODED:1})
+            r(f'{PB.OWNER_JOB}@{f}','final',PB.OWNER_JOB,direct=(review,jobs,ma,md),rate=f,workers=(PB.WORKER,),exact_parents={PB.REVIEW:1,PB.JOB:1,PM.MASTER:1,PM.DECODED:1})
     # Backend contract carries exact signed independent isolation and owner
     # permission, not arbitrary executable path or provider tool. The backend
     # is an exact mandatory guard, not a source raster/selected candidate role.
@@ -565,6 +571,7 @@ def closure(nodes,edges):
 # Non-negotiable minimum gate inventory, independent of the policy a caller
 # supplies. Removing an entire gate from policy is not a legitimate completion.
 GATE_FLOOR={
+ 'ordinary-prop-playback-jobs':{'playback-jobs','ordinary-prop-audiovisual-review'},'ordinary-prop-playback-review':{'playback-review'},'ordinary-prop-owner-review-work-order':{'owner-review-preparation'},
  'ordinary-prop-master-intent':{'prop-master-intent','ordinary-prop-master-owner'},'ordinary-prop-mixed-master':{'prop-master-candidate'},'ordinary-prop-master-decoded':{'prop-master-decoded'},
  'mouth-source-requirements':{'mouth-source-requirements'},
  'face-hand-frame-proof':{'face-hand-frame-proof'},'face-hand-coverage':{'face-hand-coverage'},
@@ -640,17 +647,17 @@ GATE_FLOOR.update(NC.GATES)
 from studio import optical_profile as OPT
 GATE_FLOOR.update({k:set(v) for k,v in OPT.GATES.items()})
 OWNER_FLOOR=NC.OWNERS|OPT.OWNERS|{'ordinary-prop-master-owner','historical-env-prior-owner','historical-env-current-owner','prop-render-owner','aperture-kinematic-owner','adaptive-metric-owner','environment-art-owner','ordinary-auxiliary-authority','preview-technical-owner','source-rights','playback','render','bloodshot-art','master-mux','preview-render','art-dispatch','bloodshot-execute'}
-REVIEWER_FLOOR=NC.REVIEWERS|OPT.REVIEWERS|{'typed-scene-editorial-review','historical-env-prior-reviewer','historical-env-current-reviewer','ordinary-prop-whole-visual-review','prop-isolation-review','aperture-kinematic-reviewer','adaptive-metric-source-review','semantic-review-queue-ack','ordinary-auxiliary-design-review','ordinary-auxiliary-art-review','native-render-capability-review','native-amodal-packet-review','preview-observer-capability-review','preview-backend-isolation','preview-scene-review','narration-witness','source-listening',*(k + '-review' for k in ('provider-auth-attestation', 'provider-billing-attestation', 'provider-quota-attestation', 'studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation','cel-sequence-review','cel-observer-capability-review'}
+REVIEWER_FLOOR=NC.REVIEWERS|OPT.REVIEWERS|{'ordinary-prop-audiovisual-review','typed-scene-editorial-review','historical-env-prior-reviewer','historical-env-current-reviewer','ordinary-prop-whole-visual-review','prop-isolation-review','aperture-kinematic-reviewer','adaptive-metric-source-review','semantic-review-queue-ack','ordinary-auxiliary-design-review','ordinary-auxiliary-art-review','native-render-capability-review','native-amodal-packet-review','preview-observer-capability-review','preview-backend-isolation','preview-scene-review','narration-witness','source-listening',*(k + '-review' for k in ('provider-auth-attestation', 'provider-billing-attestation', 'provider-quota-attestation', 'studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation','cel-sequence-review','cel-observer-capability-review'}
 def finishing_gate_versions():
     """Use actual shipped implementations, not old hardcoded rule strings.
     Static scope still cannot confer machine/reviewer/owner approval."""
     from render import worker as RW,raster_provenance as RPV,proof_on_record as RPO,bloodshot_layers as BL,isolated_backend as IB,candidate_coordinator as CC
-    from film import mux_coordinator as MC,visual_video as VV,ordinary_prop_master as PM
+    from film import mux_coordinator as MC,visual_video as VV,ordinary_prop_master as PM,ordinary_prop_playback as PB
     from render import observed_render as OBR
     import final_on_record as FIN
     import bodies,rendered,timeline
     from render import backend_qualification as BQ,raster_source_evidence as NRS
-    return {PM.INTENT:{PM.INTENT_GATE:PM.RULES,PM.OWNER:PM.OWNER_RULE},PM.MASTER:{PM.MASTER_GATE:PM.RULES},PM.DECODED:{PM.DECODE_GATE:PM.RULES},'bloodshot-runtime-observation':{'runtime-qualification':BQ.RULES},'bloodshot-executable':{'source-record':IB.RULES},
+    return {**{k:{g:PB.RULES,**({PB.HUMAN:PB.HUMAN_RULE} if k==PB.JOB else {})} for k,g in PB.GATES.items()},PM.INTENT:{PM.INTENT_GATE:PM.RULES,PM.OWNER:PM.OWNER_RULE},PM.MASTER:{PM.MASTER_GATE:PM.RULES},PM.DECODED:{PM.DECODE_GATE:PM.RULES},'bloodshot-runtime-observation':{'runtime-qualification':BQ.RULES},'bloodshot-executable':{'source-record':IB.RULES},
         'bloodshot-backend':{'backend':IB.RULES,IB.REVIEW:IB.REVIEW_RULE,IB.OWNER:IB.OWNER_RULE},
         'bloodshot-raster':{'bloodshot-raster':BL.RASTER_RULES,'raster-source-evidence':NRS.RULES},
         'bloodshotlayers':{'bloodshot-pixels':BL.RULES,'raster-provenance':RPV.RULES,'bloodshot-art':'owner-art-1'},
@@ -741,8 +748,8 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if role=='renderer-backend':return 'bloodshot-backend'
     if role=='render-request':return 'approved-render-request'
     if role.startswith('ordinary-prop-visual-video@'):return 'ordinary-prop-visual-video'
-    from film import ordinary_prop_master as PM
-    if role.split('@',1)[0] in PM.MODES:return role.split('@',1)[0]
+    from film import ordinary_prop_master as PM,ordinary_prop_playback as PB
+    if role.split('@',1)[0] in (*PM.MODES,*PB.MODES):return role.split('@',1)[0]
     if role in ('ordinary-prop-actor-frame-semantics','ordinary-prop-actor-sequence-semantics'):return role
     if role in ('historical-environment-source-proof','historical-environment-candidate','historical-environment-readoption','ordinary-prop-visual-story-jobs','ordinary-prop-visual-story-review','world-geometry-role-candidate','ordinary-prop-scene-visible-mask','ordinary-prop-scene-amodal-job','ordinary-prop-scene-amodal-mask','ordinary-prop-scene-empty-plate','finite-world-occlusion-candidate','ordinary-prop-scene-frame-acquisition','ordinary-prop-scene-frame-proof','ordinary-prop-rendered','source-performance-requirements','source-performance-treatment','native-obligation-intent','native-prop-contact-force-proof','ordinary-prop-amodal-job','ordinary-prop-amodal-acquisition','ordinary-prop-amodal-proof','ordinary-prop-amodal-complete','ordinary-prop-scene','ordinary-prop-backend','ordinary-prop-render-candidate','ordinary-prop-render-readback','ordinary-prop-raster','ordinary-prop-ledger','prop-render-work','prop-layer-scope','prop-raster-request-set'):return role
     if character_mode!='supplied' and role in ('stage','motion','camera'):return 'approved-native-'+role
@@ -1002,7 +1009,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                 if actual!=want:issue('EXACT_ARTIFACT_PARENT_SCOPE',role,f'selected/legacy stage-wide parents {dict(actual)} != exact typed gate parents {want}; select exact artifact IDs without omitting required guards',i,hold=True)
             if render_mode=='ordinary-prop':
                 from render import ordinary_prop_scene_bridge as SB,ordinary_prop_actor_semantics as AS,ordinary_prop_amodal as PA,ordinary_prop_visual_story_review as VS
-                from film import ordinary_prop_master as PM
+                from film import ordinary_prop_master as PM,ordinary_prop_playback as PB
                 direct_rec={x['id']:(None,x) for _,x in selected[i].values() if x['kind']!='code'}
                 guard_k=Counter(x['kind'] for _,x in guards[i].values() if x['kind']!='code')
                 selected_ids=list(direct_rec)
@@ -1012,6 +1019,9 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                         need(guard_k==(Counter({AS.SEQUENCE:1,VS.REVIEW:1}) if role==SB.RENDERED else Counter()),'exact final visual actor/story guards')
                     elif role in AS.MODES:AS.grouped(direct_rec,selected_ids,role);need(not guard_k,'no foreign actor proof guards')
                     elif role==VS.JOB:VS.job_roles(direct_rec,selected_ids);need(guard_k==Counter({AS.SEQUENCE:1}),'exact actor sequence guard')
+                    elif role.startswith(tuple(x+'@' for x in PB.MODES)):
+                        mode=role.split('@',1)[0];z=PB.roles(direct_rec,selected_ids,mode)
+                        need(not guard_k and all(direct_rec[z[k]][1]['fps']==v.rate for k in ('master','decoded','intent','job','review') if k in z),'exact independent same-rate playback and owner order roles')
                     elif role.startswith(tuple(x+'@' for x in PM.MODES)):
                         mode=role.split('@',1)[0];z=PM.roles(direct_rec,selected_ids,mode)
                         need(all(direct_rec[z[k]][1]['fps']==v.rate for k in ('clip','intent','master') if k in z),'foreign native master rate')

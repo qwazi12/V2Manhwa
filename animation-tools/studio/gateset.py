@@ -106,7 +106,7 @@ from motion import layout_requirements_record as MR
 from world import geometry_roles as WGR
 from assets import environment_reuse_catalog as HERC
 from render import ordinary_prop_visual_story_review as OVS
-from film import ordinary_prop_master as OPM
+from film import ordinary_prop_master as OPM,ordinary_prop_playback as OPAV
 from plan import story_scene_record as TSA,story_scene_jobs_record as TSJ,story_scene_join_record as TSC
 from world import finite_fracture as FFR
 from gates import swept_body as SWB,swept_world_support as SWW
@@ -392,6 +392,7 @@ ROUTES={
  'terminal-route-proposal':{'terminal-proposal':(TR.proposal_gate,['motion/terminal_route.py','motion/terminal_proposal.py','motion/terminal_phase.py','motion/terminal_footfall.py','motion/terminal_balance.py','motion/worker.py','motion/solve.py','motion/stage.py','gates/support.py','gates/foot_clearance.py','gates/temporal.py','gates/grasp.py'])},
  'terminal-route-proof':{'terminal-proof':(TR.proof_gate,['motion/terminal_route.py','motion/terminal_proposal.py','motion/terminal_phase.py','motion/terminal_footfall.py','motion/terminal_balance.py','motion/worker.py','motion/solve.py','motion/stage.py','gates/support.py','gates/foot_clearance.py','gates/temporal.py','gates/grasp.py'])},
  'typed-story-scene-assembly':{'typed-story-scenes':(TSA.gate,['plan/story_scene_record.py','plan/story_scene_assembly.py','plan/planner.py','plan/readings.py','plan/schema.py','studio/source_normalization.py','studio/plan_compilation.py','studio/manifest.py','studio/signer.py'])},
+ **{k:{g:(OPAV.gate,['film/ordinary_prop_playback.py','film/ordinary_prop_master.py','render/ordinary_prop_scene_bridge.py','render/ordinary_prop_visual_story_review.py','studio/media_authority.py','studio/manifest.py','studio/signer.py'])} for k,g in OPAV.GATES.items()},
  **{k:{g:(OPM.gate,['film/ordinary_prop_master.py','film/ordinary_prop_visual_video.py','film/visual_video.py','film/optical_master.py','film/mux_coordinator.py','film/mux_worker.py','film/final_on_record.py','film/local_sound_mux.py','render/ordinary_prop_scene_bridge.py','render/ordinary_prop_visual_story_review.py','studio/prop_codec_registry.py','studio/media_authority.py','studio/manifest.py','studio/signer.py'])} for k,g in ((OPM.INTENT,OPM.INTENT_GATE),(OPM.MASTER,OPM.MASTER_GATE),(OPM.DECODED,OPM.DECODE_GATE))},
  **{k:{g:(OVS.gate,['render/ordinary_prop_visual_story_review.py','render/ordinary_prop_scene_bridge.py','render/ordinary_prop_actor_semantics.py','film/semantic_on_record.py','film/ordinary_prop_visual_video.py','studio/media_authority.py','studio/manifest.py','studio/signer.py'])} for k,g in ((OVS.JOB,'visual-story-jobs'),(OVS.REVIEW,'visual-story-review'))},
  **{k:{g:(whole_prop_scene_gate,['render/ordinary_prop_scene_bridge.py','render/ordinary_prop_visual_story_review.py','render/ordinary_prop_actor_semantics.py','render/ordinary_prop_scene_media.py','render/ordinary_prop_amodal.py','render/ordinary_prop_runtime.py','render/native_render_acquisition.py','render/native_layer_provenance.py','render/native_nonactor_observation.py','studio/media_authority.py','studio/manifest.py','studio/signer.py'])} for k,g in (('ordinary-prop-scene-frame-acquisition','scene-acquisition'),('ordinary-prop-scene-frame-proof','scene-frame'),('ordinary-prop-rendered','scene-rendered'))},
