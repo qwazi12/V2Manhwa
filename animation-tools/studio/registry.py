@@ -265,6 +265,7 @@ SUITES = {
     'chapter_scene_intrinsic_metric_work':'regress/chapter_scene_intrinsic_metric_work.py',
     'chapter_environment_intrinsic':'regress/chapter_environment_intrinsic.py',
     'chapter_environment_native_material':'regress/chapter_environment_native_material.py',
+    'chapter_stage_material_adoption':'regress/chapter_stage_material_adoption.py',
     'chapter_scene_prop_intrinsic':'regress/chapter_scene_prop_intrinsic.py',
     'chapter_environment_scope':'regress/chapter_environment_scope.py',
     'chapter_scene_metric_scope':'regress/chapter_scene_metric_scope.py',
