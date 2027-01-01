@@ -128,7 +128,7 @@ def adopt(inputs,source_id,sha256,kind,output,*,bound=(),source_mode=None,story_
 def create(spec_bytes,spec_sha256,home):
     s=pin(spec_bytes,spec_sha256);home=Path(home).resolve();need(home.is_dir(),'explicit project directory required')
     fields={'format','name','source','plan','derive_plan','scene_plan','scene_native_plan','chapter_scene_pipeline','chapter_scene_source_authority','scene_native_metrics','scene_native_world','scene_native_transition','typed_scene_assets','typed_scene_pipeline','typed_scene_source_authority','typed_scene_design_choices','typed_scene_design_dispatch','chapter_coverage','reader_pair','reading_review','reader_attestations','reader_roster','reader_protocol','chapter_source','source_integrity_only','population_work_orders','panel_state_work_orders','recurring_state_work_orders','prior_chapter','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
-    fields.update({'chapter_design_tools','typed_scene_design_profile','department_profile','preview_requests'})
+    fields.update({'design_work_inputs','chapter_design_tools','typed_scene_design_profile','department_profile','preview_requests'})
     need('preview_requests' not in s or 'department_profile' in s,'preview requests require current department orders')
     need(type(s) is dict and set(s)<=fields and s.get('format')==FORMAT and isinstance(s.get('name'),str) and ID.fullmatch(s['name']),'invalid factory spec/name')
     if 'reader_protocol' in s:
@@ -137,6 +137,9 @@ def create(spec_bytes,spec_sha256,home):
              and s.get('reader_roster') is not None and s.get('source',{}).get('format')=='typed-text',
              'reader protocol requires typed source authority and exact roster')
         RS.protocol_refs(s['reader_protocol'])
+    need('design_work_inputs' not in s or (s.get('typed_scene_source_authority') is True
+         and s.get('typed_scene_pipeline') is True and 'typed_scene_design_profile' in s),
+         'design work inputs require original typed character setup')
     need('typed_scene_design_profile' not in s or s.get('typed_scene_source_authority') is True,'typed design profile requires exact original source authority route')
     fps=s.get('fps');need(type(fps) is list and bool(fps) and len(set(fps))==len(fps) and all(type(x) is int and x in (24,48,60) for x in fps),'explicit export rates required')
     holds=[];stages=[];inputs={};raws={};ids={};st_ids=set();source_paths=set()
@@ -447,6 +450,8 @@ def create(spec_bytes,spec_sha256,home):
                 inputs.update(native['inputs'])
                 if native['missing']:hold('reader-protocol','pending '+native['missing'])
                 hold('reader-protocol',native['hold'])
+            from studio import design_work_inputs as DWI
+            DWI.attach(s,project,setup,home,source_stage)
             return dict(format='project-factory-report-1',spec_sha256=spec_sha256,production_blocking=True,status='DIAGNOSTIC_GRAPH_ONLY',project=project,department_orders_sha256=order_hash,capability=dict(authority='TYPED_SEPARATE_SCENE_SOURCE_PLANNING_ONLY',production_eligible=False,scene_count=len(scene_prediction['scenes']) if scene_prediction else None,all_rate_editorial_clock=scene_prediction['clock'] if scene_prediction else None,source_asset_requirements=asset_requirements,source_asset_binding_stage=AB.KIND if given_assets is not None else None,source_design_work_stage=SAS.WORK if source_authority else None),holds=holds,inputs=inputs,unapplied_inputs=unapplied,stage_ids=[r['id'] for r in stages])
     need((s.get('typed_scene_source_authority') is None or s.get('typed_scene_source_authority') is False) and s.get('typed_scene_design_choices') is None and s.get('typed_scene_design_dispatch') is None,'typed scene source authority only for exact source-local original story scene route')
     need(s.get('typed_scene_assets') is None,'typed scene assets only supported for independently compared original source scene route')

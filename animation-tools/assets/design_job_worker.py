@@ -54,6 +54,8 @@ def prepare(m,root,project,selected,guards):
     i,s=select(live,selected,guards,rec);r=s['roles']
     PC.approved(c,live,[*selected,*guards])
     doc=D.build(live,r['plan'],r['source'],source_mode=s['source_mode'],source_record_id=r['source_record'],reader_ids=r['readers'],candidate_ids=r['candidates'],intent_id=r['intent'],selection_id=i,guard_ids=guards,original_intent_id=r.get('original_intent'),context=c)
+    from studio import design_work_inputs as DWI
+    DWI.verify_live(live,project,rec,doc)
     need(doc['source_authorized'] and doc['plan_reviewed'] and doc['jobs'],'current independent source and reading approval absent')
     need({x['id'] for x in doc['inputs']}=={j for j in selected if rec[j][1]['kind']!='code'} and {x['id'] for x in doc['guard_inputs']}==set(guards),'work order selected/guard source roster differs')
     CW.snapshot_same(live,c,rec,selected,guards)

@@ -326,6 +326,8 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
                                             for n,request in enumerate(preview['source_requests'].values())]
         elif authority or f.get('chapter_scene_source_authority') is True:
             hold('department-setup','exact production choices required for remaining department orders')
+        from studio import design_work_inputs as DWI
+        DWI.prepare(fs,character_setup,home,write,hold)
         fs_raw=PF.canon(fs);fs_ref=publish('factory-spec.json',fs_raw)
         freport=PF.create(fs_raw,fs_ref['sha256'],home);P=freport['project']
         pr=write('project.json',P)

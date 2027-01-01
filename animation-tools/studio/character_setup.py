@@ -12,6 +12,8 @@ from studio import character_orders as CO
 
 
 def typed(text, source_sha256, reading, choices=None, profile=None, *, rates=None):
+    from studio import design_work_inputs as D
+    profile = D.character_profile(profile)
     source = story.text_source(text, 'typed story')
     scope = SAS.source_scope(source, reading, source_sha256)
     jobs = SAS.design_jobs(scope)
@@ -109,6 +111,8 @@ def verify_prepared(spec, report, home):
     setup, dispatch = typed(text, src['sha256'], comparison['reading'], *inputs, rates=f['fps'])
     outputs = report['outputs']
     factory = doc(outputs['factory-spec.json'], 'character factory')
+    from studio import design_work_inputs as D
+    D.verify_report(factory,outputs)
     W.require(factory['source']==dict(format='typed-text',ref=src) and
               all(factory.get(k)==spec.get(k) for k in ('reader_pair','reading_review','reader_attestations','reader_roster','reader_protocol')),
               'source or reader inputs differ from original entry')

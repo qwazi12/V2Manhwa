@@ -80,6 +80,7 @@ def build(r,source_mode,cast,*,mouth_source=()):
     original=source_mode=='typed-text'
     if original:
         r('character-source-context','intake','original-story-source-record',direct=('source','source-normalized','reading-comparison','plan'),workers=('series/original_source_record.py',),exact_parents=kind_counts('data','story-source','story-reading','plan-2'))
+        r('design-work-profile','character-design','data',mode='source',optional=True)
         r('original-design-choices','intake','data',mode='source')
         r('original-design-intent','character-design','original-design-intent',
           direct=('character-source-context','source','plan','original-design-choices'),
@@ -89,7 +90,7 @@ def build(r,source_mode,cast,*,mouth_source=()):
     ctxk=('original-story-source-record','data','original-design-intent') if original else ('chapter-source-record','data')
     r('design-selection','character-design','data',mode='source')
     r('design-work-intent','character-design','data',mode='source')
-    r('design-work-orders','character-design','design-job-set',direct=('plan',*context,'reader-first','reader-second','reader-reveal-register','reader-review','design-selection','design-work-intent'),workers=('assets/design_job_worker.py',),exact_parents=kind_counts('plan-2',*ctxk,'reader-reveal-register',*(['data']*5)))
+    r('design-work-orders','character-design','design-job-set',direct=('plan',*context,'reader-first','reader-second','reader-reveal-register','reader-review','design-selection','design-work-intent'),guards=('design-work-profile',) if original else (),workers=('assets/design_job_worker.py',),exact_parents=kind_counts('plan-2',*ctxk,'reader-reveal-register',*(['data']*5)))
     tools=tuple(r('design-tool-'+k,'character-design',k) for k in ('provider-executable','provider-config','provider-command','provider-model'))
     for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation'):
         r('design-tool-'+k,'character-design',k,many=True)
