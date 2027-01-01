@@ -52,6 +52,15 @@ def required(project,out=None):
     need   {artifact id: dict(stage, kind, inputs={ids}, file=source path or None, asset=what the plan names or None, st=the stage that makes it)}
     loose  [(stage, verdict, what its command or scripts read without declaring it)]"""
     P,home,out=RUN.load(project,out); need={}; made={}; loose=[]; given=PL.POLICY.get('given',[])
+    # Freeze one static analysis for all command script entries. This is
+    # scoped to this invocation only; actual stage reads and given_paths
+    # still resolve in the same original topological stage order.
+    from studio.code_closure import FrozenClosure,ClosureChanged
+    scan=FrozenClosure(R,RUN.SKIP)
+    entries={st['id']:command_script_entries(st,home) for st in P['stages'] if 'run' in st}
+    forest=iter(scan.walk_many([p for roots in entries.values() for p in roots],ignore_syntax=True))
+    closures={sid:[(p,next(forest)) for p in roots] for sid,roots in entries.items()}
+    literals={}
     paths={os.path.normpath(o['path']):o['id'] for st in P['stages'] for o in st.get('makes',[])}
     given_paths={}
     def source(p,kind=None):
@@ -68,21 +77,39 @@ def required(project,out=None):
                 i=source((R/f).resolve(),st.get('kind','code')); need[i].update(stage=sid,asset=(st.get('assets') or {}).get(f)); made[sid].append(i)
             continue
         ins=set(RUN.selected_inputs(st,made)); all_ids={i for n in st.get('needs',[]) for i in made[n]}
-        scripts,reads=command_reads(st,home,paths,given_paths)
+        scripts,reads=command_reads(st,home,paths,given_paths,closures=closures[sid])
         for what,i in reads:
             if i not in ins: loose.append((sid,'FAIL',f'its command reads {what}, which is not one of its inputs'))
         code_ids={source(p) for p in scripts}
         ins|=code_ids
         if RUN.coordinator_mode(st) in RUN.CODE_GUARD_MODES:
             code_guards={i for i in ins if need[i]['kind']=='code'};all_ids|=code_guards;ins-=code_guards
-        for what,p in files_named(scripts,R/st.get('cwd','.')):
+        for p in scripts:
+            if p not in literals:
+                raw=p.read_bytes()
+                if hashlib.sha256(raw).hexdigest()!=scan.sources[p][1]:raise ClosureChanged(f'{p}: source changed before named literal analysis')
+                literals[p]=named_literals(raw)
+        for what,p in files_named(scripts,R/st.get('cwd','.'),literals=literals):
             if not (given_paths.get(p.resolve(),{source_id(p,home)}) & (ins|all_ids if RUN.coordinator_mode(st) in RUN.CODE_GUARD_MODES else ins)): loose.append((sid,'NEEDS REVIEW',f'{what}, which exists and is not one of its inputs'))
         for o in st['makes']: need[o['id']]=dict(stage=sid,kind=o['kind'],inputs=set(ins),guards=all_ids-ins,file=None,asset=None,st=st)
         made[sid]=[o['id'] for o in st['makes']]
+    # Named-literal paths were freshly resolved for each stage above,
+    # not memoized as approvals. Recheck every source and import probe after
+    # the entire graph derivation so changed/reverted first reads cannot hide.
+    scan.verify()
     return P,home,out,need,loose
-def command_reads(st,home,paths,given_paths=None):
+
+def command_script_entries(st,home):
+    cwd=R/st.get('cwd','.');out=[]
+    for x in st['run'][1:]:
+        if any(k in x for k in ('{stage}','{inputs}','{out}')):continue
+        c=Path(x.replace('{root}',str(R)));c=c if c.is_absolute() else cwd/c
+        if c.is_file() and c.suffix=='.py' and RUN.inside(c,(R,home)):out.append(c)
+    return out
+
+def command_reads(st,home,paths,given_paths=None,*,closures=None):
     """-> (every script the command runs or imports, [(name, artifact id or None)] of the other files it reads)"""
-    cwd=R/st.get('cwd','.'); scripts={}; reads=[]; given_paths=given_paths or {}
+    cwd=R/st.get('cwd','.'); scripts={}; reads=[]; given_paths=given_paths or {}; root_index=0
     for x in st['run'][1:]:
         if '{stage}' in x or '{inputs}' in x: continue
         if '{out}' in x:                                             # something another stage made: the file itself, or the folder it is in
@@ -90,22 +117,30 @@ def command_reads(st,home,paths,given_paths=None):
             reads+=[(f'{q} from the output folder',i) for i in hit or [None]]; continue
         c=Path(x.replace('{root}',str(R))); c=c if c.is_absolute() else cwd/c
         if not c.is_file(): continue
-        if c.suffix=='.py' and RUN.inside(c,(R,home)): scripts.update(RUN.closure(c,{}))
+        if c.suffix=='.py' and RUN.inside(c,(R,home)):
+            if closures is None:scripts.update(RUN.closure(c,{}))
+            else:
+                from studio.code_closure import ClosureChanged
+                if root_index>=len(closures) or closures[root_index][0]!=c:raise ClosureChanged('declared command roots changed during lineage analysis')
+                scripts.update(closures[root_index][1]);root_index+=1
         else:
             ids=given_paths.get(c.resolve(),{source_id(c,home)})
             if len(ids)!=1:reads.append((c.name+' (ambiguous registered path)',None))
             else:reads.append((c.name,next(iter(ids))))
+    if closures is not None and root_index!=len(closures):
+        from studio.code_closure import ClosureChanged
+        raise ClosureChanged('declared command roots changed during lineage analysis')
     return list(scripts),reads
 @lru_cache(maxsize=512)
 def named_literals(raw):
     return tuple(sorted({n.value for n in ast.walk(ast.parse(raw)) if isinstance(n,ast.Constant) and isinstance(n.value,str) and NAMES_A_FILE.fullmatch(n.value)}))
 
-def files_named(scripts,cwd):
+def files_named(scripts,cwd,*,literals=None):
     """data files that exist and that a script names in a plain string"""
     out=[]
     for f in scripts:
         # Current exact bytes each call and fresh candidate path lookup.
-        for w in named_literals(f.read_bytes()):
+        for w in named_literals(f.read_bytes()) if literals is None else literals[f]:
             p=next((c for c in (cwd/w,f.parent/w,R/w) if c.is_file()),None)
             if p: out.append((f'{f.name} names the file {w}',p))
     return out
