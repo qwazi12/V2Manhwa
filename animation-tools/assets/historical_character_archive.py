@@ -63,15 +63,23 @@ def trust_pair(current,old):
 
 def approved_art_refs(old,V,rec,selected_ancestry):
     from assets.design_paths import resolve
-    # Source roster is derived from actual signed actor sheet/design and
-    # its approved directional catalog, not all art in a shared ancestor.
+    # Exact signed actor package supplies every view incl separately observed
+    # foot views, which are not in D.assets. Never all art in shared ancestors.
     dp=resolve(old.root,V['sheet']['design_set']['file']);matches=[i for i in selected_ancestry if rec[i][0]==dp and rec[i][1]['kind']=='c2-design-set' and rec[i][1]['sha256']==V['sheet']['design_set']['sha256']]
     need(len(matches)==1,'prior approved actor design set missing exact typed path');d=DA._read(rec,matches[0])
+    pk=[i for i in selected_ancestry if rec[i][1]['kind']=='c2-unsigned-package' and i in old._upstream(V['_sheet_id'])]
+    need(len(pk)==1 and DA.approved_live(old,pk[0],'c2-package'),'prior exact current actor C2 package missing');package=DA._read(rec,pk[0])
+    need(package['actor']==V['sheet']['character'] and package['state']==V['pack']['active_state'],'prior C2 package actor/state differs')
     mi=V['link']['multiview']['id'];need(mi in selected_ancestry and V['link']['multiview']==PC.pin(rec[mi][1]),'prior directional catalog exact pin missing');multi=DA._read(rec,mi)
     refs={}
-    for kind,rows in (('design-view-materialized',d['assets']+V['sheet']['hands']),('component-materialized',[e['art'] for e in multi['entries']])):
-        for a in rows:
-            path=a['file'];resolve(old.root,path);key=(path,a['sha256']);need(W.ishex(a['sha256']) and (key not in refs or refs[key]==kind),'ambiguous prior referenced art identity');refs[key]=kind
+    def add(path,h,role):
+        resolve(old.root,path);key=(path,h);need(W.ishex(h) and key not in refs,'ambiguous duplicate prior referenced art identity');refs[key]=role
+    for v in package['views']:
+        i=v['pin']['id'];need(i in selected_ancestry and PC.pin(rec[i][1])==v['pin'] and rec[i][0]==resolve(old.root,v['path']),'prior exact typed C2 view missing')
+        add(v['path'],v['pin']['sha256'],dict(kind='design-view-materialized',role=v['role'],view=None,side=None))
+    need({(a['file'],a['sha256']) for a in d['assets']+V['sheet']['hands']}<=set(refs),'prior signed design view/hands not covered')
+    for e in multi['entries']:
+        a=e['art'];add(a['file'],a['sha256'],dict(kind='component-materialized',role=e['role'],view=e['view'],side=e['side']))
     hold(refs,'prior exact actor art refs absent');return refs
 
 def roster_rows(old,rec,selected_ancestry,expected):
@@ -82,12 +90,12 @@ def roster_rows(old,rec,selected_ancestry,expected):
         if not p.is_relative_to(old.root.resolve()):continue
         key=(p.relative_to(old.root.resolve()).as_posix(),a['sha256'])
         if key not in expected:continue
-        need(expected[key]==a['kind'] and key not in matched,'wrong/duplicate approved art role');matched.add(key)
+        need(expected[key]['kind']==a['kind'] and key not in matched,'wrong/duplicate approved art role');matched.add(key)
         need(not a['draft'] and DA.approved_live(old,i,SOURCE_KINDS[a['kind']]),'historical source art lacks current independent materialization witness')
         need(p.is_relative_to(old.root.resolve()) and p.suffix.lower()=='.png','historical transferable source is not exact root-scoped PNG')
         rel=p.relative_to(old.root.resolve()).as_posix()
         need(rel not in seen,'duplicate historical source path');seen.add(rel)
-        row=dict(source=PC.pin(a),path=rel,draws=a.get('draws'),authority='CANDIDATE_BYTES_ONLY_NO_CURRENT_ROLE_OR_VISUAL_APPROVAL')
+        row=dict(source=PC.pin(a),path=rel,role=expected[key],draws=a.get('draws'),authority='CANDIDATE_BYTES_ONLY_NO_CURRENT_ROLE_OR_VISUAL_APPROVAL')
         row['item']=W.sha(W.canon(row));out.append(row)
     need(matched==set(expected),'one or more signed exact actor art references not current typed materialized sources')
     hold(out and any(x['source']['kind']=='design-view-materialized' for x in out) and any(x['source']['kind']=='component-materialized' for x in out),'complete historical native source art roster absent')
@@ -136,7 +144,7 @@ def archive_scope(m,c,rec,selected,guards):
     _,request=ST.source_text(rec[cp][0].read_bytes(),'chapter-package')
     cat=current_catalog(request['chapter_context'],D,D['prior_roles']['pack'])
     selected_old=old._upstream(roles['sheet'])|old._upstream(roles['pack'])|old._upstream(roles['link'])
-    items=roster_rows(old,allrec,selected_old,approved_art_refs(old,V,allrec,selected_old))
+    items=roster_rows(old,allrec,selected_old,approved_art_refs(old,dict(V,_sheet_id=roles['sheet']),allrec,selected_old))
     prior_graph=[dict(pin=PC.pin(a),parents=a['parents'],guard_parents=a.get('guard_parents',[])) for i,(p,a) in sorted(allrec.items())]
     # Exact prior manifest bytes and every old selected/guard dependency must
     # remain current. No copy/version-reset of source signatures.
@@ -153,7 +161,7 @@ def declaration(mode,id,item=None):
 def candidate_item(doc,item):
     need(doc.get('format')==RULES and doc.get('approval_transferred') is False and doc.get('production_release') is False,'invalid archive authority')
     rows=[r for r in doc['transfer'] if r['item']==item];need(len(rows)==1,'unknown/duplicate historical asset item')
-    r=rows[0];need(r['source']['kind'] in SOURCE_KINDS and W.sha(W.canon({k:v for k,v in r.items() if k!='item'}))==item,'historical asset role/identity changed')
+    r=rows[0];need(set(r)=={'source','path','role','draws','authority','item'} and type(r['role']) is dict and set(r['role'])=={'kind','role','view','side'} and r['role']['kind']==r['source']['kind'] and r['source']['kind'] in SOURCE_KINDS and W.sha(W.canon({k:v for k,v in r.items() if k!='item'}))==item,'historical asset role/identity changed')
     return r
 
 def candidate_scope(m,c,rec,selected,guards,o):
@@ -171,6 +179,8 @@ def stage(m,root,project,selected,guards,output,declared,*,mode,approved_media=F
         need(approved_media is True and code_only is False,'actual historical candidate copy requires exact signed media scope');MA.active(mode)
     elif code_only:
         need(output is None,'preview must not stage');return dict(authority='CODE_ONLY_NO_HISTORICAL_SOURCE_ACCESS',approval_transferred=False)
+    else:
+        need(approved_media is True,'actual historical archive verification reads prior asset hashes; signed media scope required');MA.active(mode)
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
     if mode==ARCHIVE:
         need(RO.matches(declared,dict(id=declared['id'],kind=mode,path='historical-character-archive.json')),'wrong scoped archive declaration')
@@ -178,10 +188,10 @@ def stage(m,root,project,selected,guards,output,declared,*,mode,approved_media=F
     else:
         source,row=candidate_scope(live,c,rec,selected,guards,declared);MA.active(mode);raw=source.read_bytes();need(W.sha(raw)==row['source']['sha256'],'historical source bytes changed')
     CW.snapshot_same(live,c,rec,selected,guards)
-    if mode==CANDIDATE:MA.active(mode)
+    MA.active(mode)
     CW.attempt_folder(live,p);W.atomic_output(p,{declared['path']:raw});f=p/declared['path']
     try:
-        CW.snapshot_same(live,c,rec,selected,guards)
+        CW.snapshot_same(live,c,rec,selected,guards);MA.active(mode)
         if mode==CANDIDATE:
             MA.active(mode);source2,row2=candidate_scope(live,c,rec,selected,guards,declared);need(source2==source and row2==row and W.sha(source2.read_bytes())==W.sha(raw),'historical candidate source changed during stage')
         else:need(archive_scope(live,c,rec,selected,guards)[0]==D,'historical archive source changed during stage')

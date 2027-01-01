@@ -19,6 +19,8 @@ CDR_RULE='character-sheet-recipe-2'
 CDA_RULE='candidate-design-adoption-4'
 C2P_RULE='c2-unsigned-package-1'
 NCR_RULE='native-character-reuse-1'
+HCA_RULE='historical-character-archive-1'
+HCC_RULE='historical-character-asset-candidate-1'
 NAV_RULE='navigation-proposal-record-1'
 AWO_RULE='articulation-work-orders-1'
 AAJ_RULE='articulation-assembly-jobs-1'
@@ -216,3 +218,9 @@ def articulation_amodal_intake_gate(c):
     from assets import articulation_amodal_intake as AMI
     need(AMI.SOURCE_RULE==AMI_SOURCE_RULE and AMI.MASK_RULE==AMI_MASK_RULE and AMI.PACKET_REVIEW==AMI_PACKET_REVIEW and AMI.PACKET_REVIEW_RULE==AMI_PACKET_REVIEW_RULE,'independent amodal intake rule drift')
     return AMI.gate(c)
+
+
+def historical_character_archive_gate(c):
+    from assets import historical_character_archive as HCA
+    need(HCA.RULES==HCA_RULE and HCA.CANDIDATE_RULE==HCC_RULE,'historical character archive rule drift')
+    return HCA.gate(c)

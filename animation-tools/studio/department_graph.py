@@ -87,6 +87,10 @@ def declaration(mode,sid,params):
         need(set(params)=={'output_id','shot','i','fps'},'exact actor shadow rate and native tick required')
         o=dict(id=params['output_id'],kind=ASG.KIND,path=ASG.path_for(params['output_id'],str(params['fps']),params['i']),shot=params['shot'],frames=[params['i'],params['i']],fps=params['fps'])
         ASG.declaration(o);return RUN.ACTOR_SHADOW_WORKER,'lighting',[o]
+    if mode in RUN.HISTORICAL_CHAR_MODES:
+        from assets import historical_character_archive as HCA
+        need(set(params)==({'output_id','item'} if mode==HCA.CANDIDATE else {'output_id'}),'exact historical archive or candidate item declaration required')
+        return RUN.HISTORICAL_CHAR_WORKER,'character-design',[HCA.declaration(mode,params['output_id'],params.get('item'))]
     if mode in RUN.AMODAL_INTAKE_MODES:
         from assets import articulation_amodal_intake as AMI
         need(set(params)=={'output_id','job'},'exact independent amodal group job required')

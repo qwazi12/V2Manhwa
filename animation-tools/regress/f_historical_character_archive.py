@@ -25,7 +25,7 @@ class Tests(unittest.TestCase):
             if change=='duplicate':a['assets']*=2
             with self.assertRaises(ValueError):A.current_catalog(x,d,d['prior_roles']['pack'])
     def test_transfer_candidate_no_approval(self):
-        r=dict(source=self.pin('component-materialized'),path='art.png',draws=None,authority='CANDIDATE_BYTES_ONLY_NO_CURRENT_ROLE_OR_VISUAL_APPROVAL');r['item']=A.W.sha(A.W.canon(r))
+        r=dict(source=self.pin('component-materialized'),path='art.png',role=dict(kind='component-materialized',role='component-body',view='front',side='L'),draws=None,authority='CANDIDATE_BYTES_ONLY_NO_CURRENT_ROLE_OR_VISUAL_APPROVAL');r['item']=A.W.sha(A.W.canon(r))
         D=dict(format=A.RULES,approval_transferred=False,production_release=False,transfer=[r]);self.assertEqual(A.candidate_item(D,r['item']),r)
         for bad in (dict(D,approval_transferred=True),dict(D,transfer=[r,r]),dict(D,transfer=[dict(r,path='other.png')]),dict(D,transfer=[dict(r,source=self.pin('articulation-pose-picture'))])):
             with self.assertRaises(ValueError):A.candidate_item(bad,r['item'])
