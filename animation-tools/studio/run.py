@@ -921,6 +921,9 @@ def load(project,out,expected_project_sha=None):
     if not isinstance(S,list) or not S: raise Invalid(['the project lists no stages'])
     from studio import legacy_fence
     bad.extend(legacy_fence.issues(P,R))
+    if 'render_mode' in P:
+        from studio import optical_profile as OPT
+        bad.extend(OPT.profile_issues(P))
     fps_=P.get('fps',24); fps_=fps_ if isinstance(fps_,list) else [fps_]
     if not fps_ or any(type(x) is not int or x not in bodies.timeline.RATES for x in fps_): bad.append(f"fps is one or more of {', '.join(map(str,sorted(bodies.timeline.RATES)))}")
     def draws(d,kind):

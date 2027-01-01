@@ -30,7 +30,7 @@ def ref(x,home):
 def verify_data_graph(project):
     need(type(project) is dict and isinstance(project.get('stages'),list) and project['stages'],'missing actual project graph')
     for st in project['stages']:
-        need(st.get('kind') not in (RUN.AMODAL_PACKET,'production-optical-source-delivery'),'private material source not code-only')
+        need(st.get('kind') not in (RUN.AMODAL_PACKET,'production-optical-source-delivery','production-optical-mask-delivery'),'private material source not code-only')
         if 'run' not in st:continue
         cmd=st['run']
         need(isinstance(cmd,list) and len(cmd)>=2 and cmd[0]=='{py}','invalid data graph command')
@@ -88,11 +88,11 @@ def composed_data(entry_spec_path,entry_spec_sha,report_path,report_sha,request_
     r,p,cur=prepared(entry_spec_path,entry_spec_sha,report_path,report_sha)
     home=Path(entry_spec_path).resolve().parent
     rq=ENTRY.parse(read(Path(request_path).absolute(),request_sha,home),'department request bundle')
-    need(type(rq) is dict and set(rq)=={'format','requests'} and rq['format']==DG.RULES,'invalid exact department request bundle')
+    need(type(rq) is dict and set(rq) in ({'format','requests'},{'format','requests','render_mode'}) and rq['format']==DG.RULES,'invalid exact department request bundle')
     path=Path(composed_path).absolute()
     need(path.parent==home and path.suffix=='.json' and path not in (Path(entry_spec_path).resolve(),Path(report_path).resolve(),Path(request_path).resolve(),Path(r['project']['path']).resolve()),'composed project must have its own local JSON identity')
     raw=read(path,composed_sha,home);actual=ENTRY.parse(raw,'composed graph')
-    expected=DG.extend(p,rq['requests'],home)['project']
+    expected=DG.extend(p,rq['requests'],home,render_mode=rq.get('render_mode'))['project']
     need(actual==expected,'composed graph is not current fixed extension of the verified factory base')
     verify_data_graph(actual)
     need(not any(RUN.media_stage(st) for st in actual['stages'] if 'run' in st),'composed data graph contains a materializing worker')

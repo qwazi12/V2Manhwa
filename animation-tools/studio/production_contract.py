@@ -20,7 +20,7 @@ ROOT=Path(__file__).resolve().parents[1]
 FORMAT='canonical-production-scope-1'
 CONTRACT='production-readiness-contract-1'
 REPORT='production-contract-report-1'
-RULES='production-contract-5'
+RULES='production-contract-6'
 RATES=(24,48,60)
 RAW={'code','data','report','panel'}
 class ContractError(ValueError):pass
@@ -62,7 +62,10 @@ class Role:
     any_ancestors:tuple[str,...]=()
     guard_direct:tuple[str,...]=() # exact mandatory guard-only dependency roles
 
-def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',character_mode='supplied'):
+def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',character_mode='supplied',render_mode='bloodshot'):
+    from studio import optical_profile as OPT
+    need(render_mode in OPT.MODES,'explicit supported render profile required')
+    if render_mode=='optical':need(sorted(rates)==list(RATES),'current optical master requires all three native export rates')
     need(character_mode in ('supplied','native-generated','native-reuse'),'explicit supported character source mode required')
     native=character_mode!='supplied'
     from studio import native_character_contract as NC
@@ -264,29 +267,31 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     # Backend contract carries exact signed independent isolation and owner
     # permission, not arbitrary executable path or provider tool. The backend
     # is an exact mandatory guard, not a source raster/selected candidate role.
-    r('renderer-executable','render','bloodshot-executable',mode='supplied')
-    r('renderer-backend','render','bloodshot-backend',direct=('render-request','layer-ledger','renderer-executable'),workers=('render/isolated_backend.py',),exact_parents={'renderrequest':1,'bloodshotlayers':1,'bloodshot-executable':1})
-    r('render-candidate','render','bloodshot-render-candidate',direct=('render-request','layer-ledger'),guards=('renderer-backend',),workers=('render/candidate_coordinator.py',),exact_parents={'renderrequest':1,'bloodshotlayers':1})
-    videos=[]
-    for f in rates:
-        videos.append(r(f'visual-video@{f}','render','video',direct=('render-candidate','motion','shots'),rate=f,workers=('film/visual_video.py',)))
-    r('native-observer-capability','visual-qc','native-render-observer-capability',mode='supplied')
-    r('native-visible-acquisition','visual-qc','native-render-visible-acquisition',direct=('render-candidate','motion','camera','picture','layer-ledger','native-observer-capability'),many=True,workers=('render/native_render_acquisition.py',))
-    r('native-frame-observation','visual-qc','native-render-frame-observation',direct=('render-candidate','motion','camera','picture','layer-ledger'),any_=('native-visible-acquisition','native-observed-mask','native-amodal-mask','native-observed-empty-plate'),many=True,workers=('render/native_render_acquisition.py',))
-    r('native-observed-mask','visual-qc','native-render-visible-mask',direct=('render-candidate',),any_=('native-visible-acquisition',),many=True,optional=True,workers=('render/native_render_media_worker.py',),exact_parents={'bloodshot-render-candidate':1,'native-render-visible-acquisition':1})
-    r('native-amodal-job','visual-qc','native-render-amodal-job',direct=('render-candidate','motion','camera','picture','layer-ledger'),any_=('native-visible-acquisition',),many=True,optional=True,workers=('render/native_render_media_worker.py',),exact_parents={'bloodshot-render-candidate':1,'motion':1,'camera':1,'picture-plan':1,'bloodshotlayers':1,'native-render-visible-acquisition':1})
-    r('native-amodal-mask','visual-qc','native-render-amodal-mask',direct=('render-candidate',),any_=('native-amodal-job',),many=True,optional=True,workers=('render/native_render_media_worker.py',),exact_parents={'bloodshot-render-candidate':1,'native-render-amodal-job':1})
-    r('native-observed-empty-plate','visual-qc','native-render-empty-plate',direct=('render-candidate','layer-ledger','motion','camera','picture','background-catalog'),any_=('background-plates',),many=True,optional=True,workers=('render/native_render_media_worker.py',),exact_parents={'bloodshot-render-candidate':1,'bloodshotlayers':1,'motion':1,'camera':1,'picture-plan':1,'background-plate-catalog':1,'plate':1})
-    r('observed-render','visual-qc','rendered',direct=('render-candidate','motion','camera','picture','layer-ledger','native-frame-observation','native-observed-mask','native-amodal-mask','native-observed-empty-plate',*videos),workers=('render/observed_render.py',))
-    for f in rates:
-        parents=('motion','shots','render-request','render-candidate','observed-render','sound-plan','sound-worker','sound-master')
-        # Need 9 exact roles. sound-worker contributes report+mix only, NOT
-        # effects/voice/descriptor. Existing runner stage-level needs cannot
-        # select those siblings; static exact parent count exposes that seam.
-        k={'motion':1,'shot-plan':1,'renderrequest':1,'bloodshot-render-candidate':1,'rendered':1,'sound-plan':1}
-        k.update({'local-sfx-stem-report':1,'local-sfx-master':1,'local-sfx-stem-pcm':1} if sound_mode=='local-sfx' else {'sound-worker-report':1,'sound-master':1,'sound-worker-pcm':1})
-        mi=r(f'mux-intent@{f}','final','final-mux-intent',direct=parents,rate=f,workers=('film/mux_coordinator.py',),exact_parents=k)
-        r(f'film@{f}','final','film',direct=(*parents,mi),rate=f,workers=('film/mux_coordinator.py',),exact_parents={**k,'final-mux-intent':1})
+    if render_mode=='optical':OPT.add(r,rates,sound_mode)
+    else:
+        r('renderer-executable','render','bloodshot-executable',mode='supplied')
+        r('renderer-backend','render','bloodshot-backend',direct=('render-request','layer-ledger','renderer-executable'),workers=('render/isolated_backend.py',),exact_parents={'renderrequest':1,'bloodshotlayers':1,'bloodshot-executable':1})
+        r('render-candidate','render','bloodshot-render-candidate',direct=('render-request','layer-ledger'),guards=('renderer-backend',),workers=('render/candidate_coordinator.py',),exact_parents={'renderrequest':1,'bloodshotlayers':1})
+        videos=[]
+        for f in rates:
+            videos.append(r(f'visual-video@{f}','render','video',direct=('render-candidate','motion','shots'),rate=f,workers=('film/visual_video.py',)))
+        r('native-observer-capability','visual-qc','native-render-observer-capability',mode='supplied')
+        r('native-visible-acquisition','visual-qc','native-render-visible-acquisition',direct=('render-candidate','motion','camera','picture','layer-ledger','native-observer-capability'),many=True,workers=('render/native_render_acquisition.py',))
+        r('native-frame-observation','visual-qc','native-render-frame-observation',direct=('render-candidate','motion','camera','picture','layer-ledger'),any_=('native-visible-acquisition','native-observed-mask','native-amodal-mask','native-observed-empty-plate'),many=True,workers=('render/native_render_acquisition.py',))
+        r('native-observed-mask','visual-qc','native-render-visible-mask',direct=('render-candidate',),any_=('native-visible-acquisition',),many=True,optional=True,workers=('render/native_render_media_worker.py',),exact_parents={'bloodshot-render-candidate':1,'native-render-visible-acquisition':1})
+        r('native-amodal-job','visual-qc','native-render-amodal-job',direct=('render-candidate','motion','camera','picture','layer-ledger'),any_=('native-visible-acquisition',),many=True,optional=True,workers=('render/native_render_media_worker.py',),exact_parents={'bloodshot-render-candidate':1,'motion':1,'camera':1,'picture-plan':1,'bloodshotlayers':1,'native-render-visible-acquisition':1})
+        r('native-amodal-mask','visual-qc','native-render-amodal-mask',direct=('render-candidate',),any_=('native-amodal-job',),many=True,optional=True,workers=('render/native_render_media_worker.py',),exact_parents={'bloodshot-render-candidate':1,'native-render-amodal-job':1})
+        r('native-observed-empty-plate','visual-qc','native-render-empty-plate',direct=('render-candidate','layer-ledger','motion','camera','picture','background-catalog'),any_=('background-plates',),many=True,optional=True,workers=('render/native_render_media_worker.py',),exact_parents={'bloodshot-render-candidate':1,'bloodshotlayers':1,'motion':1,'camera':1,'picture-plan':1,'background-plate-catalog':1,'plate':1})
+        r('observed-render','visual-qc','rendered',direct=('render-candidate','motion','camera','picture','layer-ledger','native-frame-observation','native-observed-mask','native-amodal-mask','native-observed-empty-plate',*videos),workers=('render/observed_render.py',))
+        for f in rates:
+            parents=('motion','shots','render-request','render-candidate','observed-render','sound-plan','sound-worker','sound-master')
+            # Need 9 exact roles. sound-worker contributes report+mix only, NOT
+            # effects/voice/descriptor. Existing runner stage-level needs cannot
+            # select those siblings; static exact parent count exposes that seam.
+            k={'motion':1,'shot-plan':1,'renderrequest':1,'bloodshot-render-candidate':1,'rendered':1,'sound-plan':1}
+            k.update({'local-sfx-stem-report':1,'local-sfx-master':1,'local-sfx-stem-pcm':1} if sound_mode=='local-sfx' else {'sound-worker-report':1,'sound-master':1,'sound-worker-pcm':1})
+            mi=r(f'mux-intent@{f}','final','final-mux-intent',direct=parents,rate=f,workers=('film/mux_coordinator.py',),exact_parents=k)
+            r(f'film@{f}','final','film',direct=(*parents,mi),rate=f,workers=('film/mux_coordinator.py',),exact_parents={**k,'final-mux-intent':1})
     # No invented release stage. Actual last film gates and existing
     # studio/run.py --release are the only release boundary.
     # Check the canonical dependency graph itself for omissions/cycles.
@@ -335,8 +340,10 @@ GATE_FLOOR={
 }
 from studio import native_character_contract as NC
 GATE_FLOOR.update(NC.GATES)
-OWNER_FLOOR=NC.OWNERS|{'ordinary-auxiliary-authority','preview-technical-owner','source-rights','playback','render','bloodshot-art','master-mux','preview-render','art-dispatch','bloodshot-execute'}
-REVIEWER_FLOOR=NC.REVIEWERS|{'ordinary-auxiliary-design-review','ordinary-auxiliary-art-review','native-render-capability-review','native-amodal-packet-review','preview-observer-capability-review','preview-backend-isolation','preview-scene-review','narration-witness','source-listening',*(k + '-review' for k in ('provider-auth-attestation', 'provider-billing-attestation', 'provider-quota-attestation', 'studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation','cel-sequence-review','cel-observer-capability-review'}
+from studio import optical_profile as OPT
+GATE_FLOOR.update({k:set(v) for k,v in OPT.GATES.items()})
+OWNER_FLOOR=NC.OWNERS|OPT.OWNERS|{'ordinary-auxiliary-authority','preview-technical-owner','source-rights','playback','render','bloodshot-art','master-mux','preview-render','art-dispatch','bloodshot-execute'}
+REVIEWER_FLOOR=NC.REVIEWERS|OPT.REVIEWERS|{'ordinary-auxiliary-design-review','ordinary-auxiliary-art-review','native-render-capability-review','native-amodal-packet-review','preview-observer-capability-review','preview-backend-isolation','preview-scene-review','narration-witness','source-listening',*(k + '-review' for k in ('provider-auth-attestation', 'provider-billing-attestation', 'provider-quota-attestation', 'studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation','cel-sequence-review','cel-observer-capability-review'}
 def finishing_gate_versions():
     """Use actual shipped implementations, not old hardcoded rule strings.
     Static scope still cannot confer machine/reviewer/owner approval."""
@@ -355,7 +362,8 @@ def finishing_gate_versions():
 def scope_data(raw,pin,project_raw,project):
     need(isinstance(raw,bytes) and hash_ok(pin) and sha(raw)==pin,'independently pinned production scope required')
     s=strict(raw);required=set('format project project_sha256 source_mode source_sha256 audio_mode cast rates bindings auxiliary'.split())
-    need(type(s) is dict and required<=set(s)<=required|{'sound_mode','character_mode'},'wrong production scope fields')
+    need(type(s) is dict and required<=set(s)<=required|{'sound_mode','character_mode','render_mode'},'wrong production scope fields')
+    need(s.get('render_mode','bloodshot') in OPT.MODES and s.get('render_mode','bloodshot')==project.get('render_mode','bloodshot'),'independent render profile differs from exact project')
     need(s.get('character_mode','supplied') in ('supplied','native-generated','native-reuse'),'unknown character mode')
     need(s.get('sound_mode','procedural') in ('procedural','local-sfx'),'unknown sound mode')
     need(s['format']==FORMAT and s['project']==project['name'] and s['project_sha256']==sha(project_raw) and hash_ok(s['source_sha256']),'scope not bound to exact project/source')
@@ -419,7 +427,8 @@ def project_structure(p,policy,root,home):
         guards[i]={x:v for x,v in available.items() if x not in selected[i]}
     return by,out,edges,closure(by,edges),selected,guards
 
-def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',character_mode='supplied',source_mode='typed-text'):
+def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',character_mode='supplied',source_mode='typed-text',render_mode='bloodshot'):
+    if render_mode=='optical' and OPT.coordinator(role):return OPT.coordinator(role)
     if character_mode!='supplied' and role in ('series-research','chapter-coverage'):return role
     if character_mode!='supplied' and role=='guides':return 'native-guide-numerical-record'
     if character_mode!='supplied':
@@ -464,12 +473,16 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
     rules/command lineage before running. Returns candidate preflight contract
     only for complete canonical stage mapping, with all known holds separate."""
     root=Path(root).resolve();home=Path(home or root).resolve();p=strict(project_raw);s=scope_data(scope_raw,scope_sha,project_raw,p)
-    sound_mode=s.get('sound_mode','procedural');character_mode=s.get('character_mode','supplied');req=requirements(s['source_mode'],s['audio_mode'],s['cast'],s['rates'],sound_mode,character_mode)
+    sound_mode=s.get('sound_mode','procedural');character_mode=s.get('character_mode','supplied');render_mode=s.get('render_mode','bloodshot');req=requirements(s['source_mode'],s['audio_mode'],s['cast'],s['rates'],sound_mode,character_mode,render_mode)
     pcm_kind='local-sfx-stem-pcm' if sound_mode=='local-sfx' else 'sound-worker-pcm';report_kind='local-sfx-stem-report' if sound_mode=='local-sfx' else 'sound-worker-report'
     by,outs,edges,anc,selected,guards=project_structure(p,policy,root,home)
-    faults=[];holds=[];rows=[];mapped={};bound={};versions=finishing_gate_versions()
+    faults=[];holds=[];rows=[];mapped={};bound={};versions=finishing_gate_versions();versions.update(OPT.GATES)
     def issue(code,role,detail,stage=None,hold=False):
         (holds if hold else faults).append(dict(code=code,role=role,stage=stage,detail=detail))
+    for detail in OPT.profile_issues(p):issue('MIXED_RENDER_PROFILE','project',detail)
+    forbidden=OPT.NONOPTICAL if render_mode=='optical' else OPT.OPTICAL
+    for i,os_ in outs.items():
+        if set(x['kind'] for x in os_)&forbidden:issue('MIXED_RENDER_PROFILE','project','opposite production finishing artifact cannot enter this profile',i)
     for role,L in s['bindings'].items():
         if role not in req:issue('FOREIGN_ROLE',role,'role not in canonical scope');continue
         if not isinstance(L,list) or not L or len(set(L))!=len(L) or not all(ident(i) for i in L):
@@ -513,6 +526,9 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                     if x['kind'] in NC.ART_DRAW_KINDS and (x.get('draws') or {}).get('actor')!=actor:
                         issue('FOREIGN_CHARACTER_SCOPE',role,'declared actor-specific raster does not name the exact pinned cast identity',i)
 
+            if render_mode=='optical' and role.startswith('optical-') and v.mode=='supplied':
+                if 'files' not in st:issue('OPTICAL_INPUT_NOT_GIVEN',role,'independent typed supplied input cannot be self-produced by consuming stage',i)
+                elif any(Path(x['path']).suffix.lower()!=('.png' if x['kind'] in (OPT.OP.DELIVERY,OPT.O.DELIVERY) else '.json') for x in o):issue('OPTICAL_INPUT_FORMAT',role,'exact supplied optical source role path format required',i)
             if v.mode=='source' and 'files' not in st:issue('SOURCE_NOT_GIVEN',role,'exact source must be declared file input',i)
             if v.mode in ('production','diagnostic') and 'run' not in st:issue('NO_EXECUTABLE_STAGE',role,'required generated evidence cannot be hand-registered source',i)
             if v.mode=='production' and st.get('diagnostic'):issue('DRAFT_ONLY_STAGE',role,'declared diagnostic output cannot enter production',i,hold=True)
@@ -520,6 +536,10 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
             if v.rate is not None:
                 for x in o:
                     if x['kind'] in expected and x['kind'] not in RAW and x['fps']!=v.rate:issue('RATE_SCOPE_MISMATCH',role,f'exact declared output fps {v.rate} required',i)
+            elif render_mode=='optical' and any(x['kind'] in OPT.SCOPED for x in o):
+                for x in st.get('makes',[]):
+                    if x['kind'] in OPT.SCOPED and (x.get('fps') not in s['rates'] or not isinstance(x.get('frames'),list) or len(x['frames'])!=2 or type(x['frames'][0]) is not int or x['frames'][0]!=x['frames'][1] or not x.get('shot')):
+                        issue('OPTICAL_NATIVE_SCOPE',role,'exact declared rate, shot and inclusive native tick required',i)
             elif role in ('native-visible-acquisition','native-frame-observation','native-observed-mask','native-amodal-job','native-amodal-mask','native-observed-empty-plate') and any(x.get('fps') is not None for x in st.get('makes',[])):
                 for x in st.get('makes',[]):
                     if x.get('fps') not in s['rates'] or not isinstance(x.get('frames'),list) or len(x['frames'])!=2 or type(x['frames'][0]) is not int or x['frames'][1]!=x['frames'][0]+1 or not x.get('shot'):
@@ -581,6 +601,19 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                 actual=Counter(x['kind'] for x in direct_outputs if x['kind']!='code')
                 want=dict(v.exact_parent_kinds)
                 if actual!=want:issue('EXACT_ARTIFACT_PARENT_SCOPE',role,f'selected/legacy stage-wide parents {dict(actual)} != exact typed gate parents {want}; select exact artifact IDs without omitting required guards',i,hold=True)
+            if render_mode=='optical':
+                typed=[x['kind'] for _,x in selected[i].values() if x['kind']!='code']
+                # Exact declared optical stages must match the shipped role order.
+                try:ok=OPT.exact_roles(role,typed)
+                except (ValueError,TypeError,KeyError):ok=False
+                if not ok:issue('OPTICAL_SELECTED_ROLE_ORDER',role,'selected optical typed parent roster/order differs from actual worker',i)
+                if OPT.coordinator(role) and any(x['kind']!='code' for _,x in guards[i].values()):issue('OPTICAL_NONCODE_GUARD',role,'actual optical workers permit only exact implementation-code guards',i)
+                # Unsupported measurement branches have no trusted creator; a
+                # library or raw files are not executable production evidence.
+                if set(expected)&OPT.UNBUILT:issue('OPTICAL_MEASUREMENT_WRITER_HELD',role,'actual independently enrolled environment/actor/depth producer not built',i,hold=True)
+                if role in ('optical-actor-coverage','optical-actor-depth','optical-occlusion'):
+                    rr=[mapped.get(dep) for dep,x in selected[i].values() if x['kind']=='bloodshot-raster']
+                    if any(r not in ('actor-raster','transparent-raster') for r in rr):issue('OPTICAL_ACTOR_RASTER_ROLE',role,'only exact actor or transparent returned-cel raster, not receiver/effect',i)
             if role=='source':
                 have={x.get('hash') for x in o}
                 if s['source_sha256'] not in have:issue('SOURCE_PIN_MISMATCH',role,'declared source asset SHA does not match independent source scope',i)
@@ -590,11 +623,11 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                 if not worker.is_file() or worker.suffix!='.py' or not (worker==root or root in worker.parents or worker==home or home in worker.parents):
                     issue('WORKER_PATH_UNRESOLVED',role,'no actual existing declared Python stage entrypoint',i,hold=True)
                 coordinator=None
-                if expected_coordinator(role,sound_mode,s['audio_mode'],character_mode,s['source_mode']) is not None:
+                if expected_coordinator(role,sound_mode,s['audio_mode'],character_mode,s['source_mode'],render_mode) is not None:
                     from studio import run as RUN
                     try:coordinator=RUN.coordinator_mode(st)
                     except ValueError as e:issue('COORDINATOR_MODE_INVALID',role,str(e),i)
-                    want=expected_coordinator(role,sound_mode,s['audio_mode'],character_mode,s['source_mode'])
+                    want=expected_coordinator(role,sound_mode,s['audio_mode'],character_mode,s['source_mode'],render_mode)
                     if coordinator!=want:issue('COORDINATOR_WORKER_REQUIRED',role,'exact in-process coordinator mode '+want+' required; subprocess cannot reconstruct witnesses',i)
                 if worker.is_file() and worker.suffix=='.py' and coordinator is None:
                     try:
@@ -625,13 +658,46 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                     elif gate in REVIEWER_FLOOR and policy.get('human',{}).get(gate)!='reviewer':issue('REVIEWER_GATE_BYPASS',role,f'{k}:{gate} no current independent reviewer role',i)
                     elif gate not in policy.get('human',{}) and not routes.get(k,{}).get(gate):issue('MACHINE_ROUTE_MISSING',role,f'{k}:{gate} no actual route',i,hold=True)
             rows.append(dict(role=role,stage=i,department=v.department,mode=v.mode,rate=v.rate,outputs=o,declared_needs=st.get('needs',[]),selected_inputs=list(selected[i]),guard_inputs=list(guards[i])))
+    if render_mode=='optical':
+        # Exact source frame declaration joins, independent of arbitrary IDs.
+        # Actual native count still belongs to RW.roster in registered gates.
+        def declared(dep,aid):
+            return next((x for x in by[dep].get('makes',[]) if x['id']==aid),{})
+        def tick(x):
+            f=x.get('frames')
+            return (x.get('fps'),x.get('shot'),f[0]) if isinstance(f,list) and len(f)==2 and type(f[0]) is int and f[0]==f[1] else None
+        def scoped_selected(i,k):
+            return [tick(declared(dep,x['id'])) for dep,x in selected[i].values() if x['kind']==k]
+        for role,kinds in (
+            ('optical-source-frame',(OPT.N.KIND,)),('optical-environment-measurement',(OPT.EV.RAW_KIND,)),
+            ('optical-environment-observation',(OPT.EV.RAW_KIND,OPT.EV.OBS_KIND)),
+            ('optical-actor-depth',(OPT.N.COVER,)),('optical-occlusion',(OPT.EV.KIND,OPT.N.COVER,OPT.N.DEPTH))):
+            for i in ids(role):
+                own=tick(by[i]['makes'][0]) if by[i].get('makes') else None
+                if own is None or any(x!=own for k in kinds for x in scoped_selected(i,k)):
+                    issue('OPTICAL_FRAME_PARENT_SCOPE',role,'selected optical source/measurement belongs to another exact rate/shot/native tick',i)
+        for i in ids('optical-source-proof'):
+            raw=scoped_selected(i,OPT.OP.RAW);noc=scoped_selected(i,OPT.N.KIND)
+            if None in raw or raw!=noc or len({(x[0],x[2]) for x in raw if x})!=len(raw) or {x[0] for x in raw if x}!=set(s['rates']) or raw!=sorted(raw,key=lambda x:(x[0],x[2])):
+                issue('OPTICAL_FRAME_ROSTER_SCOPE','optical-source-proof','one ordered occlusion per unique declared native frame, every requested rate',i)
+            # Every declared raw/source and NOC must actually be selected,
+            # not only present as an omitted sibling or another attempt.
+            for k in ('optical-source-frame','optical-occlusion'):
+                owed={x['id'] for j in ids(k) for x in outs[j] if x['kind'] in dict(req[k].kinds)}
+                if not owed<=set(selected[i]):issue('OPTICAL_FRAME_ROSTER_SCOPE','optical-source-proof','unselected declared per-frame source evidence',i)
+        for i in ids('optical-parts'):
+            source_ticks={tick(by[j]['makes'][0]) for j in ids('optical-source-frame')};plate_ticks=scoped_selected(i,OPT.O.PLATE)
+            if None in source_ticks or set(plate_ticks)!=source_ticks or len(plate_ticks)!=len(source_ticks):
+                issue('OPTICAL_PLATE_ROSTER_SCOPE','optical-parts','exact actor-free plate for each declared optical frame, no reused other camera/tick',i)
+            clip_rates=[declared(dep,x['id']).get('fps') for dep,x in selected[i].values() if x['kind']==OPT.O.VIDEO]
+            if sorted(clip_rates)!=s['rates']:issue('OPTICAL_CLIP_ROSTER_SCOPE','optical-parts','one exact visual-only clip per requested rate',i)
     # Scoped attempts may be parallel and each exact return uses only its own
     # evidence. But no declared raw/evidence branch may silently disappear.
     for upstream,downstream in (
         *((('art-'+k,'art-provider-request') for k in ('provider-executable','provider-config','provider-command','provider-model'))),
         *((('art-'+k,'art-preflight') for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation'))),
         ('art-studio-readiness','art-readiness'),('art-budget','art-authorization'),('art-preflight','art-authorization'),('art-readiness','art-authorization'),('art-ledger','art-authorization'),
-        ('art-provider-request','art-authorization'),('art-executor-attestation','art-started'),('art-authorization','art-terminal-content'),('art-started','art-terminal'),('art-terminal-content','art-settlement'),('art-terminal','art-charge'),('art-billing-record','art-billing-source'),('art-billing-source','art-charge'),('art-charge','art-settlement'),('art-settlement','cel-raw'),('cel-raw','cel-delivery'),('cel-delivery','cel-painted'),('renderer-executable','renderer-backend'),('renderer-backend','render-candidate')):
+        ('art-provider-request','art-authorization'),('art-executor-attestation','art-started'),('art-authorization','art-terminal-content'),('art-started','art-terminal'),('art-terminal-content','art-settlement'),('art-terminal','art-charge'),('art-billing-record','art-billing-source'),('art-billing-source','art-charge'),('art-charge','art-settlement'),('art-settlement','cel-raw'),('cel-raw','cel-delivery'),('cel-delivery','cel-painted'),*((('renderer-executable','optical-execution'),('optical-backend','optical-execution'),('optical-source-delivery','optical-source-frame'),('optical-source-frame','optical-source-proof'),('optical-frame-attestation','optical-source-proof'),('optical-occlusion','optical-source-proof'),('optical-mask-delivery','optical-mask'),('optical-mask','optical-parts'),('optical-plate-intent','optical-plate'),('optical-plate','optical-parts'),('optical-review-intent','optical-review'),('optical-review','optical-qualification')) if render_mode=='optical' else (('renderer-executable','renderer-backend'),('renderer-backend','render-candidate')))):
         for j in ids(upstream):
             if not any(j in anc[i] for i in ids(downstream)):issue('UNCONSUMED_PRODUCTION_EVIDENCE',upstream,'declared production artifact branch never reaches '+downstream,j)
     if character_mode=='native-generated':
@@ -677,12 +743,15 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
     enrolled=len(AE.EXECUTOR_ENROLLED)
     issue('LIVE_EXECUTOR_UNPROVEN','art-authorization',f'{enrolled} enrolled executor registry entries; structural contract cannot prove actual isolated launch/terminal/charge/settlement, current signed provider evidence or live source authority.',hold=True)
     issue('NATIVE_RASTER_MATERIALIZATION_UNPROVEN','native-raster-plan','Fixed individual raster/ledger coordinator exists, but no actual authorized output readback/source-pixel/RPV/visual execution; all missing shadow/set/FX roles remain blocked.',hold=True)
-    issue('ISOLATED_RENDER_EXECUTION_UNPROVEN','render-candidate','Fixed candidate coordinator/Seatbelt backend contract is code only; no actual independently verified host isolation, current signed backend/owner scope, supervised output or semantic visual proof.',hold=True)
+    issue('ISOLATED_RENDER_EXECUTION_UNPROVEN','optical-execution' if render_mode=='optical' else 'render-candidate','Fixed candidate coordinator/Seatbelt backend contract is code only; no actual independently verified host isolation, current signed backend/owner scope, supervised output or semantic visual proof.',hold=True)
     issue('SOUND_EXECUTION_UNPROVEN','sound-worker','Exact sound coordinator and all-output receipt exist; actual authorized nonmusical stems, bounded pinned codecs and independent listening/source acceptance remain unproved.',hold=True)
     issue('FINAL_MUX_EXECUTION_UNPROVEN','film','Fixed exact mux intent/master coordinator exists; real installed tool pins, actual authorized source/audio/visual/decoded master and owner playback remain required.',hold=True)
     if bound.get('effect-raster'):
         issue('EFFECT_RASTER_TYPED_PROOF','effect-raster','Ordinary finite same-view auxiliary worker and distinct reviewed paint are built; actual independently signed source/geometry and pixels, full per-use proof, and authorized execution remain held. Unsupported crossings, unknown lighting/tethers/weather require optical successor.',hold=True)
-    if not routes.get('bloodshotlayers',{}).get('raster-provenance') or not routes.get('bloodshot-render-candidate',{}).get('render-raster-provenance'):
+    if render_mode=='optical':
+        issue('OPTICAL_PRODUCTION_LAYERPLAN_HELD','optical-source-proof','Current optical path consumes the exact approved native request and fixed baseline ledger. No independently approved optical-only effect/hidden receiver/metric geometry writer or calibrated observation currently exists; unsupported native layer obligations cannot be stripped or deferred into flattened source input.',hold=True)
+        issue('OPTICAL_INDEPENDENT_WITNESS_HELD','optical-review','Real independent source, actual isolated executor, all-frame/sequence/part/empty-plate observers, per-rate video decode and mux permission still unproved. No static role mapping grants authority.',hold=True)
+    if not routes.get('bloodshotlayers',{}).get('raster-provenance') or (render_mode=='bloodshot' and not routes.get('bloodshot-render-candidate',{}).get('render-raster-provenance')):
         issue('TYPED_RASTER_SOURCE_LINK','actor-raster','Independent RPV source proof routes on layer and candidate both required.',hold=True)
     if any('inputs' in st for st in by.values()):
         issue('INPUT_SELECTION_RUNNER_PROOF','project','actual closed runner selected/guard declaration replayed; this static report cannot prove real publication/current witnesses or runtime guard non-bypass',hold=True)
@@ -694,7 +763,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
         contract=dict(format=CONTRACT,project=p['name'],project_sha256=sha(project_raw),
                       required_stages=[dict(id=i,department=by[i]['department'],outputs={o['id']:o['kind'] for o in outs[i]},needs=by[i].get('needs',[])) for i in by])
     return dict(format=REPORT,version=RULES,authority='STRUCTURAL_REQUIRED_INVENTORY_ONLY_NOT_GATE_PASS_OR_RELEASE',scope_sha256=scope_sha,project_sha256=sha(project_raw),
-                character_mode=character_mode,canonical_pose_slots=list(NC.pose_slots()) if character_mode in ('native-generated','native-reuse') else [],canonical_roles=[dict(id=v.id,department=v.department,kinds=dict(v.kinds),direct=list(v.direct),ancestors=list(v.ancestors),any_direct=list(v.any_direct),mode=v.mode,rate=v.rate,many=v.many,optional=v.optional,any_ancestors=list(v.any_ancestors),guard_direct=list(v.guard_direct),known_worker_entries=list(v.workers)) for v in req.values()],
+                character_mode=character_mode,render_mode=render_mode,canonical_pose_slots=list(NC.pose_slots()) if character_mode in ('native-generated','native-reuse') else [],canonical_roles=[dict(id=v.id,department=v.department,kinds=dict(v.kinds),direct=list(v.direct),ancestors=list(v.ancestors),any_direct=list(v.any_direct),mode=v.mode,rate=v.rate,many=v.many,optional=v.optional,any_ancestors=list(v.any_ancestors),guard_direct=list(v.guard_direct),known_worker_entries=list(v.workers)) for v in req.values()],
                 bound_rows=rows,structural_faults=faults,holds=holds,shape_complete=not faults,executable_scope_complete=not(faults or holds),production_ready=False,status='HELD_COMPLETE_INVENTORY' if contract else 'INCOMPLETE_REQUIRED_SCOPE',contract=contract,contract_sha256=digest(contract) if contract else None,
                 static_limitations=['Private preview diagnostic is side branch; never use it as released artwork.','Actor/source role scope is independently pinned; actual source/panel/character/job/audio coverage still checked by registered gates.','No live stage, renderer, observer, keeper, cost or owner approval tested by this structural contract.'],release_requirements=['current signed source permission','all exact current runner machine gate witnesses','independent actual semantic/visual/audio review','owner playback for exact film version','existing studio/run.py release only'])
 

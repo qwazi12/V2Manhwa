@@ -17,12 +17,13 @@ class Tests(unittest.TestCase):
         self.req=P.requirements('typed-text','spoken',['hero','friend'],[24,48,60]);self.project,self.scope=self.fixture()
     def tearDown(self):self.tmp.cleanup()
     def fixture(self):
-        sound_mode=getattr(self,'sound_mode','procedural')
+        sound_mode=getattr(self,'sound_mode','procedural');render_mode=getattr(self,'render_mode','bloodshot');rates=getattr(self,'rates',[24,48,60]);cast=getattr(self,'cast',['hero','friend']);source_mode=getattr(self,'source_mode','typed-text');audio_mode=getattr(self,'audio_mode','spoken')
+        extra={'optical-actor-coverage':('actor-raster',),'optical-actor-depth':('actor-raster',),'optical-occlusion':('actor-raster','optical-actor-coverage','optical-actor-depth')} if render_mode=='optical' else {}
         ids={r:'s-'+r.replace('@','-') for r in self.req};order=[];seen=set()
         def visit(i):
             if i in seen:return
             v=self.req[i]
-            for d in v.direct+v.ancestors+v.any_direct+v.any_ancestors+v.guard_direct:visit(d)
+            for d in v.direct+v.ancestors+v.any_direct+v.any_ancestors+v.guard_direct+extra.get(i,()):visit(d)
             seen.add(i);order.append(i)
         for role in self.req:visit(role)
         stages=[];bindings={};source=P.sha(b'synthetic text')
@@ -31,9 +32,10 @@ class Tests(unittest.TestCase):
             st=dict(id=i,department=v.department)
             if v.mode=='source' or (v.mode=='supplied' and v.kinds[0][0] in set(self.policy['raw'])|set(self.policy.get('given',[]))):
                 k,n=v.kinds[0];self.assertEqual(n,1)
-                f=str(self.base/(i+'.json'));st.update(files=[f],kind=k,assets={f:{'sha256':source if role=='source' else 'a'*64,'is':'fixture metadata'}})
+                suffix='.png' if render_mode=='optical' and role in ('optical-source-delivery','optical-mask-delivery') else '.json'
+                f=str(self.base/(i+suffix));st.update(files=[f],kind=k,assets={f:{'sha256':source if role=='source' else 'a'*64,'is':'fixture metadata'}})
             else:
-                deps=list(dict.fromkeys([ids[x] for x in v.direct+v.ancestors+v.any_direct+v.any_ancestors+v.guard_direct]))
+                deps=list(dict.fromkeys([ids[x] for x in v.direct+v.ancestors+v.any_direct+v.any_ancestors+v.guard_direct+extra.get(role,())]))
                 if role=='art-authorization':deps.remove(ids['art-executor-attestation']) # independent attestation is readiness ancestor, not selected seventh role
                 cmd=v.workers[0] if v.workers else 'studio/run.py'
                 out=[]
@@ -44,10 +46,24 @@ class Tests(unittest.TestCase):
                         if v.rate is not None and k not in P.RAW:o['fps']=v.rate
                         out.append(o)
                 st.update(needs=deps,run=['{py}',cmd,'{inputs}','{stage}'],makes=out,diagnostic=v.mode=='diagnostic')
-                mode=P.expected_coordinator(role,sound_mode,'spoken')
+                mode=P.expected_coordinator(role,sound_mode,audio_mode,source_mode=source_mode,render_mode=render_mode)
+                if render_mode=='optical':
+                    from studio import optical_profile as OPT
+                    for x in out:
+                        if x['kind'] in OPT.SCOPED:x.update(fps=rates[0],shot='sample',frames=[0,0])
                 if mode is not None:
                     st['run']=['{py}',cmd,'plan' if mode=='local-sfx-plan' else 'build' if mode=='reviewed-sfx-binding' else mode];o=st['makes'][0]
-                    if mode in ('narration-set','reviewed-narration-timing','reviewed-narration-plan'):
+                    if render_mode=='optical' and mode in OPT.WORKERS:
+                        from studio import department_graph as DG
+                        params=dict(output_id=o['id'])
+                        if v.rate is not None:params['fps']=v.rate
+                        if mode in OPT.SCOPED:
+                            params.update(fps=rates[0],shot='sample',i=0)
+                            if mode==OPT.O.MASK:params['draws']=dict(actor=cast[0],side='C',part='head',item='f'*64)
+                            if mode==OPT.O.PLATE:params['frame']=0
+                        worker,dept,st['makes']=DG.declaration(mode,i,params)
+                    elif mode in ('narration-set','reviewed-narration-timing','reviewed-narration-plan'):
+
                         from narration import reviewed_coordinator as NRC
                         o['path']=NRC.MODES[mode][1]
                     elif mode in ('jobs','returns'):o['path']='production-cel-'+mode+'.json'
@@ -96,12 +112,17 @@ class Tests(unittest.TestCase):
                         guardids={o['id'] for z in stages if z['id'] in guardstage for o in z.get('makes',[])}
                         if mode in ('intent','master'):
                             guardids.update(o['id'] for o in allout if o['kind']=='soundtrack' or (o['kind'] in ('sound-worker-pcm','local-sfx-stem-pcm') and not o['path'].endswith('/mix.wav')))
+                        if render_mode=='optical' and mode in OPT.WORKERS:
+                            orders={OPT.OP.RAW:['renderrequest','bloodshotlayers',OPT.N.KIND,'world-source-evidence',OPT.OP.DELIVERY],OPT.Q.SOURCE:['renderrequest','bloodshotlayers','plan-2','shot-plan','world-source-evidence',OPT.N.KIND,OPT.OP.RAW,OPT.OP.INTENT],OPT.Q.EXECUTION:['renderrequest',OPT.Q.SOURCE,'bloodshot-executable',OPT.OP.BACKEND],OPT.Q.REVIEW:OPT.OR.ROLES,OPT.Q.KIND:OPT.Q.ROLES,OPT.OR.ADMISSION:OPT.OR.ADMISSION_ROLES,OPT.O.KIND:OPT.O.BASE_ROLES+[OPT.O.MASK,OPT.O.PLATE,OPT.O.VIDEO],OPT.O.MASK:['renderrequest','bloodshotlayers',OPT.Q.EXECUTION,OPT.O.DELIVERY],OPT.O.PLATE:OPT.A.roles(OPT.O.PLATE),OPT.O.VIDEO:OPT.A.roles(OPT.O.VIDEO),OPT.OM.INTENT:[OPT.OR.ADMISSION, 'local-sfx-master' if sound_mode=='local-sfx' else 'sound-master'],OPT.OM.MASTER:[OPT.OM.INTENT,OPT.OR.ADMISSION,'local-sfx-master' if sound_mode=='local-sfx' else 'sound-master']}
+                            allout.sort(key=lambda x:orders[mode].index(x['kind']))
                         st['inputs']=[o['id'] for o in allout if o['id'] not in guardids]
                         if guardids:st['guard_inputs']=sorted(guardids)
             stages.append(st)
-        project=dict(name='fixture',fps=[24,48,60],stages=stages)
-        scope=dict(format=P.FORMAT,project='fixture',project_sha256=P.sha(P.canon(project)),source_mode='typed-text',source_sha256=source,audio_mode='spoken',cast=['hero','friend'],rates=[24,48,60],bindings=bindings,auxiliary=[])
+        project=dict(name='fixture',fps=rates,stages=stages)
+        scope=dict(format=P.FORMAT,project='fixture',project_sha256=P.sha(P.canon(project)),source_mode=source_mode,source_sha256=source,audio_mode=audio_mode,cast=cast,rates=rates,bindings=bindings,auxiliary=[])
         if sound_mode!='procedural':scope['sound_mode']=sound_mode
+        if render_mode!='bloodshot':
+            project['render_mode']=scope['render_mode']=render_mode;scope['project_sha256']=P.sha(P.canon(project))
         return project,scope
     def report(self,policy=None,routes=None):
         b=P.canon(self.project);self.scope['project_sha256']=P.sha(b);s=P.canon(self.scope)

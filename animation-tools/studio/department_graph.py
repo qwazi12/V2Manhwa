@@ -321,7 +321,7 @@ def selected_roles(selectors,needs,outputs):
     need(len(selected)==len(set(selected)),'duplicate typed role selection')
     return selected
 
-def extend(project,requests,home,*,root=ROOT,policy=None):
+def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
     """Append typed, topologically ordered fixed worker stages to an existing graph.
 
     Each request explicitly names selected artifact IDs and full dependency
@@ -331,6 +331,12 @@ def extend(project,requests,home,*,root=ROOT,policy=None):
     from studio import policy as P
     policy=P.POLICY if policy is None else policy
     doc=copy.deepcopy(project);need(type(requests) is list and requests,'empty stage request roster')
+    from studio import optical_profile as OPT
+    profile=doc.get('render_mode')
+    if render_mode is not None:
+        need(render_mode in OPT.MODES and profile in (None,render_mode),'explicit render profile cannot be replaced')
+        doc['render_mode']=profile=render_mode
+    if profile is not None:need(profile in OPT.MODES,'unknown explicit project render profile')
     for q in requests:
         need(type(q) is dict and set(q) in ({'id','mode','needs','inputs','params'},{'id','mode','needs','selectors','params'}),'closed department request shape; no arbitrary command or output path')
         sid,mode=q['id'],q['mode']
@@ -342,6 +348,11 @@ def extend(project,requests,home,*,root=ROOT,policy=None):
         worker,dept,makes=declaration(mode,sid,q['params'])
         need(all(identifier(o['id']) or (mode=='raster' and re.fullmatch('native-raster-[a-f0-9]{64}',o['id'])) or (mode=='depth-rank-raster' and re.fullmatch('depth-rank-[a-f0-9]{64}',o['id'])) or (mode=='environment-rank-raster' and re.fullmatch('environment-rank-[a-f0-9]{64}',o['id'])) for o in makes),'invalid output identity')
         need(all(o['kind'] in policy['gates'] for o in makes),'typed actual gate not registered yet')
+        if profile is not None:
+            prior={x['kind'] for rows in out.values() for x in rows};added={x['kind'] for x in makes}
+            forbidden=OPT.NONOPTICAL if profile=='optical' else OPT.OPTICAL
+            need(not ((prior|added)&forbidden) and (mode!='master' if profile=='optical' else mode!='optical-master'),'mixed ordinary and optical production finishing profiles')
+
         if mode==RUN.SERIES_RESEARCH_MODE:
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need(sorted(kinds[i] for i in selected)==['chapter-source-record','data'],'exact series research chapter source and package')
         if mode==RUN.NARRATOR_BODY_CANDIDATE:
@@ -353,6 +364,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None):
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};OM.typed_roles([kinds[i] for i in selected],mode)
             rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates];need(makes[0]['fps'] in rates,'optical master rate outside project')
         if mode in RUN.OPTICAL_PARTS_MODES:
+            rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates];need('fps' not in makes[0] or makes[0]['fps'] in rates,'optical part evidence rate outside project')
             from render import optical_parts as OPART
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};roles=[kinds[i] for i in selected]
             if mode in (OPART.PLATE,OPART.VIDEO):
@@ -431,6 +443,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None):
         if mode in RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
         need(RUN.coordinator_mode(st)==mode,'declaration does not match actual trusted runner')
         doc['stages'].append(st)
+        need(not OPT.profile_issues(doc),'mixed production render profile')
         PC.project_structure(doc,policy,Path(root).resolve(),Path(home).resolve())
     return dict(format=RULES,status='UNEXECUTED_PRODUCTION_DECLARATIONS',project=doc,media_authorized=False,release_authorized=False,requests=len(requests))
 
@@ -442,8 +455,8 @@ def write_project(project_file,project_sha,request_file,request_sha,output_file)
     x=a.read_bytes();y=b.read_bytes()
     need(W.sha(x)==project_sha and W.sha(y)==request_sha,'project/request bytes changed since approval of declaration scope')
     q=W.exact_json(y,'department requests')
-    need(type(q) is dict and set(q)=={'format','requests'} and q['format']==RULES,'wrong exact request bundle')
-    r=extend(W.exact_json(x,'project graph'),q['requests'],a.parent)
+    need(type(q) is dict and set(q) in ({'format','requests'},{'format','requests','render_mode'}) and q['format']==RULES,'wrong exact request bundle')
+    r=extend(W.exact_json(x,'project graph'),q['requests'],a.parent,render_mode=q.get('render_mode'))
     payload=W.canon(r['project'])+b'\n'
     created=False
     try:

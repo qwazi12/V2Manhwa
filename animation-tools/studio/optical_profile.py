@@ -1,0 +1,114 @@
+"""Canonical optical finishing branch. Structural inventory only.
+
+Uses the same independently approved native request and baseline source
+ledger, not a private rank/optical draft or an ordinary rendered candidate.
+Missing metric observation writers are explicit production role holds.
+"""
+from collections import Counter
+from render import optical_production as OP,optical_qualification as Q,optical_review as OR,optical_parts as O,optical_auxiliary as A,native_occlusion_record as N,environment_recipe as ER,environment_visual as EV
+from film import optical_master as OM
+
+MODES=('bloodshot','optical')
+WORKERS={
+ OP.RAW:'render/optical_production.py',Q.SOURCE:'render/optical_production.py',Q.EXECUTION:'render/optical_production.py',
+ Q.REVIEW:'render/optical_review.py',Q.KIND:'render/optical_qualification.py',OR.ADMISSION:'render/optical_review.py',
+ O.KIND:'render/optical_parts.py',O.MASK:'render/optical_parts.py',O.PLATE:'render/optical_parts.py',O.VIDEO:'render/optical_parts.py',
+ OM.INTENT:'film/optical_master.py',OM.MASTER:'film/optical_master.py'}
+SCOPED={OP.RAW,O.MASK,O.PLATE,N.KIND,N.COVER,N.DEPTH,EV.RAW_KIND,EV.OBS_KIND,EV.KIND}
+# Metadata-only diagnostic and numeric roles remain separate; no imaginary
+# executable entrypoint is asserted for NOC/environment measurement stages.
+UNBUILT={ER.KIND,ER.PROP_KIND,EV.RAW_KIND,EV.OBS_KIND,EV.KIND,N.COVER,N.DEPTH,N.KIND}
+NONOPTICAL={'bloodshot-render-candidate','bloodshot-backend','native-render-frame-observation','native-render-visible-acquisition','native-render-visible-mask','native-render-amodal-job','native-render-amodal-mask','native-render-empty-plate','rendered','video','final-mux-intent'}
+OPTICAL=set(WORKERS)-{OM.MASTER}|{OP.DELIVERY,OP.INTENT,OP.BACKEND,OR.INTENT,O.INTENT,O.DELIVERY,A.INTENT}
+
+def profile_issues(project):
+    """Optional explicit project marker is a guard, not authority. Old
+    projects with no marker keep their existing standalone/draft routes."""
+    mode=project.get('render_mode')
+    if mode is None:return []
+    if mode not in MODES:return ['unsupported explicit render profile']
+    bad=[];forbidden=NONOPTICAL if mode=='optical' else OPTICAL
+    for stage in project.get('stages',[]):
+        if not isinstance(stage,dict):continue
+        makes=stage.get('makes');kinds={o['kind'] for o in makes if isinstance(o,dict) and isinstance(o.get('kind'),str)} if isinstance(makes,list) else set()
+        if 'files' in stage and isinstance(stage.get('kind'),str):kinds.add(stage['kind'])
+        if kinds&forbidden:bad.append(str(stage.get('id'))+': opposite production render profile')
+        if 'film' in kinds:
+            cmd=stage.get('run')
+            if mode=='optical' and cmd!=['{py}','film/optical_master.py',OM.MASTER]:bad.append(str(stage.get('id'))+': optical film must use exact optical master worker')
+            if mode=='bloodshot' and cmd==['{py}','film/optical_master.py',OM.MASTER]:bad.append(str(stage.get('id'))+': optical master in ordinary profile')
+    return bad
+
+def add(r,rates,sound_mode):
+    p='render-request';b='layer-ledger'
+    # Distinct exact per-surface source/depth and per-actor alpha/depth
+    # observations are not implemented production writers today.
+    r('optical-environment-props','background',ER.PROP_KIND,direct=('background-layout',),many=True,optional=True)
+    r('optical-environment-package','background',ER.KIND,direct=(p,'background-layout','background-catalog'),any_=('source','optical-environment-props'))
+    r('optical-environment-layer','background',EV.RAW_KIND,direct=(p,'optical-environment-package'),many=True,exact_parents={'renderrequest':1,ER.KIND:1})
+    r('optical-environment-measurement','visual-qc',EV.OBS_KIND,direct=(p,'optical-environment-package'),any_=('optical-environment-layer',),many=True,exact_parents={'renderrequest':1,ER.KIND:1,EV.RAW_KIND:1})
+    r('optical-environment-observation','visual-qc',EV.KIND,direct=(p,'optical-environment-package'),any_=('optical-environment-layer','optical-environment-measurement'),many=True)
+    r('optical-actor-coverage','visual-qc',N.COVER,direct=(p,'picture'),many=True,exact_parents={'renderrequest':1,'picture-plan':1,'bloodshot-raster':1})
+    r('optical-actor-depth','visual-qc',N.DEPTH,direct=(p,),any_=('optical-actor-coverage',),many=True,exact_parents={'renderrequest':1,'bloodshot-raster':1,N.COVER:1})
+    r('optical-occlusion','visual-qc',N.KIND,direct=(p,'optical-environment-package'),any_=('optical-environment-observation',),many=True)
+    r('optical-source-delivery','render',OP.DELIVERY,mode='supplied',many=True)
+    r('optical-source-frame','render',OP.RAW,direct=(p,b),any_=('world-source-evidence','optical-occlusion','optical-source-delivery'),many=True,workers=(WORKERS[OP.RAW],),exact_parents={'renderrequest':1,'bloodshotlayers':1,N.KIND:1,'world-source-evidence':1,OP.DELIVERY:1})
+    r('optical-frame-attestation','quality',OP.INTENT,mode='supplied',many=True)
+    r('optical-source-proof','render',Q.SOURCE,direct=(p,b,'plan','shots','optical-occlusion','optical-source-frame','optical-frame-attestation'),any_=('world-source-evidence',),workers=(WORKERS[Q.SOURCE],))
+    r('renderer-executable','render','bloodshot-executable',mode='supplied')
+    r('optical-backend','render',OP.BACKEND,mode='supplied')
+    r('optical-execution','render',Q.EXECUTION,direct=(p,'optical-source-proof','renderer-executable','optical-backend'),workers=(WORKERS[Q.EXECUTION],),exact_parents=dict.fromkeys(('renderrequest',Q.SOURCE,'bloodshot-executable',OP.BACKEND),1))
+    r('optical-review-intent','quality',OR.INTENT,mode='supplied')
+    r('optical-review','quality',Q.REVIEW,direct=(p,'plan','shots','optical-source-proof','optical-execution','optical-review-intent'),workers=(WORKERS[Q.REVIEW],),exact_parents=dict.fromkeys(OR.ROLES,1))
+    r('optical-qualification','render',Q.KIND,direct=(p,b,'plan','shots','optical-source-proof','optical-execution','optical-review'),workers=(WORKERS[Q.KIND],),exact_parents=dict.fromkeys(Q.ROLES,1))
+    r('optical-mask-delivery','quality',O.DELIVERY,mode='supplied',many=True)
+    r('optical-mask','quality',O.MASK,direct=(p,b,'optical-execution'),any_=('optical-mask-delivery',),many=True,workers=(WORKERS[O.MASK],),exact_parents=dict.fromkeys(('renderrequest','bloodshotlayers',Q.EXECUTION,O.DELIVERY),1))
+    r('optical-plate-intent','quality',A.INTENT,mode='supplied',many=True)
+    r('optical-plate','quality',O.PLATE,direct=(p,b,'optical-source-proof','optical-execution','background-catalog'),any_=('background-plates','optical-plate-intent'),many=True,workers=(WORKERS[O.PLATE],),exact_parents=dict.fromkeys(A.roles(O.PLATE),1))
+    clips=[]
+    for f in rates:clips.append(r(f'optical-clip@{f}','quality',O.VIDEO,direct=(p,'optical-execution'),rate=f,workers=(WORKERS[O.VIDEO],),exact_parents=dict.fromkeys(A.roles(O.VIDEO),1)))
+    r('optical-part-intent','quality',O.INTENT,mode='supplied')
+    r('optical-parts','quality',O.KIND,direct=(p,b,'optical-source-proof','optical-execution','optical-review','optical-part-intent','optical-mask','optical-plate',*clips),workers=(WORKERS[O.KIND],))
+    sound='local-sfx-master' if sound_mode=='local-sfx' else 'sound-master'
+    for f in rates:
+        admission=r(f'optical-admission@{f}','quality',OR.ADMISSION,direct=(p,'shots','optical-source-proof','optical-execution','optical-review','optical-qualification','optical-parts'),rate=f,workers=(WORKERS[OR.ADMISSION],),exact_parents=dict.fromkeys(OR.ADMISSION_ROLES,1))
+        intent=r(f'mux-intent@{f}','finishing',OM.INTENT,direct=(admission,'sound-master'),rate=f,workers=(WORKERS[OM.INTENT],),exact_parents={OR.ADMISSION:1,sound:1})
+        r(f'film@{f}','finishing','film',direct=(intent,admission,'sound-master'),rate=f,workers=(WORKERS[OM.MASTER],),exact_parents={OM.INTENT:1,OR.ADMISSION:1,sound:1})
+
+def coordinator(role):
+    stem=role.split('@',1)[0]
+    return {'optical-source-frame':OP.RAW,'optical-source-proof':Q.SOURCE,'optical-execution':Q.EXECUTION,'optical-review':Q.REVIEW,'optical-qualification':Q.KIND,'optical-mask':O.MASK,'optical-plate':O.PLATE,'optical-clip':O.VIDEO,'optical-parts':O.KIND,'optical-admission':OR.ADMISSION,'mux-intent':OM.INTENT,'film':OM.MASTER}.get(stem)
+
+def exact_roles(role,kinds):
+    """Order is part of the shipped worker contract. Variable world/actor
+    evidence is counted independently; source proof later checks every frame."""
+    mode=coordinator(role)
+    if mode==OP.RAW:return kinds==['renderrequest','bloodshotlayers',N.KIND,'world-source-evidence',OP.DELIVERY]
+    if mode==Q.SOURCE:OP.source_roles(kinds);return True
+    if mode==Q.EXECUTION:return kinds==['renderrequest',Q.SOURCE,'bloodshot-executable',OP.BACKEND]
+    if mode==Q.REVIEW:return kinds==OR.ROLES
+    if mode==Q.KIND:return kinds==Q.ROLES
+    if mode==OR.ADMISSION:return kinds==OR.ADMISSION_ROLES
+    if mode==O.MASK:return kinds==['renderrequest','bloodshotlayers',Q.EXECUTION,O.DELIVERY]
+    if mode==O.KIND:O.part_roles(kinds);return True
+    if mode in A.MODES:return kinds==A.roles(mode)
+    if mode in (OM.INTENT,OM.MASTER):OM.typed_roles(kinds,mode);return True
+    C=Counter(kinds)
+    if role=='optical-environment-package':return all(C[k]==1 for k in ('renderrequest','background-layout','background-plate-catalog')) and (C['panel']+C['data'])>0 and set(C)<=set(('renderrequest','background-layout','background-plate-catalog','panel','data',ER.PROP_KIND))
+    if role=='optical-environment-observation':return C['renderrequest']==C[ER.KIND]==1 and C[EV.RAW_KIND]==C[EV.OBS_KIND]>0 and set(C)=={'renderrequest',ER.KIND,EV.RAW_KIND,EV.OBS_KIND}
+    if role=='optical-occlusion':return C['renderrequest']==C[ER.KIND]==C[EV.KIND]==1 and C['bloodshot-raster']==C[N.COVER]==C[N.DEPTH] and set(C)<={'renderrequest',ER.KIND,EV.KIND,'bloodshot-raster',N.COVER,N.DEPTH}
+    return True
+
+GATES={
+ ER.KIND:{'environment-source':ER.RULES,'production-visual':'not-built'},ER.PROP_KIND:{'source-art':'not-built'},
+ EV.RAW_KIND:{'source-art':'not-built'},EV.OBS_KIND:{'independent-depth':'not-built'},EV.KIND:{'environment-visual':EV.RULES,'production-visual':'not-built'},
+ N.COVER:{'coverage-observation':N.RULES,'independent-observer':'not-built'},N.DEPTH:{'depth-observation':N.RULES,'independent-observer':'not-built'},N.KIND:{'native-occlusion':N.RULES,'production-depth':'not-built'},
+ OP.DELIVERY:{'optical-input':OP.RULES,'production-optical-delivery-owner':'owner-1'},OP.INTENT:{'optical-input':OP.RULES},OP.BACKEND:{'optical-input':OP.RULES},OP.RAW:{'optical-raw-copy':OP.RULES},
+ Q.SOURCE:{'independent-optical-production-source':OP.RULES,'production-optical-source-owner':'owner-1','production-optical-source-reviewer':'review-1'},
+ Q.EXECUTION:{'independent-optical-production-execution':OP.RULES,'production-optical-execution-owner':'owner-1','production-optical-execution-reviewer':'review-1'},
+ OR.INTENT:{'optical-review-intent':OR.RULES},Q.REVIEW:{'independent-optical-production-review':OR.RULES,'production-optical-final-owner':'owner-1','production-optical-final-reviewer':'review-1'},Q.KIND:{'optical-qualification':Q.RULES},
+ O.DELIVERY:{'optical-part-input':O.RULES,'optical-mask-delivery-owner':'owner-1'},O.INTENT:{'optical-part-input':O.RULES},O.MASK:{'optical-mask-copy':O.RULES},A.INTENT:{'optical-empty-plate-input':A.RULES},O.PLATE:{'optical-empty-plate-proof':A.RULES},O.VIDEO:{'optical-visual-video':A.RULES},
+ O.KIND:{'optical-part-scope':O.RULES,'optical-rnd':O.RD.RULES+'+'+__import__('gates.bodies',fromlist=['RULES']).RULES},
+ OR.ADMISSION:{'optical-mux-input':OR.RULES,'production-optical-admission-owner':'owner-1'},OM.INTENT:{'optical-master-intent':OM.RULES,'production-optical-master-owner':'owner-1'}}
+OWNERS={g for d in GATES.values() for g,v in d.items() if v=='owner-1'}
+REVIEWERS={g for d in GATES.values() for g,v in d.items() if v=='review-1'}
