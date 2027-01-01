@@ -15,7 +15,7 @@ class Tests(unittest.TestCase):
         raw=dict(zip(A.ROLES,[*B,PW.canon(u)]));return A.compile_approved(raw,{k:W.sha(v) for k,v in raw.items()})
     def test_two_real_numeric_sources(self):
         for _,_,_,_,_,B,u in N.Tests.controls:
-            d=self.run_one(B,u);self.assertFalse(d['production_eligible']);self.assertTrue(d['production_blocking']);self.assertIsNotNone(d['world']['actor_state_plan']);self.assertTrue(d['world']['unresolved'])
+            d=self.run_one(B,u);self.assertFalse(d['production_eligible']);self.assertTrue(d['production_blocking']);self.assertIsNotNone(d['world']['actor_state_plan']);self.assertTrue(d['world']['unresolved']);self.assertTrue(A.numeric_review_scope(d)['numeric_coverage_holds'])
     def test_frozen_actor_and_missing_author(self):
         p,s,m,c,l,B,u=N.Tests.controls[0]
         bad=copy.deepcopy(u);bad['actors']['guard'][0].pop('fallback_attention')
@@ -39,7 +39,7 @@ class Tests(unittest.TestCase):
             with patch.object(Manifest,'source_ok',return_value=True),patch.object(PC,'approved'):
                 d=A.derive(m,ROOT,project,ids)
                 c=put('compiled',A.KIND,d,ids)
-                self.assertEqual(A.gate(c)[0]['verdict'],'PASS')
+                self.assertEqual(A.gate(c)[0]['verdict'],'NEEDS REVIEW')
                 self.assertFalse(d['visual_verified']);self.assertFalse(d['physical_material_verified'])
                 x=put('bad',A.KIND,{**d,'visual_verified':True},ids)
                 self.assertEqual(A.gate(x)[0]['verdict'],'FAIL')
@@ -49,11 +49,52 @@ class Tests(unittest.TestCase):
                 # a valid independent world record from another source.
                 w=put('directives','world-directives',d['compiled']['directives'],['plan','stage'],['compiled'])
                 a=m.d['artifacts']['directives'];rec={i:(m.file(i),v) for i,v in m.d['artifacts'].items()}
-                self.assertIsNone(A.check_directives(w,m,rec,a,w.file))
+                with self.assertRaisesRegex(ValueError,'does not pass'):A.check_directives(w,m,rec,a,w.file)
                 wrong=h/'foreign.json';wrong.write_bytes(b'{}')
-                with self.assertRaisesRegex(ValueError,'directives do not match'):A.check_directives(w,m,rec,a,wrong)
+                with self.assertRaisesRegex(ValueError,'does not pass'):A.check_directives(w,m,rec,a,wrong)
                 # Current actual witness is indispensable, not transferable
                 # from an exact-looking diagnostic artifact.
                 m.register('author','approved-continuity-authoring','author.json',parents=['plan','stage','ledger'],draft=True)
                 self.assertEqual(A.gate(c)[0]['verdict'],'FAIL')
+    def test_two_complete_native_waiting_sources(self):
+        from plan import planner,story,continuity_obligations as CO
+        from f5_generality import contract
+        from f6_motion import numeric_skeleton,S,ST
+        from motion import layout as L
+        from world import continuity_directives as CD
+        with tempfile.TemporaryDirectory() as t:
+            paths={k:numeric_skeleton(Path(t),k) for k in ('tall','small')}
+            for text,who,size in [('In a station, a guard waits.','guard','tall'),('In a yard, a clerk waits.','clerk','small')]:
+                p=planner.make(story.text_source(text),delivery_rates=(24,48,60));case=dict(actors={who:(size,0,0,0)},props={});pb,ct,ss=contract(p,case,paths);s=ST.from_plan(p,L.generate(pb,ct,ss)['layout']);m,c,why=S.solve_bundle(s,paths,width=160,height=120);self.assertIsNotNone(m,why)
+                B=[PW.canon(x) for x in (p,s,m,CO.derive(p))];u=dict(format=CD.FORMAT,plan_sha256=W.sha(B[0]),stage_sha256=W.sha(B[1]),ledger_sha256=W.sha(B[3]),actors={who:[dict(i=[0,m['samples_n']-1],condition='healthy',breathing=True,source='test authored intent only',fallback_attention={'kind':'point','point_m':[0,1.45,4]},idle_intent='waits in place',still_reason='source wait')]},props={},air=None)
+                d=self.run_one(B,u);self.assertEqual(A.numeric_review_scope(d)['numeric_coverage_holds'],[])
+                self.assertFalse(d['production_eligible']);self.assertTrue(d['production_blocking'])
+                # Actual registered positive and independently reviewed guard
+                # scope; only authority boundary is mocked, never real approval.
+                from manifest import Manifest
+                from gateset import Ctx
+                from finish import production_cels as PC
+                h=Path(t)/who;h.mkdir();man=Manifest(h/'manifest.json','numeric-'+who);project={'name':man.project,'stages':[]}
+                def put(i,k,b,parents=(),guards=()):
+                    f=h/(i+'.json');f.write_bytes(b if isinstance(b,bytes) else PW.canon(b));man.register(i,k,f.name,parents=parents,guard_parents=guards);return Ctx(ROOT,project,f,m=man,id=i)
+                for i,k,b,parents in [('plan','plan-2',B[0],[]),('stage','stage',B[1],['plan']),('motion','motion',B[2],['stage']),('ledger','approved-source-continuity',B[3],['plan']),('author','approved-continuity-authoring',PW.canon(u),['plan','stage','ledger'])]:put(i,k,b,parents)
+                ids=['plan','stage','motion','ledger','author']
+                with patch.object(Manifest,'source_ok',return_value=True),patch.object(PC,'approved'):
+                    q=A.derive(man,ROOT,project,ids);self.assertEqual(A.gate(put('compiled',A.KIND,q,ids))[0]['verdict'],'PASS')
+                    self.assertFalse(q['physical_material_verified']);self.assertFalse(q['visual_verified'])
+                    w=put('directives','world-directives',q['compiled']['directives'],['plan','stage'],['compiled']);a=man.d['artifacts']['directives'];rec={i:(man.file(i),v) for i,v in man.d['artifacts'].items()}
+                    self.assertIsNone(A.check_directives(w,man,rec,a,w.file))
+                    wrong=h/'foreign.json';wrong.write_bytes(b'{}')
+                    with self.assertRaisesRegex(ValueError,'directives do not match'):A.check_directives(w,man,rec,a,wrong)
+    def test_numeric_review_classification_and_native_guard_missing(self):
+        base=dict(world=dict(tracks=dict(actor_findings=[dict(rule='ACT-00',verdict='PASS',entity='guard',observed='complete')])))
+        known=dict(rule='ACT-05',verdict='NEEDS REVIEW',entity='guard',observed='action semantics not independently demonstrated by this module')
+        base['world']['tracks']['actor_findings'].append(known)
+        sc=A.numeric_review_scope(base);self.assertEqual(sc['separate_physical_semantic_visual_review'],[known]);self.assertEqual(sc['numeric_coverage_holds'],[])
+        missing=dict(known,rule='ACT-02',observed='no measured chest track to evaluate breathing proxy')
+        base['world']['tracks']['actor_findings'].append(missing)
+        self.assertEqual(A.numeric_review_scope(base)['numeric_coverage_holds'],[missing])
+        from types import SimpleNamespace
+        c=SimpleNamespace(project={'stages':[{'run':['{py}','world/approved_world_compile.py','approved-air-spec']} ]})
+        with self.assertRaisesRegex(ValueError,'exact approved'):A.check_directives(c,None,{},dict(parents=[],guard_parents=[]),None)
 if __name__=='__main__':unittest.main(verbosity=2)
