@@ -5,7 +5,7 @@ from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT/'regress'),str(ROOT/'studio'),str(ROOT)]
 from studio import chapter_pipeline_requests as B,production_contract as PC,policy as PL,run as RUN
 from regress import chapter_scene_intrinsic_metric_work as IF
-from regress.scene_intrinsic_binding import pin
+from regress.source_fixture_helpers import pin,write_text
 from motion import worker as W
 from plan import schema as X
 from assets import c2_metadata as CM,rig_successors as RS,articulation_pipeline as AP,design_adoption as DA
@@ -112,7 +112,7 @@ class Tests(unittest.TestCase):
                 self.assertEqual(len(out['scenes']),len(args[3]));self.assertIn('source_scope',out['global_roles']);self.assertTrue(all('motion' in x and 'camera' in x and 'audio_intent' in x for x in out['scenes']));self.assertFalse(out['production_release'])
                 self.assertEqual(B.continuation(out['project'],g.h,inputs,g.pins)['requests'],[])
                 with patch.object(RUN,'load',side_effect=AssertionError('private read')) as read:
-                    p=g.h/'p.json';p.write_bytes(W.canon(out['project']));x,c=RUN.run(p,g.h/'out',approved_media=True);self.assertEqual(c,3);read.assert_not_called()
+                    p=g.h/'p.json';write_text(p,W.canon(out['project']));x,c=RUN.run(p,g.h/'out',approved_media=True);self.assertEqual(c,3);read.assert_not_called()
                 broken=copy.deepcopy(inputs);broken['metric_documents'].pop(w['scenes'][-1]['scene'])
                 self.assertNotIn('source_scope',B.continuation(g.p,g.h,broken,g.pins)['global_roles'])
 if __name__=='__main__':unittest.main()

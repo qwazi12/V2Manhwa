@@ -39,6 +39,8 @@ DATA_ONLY_REVIEWED = frozenset({
     'chapter_join.py',
     'character_setup.py',
     'chapter_folder.py',
+    'chapter_pipeline_requests.py',
+    'chapter_visual_continuation.py',
     'chapter_visual_requests.py',
     'chapter_narrator_selector.py',
     'chapter_reuse.py',

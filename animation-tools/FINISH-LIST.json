@@ -76,6 +76,11 @@
       "stage": 1,
       "state": "open"
     },
+    "continuation/visual_evidence": {
+      "owner": "Setup",
+      "stage": 1,
+      "state": "open"
+    },
     "continuation/world_evidence": {
       "owner": "Setup",
       "stage": 1,
@@ -28436,11 +28441,6 @@
       "state": "open"
     },
     "unregistered/regress/chapter_global_mux.py": {
-      "owner": "Tester",
-      "stage": 7,
-      "state": "open"
-    },
-    "unregistered/regress/chapter_pipeline_requests.py": {
       "owner": "Tester",
       "stage": 7,
       "state": "open"

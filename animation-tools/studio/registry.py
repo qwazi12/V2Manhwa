@@ -164,6 +164,8 @@ SUITES = {
     'chapter_join':'regress/chapter_join.py',
     'character_setup':'regress/character_setup.py',
     'chapter_folder':'regress/chapter_folder.py',
+    'chapter_pipeline_requests':'regress/chapter_pipeline_requests.py',
+    'chapter_visual_continuation':'regress/chapter_visual_continuation.py',
     'chapter_visual_requests':'regress/chapter_visual_requests.py',
     'chapter_narrator_selector':'regress/chapter_narrator_selector.py',
     'chapter_reuse':'regress/chapter_reuse.py',

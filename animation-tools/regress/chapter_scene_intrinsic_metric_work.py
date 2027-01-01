@@ -4,8 +4,8 @@ from pathlib import Path
 from unittest.mock import patch
 from types import SimpleNamespace as NS
 ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT/'regress'),str(ROOT/'studio'),str(ROOT)]
-from regress.chapter_actor_global_boundary import F,header_only
-from regress.scene_intrinsic_binding import pin
+from regress import chapter_metadata_fixture as F
+from regress.source_fixture_helpers import pin,write_text
 from plan import chapter_scene_intrinsic_metric_work as M,story,readings as RD,schema as X
 from motion import worker as W
 from series import chapter_scene_asset_source as C
@@ -13,7 +13,7 @@ from assets import chapter_scene_actor_intrinsic as A
 from world import chapter_scene_prop_intrinsic as P,chapter_environment_intrinsic as E
 class Tests(unittest.TestCase):
     def fixture(self,h,name,who,verb,places,props,*,height=1.75):
-        with patch.object(F,'png',side_effect=header_only):q=F.fixture(h,name,who,verb,places,props)
+        q=F.fixture(h,name,who,verb,places,props)
         ctx=q['chapter_context'];entity=name+':'+who.lower();panel=ctx['panels'][0];sp=[dict(chapter=1,panel=panel['panel'],sha256=panel['crop_sha256'])]
         # Synthetic source-context fact control, no actual catalog grant or
         # signed asset. Actual registered derive must replay current CSR/CAT/BIND.
@@ -85,7 +85,7 @@ class Tests(unittest.TestCase):
             self.assertRaises(ValueError,RUN.coordinator_mode,dict(st,diagnostic=True));self.assertRaises(ValueError,RUN.coordinator_mode,dict(st,guard_inputs=['other']))
             self.assertEqual(DG.declaration(M.MODE,'metric-work',{'output_id':'metric-work'}),(M.WORKER,'planning',st['makes']))
             self.assertIn(M.MODE,RUN.MEDIA_MODES);self.assertIn(M.MODE,RUN.PRIVATE_GATE_READ_MODES);self.assertEqual(POL.POLICY['gates'][M.KIND]['chapter-intrinsic-metric-work'],M.RULES);self.assertIs(GS.routed(M.KIND,'chapter-intrinsic-metric-work')[0],M.gate)
-            p=h/'project.json';p.write_bytes(W.canon(dict(name='private-chapter-metric',stages=[st])))
+            p=h/'project.json';write_text(p,W.canon(dict(name='private-chapter-metric',stages=[st])))
             with patch.object(RUN,'load',side_effect=AssertionError('private source read before authorization')) as read:
                 for approved in (False,True):
                     r,code=RUN.run(p,h/'out',approved_media=approved);self.assertEqual(code,3);self.assertEqual(r['release']['problems'][0]['code'],'MEDIA_AUTHORITY_BLOCKED')
