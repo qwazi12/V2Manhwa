@@ -4,8 +4,11 @@ from world import continuity_directives as CD,state_gate as WG,plan_world as PW
 from plan import continuity_obligations as CO
 from motion import worker as W
 RULES='continuity-record-1';ADOPT_RULE='continuity-adoption-1';LEDGER='source-continuity';AUTHOR='continuity-authoring';COMPILE='continuity-world-compile'
+APPROVED_LEDGER='approved-source-continuity';APPROVED_AUTHOR='approved-continuity-authoring';SYMBOLIC_RULES='approved-continuity-symbolic-1'
+SYMBOLIC_MODES=(APPROVED_LEDGER,APPROVED_AUTHOR)
 SOURCE_REQUIREMENTS='source-continuity-requirements';SOURCE_RULES='source-continuity-requirements-1'
 MODES={SOURCE_REQUIREMENTS:(SOURCE_REQUIREMENTS,SOURCE_REQUIREMENTS+'.json'),'source-continuity':(LEDGER,'source-continuity.json'),'continuity-compile':(COMPILE,'continuity-world-compile.json'),'continuity-authoring':(AUTHOR,'continuity-authoring.json'),'continuity-directives':('world-directives','world-directives.json'),'native-continuity-proof':('native-continuity-proof','native-continuity-proof.json')}
+MODES.update({k:(k,k+'.json') for k in SYMBOLIC_MODES})
 def need(ok,msg):
     if not ok:raise ValueError(msg)
 def selected(a,S):return [q['id'] for q in a['parents'] if S[q['id']][0]['kind']!='code']
@@ -54,7 +57,44 @@ def check_requirements_guard(m,c,S,a,plan,ledger):
     from gateset import Ctx
     fs=requirements_gate(Ctx(c.root,c.project,S[ids[0]][1],m=m,id=ids[0]))
     need(fs and all(f['verdict']=='PASS' for f in fs),'current approved source obligation guard did not pass')
+def approved_ledger(m,c,rec,ids,guards):
+    """New immutable symbolic role, not a promoted diagnostic ledger."""
+    from finish import production_cels as PC
+    s=[i for i in ids if rec[i][1]['kind']!='code']
+    r=roles(m,s,{'plan':'plan-2','requirements':SOURCE_REQUIREMENTS})
+    need(all(rec[i][1].get('draft') is False for i in [*s,*guards]),'draft cannot supply approved symbolic ledger')
+    need(not [i for i in guards if rec[i][1]['kind']!='code'],'symbolic ledger requires exact selected source requirements, not guard alias')
+    PC.wait(m.source_ok(),'current owner source scope required')
+    PC.approved(c,m,[*ids,*guards])
+    q=rec[r['requirements']][1];need([i for i in PC.selected(q) if rec[i][1]['kind']!='code']==[r['plan']],'foreign independent source requirements ancestry')
+    p=WG.read(rec[r['plan']][0]);d=WG.read(rec[r['requirements']][0]);v=CO.derive(p)
+    need(d==dict(format=SOURCE_RULES,plan=PC.pin(rec[r['plan']][1]),obligations=v,authority='SOURCE_WORLD_OBLIGATIONS_ONLY',production_release=False),'wrong exact source requirements replay')
+    need(CO.verify(p,CO.canon(v)) and v['world_verified'] is False and v['production_eligible'] is False,'symbolic source obligations cannot certify world')
+    return CO.canon(v)
+
+def symbolic_gate(c,mode):
+    from finish import production_cels as PC,production_cel_worker as CW
+    def finding(v,msg):
+        f=row(c,'CONT-SYMBOLIC-01' if mode==APPROVED_LEDGER else 'CONT-SYMBOLIC-02',v,msg,'measured' if v=='PASS' else 'declared')
+        f['evidence']['checker_version']=SYMBOLIC_RULES;f['expected']='exact current source and approved symbolic declaration only; physical, material, visual and release gates remain independently required'
+        return [f]
+    try:
+        m,S=WG.snapshot(c);a=S[c.id][0];need(a['kind']==mode and a['draft'] is False,'symbolic continuation cannot be draft')
+        ids=PC.selected(a);guards=PC.guarded(a);_,_,rec=CW.selected_tree(m,c.root,c.project,ids,guards)
+        if mode==APPROVED_LEDGER:raw=approved_ledger(m,c,rec,ids,guards)
+        else:
+            from world import continuity_authority as CA
+            raw,_=CA.approved_author(m,c,rec,ids,guards)
+        need(raw==c.file.read_bytes(),'approved symbolic output differs from exact replay')
+        again,rs=WG.snapshot(c);need(rs==S and again.source_ok() and again.d['source']==m.d['source'],'current symbolic continuity scope or source grant changed')
+        if mode==APPROVED_AUTHOR:m.keep_events()
+        return finding('PASS','exact newly authored current symbolic obligations, no physical/material/visual/release proof')
+    except (PC.Hold,) as e:return finding('NEEDS REVIEW',str(e))
+    except (Exception,SystemExit) as e:
+        from world import continuity_authority as CA
+        return finding('NEEDS REVIEW' if isinstance(e,CA.Hold) else 'FAIL',str(e))
 def source(c):
+    if c.m.d['artifacts'][c.id]['kind']==APPROVED_LEDGER:return symbolic_gate(c,APPROVED_LEDGER)
     try:
         m,S=WG.snapshot(c);a=S[c.id][0];need(a['kind']==LEDGER and a['draft'],'source obligations only diagnostic')
         p=roles(m,selected(a,S),{'plan':'plan-2'})['plan']
@@ -64,6 +104,7 @@ def source(c):
         return [row(c,'CONT-01','PASS','exact independent actor/prop source and off-camera continuity obligations'),row(c,'CONT-03','NEEDS REVIEW','native world, source perception and visible behavior independently owed','declared')]
     except (Exception,SystemExit) as e:return [row(c,'CONT-01','FAIL',e)]
 def author(c):
+    if c.m.d['artifacts'][c.id]['kind']==APPROVED_AUTHOR:return symbolic_gate(c,APPROVED_AUTHOR)
     try:
         m,S=WG.snapshot(c);a=S[c.id][0];need(a['kind']==AUTHOR and a['draft'],'world authoring remains diagnostic')
         direct=selected(a,S);raw=[i for i in direct if S[i][0]['kind']=='data']
@@ -100,11 +141,15 @@ def stage_metadata(m,root,project,selected_ids,guards,output,declared,*,mode,cod
         return dict(format=RULES,authority='CODE_ONLY_NO_OUTPUT',production_eligible=False)
     need(type(declared) is dict and set(declared)=={'id','kind','path'} and declared['kind']==kind and declared['path']==name and AD.ident(declared['id']),'wrong exact continuity output')
     hits=[s for s in project['stages'] if declared['id'] in [o['id'] for o in s.get('makes',[])]]
-    need(len(hits)==1 and (not hits[0].get('diagnostic') if mode==SOURCE_REQUIREMENTS else hits[0].get('diagnostic') is True) and hits[0].get('run')==['{py}','world/continuity_record.py',mode] and hits[0].get('makes')==[declared],'continuity metadata coordinator must remain diagnostic')
+    need(len(hits)==1 and (not hits[0].get('diagnostic') if mode in (SOURCE_REQUIREMENTS,*SYMBOLIC_MODES) else hits[0].get('diagnostic') is True) and hits[0].get('run')==['{py}','world/continuity_record.py',mode] and hits[0].get('makes')==[declared],'continuity metadata coordinator must remain diagnostic')
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected_ids,guards)
     ids=[i for i in selected_ids if rec[i][1]['kind']!='code'];need(set(ids)==set(hits[0]['inputs']),'continuity selected input list differs')
     if mode==SOURCE_REQUIREMENTS:
         raw=PW.canon(approved_requirements(live,c,rec,selected_ids,guards))
+    elif mode==APPROVED_LEDGER:raw=approved_ledger(live,c,rec,selected_ids,guards)
+    elif mode==APPROVED_AUTHOR:
+        from world import continuity_authority as CA
+        raw,_=CA.approved_author(live,c,rec,selected_ids,guards)
     elif mode=='source-continuity':
         plan=roles(live,ids,{'plan':'plan-2'})['plan'];d=CO.derive(WG.read(live.file(plan)));raw=CO.canon(d)
     elif mode=='continuity-compile':d=compile_selected(live,root,project,ids);raw=PW.canon(d)
@@ -115,13 +160,15 @@ def stage_metadata(m,root,project,selected_ids,guards,output,declared,*,mode,cod
         from world import continuity_adoption as CA
         raw=(CA.author_selected if mode=='continuity-authoring' else CA.directives_selected)(live,root,project,ids)
     def fresh():
-        _,_,now=CW.selected_tree(live,root,project,selected_ids,guards);need(now==rec,'world continuity scope changed')
-        if mode==SOURCE_REQUIREMENTS:CW.snapshot_same(live,c,rec,selected_ids,guards)
+        current,ctx,now=CW.selected_tree(live,root,project,selected_ids,guards);need(now==rec,'world continuity scope changed')
+        if mode in SYMBOLIC_MODES:need(current.d['source']==live.d['source'],'current symbolic source grant changed')
+        if mode in (SOURCE_REQUIREMENTS,*SYMBOLIC_MODES):CW.snapshot_same(live,c,rec,selected_ids,guards)
     fresh();W.atomic_output(p,{name:raw});f=p/name
     try:fresh();need(f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw),'continuity staged bytes changed')
     except Exception:
         if p.resolve()==p and f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw):f.unlink()
         raise
+    if mode==APPROVED_AUTHOR:live.keep_events()
     return dict(format=RULES,mode=mode,output=dict(id=declared['id'],kind=kind,path=name,sha256=W.sha(raw)),selected=[PC.pin(rec[i][1]) for i in selected_ids],guards=[PC.pin(rec[i][1]) for i in guards],production_release=False,production_eligible=False)
 REGISTRY=[dict(id=i,family='continuity-record',purpose=p,applies_to=['studio'],inputs=['source-continuity-1','continuity-authoring-1','continuity-world-compile-1'],unit='item',tolerance='exact native/source and selected immutable replay',tolerance_source='independent source continuity ledger and actual native world compiler',department='world',severity='blocking',checker='world/continuity_record.py:'+fn,controls=['continuity_record:test_exact_registered_replay'],faults=['continuity_record:test_wrong_or_guard_only_scope']) for i,p,fn in [('CONT-01','source world actor/prop continuity obligation replay','source'),('CONT-02','exact authored directive source binding','author'),('CONT-03','unverified world source/authoring/visual scopes remain HOLD','compile_gate'),('CONT-04','exact independently replayed native continuity compiler','compile_gate')]]
 for _r in REGISTRY:
@@ -140,3 +187,5 @@ def world_directives_source_proof(c):
     return WSP.gate(c)
 
 REGISTRY.append(dict(id='CONT-SOURCE-01',family='continuity-record',purpose='exact approved symbolic source continuity obligations, not native physical proof',applies_to=['studio'],inputs=['plan-2',SOURCE_REQUIREMENTS],unit='item',tolerance='exact current registered approved plan and complete deterministic obligations replay',tolerance_source='approved source plan',department='world',severity='blocking',checker='world/continuity_record.py:requirements_gate',controls=['source_continuity_requirements:test_exact_metadata','source_continuity_requirements:test_registered_guarded_source_replay'],faults=['source_continuity_requirements:test_missing_approval_and_alias','source_continuity_requirements:test_registered_guarded_source_replay']))
+
+REGISTRY.extend([dict(id=r,family='continuity-record',purpose=p,applies_to=['studio'],inputs=['plan-2',SOURCE_REQUIREMENTS,APPROVED_LEDGER,APPROVED_AUTHOR],unit='item',tolerance='exact independently scoped current immutable source/author replay; no physical, material, visual or release proof',tolerance_source='current source-approved symbolic obligations',department='world',severity='blocking',checker='world/continuity_record.py:'+fn,controls=['approved_symbolic_continuity:test_two_worlds_exact_symbolic'],faults=['approved_symbolic_continuity:test_draft_or_foreign_input','approved_symbolic_continuity:test_missing_review_or_wrong_packet']) for r,p,fn in [('CONT-SYMBOLIC-01','exact independently approved symbolic source ledger','source'),('CONT-SYMBOLIC-02','exact independently approved symbolic authoring bytes','author')]])
