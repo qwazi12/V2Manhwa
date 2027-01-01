@@ -18,6 +18,117 @@ MODES = (A.MODE, SP.I.MODE, SP.M.MODE)
 need = SP.need
 
 
+def _pose_roster(poses, actor, assembly, rig, component, owners, guards, pinned, child):
+    """Match native pose declarations only. Independent measurement is still required."""
+    from studio.character_pose_requests import AP, PR, AO, ACQ, AMI, _unit
+    def output(i):
+        return owners[i][1]
+
+    def kind(i):
+        return output(i)['kind']
+
+    def check(i,decl):
+        need(all(output(i).get(k)==v for k,v in decl.items()),'wrong pose job, group or observer declaration')
+
+    def inputs(i):
+        return pinned(i,kind(i),kind(i))
+
+    def exact(i,expected):
+        need(inputs(i)==expected,'different selected pose parents for '+i)
+
+    def group(ids,k):
+        return [i for i in ids if kind(i)==k]
+
+    seen, roster = set(), None
+    for i in poses:
+        masks = list(guards[owners[i][0]])
+        ids = pinned(i,AP.EVIDENCE,AP.EVIDENCE,masks)
+        picture,ob = child(ids,AP.PICTURE),child(ids,AP.OBS)
+        layers,visible,amodal = (group(ids,k) for k in (AP.LAYER,AO.VISIBLE,AO.AMODAL))
+        need(layers and visible and len(layers)==len(masks)==len(amodal)
+             and ids==[assembly,picture,ob,*layers,*visible,*amodal],
+             'one separate renderer guard and independent amodal witness per layer required')
+        plan = child(inputs(picture),PR.PLAN)
+        exact(picture,[assembly,plan,*layers])
+        parents = inputs(plan)
+        calibrations = group(parents,PR.CAL)
+        need(calibrations and parents==[assembly,rig,*calibrations],'wrong assembly, rig or calibration set')
+        calibrated = set()
+        for calibration in calibrations:
+            refs = inputs(calibration)
+            art = child(refs,'component-materialized')
+            need(refs==[assembly,child(refs,'component-art-observation'),art]
+                 and component in inputs(art) and art not in calibrated,'foreign or repeated calibrated component')
+            calibrated.add(art)
+        job = output(plan)['path'].removeprefix('pose-plan-').removesuffix('.json')
+        check(plan,PR.declaration(PR.PLAN_MODE,plan,job))
+        check(picture,PR.declaration(PR.PICTURE_MODE,picture,job))
+        check(ob,AO.declaration(AP.OBS,ob,job))
+        need(job not in seen,'duplicate pose job')
+        seen.add(job)
+        units = set()
+        for layer in layers:
+            draws = output(layer)['draws']
+            item = draws['item']
+            unit = _unit(draws)
+            check(layer,PR.declaration(PR.LAYER_MODE,layer,item,dict(draws,job=item)))
+            parts = inputs(layer)
+            need(draws['actor']==actor and item not in seen and unit not in units
+                 and parts[:2]==[assembly,plan] and parts[2:] and set(parts[2:])<=calibrated,
+                 'foreign or repeated pose layer, group or component')
+            units.add(unit)
+            seen.add(item)
+        need(roster is None or roster==units,'different actor unit roster across poses')
+        roster = units
+        guarded = set()
+        for mask in masks:
+            parents = pinned(mask,PR.RENDER_MASK,PR.MASK_MODE)
+            layer = child(parents,AP.LAYER)
+            need(parents==[assembly,plan,picture,layer] and layer in layers and layer not in guarded,
+                 'renderer guard exchanged or repeated a pose layer')
+            draws = output(layer)['draws']
+            check(mask,PR.declaration(PR.MASK_MODE,mask,draws['item'],dict(draws,job=draws['item'])))
+            guarded.add(layer)
+        obs = inputs(ob)
+        observer,returned = child(obs,AO.JOB),child(obs,AO.RETURN)
+        proofs = group(obs,AO.AMODAL_PROOF)
+        need(obs==[observer,returned,*proofs] and len(proofs)==len(layers),
+             'wrong independent pose observation roster')
+        check(observer,AO.declaration(AO.JOB,observer,job))
+        exact(observer,[assembly,picture,*layers])
+        check(returned,AO.declaration(AO.RETURN,returned,job))
+        response = child(inputs(returned),AO.RETURN_SOURCE)
+        exact(returned,[observer,response,*visible])
+        acq = child(inputs(response),ACQ.ACQUIRE)
+        exact(response,[observer,acq,*visible])
+        exact(acq,[observer,picture])
+        for sid,k in ((response,AO.RETURN_SOURCE),(acq,ACQ.ACQUIRE)):
+            check(sid,ACQ.declaration(k,sid,job))
+        valid = {ACQ.mask_path(job,u) for u in units}
+        for vis in visible:
+            exact(vis,[observer,acq])
+            path = output(vis)['path']
+            need(path in valid,'unknown or duplicate observed pose unit')
+            valid.remove(path)
+        independent, covered = set(), set()
+        for proof in proofs:
+            parents = inputs(proof)
+            layer,src,mask = (child(parents,k) for k in (AP.LAYER,AMI.SOURCE,AMI.MASK))
+            need(layer in layers and layer not in covered and mask in amodal and mask not in independent
+                 and parents==[observer,layer,src,mask],'wrong independent pose proof or exchanged mask')
+            packet = child(inputs(src),AMI.PACKET)
+            need(not pinned(packet,AMI.PACKET) and packet not in seen,'repeated or unpinned independent packet')
+            seen.add(packet)
+            exact(src,[observer,layer,packet])
+            exact(mask,[observer,layer,packet,src])
+            item = output(layer)['draws']['item']
+            check(src,AMI.declaration(AMI.SOURCE,src,item))
+            check(mask,AMI.declaration(AMI.MASK,mask,item))
+            check(proof,AO.declaration(AO.AMODAL_PROOF,proof,item))
+            covered.add(layer)
+            independent.add(mask)
+
+
 def decode_inputs(q, decode):
     """Additional input shape for the same pinned continue-scene envelope."""
     d, pins = q['inputs'], q['current_pins']
@@ -126,14 +237,7 @@ def continuation(project, home, inputs, current_pins, *, root=SP.ROOT):
              'foreign articulation job set')
         poses = set(roster) - {sheet,rig,assembly}
         need(len(poses)==len(pose_slots()), 'missing or repeated pose evidence')
-        masks = set()
-        for i in poses:
-            s = owners[i][0]
-            mask = child(guards[s], 'articulation-renderer-mask')
-            need(mask not in masks and assembly in pinned(i,A.AP.EVIDENCE,A.AP.EVIDENCE,[mask])
-                 and assembly in pinned(mask,'articulation-renderer-mask','articulation-renderer-mask'),
-                 'foreign assembly pose or repeated renderer guard')
-            masks.add(mask)
+        _pose_roster(poses,doc['actor'],assembly,rig,component,owners,guards,pinned,child)
         packages[who] = [sheet,rig,pack,adoption,art]
 
     flags = dict(can_execute=False, production_release=False, actual_source_grant_verified=False,
