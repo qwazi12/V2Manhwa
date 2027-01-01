@@ -1090,7 +1090,7 @@ def reconcile(plan, findings, registry=None, trust=None, ledger=None, *, native_
             problems.append(problem('UNREADABLE FINDING', str(f)[:60], 'it is not a record with one rule, one entity, and a verdict of PASS, FAIL or NEEDS REVIEW'))
             continue
         original=consumed.get(f['key']) if isinstance(consumed,dict) and isinstance(f.get('key'),str) else None
-        if original is not None and f.get('gate')==({'SML':'listening','TMP':'temporal','SUP':'support','GRP':'grasp','ACT':'actors','WREC':'actors'}.get(f['rule'].split('-')[0],'soundtrack')) and not f.get('not_run') and f['verdict']!='FAIL' and {k:v for k,v in f.items() if k not in ('gate','not_run')}==original and f['key'] not in used_consumed:
+        if original is not None and f.get('gate')==('actor-art' if f['rule'].startswith('ACT-ART') else {'SML':'listening','TMP':'temporal','SUP':'support','GRP':'grasp','ACT':'actors','WREC':'actors'}.get(f['rule'].split('-')[0],'soundtrack')) and not f.get('not_run') and f['verdict']!='FAIL' and {k:v for k,v in f.items() if k not in ('gate','not_run')}==original and f['key'] not in used_consumed:
             used_consumed.add(f['key']);continue
         said, who, label = f['verdict'], f.get('entity'), f"{f.get('rule')} on {f.get('entity')}"
         rule = registry.qualify(f.get('rule'), f.get('gate'))
@@ -1133,7 +1133,7 @@ def reconcile(plan, findings, registry=None, trust=None, ledger=None, *, native_
         if o.get('native_actor_scope'):
             a=motion_answers.get(key)
             if a and not ordinary and set(a['original_keys'])<=used_consumed:
-                rows.append(dict(o,state=REVIEW if o['gaps'] else MET,judged=len(o['units']),reviewed=0,excused=0,missing=[],extra=[],duplicate=[],why=list(o['gaps']) or ['exact independent native half-open actor-state measurement'],original_keys=a['original_keys']));continue
+                rows.append(dict(o,state=REVIEW if o['gaps'] else MET,judged=len(o['units']),reviewed=len(o['units']) if a.get('reviewed') else 0,excused=0,missing=[],extra=[],duplicate=[],why=list(o['gaps']) or ['exact independently signed pre-art actor scope'] if a.get('reviewed') else list(o['gaps']) or ['exact independent native half-open actor-state measurement'],original_keys=a['original_keys']));continue
             # Do not reinterpret half-open ACT ranges as inclusive legacy
             # sample intervals. Genuine current review/fault remains owed.
             why=list(o['gaps'])+[str(f.get('verdict'))+': '+str(f.get('observed'))[:150] for f in ordinary]

@@ -109,6 +109,38 @@ def projection(plan,registry,expected,tid,rows):
         if exact(rule,tid):add(rule,tid,'asset',ticks,'independent actor performance or visibility remains owed; no pixel or perception inference',dict(kind='artifact',range=[0,n]))
     return plan,answers,consume
 
+def reviewed_projection(m,plan,registry,tid,actor_rows,findings,answers,consume):
+    """Only after actual independently signed exact actor-art judgments.
+    Duplicate delegated rows are not MET; original successor judgments are
+    represented by their exact reviewed scope IDs, final pixels never inferred.
+    """
+    import gateset as GS
+    from world import actor_review_handoff as AH,actor_performance as AP
+    try:
+        delegated=[f for f in actor_rows if f['rule'] in ('ACT-VIS','WREC-ACTV') and f['verdict']=='NOT APPLICABLE']
+        if len(delegated)!=2:return
+        review=AH.reviewed(m,tid);a=m.d['artifacts'][tid];live=GS.witness_rows(m,tid,a['version'],a['fp'],'actor-art',AP.RULES)
+        raw=[{k:v for k,v in f.items() if k not in ('gate','not_run')} for f in findings if f.get('gate')=='actor-art' and not f.get('not_run') and f.get('evidence',{}).get('artifact')==tid]
+        if not live or live!=raw:return
+        measured=[f for f in live if f['rule']=='ACT-ART01' and f['verdict']=='PASS']
+        if len(measured)!=1:return
+        # Do not settle the duplicate's semantic scope. The actual separately
+        # signed reviewer scope replaces only duplicate artifact/actor intent;
+        # final frame visibility and actual visual appearance remain owed.
+        actors={f['entity'] for f in review}
+        revised=dict(plan,entities=list(plan['entities']),obligations=list(plan['obligations']));new_answers={};new_consume={}
+        revised['obligations'][:]=[o for o in plan['obligations'] if not (o.get('native_actor_scope') and o['entity']==tid and o['rule'] in ('ACT-VIS','WREC-ACTV') or o['rule']=='WREC-ACTV' and (o['entity'] in actors and o['kind']=='character' or o['kind']=='narrative-state' and o['entity'] in {w+'/narrative-state' for w in actors}))]
+        new_consume.update({f['key']:f for f in delegated})
+        for f in [*measured,*review]:
+            k=f['rule'];sc=f.get('acting_scope');who='native-acting-review/'+sc['id'] if sc else tid;unit=sc['id'] if sc else tid
+            kind='asset';details={'scope':sc,'authority':'pre-art independent actor performance only'} if sc else {'scope':'complete current actor-art inventory'}
+            if not any(e['id']==who and e['kind']==kind for e in revised['entities']):revised['entities'].append(dict(id=who,kind=kind,on=set(),why='exact independent pre-art actor-art scope',source='native-actor-world'))
+            revised['obligations'].append(dict(id=f'{k} @ {kind}:{who}',rule=k,entity=who,kind=kind,unit='acting-scope',units={unit},required=1,applies='exact independent pre-art actor-art review',reason='actual current signed review only, final rendered appearance separately owed',picture=False,gaps=list(registry.gaps.get(k,[])),role='movement',artifact=tid,stamp=registry.stamp(k),native_actor_scope=details))
+            new_answers[k,who]=dict(original_keys=[f['key']],reviewed=bool(sc));new_consume[f['key']]=f
+        plan.update(revised);answers.update(new_answers);consume.update(new_consume)
+    except (ValueError,TypeError,AttributeError,KeyError,OSError):return
+
+
 def current(m,project,pack,plan,registry,policy,findings):
     import gateset as GS
     from manifest import Manifest
@@ -134,5 +166,5 @@ def current(m,project,pack,plan,registry,policy,findings):
         need(WG.source_actor_presence(live,R,tid,pi,P,S,M,B,MotionClock.from_motion(M)),'actor source lifecycle not independently rederived')
         rv=policy['gates'].get(WG.ACT_KIND,{}).get('actors');route=GS.routed(WG.ACT_KIND,'actors');need(rv==WG.RULES and route and route[0] is WG.actors,'actual actor checker route absent')
         rows=GS.witness_rows(live,tid,a['version'],a['fp'],'actors',rv);need(rows and rows==[{k:v for k,v in q.items() if k not in ('gate','not_run')} for q in findings if q.get('gate')=='actors' and not q.get('not_run') and q.get('evidence',{}).get('artifact')==tid],'fresh complete actor witness absent')
-        T=WG.read(m.file(tid));ans=projection(plan,registry,scopes(P,S,M,B,T,vi[1] if vi else None),tid,rows);fresh=Manifest(m.path,project=m.project,trust=m.trust);need(fresh.d==m.d and fresh.source_ok(),'actor track source changed during coverage replay');return ans
+        T=WG.read(m.file(tid));ans=projection(plan,registry,scopes(P,S,M,B,T,vi[1] if vi else None),tid,rows);reviewed_projection(live,ans[0],registry,tid,rows,findings,ans[1],ans[2]);fresh=Manifest(m.path,project=m.project,trust=m.trust);need(fresh.d==m.d and fresh.source_ok(),'actor track source changed during coverage replay');return ans
     except (Exception,SystemExit):return plan,{},{}
