@@ -101,7 +101,7 @@ def g_rig(c):
 import xsheet as XS, layerplan as LP, soundplan as SP, request as RQ, backends as RB, bloodshot_layers as BS, native_gates as NG
 from assets import pack_gate as PG, pack_visual_review as PAV
 from world import precipitation_record as PREC, state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH, wind_worker as WW, source_proof as WSP, air_invariants as AINV, visibility_worker as VIS, actor_performance as APERF, prop_continuity as PCW, source_state_effects as SSE
-from finish import sound_worker as SW, sound_master as SM, sound_editorial as SED, sound_assets as SAS, local_sfx_mix as LSM
+from finish import sound_worker as SW, sound_master as SM, sound_editorial as SED, sound_assets as SAS, local_sfx_mix as LSM, local_sfx_package as LSP
 import motion_camera as MCAM
 from narration import timing_record as NTR
 from film import semantic_jobs_record as SJR
@@ -110,7 +110,7 @@ from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NG
 from finish import performance_record as PERFREC
 from motion import blender_preview_worker as BP, preview_proof as PRV, camera_intent_worker as CAMI, layout_author_record as LAR
 from studio import legacy_on_record as LEG,provider_source_record as PSR,provider_doc_record as PDR
-from render import worker as RW, proof_on_record as RPO, raster_provenance as RPV, native_raster_plan as NRP, isolated_backend as IB, candidate_coordinator as BSC, environment_recipe as ENV, environment_visual as EV, native_occlusion_record as NOC
+from render import worker as RW, proof_on_record as RPO, raster_provenance as RPV, native_raster_plan as NRP, isolated_backend as IB, candidate_coordinator as BSC, environment_recipe as ENV, environment_visual as EV, native_occlusion_record as NOC, depth_rank_consumer as DRC
 sys.path.insert(0,str(R/'film')); import final_on_record as FIN, mux_worker as MUX, semantic_on_record as SEM; sys.path.remove(str(R/'film'))
 NATIVE=['studio/native_gates.py','gates/rendered.py']
 LEGCODE=['studio/legacy_on_record.py','plan/coverage.py','gates/timeline.py','world/state_gate.py']
@@ -128,7 +128,14 @@ BSCODE=['render/isolated_backend.py','render/candidate_coordinator.py','render/w
 SNCODE=['studio/source_normalization.py','series/source_text.py','plan/story.py','plan/readings.py','plan/schema.py','plan/planner.py','world/state_gate.py']
 PERFCODE=['finish/performance_record.py','finish/performance_exposure.py','finish/performance_work_orders.py','finish/native_guides.py','assets/design_jobs.py','studio/project_factory.py']+CELCODE+PACK+SNCODE
 NOCCODE=['render/native_occlusion_record.py','render/native_occlusion.py','render/environment_recipe.py','render/environment_visual.py','render/native_raster_worker.py','render/native_raster_materialize.py','render/raster_provenance.py','render/proof_on_record.py','studio/observer.py','studio/signer.py','finish/background_observation.py','studio/manifest.py']+PRODUCTIONCEL
+DRCCODE=['render/depth_rank_consumer.py']+NOCCODE
+LSPCODE=['finish/local_sfx_package.py','finish/local_sfx_mix.py','finish/sound_assets.py','finish/sound_editorial.py','finish/sound_worker.py','finish/sound_master.py','studio/manifest.py','studio/signer.py','gates/soundtrack.py']
 ROUTES={
+ DRC.KIND:{'rank-ledger':(DRC.gate,DRCCODE)},
+ DRC.RASTER:{'rank-raster':(DRC.rank_gate,DRCCODE)},
+ LSP.PCM:{'pcm':(LSP.pcm_gate,LSPCODE)},
+ LSP.REPORT:{'package':(LSP.report_gate,LSPCODE),'listening':(LSP.listening_gate,LSPCODE)},
+ LSP.MASTER:{'master':(LSP.master_gate,LSPCODE)},
  LSM.KIND:{'mix-intent':(LSM.gate,['finish/local_sfx_mix.py','finish/sound_assets.py','finish/sound_editorial.py','finish/sound_master.py','finish/sound_worker.py','studio/signer.py','studio/manifest.py'])},
  NOC.KIND:{'native-occlusion':(NOC.gate,NOCCODE)},
  NOC.COVER:{'coverage-observation':(NOC.support_gate,NOCCODE)},
