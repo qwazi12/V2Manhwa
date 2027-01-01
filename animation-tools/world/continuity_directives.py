@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 from plan import continuity_obligations as CO,schema as X
-from world import plan_world as PW,actor_state as ACT
+from world import plan_world as PW,actor_state as ACT,continuity_channels as CHANNELS
 from motion import stage as ST
 from grey3d.motion3_clock import MotionClock,exact_index,rational
 FORMAT='continuity-authoring-1';OUTPUT='continuity-world-compile-1'
@@ -61,7 +61,7 @@ def compile(plan_bytes,stage_bytes,motion_bytes,ledger_bytes,author_bytes,pins,*
         if a['actor'] in active:
             lo,hi=[f*per for f in tim[a['id']]['f']]
             for k in range(lo,hi+(hi==end)):active[a['actor']][k].append(a)
-    unresolved=[];provenance={};actor_rows={}
+    unresolved=[];provenance={};actor_rows={};channel_cache={}
     def hold(w,k,why):unresolved.append(dict(actor=w,i=k,why=why))
     for who in sorted(C):
         authors=PW.intervals(U['actors'].get(who,[]),clock,'author '+who)
@@ -82,8 +82,20 @@ def compile(plan_bytes,stage_bytes,motion_bytes,ledger_bytes,author_bytes,pins,*
             if p['conscious'] and d['breathing'] is not True:
                 hold(who,k,'conscious actor requires breathing/physical stillness evidence');vals.append(None);prov.append(None);continue
             aa=active[who][k];choose=[a for a in aa if a['verb'] not in ('wait','breathe')] or aa
+            composition=None
             if len(choose)>1:
-                chosen=[a for a in choose if a['id']==d.get('action_choice')]
+                key=tuple(sorted(a['id'] for a in choose))
+                if key not in channel_cache:channel_cache[key]=CHANNELS.compatible(choose,S,M,clock=clock)
+                composition=channel_cache[key]
+                if CHANNELS.candidate(choose) and not composition:
+                    hold(who,k,'overlapping source actions lack compatible native channel proof');vals.append(None);prov.append(None);continue
+                # A compatible pair is inferred from exact independent native
+                # measurements, not from a producer preference. An authored
+                # conflicting priority cannot override the measured pair.
+                if composition and (d.get('action_choice') not in (None,composition['primary']) or p.get('attention')!=composition['channels'][0]['target']):
+                    hold(who,k,'source attention/priority contradicts independently measured compatible channels');vals.append(None);prov.append(None);continue
+                primary=composition['primary'] if composition else d.get('action_choice')
+                chosen=[a for a in choose if a['id']==primary]
                 if len(chosen)!=1:hold(who,k,'overlapping source actions require exact authored priority');vals.append(None);prov.append(None);continue
                 a=chosen[0]
             else:a=choose[0] if choose else None
@@ -116,7 +128,10 @@ def compile(plan_bytes,stage_bytes,motion_bytes,ledger_bytes,author_bytes,pins,*
             row=dict(condition=d['condition'],intent=intent,attention=attention,breathing=d['breathing'],still_reason=reason,source=src)
             if len(choose)>1:row['action_choice']=a['id']
             vals.append(row)
-            prov.append(dict(intent_authority=intent_prov,attention_authority=att_prov,source_action=a['id'] if a else None,source_quote=a['prov'] if a else None,author_source=d['source']))
+            proof=dict(intent_authority=intent_prov,attention_authority=att_prov,source_action=a['id'] if a else None,source_quote=a['prov'] if a else None,author_source=d['source'])
+            if composition:
+                proof['source_channels']=composition['channels'];proof['native_composition']=composition['measurement']
+            prov.append(proof)
         actor_rows[who]=PW.piecewise(vals);provenance[who]=PW.piecewise(prov)
     # Compress adjacent identical holds without deleting any native tick.
     groups={}
