@@ -209,11 +209,32 @@ def _reusable(m,ids,entity,statefacts,asof,req):
         matches.append(p)
     return (matches[0],None) if len(matches)==1 else (None,'CURRENT_SOURCE_MATERIAL_PALETTE_CHANGED_OR_MISSING' if palette_conflict else 'NO_UNIQUE_CURRENT_APPROVED_PACK')
 
-def build(m,plan_id,source_id,*,source_mode,source_record_id=None,reader_ids=(),candidate_ids=(),intent_id=None,selection_id=None,guard_ids=(),original_intent_id=None):
+def reader_protocol(m,plan_id,source_id,reader_ids,context=None):
+    """A design register is the exact independently accepted plan reading's
+    register, not a substitute raw copy. Existing supplied/legacy root pair
+    remains diagnostic/legacy-compatible only if no current protocol exists.
+    """
+    from studio import reader_commit_reveal as CR,source_normalization as SN
+    from gateset import Ctx
+    if not reader_ids:return None
+    A=m.d['artifacts'];need(len(reader_ids) in (3,4) and len(set(reader_ids))==len(reader_ids) and all(i in A for i in reader_ids),'exact two design readers, register and optional review required');need(all(A[i]['kind']=='data' for i in [*reader_ids[:2],*reader_ids[3:]]) and A[reader_ids[2]]['kind'] in ('data',CR.REGISTER_KIND),'wrong exact design reader/register/review kinds')
+    typed=A[reader_ids[2]]['kind']==CR.REGISTER_KIND;scope=m._upstream(plan_id);readings=[i for i in scope if A[i]['kind']==SN.READING];need(len(readings)<=1,'ambiguous current normalized reading design ancestry')
+    if not readings:
+        need(not typed,'typed design register requires actual normalized reading plan ancestry');return None
+    reading=readings[0];inputs=SN._direct(m,reading);E=SN._rows(m,inputs);orders=[i for i in inputs if A[i]['kind']=='reader-work-orders'];need(len(orders)<=1,'ambiguous addressed design reader work order ancestry');c=context or Ctx(ROOT,{'name':m.project,'stages':[]},m.path,m=m,id=None)
+    protocol=CR.selected_binding(c,m,orders[0] if orders else None,E,list(reader_ids[:2]));need((protocol is not None)==typed,'current design reader protocol requires exact typed revealed register, never a raw copy')
+    if protocol is not None:
+        need(len(reader_ids)==4 and source_id in inputs and set(reader_ids)<=set(inputs) and protocol['register']['id']==reader_ids[2],'design pair/register/review differ from exact current normalized source reading roles')
+        from plan import readings as RD
+        review=W.exact_json(pin(m,reader_ids[3])[1],'selected design reviewer');need(review.get('format')=='reading-review-1','wrong selected design reviewer role')
+        need(all(i in scope for i in (protocol['reveal_set']['id'],protocol['register']['id'],protocol['comparison']['id'],protocol['commitment_set']['id'])),'typed design protocol must be current plan ancestry')
+    return protocol
+
+def build(m,plan_id,source_id,*,source_mode,source_record_id=None,reader_ids=(),candidate_ids=(),intent_id=None,selection_id=None,guard_ids=(),original_intent_id=None,context=None):
     from studio.manifest import Manifest
     need(Manifest(m.path,project=m.project,trust=m.trust).d==m.d,'manifest changed before design planning')
     pp,pr=pin(m,plan_id);sp,sr=pin(m,source_id);need(pp['kind']=='plan-2' and sp['kind']=='data','wrong plan/source role')
-    refs=[pp,sp];pair=None
+    refs=[pp,sp];pair=None;protocol=reader_protocol(m,plan_id,source_id,reader_ids,context=context)
     roles=dict(plan=plan_id,source=source_id,source_record=source_record_id,readers=list(reader_ids),candidates=list(candidate_ids),intent=intent_id)
     if original_intent_id:roles['original_intent']=original_intent_id
     if selection_id:
@@ -241,6 +262,7 @@ def build(m,plan_id,source_id,*,source_mode,source_record_id=None,reader_ids=(),
     elif source_mode=='typed-text' and source_record_id:
         cp,cr=pin(m,source_record_id);refs.append(cp);d=W.exact_json(cr,'original story source authority')
         need(cp['kind']=='original-story-source-record' and d.get('format')=='original-story-source-record-1' and d.get('authority')=='ORIGINAL_TYPED_TEXT_SOURCE_ONLY' and d.get('source_artwork') is False and d.get('source')==sp and d.get('plan')==pp and d.get('reader_pair')==[pin(m,i)[0] for i in reader_ids],'wrong original text source binding')
+        need(protocol is None or d.get('reader_protocol')==protocol,'original source context has foreign/missing exact current reader protocol')
         authorized=live(m,source_record_id,'source-context') and m.source_ok()
     from assets import original_authoring as OA
     original=None;original_pin=None
@@ -308,6 +330,7 @@ def build(m,plan_id,source_id,*,source_mode,source_record_id=None,reader_ids=(),
              roles=dict(roles,selection=selection_id),
              inputs=sorted(refs,key=lambda x:x['id']),guard_inputs=sorted(guards,key=lambda x:x['id']),source_authorized=authorized,plan_reviewed=plan_reviewed,plan_sha256=P['plan_sha256'],jobs=jobs,procurement_groups=procurement,
              status='NEEDS REVIEW',dispatch_authorized=False)
+    if protocol is not None:out['reader_protocol']=protocol
     out['jobs_sha256']=W.sha(W.canon(out));need(Manifest(m.path,project=m.project,trust=m.trust).d==m.d,'manifest changed during design planning')
     for r in refs:need(pin(m,r['id'])[0]==r,'design input changed')
     return out
@@ -321,7 +344,7 @@ def gate(c):
         m,S=snapshot(c);d=W.exact_json(c.file.read_bytes(),'design job set');a=S[c.id][0];need(a['kind']==KIND,'wrong job set kind')
         r=d['roles'];ids={r['plan'],r['source'],*r['readers'],*r['candidates']}|{i for i in (r['source_record'],r['intent'],r['selection'],r.get('original_intent')) if i};guards=[p['id'] for p in a.get('guard_parents',[])]
         need({p['id'] for p in a['parents'] if S[p['id']][0]['kind']!='code'}==ids,'selected job role closure differs')
-        wanted=build(m,r['plan'],r['source'],source_mode=d['source_mode'],source_record_id=r['source_record'],reader_ids=r['readers'],candidate_ids=r['candidates'],intent_id=r['intent'],selection_id=r['selection'],guard_ids=guards,original_intent_id=r.get('original_intent'))
+        wanted=build(m,r['plan'],r['source'],source_mode=d['source_mode'],source_record_id=r['source_record'],reader_ids=r['readers'],candidate_ids=r['candidates'],intent_id=r['intent'],selection_id=r['selection'],guard_ids=guards,original_intent_id=r.get('original_intent'),context=c)
         need(d==wanted,'design jobs differ from source obligations/current eligibility')
         if not a['draft']:
             from finish import production_cels as PC

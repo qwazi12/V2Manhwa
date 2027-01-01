@@ -42,17 +42,23 @@ def derive(m,selected,root,project):
         need(rows and all(f['verdict']=='PASS' for f in rows),'normalized source or independent reading is unresolved, fixture or stale')
     need({raw,source,reading}<=live._upstream(plan),'plan lacks exact selected original and independent reader lineage')
     need(raw in live._upstream(source) and {raw,source}<=live._upstream(reading),'normalized story or reading belongs to different original')
-    er=A[reading]['parents'];readers=[];reg=[];review=[]
+    from studio import reader_attestation as RA,reader_commit_reveal as CR
+    er=A[reading]['parents'];readers=[];reg=[];review=[];orders=[];attest=[]
     for ref in er:
         i=ref['id']
         if i in (raw,source) or A[i]['kind'] in ('code','report'):continue
+        if A[i]['kind']=='reader-work-orders':orders.append(i);continue
+        if A[i]['kind']==CR.REGISTER_KIND:reg.append(i);continue
+        if A[i]['kind'] in (CR.REVEAL_SET,CR.COMPARISON_KIND):continue
         need(A[i]['kind']=='data','foreign source reader role')
         d=W.exact_json(DJ.pin(live,i)[1],'reading evidence')
         if d.get('format')==RD.FORMAT:readers.append(i)
         elif d.get('format')==RD.REGISTER:reg.append(i)
         elif d.get('format')=='reading-review-1':review.append(i)
+        elif d.get('format')==RA.FORMAT:attest.append(i)
         else:raise ValueError('unknown independent source reader role')
-    need(len(readers)==2 and len(reg)==len(review)==1,'two independent live readers, blind register and signed reviewer required')
+    need(len(readers)==2 and len(reg)==len(review)==1 and len(orders)<=1 and len(attest)<=1,'two independent live readers, exact register and signed reviewer required')
+    c=Ctx(root,project,live.file(reading),m=live,id=reading);protocol=CR.selected_binding(c,live,orders[0] if orders else None,SN._rows(live,SN._direct(live,reading)),readers);need((protocol is not None)==(A[reg[0]]['kind']==CR.REGISTER_KIND),'current original source protocol requires exact typed revealed register')
     need({*readers,*reg,*review}<=live._upstream(plan),'independent reviewed reading not selected plan ancestry')
     pair=dict(responses=[DJ.pin(live,i)[1] for i in readers],register=W.exact_json(DJ.pin(live,reg[0])[1],'reader register'),review=W.exact_json(DJ.pin(live,review[0])[1],'reading review'))
     P=PF.validate_plan(DJ.pin(live,plan)[1],text,'typed-text',pair)
@@ -67,7 +73,9 @@ def derive(m,selected,root,project):
     need(X.name_of(stamp.get('by'))!=X.name_of(z.get('by')),'source owner cannot substitute independent reviewer')
     need(SG.verify(X.review_facts(X.review_subject(P),rr,stamp,SG.NS),stamp.get('sig'),live.trust,'reviewer')=='reviewer','independently enrolled reviewer role required, not owner')
     need(Manifest(m.path,project=m.project,trust=m.trust).d==m.d,'manifest changed during original source replay')
-    return dict(format=FORMAT,authority='ORIGINAL_TYPED_TEXT_SOURCE_ONLY',source=pin(live,raw),normalized=pin(live,source),reading=pin(live,reading),plan=pin(live,plan),reader_pair=[pin(live,i) for i in readers+reg+review],permission_sha256=hashlib.sha256(W.canon(z)).hexdigest(),art_approved=False,provider_authorized=False,production_release=False,source_artwork=False)
+    result=dict(format=FORMAT,authority='ORIGINAL_TYPED_TEXT_SOURCE_ONLY',source=pin(live,raw),normalized=pin(live,source),reading=pin(live,reading),plan=pin(live,plan),reader_pair=[pin(live,i) for i in readers+reg+review],permission_sha256=hashlib.sha256(W.canon(z)).hexdigest(),art_approved=False,provider_authorized=False,production_release=False,source_artwork=False)
+    if protocol is not None:result['reader_protocol']=protocol
+    SN._merge_ledger(Ctx(root,project,m.path,m=m,id=None),live);return result
 def stage_metadata(m,root,project,selected,guards,output,declared,*,mode='original-source',code_only=True):
     """Trusted coordinator only: current source/reader proof, atomic metadata."""
     from finish import production_cel_worker as CW
@@ -95,7 +103,7 @@ def gate(c):
         m,S=WG.snapshot(c);need(a['kind']==KIND and not a['draft'],'original source authority is not a diagnostic artifact')
         want=derive(m,[q['id'] for q in a['parents']],c.root,c.project)
         need(WG.read(c.file)==want,'original source record differs from independent replay')
-        need(WG.snapshot(c)[1]==S,'original source changed during replay')
+        need(WG.snapshot(c)[1]==S,'original source changed during replay');SN._merge_ledger(c,m)
         return [row('PASS','current signed original source and independent reading/plan exact; no art or release approval')]
     except (Exception,SystemExit) as e:return [row('FAIL',e)]
 REGISTRY=[dict(id='OSR-01',family='original-story-source',purpose='exact current signed original story and independent reading review',applies_to=['studio'],inputs=['story-source-1','reading-1','plan-2'],unit='item',tolerance='exact raw bytes, source grant scope and independent reviewed reading',tolerance_source='actual owner and reviewer signed decisions',department='intake',severity='blocking',checker='series/original_source_record.py:gate',controls=['original_source_record:test_disposable_signed_contract'],faults=['original_source_record:test_source_without_current_original_rights','original_source_record:test_fixture_reader_rejected','original_source_record:test_foreign_or_changed_signed_source','original_source_record:test_owner_or_reader_cannot_review','original_source_record:test_owner_as_reviewer_refused','original_source_record:test_reader_as_reviewer_refused'],note='positive is disposable synthetic crypto contract only; actual enrolled independent readers and production owner permission remain deferred')]

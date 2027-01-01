@@ -39,6 +39,13 @@ def select(m,selected,guards,rec):
     need(len(ids)==len(set(ids)) and set(ids)=={j for j in selected if rec[j][1]['kind']!='code'},'selected design roles incomplete, duplicated or substituted')
     need(not (set(ids)&set(guards)),'guard-only input cannot act as selected design role')
     need(rec[r['plan']][1]['kind']=='plan-2' and rec[r['source_record']][1]['kind']==('chapter-source-record' if d['source_mode']=='chapter-package' else 'original-story-source-record') and all(rec[j][1]['kind']=='asset-pack' for j in r['candidates']),'wrong typed role kind')
+    # Position of the standard register is part of the descriptor. A typed
+    # register must descend directly from exactly one current revealed pair,
+    # not a similarly named supplied JSON or a guard-only receipt.
+    from studio import reader_commit_reveal as CR
+    rr=r['readers'];need(all(rec[j][1]['kind']=='data' for j in [*rr[:2],*rr[3:]]) and rec[rr[2]][1]['kind'] in ('data',CR.REGISTER_KIND),'wrong exact design reader/register/review kinds')
+    if rec[rr[2]][1]['kind']==CR.REGISTER_KIND:
+        a=rec[rr[2]][1];need(all(x['id'] in rec for x in a['parents']),'typed register ancestry missing from selected tree');direct=[x['id'] for x in a['parents'] if rec[x['id']][1]['kind']!='code'];need(len(direct)==1 and rec[direct[0]][1]['kind']==CR.REVEAL_SET and not a['draft'],'typed design register needs exact direct current revealed pair parent')
     return i,d
 
 def prepare(m,root,project,selected,guards):
@@ -46,7 +53,7 @@ def prepare(m,root,project,selected,guards):
     need(all(not a.get('draft') for _,a in rec.values()),'draft ancestor cannot become approved work-order metadata')
     i,s=select(live,selected,guards,rec);r=s['roles']
     PC.approved(c,live,[*selected,*guards])
-    doc=D.build(live,r['plan'],r['source'],source_mode=s['source_mode'],source_record_id=r['source_record'],reader_ids=r['readers'],candidate_ids=r['candidates'],intent_id=r['intent'],selection_id=i,guard_ids=guards,original_intent_id=r.get('original_intent'))
+    doc=D.build(live,r['plan'],r['source'],source_mode=s['source_mode'],source_record_id=r['source_record'],reader_ids=r['readers'],candidate_ids=r['candidates'],intent_id=r['intent'],selection_id=i,guard_ids=guards,original_intent_id=r.get('original_intent'),context=c)
     need(doc['source_authorized'] and doc['plan_reviewed'] and doc['jobs'],'current independent source and reading approval absent')
     need({x['id'] for x in doc['inputs']}=={j for j in selected if rec[j][1]['kind']!='code'} and {x['id'] for x in doc['guard_inputs']}==set(guards),'work order selected/guard source roster differs')
     CW.snapshot_same(live,c,rec,selected,guards)

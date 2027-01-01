@@ -11,7 +11,7 @@ import keys
 class Tests(unittest.TestCase):
     def setUp(self):
         t=tempfile.TemporaryDirectory();self.addCleanup(t.cleanup);d=Path(t.name).resolve();self.d=d/'project';self.d.mkdir()
-        trust,S=keys.make(d/'keys-test',{'owner':'owner','reviewer':'reviewer','reader-a':'reviewer'});self.S=S
+        trust,S=keys.make(d/'keys-test',{'owner':'owner','reviewer':'reviewer','reader-a':'reader','reader-b':'reader'});self.S=S
         self.m=Manifest(self.d/'manifest.json',project='original-source-fixture',trust=trust)
         text='A guard waits in a hall.'
         self.put('raw','data',text.encode())
@@ -30,7 +30,7 @@ class Tests(unittest.TestCase):
     def signed_synthetic(self,reader_owner=False,reviewer='reviewer',foreign=False):
         """Disjoint throwaway test trust and simulated source envelopes only.
         Never use these records as actual enrolled live provider evidence."""
-        from studio import signer as SG
+        from studio import signer as SG,reader_attestation as RA
         self.assertNotEqual(self.m.trust,SG.PINNED.resolve())
         text=self.m.file('raw').read_text();source=story.text_source(text,'typed story');pair=[];reg=RD.new_register(text)
         for key in ('a','b'):
@@ -39,14 +39,16 @@ class Tests(unittest.TestCase):
             raw=W.canon(d);self.put(key,'data',raw);pair.append(raw)
             RD.register(reg,raw,text,'2026-12-31T14:00:00Z')
         self.put('register','data',reg)
-        reading=RD.compare(text,pair,reg)['reading'];plan=planner.make(source,reading=reading)
+        reading=RD.compare(text,pair,reg)['reading'];plan=planner.make(source,reading=reading,delivery_rates=(24,48,60))
         review=RD.review(plan,self.S[reviewer],'Disposable signed contract, no actual live source evidence')
         self.put('review','data',review)
-        reading=RD.compare(text,pair,reg,review=review)['reading'];plan=planner.make(source,reading=reading)
+        reading=RD.compare(text,pair,reg,review=review)['reading'];plan=planner.make(source,reading=reading,delivery_rates=(24,48,60))
         self.assertFalse(plan['unresolved'],plan['unresolved'])
-        self.put('reading',SN.READING,reading,['raw','source','a','b','register','review'])
-        self.put('plan','plan-2',plan,['source','reading','a','b','register','review'])
         if foreign:self.put('foreign','data',text.encode())
+        self.m.source(OS.ORIGIN,True,self.S['owner'],'Disposable synthetic original text fixture only')
+        att=RA.create(self.m,'raw','register',['a','b'],'review',[self.S['owner' if reader_owner else 'reader-a'],self.S['reader-b']],self.S[reviewer]);self.put('attest','data',att)
+        self.put('reading',SN.READING,reading,['raw','source','a','b','register','review','attest'])
+        self.put('plan','plan-2',plan,['source','reading','a','b','register','review','attest'])
         self.m.source(OS.ORIGIN,True,self.S['owner'],'Disposable synthetic original text fixture only')
     def test_disposable_signed_contract(self):
         self.signed_synthetic();d=OS.derive(self.m,['raw','source','reading','plan'],R,{})
@@ -62,13 +64,13 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):OS.derive(self.m,['raw','source','reading','plan'],R,{})
     def test_owner_or_reader_cannot_review(self):
         self.signed_synthetic(reader_owner=True)
-        with self.assertRaisesRegex(ValueError,'owner cannot substitute an independent reader'):OS.derive(self.m,['raw','source','reading','plan'],R,{})
+        with self.assertRaisesRegex(ValueError,'independent reading is unresolved, fixture or stale'):OS.derive(self.m,['raw','source','reading','plan'],R,{})
     def test_owner_as_reviewer_refused(self):
         self.signed_synthetic(reviewer='owner')
-        with self.assertRaisesRegex(ValueError,'owner cannot substitute independent reviewer'):OS.derive(self.m,['raw','source','reading','plan'],R,{})
+        with self.assertRaisesRegex(ValueError,'independent reading is unresolved, fixture or stale'):OS.derive(self.m,['raw','source','reading','plan'],R,{})
     def test_reader_as_reviewer_refused(self):
         self.signed_synthetic(reviewer='reader-a')
-        with self.assertRaisesRegex(ValueError,'reader cannot sign own review'):OS.derive(self.m,['raw','source','reading','plan'],R,{})
+        with self.assertRaisesRegex(ValueError,'independent reading is unresolved, fixture or stale'):OS.derive(self.m,['raw','source','reading','plan'],R,{})
     def test_source_without_current_original_rights(self):
         with self.assertRaisesRegex(ValueError,'owner-signed'):OS.derive(self.m,['raw','source','reading','plan'],R,{})
         self.m.source('generic',True,self.S['owner'],'fixture generic rights')

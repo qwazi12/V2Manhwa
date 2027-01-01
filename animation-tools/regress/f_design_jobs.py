@@ -60,29 +60,27 @@ class Tests(unittest.TestCase):
         self.assertEqual(D.gate(c)[0]['verdict'],'PASS')
 
     def test_actual_chapter_identity_state_and_missing_live_source(self):
-        import f_chapter_project_entry as F
+        import f5_scene_assembly_routes as F
+        from f5_chapter_intent import envelopes
         from series import reader_bridge as RB,catalog as C
         from studio import chapter_project_entry as E
-        from pathlib import Path
-        # Entirely synthetic original chapter fixture; no image pixels.
-        F.Tests.setUpClass()
-        t=F.Tests('test_two_authorized_chapters_sealed_asof_and_no_future');t.setUp()
+        from plan import readings as RD,chapter_intent as CI
+        # Actual original synthetic chapter fixture, now preserving the exact
+        # independently returned pair and adapted source/shot context.
+        t=F.Tests();t.setUp()
         try:
-            spec=t.chapter();cp=Path(spec['source']['catalog']['path']);c=json.loads(cp.read_bytes())
-            C.add_fact(c,'costume-current','cedar:mira','costume','blue-coat',[C.span(c,1,'page001_panel_001')])
-            spec['source']['catalog']=F.j(cp,c)
-            package,status,_=E.chapter(spec['source'],RB.Files([t.d]),t.trust,F.T)
-            q=package['request'];P=planner.make(story.text_source(q['text'],'typed story'),delivery_rates=(24,48,60))
-            self.give('package','data',package);self.give('plan','plan-2',P)
-            d=D.build(self.m,'plan','package',source_mode='chapter-package')
+            h,r=t.entry('cedar','Mira','walks',['room','room'],['cup','crate']);spec=json.loads(Path(r['outputs']['factory-spec.json']['path']).read_bytes());src=json.loads(Path(spec['chapter_source']['spec']['path']).read_bytes())['source'];cp=Path(src['catalog']['path']);c=json.loads(cp.read_bytes())
+            panel=next(x['id'] for x in c['chapters'][0]['items'] if x['kind']=='panel');C.add_fact(c,'costume-current','cedar:mira','costume','blue-coat',[C.span(c,1,panel)]);raw=RB.canon(c);cp.write_bytes(raw);src['catalog']={'path':str(cp),'sha256':RB.sha(raw)}
+            package,status,_=E.chapter(src,RB.Files([h]),t.trust,F.T);q=package['request'];files,reg=envelopes(q,'Mira','walks',['room','room'],['cup','crate']);R=RD.compare(q['text'],files,reg,chapter_request=q)['reading'];P=planner.make(story.text_source(q['text'],'typed story'),reading=R,delivery_rates=(24,48,60));P,report=CI.adapt(P,q);self.assertIsNotNone(P,report)
+            self.give('package','data',package);self.give('plan','plan-2',P);self.give('reader-a','data',files[0]);self.give('reader-b','data',files[1]);self.give('register','data',reg)
+            d=D.build(self.m,'plan','package',source_mode='chapter-package',reader_ids=['reader-a','reader-b','register'])
             actor=next(x for x in d['jobs'] if x['scope']['kind']=='character')
             self.assertEqual(actor['scope']['canonical_entity'],'cedar:mira')
             self.assertEqual(actor['requirements']['costume_variants'][0]['fact_id'],'costume-current')
             self.assertIn('CURRENT_SOURCE_AUTHORITY_NOT_WITNESSED',actor['holds'])
             self.assertFalse(d['source_authorized'])
             self.assertFalse(actor['reusable_pack'])
-        finally:
-            t.doCleanups();F.Tests.tearDownClass()
+        finally:t.doCleanups()
 
     def test_exact_asset_scope_but_no_current_witness(self):
         scope='test:actor';state='blue'
