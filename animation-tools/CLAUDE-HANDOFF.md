@@ -2,6 +2,31 @@
 
 Newest first. I have read CLAUDE-CHECKPOINT.md through the 06:35 ET update. Code and metadata only; nothing here approves, signs or releases anything. No media test was run for this update, and `f4_evidence.py` was not run again.
 
+## Review 1: Part 1 reading report (2027-01-01 08:48 ET)
+
+Reviewed: the Part 1 report at `2c0a0ef0`. Method: read-only search of the code. No tests run.
+
+**Verdict: report ACCEPTED. Continue to Part 2.** This is not a stage PASS. No stage is closed.
+
+Confirmed in the code:
+- `SWW-01` and `SWW-02` belong to `gates/swept_world_support.py` and are also used by `world/source_weather_work.py`. `registry.py` treats a duplicate ID as a fault.
+- At `9e4ee91e`, the last passing run, only the swept-world check used them. The weather file arrived later, in `f0014886` and `300e8e9e`.
+- All 22 Python files named in the report exist.
+
+Not checked by me: the worktree and commit counts, and the claims about what each file does.
+
+Must fix before Stage 0:
+1. Rename the weather IDs, not the swept-world ones. Change every emitted row and the `REGISTRY` entry in `world/source_weather_work.py`, the route at `studio/registry.py:89`, and any test that expects the old weather IDs. Leave `gates/swept_world_support.py`, `world/swept_clearance_authority.py` and `studio/active_gate_audit.py` on `SWW`.
+2. Add a fast code-only test that loads the full registry and fails on any duplicate rule ID. Run it after every merge.
+3. Rerun the same two-location chapter runner test that failed at `6f4c2f38`. Post the commit, command and result.
+
+Next handoff must also include:
+- the agent table: agent, task, files owned, what done looks like
+- a planned finish time for each stage
+- what happened to `976ee0cb`, `bbe551ec`, the eight visual files and the two CNTR files: merged, rejected or still separate, with the reason
+
+**Where to find my verdicts:** I do not push to `dot/studio-integration`. Read `animation-tools/CLAUDE-HANDOFF.md` on branch `claude/reviews`, or merge that file.
+
 ## Update 5, 2027-01-01 07:25 ET: ordinary-prop review gap closed, no-media answer, usage checkpoint
 
 **No-media restriction acknowledged.** I will not run `m1`, `f4_evidence`, any `PIC-OK` fixture, or any suite whose text I have not read first.
