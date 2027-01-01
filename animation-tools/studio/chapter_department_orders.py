@@ -4,7 +4,7 @@ Reuse the production contract and the registered work roster. A local digest
 tracks changes to a job, never to an approval. Exact source, reading, plan and
 artifact pins remain independently mandatory in the runner.
 """
-from plan import planner, schema as X, story
+from plan import planner, readings as RD, schema as X, story
 from plan import story_scene_assembly as SA, story_scene_jobs as SJ, story_scene_join as SC
 from studio import department_work_roster as DW, production_contract as PC
 
@@ -33,7 +33,8 @@ def _scene(scene, plan, profile, panel_roles=()):
     panels = [r['panel'] for r in panel_roles]
     # Bind the actual panel evidence. A corrected crop with the same label
     # changes the visual work even when its transcribed words are identical.
-    facts.update(units=X.sha(plan['source']['units']), panels=X.sha(list(panel_roles)))
+    units = [{k: v for k, v in u.items() if k != 'at'} for u in plan['source']['units']]
+    facts.update(units=X.sha(units), panels=X.sha(list(panel_roles)))
     physical = ('characters', 'props', 'places', 'opening', 'actions', 'timing')
     inputs = {
         'intake': ('units', 'panels'),
@@ -46,6 +47,7 @@ def _scene(scene, plan, profile, panel_roles=()):
     scope = scene['scene']
     ids = {r['role']: r['id'] for r in scene['roles']}
     delegated, orders = [], []
+
     def refs(keys):
         return [ids[k] for k in keys]
 
@@ -76,6 +78,7 @@ def _scene(scene, plan, profile, panel_roles=()):
         orders.append(dict(id=row['id'], role=role, department=dept, actor=row['actor'],
                            rate=row['rate'], mode=contract['mode'], coordinator=row['coordinator'],
                            kinds=contract['kinds'], many=contract['many'], optional=contract['optional'],
+                           exact_parent_kinds=contract['exact_parent_kinds'],
                            applicable=row['production_blocking'], dependencies=deps,
                            state=row['state'], next_action=row['next_action'],
                            source_fields=list(source), order_sha256=digest))
@@ -95,11 +98,17 @@ def _result(profile, scenes, holds):
 
 def prepare(text, comparison, profile, *, chapter=None):
     """Project-entry preview after comparison. No prompt, shot or approval overrides."""
-    need(type(comparison) is dict and not comparison['disagreements'] and not comparison['ungrounded'],
+    need(type(comparison) is dict and comparison.get('format') == 'readings-compared-1'
+         and not comparison['disagreements'] and not comparison['ungrounded'],
          'independent source comparison has unresolved differences')
     reading = comparison['reading']
     source = story.text_source(text, 'typed story')
-    need(not reading['unresolved'] and not story.check_reading(reading, source),
+    seals = {k: comparison[k] for k in ('request_sha256', 'chapter_context_sha256') if k in comparison}
+    need(comparison['source_sha256'] == RD.sha_bytes(text.encode()) == reading['text_sha256']
+         and seals == RD.chapter_seals(chapter, text)
+         and comparison['readers'] == reading['readers'] and len(reading['readers']) == 2
+         and reading['worker'] == RD.WORKER and reading['source_sha256'] == source['sha256']
+         and not reading['unresolved'] and not story.check_reading(reading, source),
          'exact grounded reading for this source required')
     holds = ['INDEPENDENT_CURRENT_SOURCE_AND_READER_AUTHORITY_REQUIRED']
     if reading['recorded_as'] != 'live':
@@ -126,6 +135,7 @@ def prepare(text, comparison, profile, *, chapter=None):
     scenes = []
     for item, origin in zip(schedule['scenes'], scope['scenes']):
         p = item['plan']
+        need(not any(x['verdict'] == 'FAIL' for x in X.check(p)), 'chapter local plan check failed')
         scene = DW.local(p, pr, item['scene'], {}, offset=item['new_global_frames'][0], projected=True)
         scenes.append(_scene(scene, p, pr, origin['panel_roles']))
     return _result(pr, scenes, holds + ['CURRENT_APPROVED_CHAPTER_METRIC_RETURNS_REQUIRED'])
