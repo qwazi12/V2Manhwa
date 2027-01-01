@@ -1,5 +1,6 @@
 """Actual prepare and next-metadata proposals, no stage execution or signers."""
 import contextlib
+import inspect
 import copy
 import io
 import json
@@ -16,7 +17,7 @@ from studio import department_graph as DG, production_contract as PC, studio_app
 
 
 PROFILE = dict(audio_mode='wordless', sound_mode='procedural', character_mode='native-generated',
-               render_mode='bloodshot', environment_mode='native-generated')
+               render_mode=inspect.signature(PC.requirements).parameters['render_mode'].default, environment_mode='native-generated')
 
 
 class Tests(unittest.TestCase):

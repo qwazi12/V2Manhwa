@@ -342,6 +342,7 @@ def create(spec_bytes,spec_sha256,home):
                 for st in stages:
                     if st['id'] in ('source-normalization','reading-normalization',work_order_stage):st['diagnostic']=False
             else:hold('scene-source-authority','exact current independently reviewed/accountable original source required; draft source or reading cannot authorize local scene planning')
+            setup=None
             source_authority=s.get('typed_scene_source_authority',False);need(type(source_authority) is bool,'explicit original scene source authority boolean required')
             if source_authority:
                 from series import scene_asset_source as SAS,original_source_record as OS
@@ -368,7 +369,7 @@ def create(spec_bytes,spec_sha256,home):
                     from studio import character_setup as CS
                     profile=W.exact_json(ref_bytes(s['typed_scene_design_profile'],home,'typed design profile'),'typed design profile')
                     need(type(profile) is dict,'typed design profile object required')
-                    _,expected=CS.typed(text,sr['sha256'],R,raw,profile,rates=fps)
+                    setup,expected=CS.typed(text,sr['sha256'],R,raw,profile,rates=fps)
                     need(dispatch==expected,'candidate work differs from the exact derived character roster')
                 if dispatch is not None:
                     stage('scene-design-art-jobs','character-design',[SAS.WORK,SI.MODE,sr['stage'],di['stage']],['assets/design_dispatch.py','design-art-jobs'],[dict(id='scene-design-art-jobs',kind=DD.JOB_KIND,path=RO.scoped('scene-design-art-jobs','design-art-jobs.json'))]);stages[-1]['diagnostic']=False;stages[-1]['inputs']=[SAS.WORK,SI.MODE,sr['id'],di['id']]
@@ -410,6 +411,11 @@ def create(spec_bytes,spec_sha256,home):
                     unapplied[key]=dict(value=copy.deepcopy(s[key]),reason=reason);hold('typed-scene-'+key,reason)
             for lane,why in [('scene-metrics','independent exact per-location source metric regions, rig and asset calibration'),('scene-native','local source-matched native stage/action/physics/camera/world inputs'),('scene-continuity','exact cross-cut elapsed, transport, lifecycle and actor/prop state evidence' if scene_prediction is None or len(scene_prediction['scenes'])>1 else 'exact source-local lifecycle, actor/prop states and actual native world evidence'),('scene-narration','independent measured words, silence and source meaning on shared editorial clock; no global retime'),('design','approved source-based character/prop/background art and animation assets'),('visual-qc','actual independently observed animation/film frames'),('render','authorized exact layers and renderer'),('audio-master','authorized audio and listening review'),('final','all actual film, source, owner review and release obligations')]:hold(lane,why)
             project=dict(name=s['name'],fps=fps,source=dict(origin=OS.ORIGIN if source_authority else 'caller-pinned factory source '+sr['sha256'],note='typed separate-source-scenes; source design authority only if exact original source signed, no release permission granted'),stages=stages)
+            if setup and setup['character_work']['status']=='WORK_ORDERS_ONLY':
+                from studio import character_stage_requests
+                project['character_order_scope']=character_stage_requests.bind(setup['character_work'])
+                project['render_mode']=setup['character_work']['profile']['render_mode']
+                project['environment_mode']=setup['character_work']['profile']['environment_mode']
             if department is not None:
                 from studio import department_graph as DG
                 request=DO.typed_roster_request(project,home,department['id'],raws[department['id']])
