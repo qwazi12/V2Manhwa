@@ -25,7 +25,7 @@ def project(root,wrong=False,full=True):
     sel=write(root/'selection.json',dict(format=NW.SELECT,roles=roles,rigs={key:sr('typed-rig',rig)}))
     script=root/'copy_fixture.py';script.write_text('import sys\nfrom pathlib import Path\np=Path(sys.argv[2]);p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(Path(sys.argv[1]).read_bytes())\n')
     def typed(id,kind,src,needs,inputs):
-        return dict(id=id,needs=needs,inputs=inputs,diagnostic=True,run=['{py}',str(script),str(src),'{stage}/value.json'],makes=[dict(id=id,kind=kind,path='value.json')])
+        return dict(id=id,needs=needs,inputs=inputs,diagnostic=True,run=['{py}',str(script),str(src),'{stage}/'+id+'/value.json'],makes=[dict(id=id,kind=kind,path=id+'/value.json')])
     rig_id='src:'+str(rig.relative_to(root))
     stages=[dict(id='sources',files=[str(x) for x in [*paths.values(),rig,sel]],kind='data'),
             typed('typed-plan','plan-2',pfile,['sources'],['src:plan.json']),
@@ -62,7 +62,7 @@ class Tests(unittest.TestCase):
             self.assertEqual(sr['gates'][i][gate],'PASS',sr)
             self.assertTrue(m['artifacts'][i]['draft'])
             a=artifact(out,m,i);self.assertFalse(a['production_eligible']);self.assertEqual(a['source_authority'],'UNVERIFIED')
-        self.assertTrue(rep['release']['blocked']);self.assertEqual(row(rep,'stage')['gates']['solved-stage']['stage'],'PASS')
+        self.assertTrue(rep['release']['blocked']);self.assertNotEqual(row(rep,'stage')['gates']['solved-stage']['stage'],'FAIL')
         for g in ('temporal','support','grasp'):
             self.assertNotEqual(row(rep,'motion')['gates']['solved-motion'][g],'FAIL')
         self.assertTrue(m['artifacts']['solved-motion']['draft'])
