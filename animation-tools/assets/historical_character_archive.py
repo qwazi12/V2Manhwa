@@ -16,7 +16,7 @@ from studio import signer as SG,media_authority as MA,role_output as RO
 from manifest import Manifest
 from series import source_text as ST
 ROOT=Path(__file__).resolve().parents[1]
-ARCHIVE='historical-character-archive';RULES='historical-character-archive-1'
+ARCHIVE='historical-character-archive';RULES='historical-character-archive-2'
 INTENT='historical-character-transfer-intent-1';CANDIDATE='historical-character-asset-candidate';CANDIDATE_RULE='historical-character-asset-candidate-1'
 MODES=(ARCHIVE,CANDIDATE)
 ROLES={'sheet':'character-sheet','skeleton':'skeleton','catalog':'asset-catalog','pack':'asset-pack','link':'approved-multiview-asset-pack','adoption':'candidate-design-adoption','articulation':'articulation','source':'chapter-source-record'}
@@ -60,6 +60,18 @@ def trust_pair(current,old):
     a=current.d['source'];b=old.d['source']
     need((a.get('by'),a.get('key_id'))==(b.get('by'),b.get('key_id')) and a.get('by') and a.get('key_id'),'different source owner; no implicit transfer across owners')
     return W.sha(W.canon(a)),W.sha(W.canon(b))
+
+def relevant_permission_digest(m,records):
+    """Stable exact approved source subset, not an old signature transplant.
+    Fresh current source_ok is always mandatory. Adding independently authorized
+    later observation roots cannot invalidate already immutable candidate pins;
+    changes/revocations to these exact relevant roots or owner/key still do."""
+    need(m.source_ok(),'fresh current source authorization required')
+    scope=m.source_scope();owner=m.d['source']
+    rows=[x for x in scope['inputs'] if x['id'] in records]
+    ids={x['id'] for x in rows}
+    need(all(i in ids for i,(_,a) in records.items() if not a['parents'] or i.startswith('src:') or a['kind']=='panel'),'historical archive relevant source root not actually authorized')
+    return W.sha(W.canon(dict(identity=scope['identity'],owner=owner['by'],key_id=owner['key_id'],origin=owner.get('origin'),rights_note=owner.get('note'),inputs=rows)))
 
 def approved_art_refs(old,V,rec,selected_ancestry):
     from assets.design_paths import resolve
@@ -119,7 +131,7 @@ def archive_scope(m,c,rec,selected,guards):
     current=DA._read(rec,cur);need(current['status']=='SOURCE_REPLAY_MATCH' and current['series_id']==D['series'] and current['chapter']==D['chapter'],'current source scope differs from transfer intent')
     q=DA._read(rec,prior_pid);need(type(q) is dict and type(q.get('name')) is str and type(q.get('stages')) is list and q['name'],'invalid prior exact production project')
     old=Manifest(rec[prior_mid][0],project=q['name'],trust=m.trust)
-    own,prior_own=trust_pair(m,old);oldctx=Ctx(c.root,q,old.path,m=old,id=None)
+    _,prior_own=trust_pair(m,old);own=relevant_permission_digest(m,rec);oldctx=Ctx(c.root,q,old.path,m=old,id=None)
     roles={k:v['id'] for k,v in D['prior_roles'].items()};allrec={}
     for role,i in roles.items():
         a=old.d['artifacts'].get(i);need(a is not None and PC.pin(a)==D['prior_roles'][role] and not a['draft'],'stale/foreign historical registered role')

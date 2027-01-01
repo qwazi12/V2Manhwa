@@ -11,7 +11,7 @@ from finish import production_cels as PC
 from motion import worker as W
 from studio import role_output as RO
 from manifest import Manifest
-OBS_KIND='component-art-observation';OBS='component-art-observation-1';OBS_RULE='component-art-observation-1'
+OBS_KIND='component-art-observation';OBS='component-art-observation-1';OBS_RULE='component-art-observation-2'
 RECIPE_KIND='component-catalog-recipe';RECIPE='component-catalog-recipe-1'
 MULTI_KIND='multiview-component-catalog';MULTI='multiview-component-catalog-1'
 LINK_KIND='approved-multiview-asset-pack';LINK='approved-multiview-asset-pack-1'
@@ -155,13 +155,27 @@ def row(c,id,v,msg,rule):
 def observation_gate(c):
     try:
         m,rec,s,g,a=_ctx(c);need(a['kind']==OBS_KIND and not a['draft'],'wrong component observation kind')
-        current_recipe(m,c,rec,s,W.exact_json(c.file.read_bytes(),'component observation'))
+        obs=W.exact_json(c.file.read_bytes(),'component observation')
+        if obs.get('pack',{}).get('kind')=='historical-character-readoption-jobs':
+            from assets import historical_character_observation as HCO
+            full=PC.exact(m,c,c.id)
+            try:HCO.aggregate_from_record(m,c,full,c.id)
+            except (HCO.Hold,PC.Hold) as e:
+                rows=row(c,'CCO-01','NEEDS REVIEW',str(e)[:200],OBS_RULE);rows[0]['evidence']['kind']='declared';return rows
+        else:current_recipe(m,c,rec,s,obs)
         return row(c,'CCO-01','PASS','actual returned component alpha/anchor/source roles measured; reviewer signature separate',OBS_RULE)
     except (Exception,SystemExit):return row(c,'CCO-01','FAIL','component role/actual source/alpha observation refused',OBS_RULE)
 def recipe_gate(c):
     try:
         m,rec,s,g,a=_ctx(c);need(a['kind']==RECIPE_KIND,'wrong component recipe kind');oi=selected_kind(rec,s,OBS_KIND)
-        need(current_recipe(m,c,rec,s,read(rec,oi),review_required=True)==W.exact_json(c.file.read_bytes(),'component catalog recipe'),'recipe differs')
+        obs=read(rec,oi)
+        if obs.get('pack',{}).get('kind')=='historical-character-readoption-jobs':
+            from assets import historical_character_observation as HCO
+            try:d=HCO.historical_recipe_from_selected(m,c,rec,s,g,OBS_KIND)
+            except (HCO.Hold,PC.Hold) as e:
+                rows=row(c,'CCR-01','NEEDS REVIEW',str(e)[:200],RECIPE);rows[0]['evidence']['kind']='declared';return rows
+        else:d=current_recipe(m,c,rec,s,obs,review_required=True)
+        need(d==W.exact_json(c.file.read_bytes(),'component catalog recipe'),'recipe differs')
         return row(c,'CCR-01','PASS','complete observed unsigned C3 base and directional metadata; no owner approval',RECIPE)
     except (Exception,SystemExit):return row(c,'CCR-01','FAIL','component recipe incomplete or not independently observed',RECIPE)
 def multiview_gate(c):
@@ -182,11 +196,11 @@ REGISTRY=[dict(id=id,family='component-catalog',purpose=purpose,applies_to=['stu
     ('CCM-01','actual directional materialized component metadata',[RECIPE_KIND,MULTI_KIND],'multiview_gate'),
     ('CCL-01','link existing owner-approved C3 and directional metadata',[MULTI_KIND,'asset-pack',LINK_KIND],'link_gate'))]
 
-MATERIALIZED_KIND='component-materialized';MAT_RULE='component-materialized-1'
+MATERIALIZED_KIND='component-materialized';MAT_RULE='component-materialized-2'
 def materialized_inputs(m,c,rec,selected,item):
-    ri=selected_kind(rec,selected,RECIPE_KIND);raw=selected_kind(rec,selected,DD.RAW_KIND)
-    need(set(selected)=={ri,raw} and DA.approved_live(m,ri,'component-catalog-recipe') and DA.approved_live(m,raw,'raw-provenance'),'exact observed component recipe and raw current proof required')
-    hits=[x for x in read(rec,ri)['multiview']['entries'] if x['job']==item];need(len(hits)==1 and hits[0]['raw']==PC.pin(rec[raw][1]),'component candidate role not exact observed original')
+    ri=selected_kind(rec,selected,RECIPE_KIND);r=read(rec,ri);historical=r['multiview']['candidate_pack']['kind']=='historical-character-readoption-jobs';raw=selected_kind(rec,selected,'historical-character-asset-candidate' if historical else DD.RAW_KIND)
+    need(set(selected)=={ri,raw} and DA.approved_live(m,ri,'component-catalog-recipe') and DA.approved_live(m,raw,'historical-candidate' if historical else 'raw-provenance'),'exact observed component recipe and raw current proof required')
+    hits=[x for x in r['multiview']['entries'] if x['job']==item];need(len(hits)==1 and hits[0]['raw']==PC.pin(rec[raw][1]) and (not historical or raw in m._upstream(ri)),'component candidate role not exact observed original')
     return hits[0],raw
 def materialized_declaration(entry,id):
     need(DA.plain(id),'materialized component artifact ID required')

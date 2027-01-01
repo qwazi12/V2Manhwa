@@ -52,7 +52,7 @@ def derive(m,c,rec,selected,guards):
     PC.approved(c,m,[*selected,*guards]);refs=[]
     for i in views:
         p,a=rec[i];need(not a['draft'] and DA.approved_live(m,i,'view-materialized'),'missing current typed derived view witness')
-        selected_view={x['id'] for x in a['parents'] if rec[x['id']][1]['kind']!='code'};raw=[j for j in selected_view if rec[j][1]['kind']=='design-art-raw'];need(len(raw)==1 and selected_view=={ri,raw[0]},'view has foreign or guard-only candidate/recipe lineage')
+        selected_view={x['id'] for x in a['parents'] if rec[x['id']][1]['kind']!='code'};raw=[j for j in selected_view if rec[j][1]['kind']==('historical-character-asset-candidate' if R.get('job_set',{}).get('kind')=='historical-character-readoption-jobs' else 'design-art-raw')];need(len(raw)==1 and selected_view=={ri,raw[0]},'view has foreign or guard-only candidate/recipe lineage')
         h=PC.pin(rec[raw[0]][1]);b=VM.binding(R,p.name,h);need(p.read_bytes()==rec[raw[0]][0].read_bytes() and a['sha256']==h['sha256'],'view bytes differ from original candidate')
         refs.append(dict(role=b['role'],job=b['job'],raw=h,pin=PC.pin(a),path=root_path(m.root,p)))
     d=recipe(R,m.root,refs);d['recipe']=PC.pin(rec[ri][1]);return d

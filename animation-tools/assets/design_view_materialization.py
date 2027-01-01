@@ -9,7 +9,7 @@ from finish import production_cels as PC,production_cel_worker as CW
 from motion import worker as W
 from studio import role_output as RO
 from manifest import Manifest
-KIND='design-view-materialized';RULES='design-view-materialized-1'
+KIND='design-view-materialized';RULES='design-view-materialized-2'
 def need(ok,msg):
     if not ok:raise ValueError(msg)
 
@@ -19,7 +19,7 @@ def binding(recipe,path,raw):
     need(type(path) is str and Path(path).name==path,'exact view basename required')
     hits=[b for b in recipe['bindings'] if b['file']==path]
     need(len(hits)==1,'missing/ambiguous candidate view role')
-    b=hits[0];need(b['file']==DA.viewfile(b['role']) and b['raw']==raw and raw['kind']==DD.RAW_KIND,'wrong original candidate view bytes, role or type')
+    b=hits[0];need(b['file']==DA.viewfile(b['role']) and b['raw']==raw and raw['kind'] in ({DD.RAW_KIND} if recipe.get('job_set',{}).get('kind')!='historical-character-readoption-jobs' else {'historical-character-asset-candidate'}),'wrong original candidate view bytes, role or type')
     need(b['role'].startswith(('turnaround:','expression:','hand:','foot:')),'not a C2 candidate view role')
     return b
 
@@ -28,12 +28,12 @@ def declaration(b,id):
     return dict(id=id,kind=KIND,path=b['file'])
 
 def selected_inputs(m,c,rec,selected,path):
-    data=[i for i in selected if rec[i][1]['kind']!='code'];ri=DA._role(rec,data,DA.RECIPE_KIND);raw=DA._role(rec,data,DD.RAW_KIND)
+    data=[i for i in selected if rec[i][1]['kind']!='code'];ri=DA._role(rec,data,DA.RECIPE_KIND);R=DA._read(rec,ri);historical=R.get('job_set',{}).get('kind')=='historical-character-readoption-jobs';raw=DA._role(rec,data,'historical-character-asset-candidate' if historical else DD.RAW_KIND)
     need(set(data)=={ri,raw} and len(data)==2 and all(not rec[i][1]['draft'] for i in data),'exact selected recipe and non-draft original candidate required')
-    need(DA.approved_live(m,ri,'design-recipe') and DA.approved_live(m,raw,'raw-provenance'),'current independent recipe and candidate witnesses missing')
+    need(DA.approved_live(m,ri,'design-recipe') and DA.approved_live(m,raw,'historical-candidate' if historical else 'raw-provenance'),'current independent recipe and candidate witnesses missing')
     need(raw in m._upstream(ri),'raw candidate outside exact selected recipe ancestry')
-    R=DA._read(rec,ri);b=binding(R,path,PC.pin(rec[raw][1]))
-    a=rec[raw][1];need(type(a.get('draws')) is dict and a['draws'].get('item')==b['job'],'registered raw job differs from exact observed role')
+    b=binding(R,path,PC.pin(rec[raw][1]))
+    a=rec[raw][1];need(historical or type(a.get('draws')) is dict and a['draws'].get('item')==b['job'],'registered raw job differs from exact observed role')
     return b,ri,raw
 
 def stage(m,root,project,selected,guards,output,declared,*,approved_media=False):

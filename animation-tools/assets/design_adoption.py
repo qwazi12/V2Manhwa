@@ -14,8 +14,8 @@ from motion import worker as W
 from studio import role_output as RO
 from finish import production_cels as PC
 from manifest import Manifest
-OBS='character-design-observation-1';OBS_KIND='character-design-observation';OBS_RULES='character-design-observation-2'
-RECIPE='character-sheet-recipe-1';RECIPE_KIND='character-sheet-recipe';RECIPE_RULES='character-sheet-recipe-2'
+OBS='character-design-observation-1';OBS_KIND='character-design-observation';OBS_RULES='character-design-observation-3'
+RECIPE='character-sheet-recipe-1';RECIPE_KIND='character-sheet-recipe';RECIPE_RULES='character-sheet-recipe-3'
 ADOPT='candidate-design-adoption-1';ADOPT_KIND='candidate-design-adoption';ADOPT_RULES='candidate-design-adoption-4'
 class Invalid(ValueError):pass
 def need(ok,msg):
@@ -202,14 +202,25 @@ def observation_gate(c):
     try:
         a=c.m.d['artifacts'][c.id];need(a['kind']==OBS_KIND and not a['draft'],'wrong observation kind')
         obs=W.exact_json(c.file.read_bytes(),'independent design observation')
-        scoped_observation(c,obs)
+        if obs.get('job_set',{}).get('kind')=='historical-character-readoption-jobs':
+            from assets import historical_character_observation as HCO
+            m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);full=PC.exact(m,c,c.id)
+            try:HCO.aggregate_from_record(m,c,full,c.id)
+            except (HCO.Hold,PC.Hold) as e:
+                rows=finding(c,'CDO-01','NEEDS REVIEW',str(e)[:200],OBS_RULES);rows[0]['evidence']['kind']='declared';return rows
+        else:scoped_observation(c,obs)
         return finding(c,'CDO-01','PASS','complete candidate roles, calibrated geometry and exact source region/palette structure; independent reviewer signature separately required',OBS_RULES)
     except (Exception,SystemExit):return finding(c,'CDO-01','FAIL','candidate role/metric calibration/source observation evidence refused',OBS_RULES)
 def recipe_gate(c):
     try:
         m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=PC.exact(m,c,c.id);a=rec[c.id][1];need(a['kind']==RECIPE_KIND,'wrong recipe artifact kind')
         oi=_role(rec,[r['id'] for r in a['parents']],OBS_KIND);obs=_read(rec,oi)
-        d=scoped_observation(c,obs,review_required=True)
+        if obs.get('job_set',{}).get('kind')=='historical-character-readoption-jobs':
+            from assets import historical_character_observation as HCO
+            try:d=HCO.historical_recipe_from_selected(m,c,rec,[r['id'] for r in a['parents']],[r['id'] for r in a.get('guard_parents',[])],OBS_KIND)
+            except (HCO.Hold,PC.Hold) as e:
+                rows=finding(c,'CDR-01','NEEDS REVIEW',str(e)[:200],RECIPE_RULES);rows[0]['evidence']['kind']='declared';return rows
+        else:d=scoped_observation(c,obs,review_required=True)
         need(d==W.exact_json(c.file.read_bytes(),'C2 metadata recipe'),'recipe differs from independent observed fields')
         return finding(c,'CDR-01','PASS','exact unsigned draft design/model/sheet metadata recipe; no image or owner approval claim',RECIPE_RULES)
     except (Exception,SystemExit):return finding(c,'CDR-01','FAIL','draft C2 metadata recipe refused or not independently observed',RECIPE_RULES)

@@ -9,6 +9,7 @@ from assets import pack as P,design_jobs as DJ
 from character import sheet as SH,skeleton as SK
 from finish import production_cels as PC,art_dispatch as AD
 from motion import worker as W
+HISTORICAL_INTENT='historical-component-geometry-intent-1';HISTORICAL_FORMAT='historical-current-component-geometry-1'
 INTENT='component-dispatch-intent-1';VIEWS=('front','side','back','threequarter')
 class Invalid(ValueError):pass
 def need(ok,msg):
@@ -18,17 +19,19 @@ def exact_model(m):
 def fact(asof,i,subject,field):
     found=[x for x in asof.get('facts',[]) if x.get('id')==i and x.get('subject')==subject and x.get('field')==field and x.get('kind')=='fact' and x.get('spans')]
     need(len(found)==1,'missing exact authorized component state/calibration fact');return found[0]
-def validate_intent(d):
-    need(type(d) is dict and set(d)=={'format','model','canvas','active_state','views','hair','props'} and d['format']==INTENT,'exact component authoring intent required')
-    exact_model(d['model']);need(type(d['canvas']) is list and len(d['canvas'])==2 and all(type(v) is int and 64<=v<=4096 for v in d['canvas']),'explicit bounded component canvas')
+def validate_intent(d,*,historical=False):
+    fields={'format','canvas','active_state','views','hair','props'}|({'model'} if not historical else set())
+    need(type(d) is dict and set(d)==fields and d['format']==(HISTORICAL_INTENT if historical else INTENT),'exact component geometry/authoring intent required')
+    if not historical:exact_model(d['model'])
+    need(type(d['canvas']) is list and len(d['canvas'])==2 and all(type(v) is int and 64<=v<=4096 for v in d['canvas']),'explicit bounded component canvas')
     need(P.ID.fullmatch(str(d['active_state'])) and d['views']==list(VIEWS),'complete independent front/side/rear/threequarter component views required; no guessed camera coverage')
     need(type(d['hair']) is dict and set(d['hair'])=={'status','material','source_fact'} and d['hair']['status'] in ('present','absent'),'explicit source hair state required')
     need(type(d['props']) is list,'explicit prop attachment roster required')
     return d
 
-def recipe(S,K,D,observed,asof,intent,pins,refs,*,original=None):
+def recipe(S,K,D,observed,asof,intent,pins,refs,*,original=None,historical=False):
     from assets import design_dispatch as DD
-    I=validate_intent(intent);actor=S['character'];entity=observed['canonical_entity'];state=I['active_state']
+    I=validate_intent(intent,historical=historical);need(not historical or original is None,'historical geometry only for chapter reuse');actor=S['character'];entity=observed['canonical_entity'];state=I['active_state']
     need(observed['actor']==actor==K['character']==D['subject'] and observed['state']==state and not observed['holds'] and not S['fixture'] and not K['fixture'],'wrong approved observed actor/state or unresolved geometry')
     need(W.ishex(pins['sheet']['sha256']) and K==SK.build(S,pins['sheet']['sha256'],K['version']) and not any(x['verdict']!='PASS' for x in SK.check_build(K,S,pins['sheet']['sha256'])),'canonical rig differs from observed C2')
     from assets.design_paths import normalized_design,normalized_sheet
@@ -102,14 +105,14 @@ def recipe(S,K,D,observed,asof,intent,pins,refs,*,original=None):
     need(jobs and len({j['id'] for j in jobs})==len(jobs),'duplicate or empty component job inventory')
     expected=set(srcs.values())|{j['component']['observed_foot']['sha256'] for j in jobs if 'observed_foot' in j['component']}
     need(len(refs)==len(expected) and {r['sha256'] for r in refs}==expected and len({r['id'] for r in refs})==len(refs),'exact selected approved component reference images missing/extra/aliased')
-    out=dict(format=DD.FORMAT,version=DD.RULES,authority='C3_COMPONENT_CANDIDATE_WORK_ORDER_ONLY_NO_PACK_APPROVAL',
-             work_order=pins['recipe'],intent=pins['intent'],model=I['model'],references=sorted(refs,key=lambda x:x['id']),jobs=sorted(jobs,key=lambda x:x['id']),
+    out=dict(format=HISTORICAL_FORMAT if historical else DD.FORMAT,version=HISTORICAL_FORMAT if historical else DD.RULES,authority='CURRENT_HISTORICAL_COMPONENT_GEOMETRY_ONLY_NO_PROVIDER_DISPATCH' if historical else 'C3_COMPONENT_CANDIDATE_WORK_ORDER_ONLY_NO_PACK_APPROVAL',
+             work_order=pins['recipe'],intent=pins['intent'],model=None if historical else I['model'],references=sorted(refs,key=lambda x:x['id']),jobs=sorted(jobs,key=lambda x:x['id']),
              component_basis=dict(sheet=pins['sheet'],skeleton=pins['skeleton'],candidate_recipe=pins['recipe'],state=state,source_record=pins['source_record'],hair_source=hf['id'],hair_status=hair['status'],hair_material=hair['material'],active_views=list(VIEWS)),
              provider_authorized=False,art_approved=False,production_release=False)
     if original is not None:out['component_basis']['original_intent']=original['intent']
     out['jobs_sha256']=AD.digest(out);return out
 
-def derive_selected(m,c,rec,selected,guards,intent_id,I):
+def derive_selected(m,c,rec,selected,guards,intent_id,I,*,historical=False):
     from assets import design_adoption as DA
     ids=[i for i in selected if rec[i][1]['kind']!='code']
     def one(kind):
@@ -139,4 +142,4 @@ def derive_selected(m,c,rec,selected,guards,intent_id,I):
     refs=set(ids)-{si,ki,ri,ci,pi,intent_id}-extra
     need(refs and refs<=(m._all_upstream(si)|m._all_upstream(ri)),'reference image not independently approved C2/observed candidate ancestry')
     pins={k:PC.pin(rec[i][1]) for k,i in dict(sheet=si,skeleton=ki,recipe=ri,source_record=ci,intent=intent_id).items()}
-    return recipe(S,K,D,O,a,I,pins,[PC.pin(rec[i][1]) for i in sorted(refs)],original=original)
+    return recipe(S,K,D,O,a,I,pins,[PC.pin(rec[i][1]) for i in sorted(refs)],original=original,historical=historical)
