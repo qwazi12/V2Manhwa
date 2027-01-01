@@ -34,6 +34,52 @@ class T(unittest.TestCase):
                 z=M.decoded_scope(*decoded(x),local_voice=dict(slots=[],original=None) if local else None);self.assertEqual(z['samples_per_channel'],4000);self.assertTrue(z['exact_sync'])
                 cmd=M.command(d,'/tmp/private/source.mov','/tmp/private/source.wav','/tmp/private/master.mov','/usr/bin/false')
                 self.assertEqual(cmd[cmd.index('-c:v')+1],'copy');self.assertFalse(any(q in cmd for q in ('-shortest','-r','-ar','-t','-af','-vf')))
+    def test_native_prepare_two_source_clocks(self):
+        # Exercise the actual coordinator prepare path; no live signer,
+        # codec, image/audio read or qualified runtime. Mock explicit external
+        # approval and I/O boundaries only. Native clock/roster, source role
+        # typing and sound-master metadata are independently rederived.
+        from contextlib import ExitStack
+        from types import SimpleNamespace
+        from regress.f_semantic_on_record import case
+        from grey3d.motion3_clock import MotionClock
+        from render import ordinary_prop_visual_story_review as SR
+        for k,rate,local in ((0,24,False),(1,48,True)):
+            with self.subTest(k=k,rate=rate,local=local):
+                source,shots,q,native,_=case(k,rate);native['samples']=[dict(i=i) for i in range(native['samples_n'])];C=MotionClock.from_motion(native)
+                q['size']=[320,180];q['rates']={r:case(k,int(r))[2]['rates'][r] for r in ('24','48','60')}
+                roles=dict(M.VISUAL_ROLES,**(M.LOCAL if local else M.PROCEDURAL))
+                refs={name:dict(pin(kind,name),sha256=M.PC.digest([source['plan_sha256'],name])) for name,kind in roles.items()}
+                parents={'visual':['candidate','request','motion','clip'],'clip':['candidate','motion','shots']}
+                rec={name:(None,dict(ref,draft=False,parents=[refs[x] for x in parents.get(name,[])])) for name,ref in refs.items()}
+                source_grant={'fixture':source['plan_sha256']}
+                visual=dict(format=M.B.RULES,kind=M.B.RENDERED,authority=M.B.VISUAL_AUTHORITY,visual_profile='ordinary-prop',visual_only=True,audio_verified=False,final_decoded_master_verified=False,production_release=False,source_grant_sha256=M.PC.digest(source_grant),inputs={M.PP.CANDIDATE:refs['candidate'],'motion':refs['motion'],'renderrequest':refs['request']},visuals={str(rate):refs['clip']})
+                candidate=dict(kind=M.PP.CANDIDATE,format=M.PP.RULES,authority='ACTUAL_ISOLATED_PROP_CANDIDATE_NOT_VISUAL_OR_RELEASE',request=refs['request'],size=q['size'],rates={})
+                for r,z in q['rates'].items():
+                    hz=int(r);candidate['rates'][r]=[dict(f,time=[Fraction(f['n'],hz).numerator,Fraction(f['n'],hz).denominator],t_ns=f['n']*10**9//hz,width=320,height=180,path=f'{r}/f{f["n"]}.png',image_sha256=M.PC.digest([k,r,f,'image']),decoded_bgr_sha256=M.PC.digest([k,r,f,'RGB'])) for f in z['frames']]
+                sound_ref=lambda i:dict(id=i,version=refs[i]['version'],fingerprint=refs[i]['fp'],sha256=refs[i]['sha256'])
+                ns=int(C.duration*48000);seconds=[C.duration.numerator,C.duration.denominator]
+                clock=dict(sample_rate=48000,channels=2,samples_per_channel=ns,rates=[24,48,60]);pcm=dict(pcm_sha256=dict(mix='a'*64))
+                report=dict(stems=dict(mix=dict(sha256=refs['mix']['sha256'],pcm_sha256='a'*64)))
+                plan=dict(format='sound-plan-2',motion=dict(sha256=refs['motion']['sha256']),seconds_exact=seconds,sample_rate=48000)
+                if local:
+                    lin=dict(roles=dict(motion=sound_ref('motion'),shots=sound_ref('shots'),sound_plan=sound_ref('plan')))
+                    report.update(clock=clock,evidence=pcm,source_lineage=lin)
+                    master=dict(format=M.LS.FORMATS['sound_master'],mode=M.LS.MODE,authority='EXACT_APPROVED_LOCAL_SOURCE_PCM_MASTER_INTERNAL_ONLY',clock=clock,pcm=pcm,source_lineage=lin,roles=dict(report=sound_ref('report'),mix=sound_ref('mix')))
+                else:
+                    master=dict(format=M.OM.SM.FORMAT,version=M.OM.SM.VERSION,authority='EXACT_EXISTING_SOUND_MASTER_INPUT_ONLY_NO_FILM_OR_RELEASE',clock=dict(clock,seconds_exact=seconds),pcm=pcm,roles=dict(report=sound_ref('report'),mix=sound_ref('mix'),motion=sound_ref('motion'),shots=sound_ref('shots'),sound_plan=sound_ref('plan')))
+                docs=dict(visual=visual,candidate=candidate,request=q,motion=native,shots=shots,sound_master=master,report=report,plan=plan)
+                ctx=SimpleNamespace(project={'stages':[]});manifest=SimpleNamespace(d={'source':source_grant},source_ok=lambda:True,_all_upstream=lambda i:{'motion','shots','plan','report','mix'})
+                o=M.declaration(M.INTENT,'master-intent',rate)
+                with ExitStack() as st:
+                    for mod,fn in ((M.MA,'active'),(M.PC,'approved'),(M.HA,'require_read_scope'),(M.B,'live_gate'),(M.B,'sequence_guard'),(SR,'guard_id'),(M.MW,'live_master')):
+                        st.enter_context(patch.object(mod,fn,return_value=None))
+                    st.enter_context(patch.object(M.RPV,'jd',side_effect=lambda _,i:docs[i]))
+                    d,g,got=M.prepare(ctx,manifest,rec,list(rec),[],o,M.INTENT)
+                    self.assertEqual((d['samples_per_channel'],d['seconds_exact'],d['rate']),(ns,seconds,[rate,1]))
+                    self.assertIs(got,candidate);self.assertFalse(d['production_release'])
+                    master['clock']=dict(master['clock'],samples_per_channel=ns-1)
+                    with self.assertRaises(ValueError):M.prepare(ctx,manifest,rec,list(rec),[],o,M.INTENT)
     def test_source_role_faults(self):
         for how in ('clip','candidate','legacy','role','sound','sample','unapproved'):
             x=fixture();a=list(x[:-1])

@@ -5,6 +5,7 @@ signed media stage only, runtime qualification deliberately empty; no release.
 """
 from pathlib import Path
 from fractions import Fraction
+from grey3d.motion3_clock import MotionClock
 from types import MappingProxyType
 import tempfile,shutil,sys,time,platform,os
 import numpy as np
