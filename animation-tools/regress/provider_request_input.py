@@ -79,6 +79,21 @@ class PreRequestInput(unittest.TestCase):
             self.assertEqual(b,frozen)
             self.assertFalse(snapshot['attempts'])
 
+    def test_exact_conditional_group_preserves_job_and_request(self):
+        from studio import independent_reviewer as R
+        b,f,_,_=metadata()
+        m=SimpleNamespace(project=b['project'],d=dict(artifacts={'work':f['job']},source=f['source'],scope_id='scope'))
+        item=I.conditional_item(b,NOW)
+        group=R.groups(m,[item])
+        self.assertFalse(group['approved'] or group['release'] or group['provider_authorized'])
+        self.assertEqual(group['routes'][I.GATE],R.START)
+        self.assertIn(dict(item,role='owner'),group['actions'][R.START])
+        self.assertRaises(ValueError,R.groups,m,[item,item])
+        self.assertRaises(ValueError,R.groups,m,[dict(item,artifact=dict(item['artifact'],version=2))])
+        changed=deepcopy(b)
+        changed['request']['quote_micro']+=1
+        self.assertNotEqual(item,I.conditional_item(changed,NOW))
+
     def test_missing_unsigned_or_substituted_decision(self):
         b,_,_,_ = metadata()
         unsigned = I.conditional_item(b,NOW)

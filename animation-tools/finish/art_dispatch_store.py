@@ -161,6 +161,12 @@ class Store:
             dec=call(*(guard[x] for x in keys),guard['pins'],current,now_ns=t,code_only=False,**kw)
             for decision in (issued_dec,dec):need(decision['status']==('FIXTURE_ELIGIBLE' if self.mode=='fixture' else 'ELIGIBLE_TO_RESERVE') and decision['may_reserve']==(self.mode=='live') and decision['may_launch'] is False,'provider guard refused: '+str(decision.get('code')))
             need(a.get('project')==self.ident['project'] and a.get('provider_request_sha256')==dec['request_sha256'] and a.get('scope_sha256')==dec['scope_sha256'] and a.get('reservation')==issued_dec['reservation'] and all(issued_dec['reservation'][x]==dec['reservation'][x] for x in ('attempt_id','ordinal','reserved_micro','quota_units','credit_units')) and issued_dec['reservation']['deadline_ns']<=dec['reservation']['deadline_ns'],'art authorization reservation/scope mismatch')
+            if self.mode=='live':
+                # Only at the locked pre-reservation boundary. BEGIN and later
+                # operations necessarily have a different journal position.
+                from studio import provider_request_input as PRI
+                selected=[r['id'] for r in q['scope']['source_refs']+q['scope']['execution_refs']]
+                PRI.verify_guard(m,project,a['job_set']['id'],selected,head,guard['request'],guard['ledger'],b)
             lm=live_manifest(m);need(M.read_tree(lm,ids)==refs and lm.d['rev']==m.d['rev'],'manifest changed before durable reservation');r=dict(issued_dec['reservation'],ordinal=q['ordinal'],status='reserved',started_ns=t,charged_micro=None,charge_basis='pending',charge_evidence=None);new=dict(cur,rows=copy.deepcopy(cur['rows'])+[r]);return self._append(d,s,'RESERVE',dict(authorization=a,provider_ledger=new,budget_key=k,provider_decision=dec,issued_decision=issued_dec,guard_pins=guard['pins']),t)
     def _runtime_row(self,s,attempt_id):
         need(attempt_id in s['attempts'],'unknown runtime reservation');a=s['attempts'][attempt_id];l=s['ledgers'][a['key']];r=next(x for x in l['rows'] if x['attempt_id']==attempt_id);return a,l,r
