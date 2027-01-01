@@ -16,7 +16,7 @@ Contract fields:
   anchors:{id:{surface,polygon_xz,role,source,height_m?}},
   actors:{actor:{skeleton,skeleton_sha256,character_id,anchor,
                  facing:{bearing_deg} | {toward:anchor},source}},
-  props:{prop:{shape,mass,anchor:ID|null,source}},
+  props:{prop:{shape,mass,anchor:ID|null,source,material?:{id,source,sha256}}},
   relations:[{a,b,axis_xz,min_gap_m,max_gap_m?,source}],
   routes:{place:{goal_anchor,source}},
   action_constraints:{action:{goal_anchor?,look_anchor?,bearing_deg?,part?,
@@ -177,8 +177,9 @@ def generate(plan_raw,contract,skeletons,*,narrator_disposition=None):
         require(state.get('support')==anchors[a['anchor']]['surface'],w+' spawn region surface contradicts plan support')
         items[w]=dict(anchor=a['anchor'],radius=r,height=h);people[w]=dict(skeleton=a['skeleton'],character_id=character,surface=anchors[a['anchor']]['surface'],posture=state['posture'])
     for pid,t in things.items():
-        t=keys(t,('shape','mass','anchor','source'),(),'metric prop '+pid);text(t['source'],pid+' source');r,h=prop_size(t['shape'],pid);mass=keys(t['mass'],('value','source'),(),pid+' mass');text(mass['source'],pid+' mass source');require(num(mass['value'],pid+' mass')>0,pid+' missing positive mass')
+        t=keys(t,('shape','mass','anchor','source'),('material',),'metric prop '+pid);text(t['source'],pid+' source');r,h=prop_size(t['shape'],pid);mass=keys(t['mass'],('value','source'),(),pid+' mass');text(mass['source'],pid+' mass source');require(num(mass['value'],pid+' mass')>0,pid+' missing positive mass')
         layout_things[pid]=dict(shape=t['shape'],mass=mass)
+        if 'material' in t:layout_things[pid]['material']=ST.prop_material(t['material'])
         if pid in held:require(t['anchor'] is None,pid+' initially held prop must not also occupy a floor region')
         else:require(t['anchor'] in anchors,pid+' no explicit prop placement region');items[pid]=dict(anchor=t['anchor'],radius=r,height=h)
     relations=c['relations'];require(isinstance(relations,list),'metric relations must be list')

@@ -45,6 +45,14 @@ def span(v, last): return isinstance(v, (list, tuple)) and len(v) == 2 and all(t
 def known(m): return isinstance(m, dict) and number(m.get('value')) and str(m.get('source') or '').strip() != ''
 
 
+def prop_material(v):
+    """Explicit metric material identity and exact independent source pin.
+    No inferred material. Source authority remains a downstream gate."""
+    if not (isinstance(v,dict) and set(v)=={'id','source','sha256'} and isinstance(v['id'],str) and v['id'].strip() and v['id'] not in ('unknown','not stated') and isinstance(v['source'],str) and v['source'].strip() and isinstance(v['sha256'],str) and len(v['sha256'])==64 and all(x in '0123456789abcdef' for x in v['sha256'])):
+        raise ValueError('prop material requires exact id, source and SHA256')
+    return dict(v)
+
+
 def problems(stage, verbs=()):
     """why this stage cannot be solved; empty when it can. Unknown mass and friction are allowed: they stay unknown."""
     if not isinstance(stage, dict) or stage.get('format') != FORMAT: return [f'it is not {FORMAT} data']
@@ -85,6 +93,11 @@ def problems(stage, verbs=()):
         sh, at = t.get('shape') or {}, t.get('at') or {}
         if not (sh.get('kind') == 'prism' and type(sh.get('sides')) is int and 4 <= sh['sides'] <= 12 and number(sh.get('radius')) and sh['radius']>0 and number(sh.get('height')) and sh['height']>0 or sh.get('kind') == 'box' and vec(sh.get('size'), 3) and all(x>0 for x in sh['size'])): P.append(f"thing {t['id']}: its shape is not a prism or a box with sizes")
         if not isinstance(t.get('mass'), dict) or t['mass'].get('value') is not None and (not known(t['mass']) or t['mass']['value']<=0): P.append(f"thing {t['id']}: mass must be stated as a value with its source, or as null")
+        if 'material_source' in t:
+            try:
+                if prop_material(t['material_source'])['id']!=t.get('material'):raise ValueError('prop material identity differs from source')
+            except ValueError as exc:P.append(f"thing {t['id']}: {exc}")
+
         if not (at.get('surface') in surfaces and vec(at.get('p'), 2) or at.get('held_by') in people and at.get('hand') in ('L', 'R')): P.append(f"thing {t['id']}: it lies on no surface and is in no hand")
         if at.get('held_by') in people and at.get('hand') in ('L','R'):
             key=(at['held_by'],at['hand'])
@@ -398,6 +411,12 @@ def from_plan(plan, layout=None, *, narrator_disposition=None):
         if p['id'] in fixed:continue
         place = dict(held_by=held[p['id']][0], hand=held[p['id']][1]) if p['id'] in held else take('things', p['id'], 'at', 'a plan gives no position for a prop')
         things.append(dict(id=p['id'], shape=take('things', p['id'], 'shape', 'a plan gives no size or shape'), mass=amount('things', p['id'], 'mass', 'a plan gives no mass'), at=place))
+        authored_material=((L.get('things') or {}).get(p['id']) or {}).get('material')
+        if authored_material is not None:
+            try:
+                mat=prop_material(authored_material);things[-1].update(material=mat['id'],material_source=mat)
+            except ValueError as exc:un.append(dict(field=f"things.{p['id']}.material",why=str(exc)))
+
     surfaces = []
     for pl in plan['places']:
         for s in pl['surfaces']:

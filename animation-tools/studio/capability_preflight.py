@@ -38,7 +38,7 @@ GROUPS={
  'camera':{'camera':('camera',)},
  'world':{'world-source-evidence':('source-evidence',),'world-directives':('source-proof',),'world-compile':('compile','source-proof')},
  'actors':{'actor-state-plan':('plan','source-proof'),'actor-state-tracks':('actors','actor-art'),'actor-visibility':('visibility',)},
- 'props':{'prop-continuity':('prop-continuity','production')},
+ 'props':{'prop-continuity-production':('production',)},
  'air':{'air-roster':('roster','material-proof'),'air-spec':('spec','material-proof'),'air-tracks':('air','physical-air'),'wind-field':('wind','physical-wind','source-proof')},
  'precipitation':{'precipitation-authoring':('author','source-authority'),'precipitation-spec':('spec','source-authority'),'precipitation-tracks':('transport','physical-execution'),'precipitation-exposure':('exposure','physical-execution')},
  'source-effects':{'source-state-effects':('source-state-effects','physical-execution')},

@@ -72,6 +72,10 @@ SINGLE={
  'sound-procurement':(RUN.SOUND_WORKER,'sound','sound-procurement-draft','sound-procurement.json'),
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 def declaration(mode,sid,params):
+    if mode=='prop-continuity-production':
+        need(set(params)=={'output_id','terminal_i'} and type(params['terminal_i']) is int and params['terminal_i']>0,'exact full native prop proof scope required')
+        return 'world/prop_production.py','world',[dict(id=params['output_id'],kind=mode,path='prop-continuity-production.json',frames=[0,params['terminal_i']])]
+
     if mode in RUN.NATIVE_ENV_INTENT_MODES:
         from world import native_environment_intent as NEI
         need(set(params)==({'output_id'} if mode==NEI.REQUEST else {'output_id','partition'}),'exact typed environment intent declaration')
@@ -527,10 +531,17 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates]
             need(makes[0]['fps'] in rates,'requested output rate outside project scope')
         st=dict(id=sid,department=dept,needs=list(q['needs']),inputs=list(selected),guard_inputs=sorted(available-set(selected)),run=['{py}',worker,'plan' if mode=='local-sfx-plan' else 'build' if mode in ('reviewed-sfx-binding',RUN.NARRATOR_BODY_MODE) else 'candidate' if mode==RUN.NARRATOR_BODY_CANDIDATE else mode],makes=makes,retries=0)
+        if mode=='prop-continuity-production':
+            from world import prop_production as PPP
+            from collections import Counter
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};counts=Counter(kinds[i] for i in selected)
+            need(all(counts.pop(kind,0)==1 for kind in PPP.ROLES.values()) and counts.get('data',0)>=1 and set(counts)<={'data','asset-pack','environment-prop-rgba'},'exact selected native roles and supplied review/calibration/art required')
+            st['run']=['{py}',worker,'--inputs','{inputs}','--output','{stage}']
+
         if mode==RUN.SEMANTIC_REVIEW_MODE:
             need(roles==['film'],'exact selected film for independent review roster');st['diagnostic']=True
         if mode in RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
-        need(RUN.coordinator_mode(st)==mode,'declaration does not match actual trusted runner')
+        need(RUN.coordinator_mode(st)==(None if mode=='prop-continuity-production' else mode),'declaration does not match actual trusted runner')
         doc['stages'].append(st)
         need(not OPT.profile_issues(doc),'mixed production render profile')
         PC.project_structure(doc,policy,Path(root).resolve(),Path(home).resolve())

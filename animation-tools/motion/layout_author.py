@@ -66,7 +66,9 @@ def compile(plan_raw,kit_raw,*,pins,skeletons,rig_bindings,prop_assets):
             actors[who]=dict(skeleton=sk,skeleton_sha256=W.sha(skeletons[sk]),character_id=S['character'],anchor=a,facing=facing,source='adaptive source role placement, '+why)
         if invalid:continue
         for pid in sorted(props):
-            x=prop_assets[pid];exact(x,'shape mass source','prop geometry');things[pid]=dict(copy.deepcopy(x),anchor=None if pid in held else chosen[pid])
+            x=prop_assets[pid];need(isinstance(x,dict) and set(x) in ({'shape','mass','source'},{'shape','mass','source','material'}),'bad prop geometry schema')
+            if 'material' in x:ST.prop_material(x['material'])
+            things[pid]=dict(copy.deepcopy(x),anchor=None if pid in held else chosen[pid])
         c=dict(format=ML.CONTRACT,basis='rh-yup-m',unit='m',units=W.UNITS,plan_sha256=pins['plan'],plan_semantic_sha256=P['plan_sha256'],source=K['source']+'; '+RULE+'; exact kit '+pins['kit'],placement_policy='nearest-region-centroid',clearance_m=K['clearance_m'],objects=K['objects'],surfaces=K['surfaces'],anchors=A,actors=actors,props=things,relations=[],routes=K['routes'],action_constraints=K['action_bindings'])
         try:layout=ML.generate(plan_raw,c,skeletons)
         except (ValueError,KeyError,TypeError) as e:recent.append(str(e)[:180]);continue

@@ -142,7 +142,10 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     r('air-roster','world','air-roster',direct=('plan','stage','world-directives'),workers=('world/plan_world.py','studio/project_factory.py'))
     r('air-spec','world','air-spec',direct=('plan','stage','world-directives','air-roster'),workers=('world/plan_world.py','studio/project_factory.py'))
     r('air-tracks','world','air-tracks',direct=('motion','air-spec','air-roster'),workers=('world/track_worker.py',))
-    r('prop-continuity','world','prop-continuity',direct=('plan','stage','motion','camera','actor-plan','actor-tracks','actor-visibility','air-roster','air-spec','air-tracks'),mode='diagnostic',workers=('world/record_worker.py',))
+    r('prop-continuity','world','prop-continuity',direct=('plan','stage','motion','camera','actor-plan','actor-tracks','actor-visibility','air-roster','air-spec','air-tracks'),mode='diagnostic',optional=True,workers=('world/record_worker.py',))
+    r('prop-production-review','world','data',mode='source')
+    r('prop-production-measurements','world','data',mode='source',many=True,optional=True)
+    r('prop-continuity-production','world','prop-continuity-production',direct=('plan','stage','motion','camera','actor-plan','actor-tracks','actor-visibility','air-roster','air-spec','air-tracks','world-directives','prop-production-review'),workers=('world/prop_production.py',))
     r('source-state-effects','world','source-state-effects',direct=('source-normalized','reading-comparison','plan','stage','motion','actor-plan','actor-tracks','actor-visibility','air-roster','air-spec','air-tracks'),mode='diagnostic',workers=('world/source_state_effects.py',))
     if native:
         r('source-continuity','world','source-continuity',direct=('plan',),mode='diagnostic',workers=('world/continuity_record.py',))
@@ -285,7 +288,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     # roles. Actual source cel/background ancestry is REQUIRED, but the typed
     # binding gap is reported separately below. Never pretend ancestry proves
     # that renderer actually consumed the pixels.
-    r('render-request','render','renderrequest',direct=('motion','camera','exposure','picture',*packs),anc=('cel-returns','background-observation','actor-tracks','air-tracks'),workers=('render/request.py',))
+    r('render-request','render','renderrequest',direct=('motion','camera','exposure','picture',*packs),anc=('cel-returns','background-observation','actor-tracks','air-tracks'),guards=('prop-continuity-production',),workers=('render/request.py',))
     # Current NRP gate exists, but worker/materializer have no ordinary
     # output-registration route. The roster is diagnostic, never a production
     # raster ancestor; exact selected RPV source pairs remain the authority.
@@ -380,7 +383,7 @@ GATE_FLOOR={
  'adaptive-geometry-review':{'geometry-review','adaptive-metric-owner','adaptive-metric-source-review'},'approved-adaptive-constraints':{'approved-constraints'},'metric-layout':{'layout','review'},'stage':{'stage'},'motion':{'temporal','support','grasp','export','bound'},'camera':{'camera'},
  'world-source-evidence':{'source-evidence'},'world-directives':{'source-proof'},'world-compile':{'compile','source-proof'},'actor-state-plan':{'plan','source-proof'},'actor-visibility':{'visibility'},'actor-state-tracks':{'actors','actor-art'},
  'source-continuity':{'source-continuity','native-proof'},'continuity-authoring':{'continuity-authoring','source-authority'},'continuity-world-compile':{'continuity-compile','native-visual-proof'},'native-continuity-proof':{'native-continuity-proof'},
- 'air-roster':{'roster','material-proof'},'air-spec':{'spec','material-proof'},'air-tracks':{'air','physical-air'},'prop-continuity':{'prop-continuity','production'},'source-state-effects':{'source-state-effects','physical-execution'},
+ 'air-roster':{'roster','material-proof'},'air-spec':{'spec','material-proof'},'air-tracks':{'air','physical-air'},'prop-continuity':{'prop-continuity','production'},'prop-continuity-production':{'production'},'source-state-effects':{'source-state-effects','physical-execution'},
  'wind-source':{'wind-source'},'wind-contract':{'wind-contract'},'wind-pin':{'wind-pin'},'wind-field':{'wind','physical-wind','source-proof'},
  'audio-intent':{'audio-intent'},'narration':{'narration','narration-witness'},'narration-source-audio':{'source-audio'},'reviewed-narration-timing':{'reviewed-timing'},'shot-plan':{'shots'},'xsheet':{'xsheet'},'picture-plan':{'layerplan'},
  'native-preview-observer-capability':{'preview-observer-capability','preview-observer-capability-review'},'native-preview-visual-job':{'preview-visual-job'},'native-preview-visual-observation':{'preview-visual-observation'},'native-preview-visual-judgement':{'preview-visual-judgement'},
