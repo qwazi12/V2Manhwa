@@ -12,7 +12,7 @@ import observer as OB
 from finish import production_cels as PC,background_observation as V,layers as L
 from world import background_gate as G,background_plan as B
 from render import native_occlusion as O,environment_recipe as ER,environment_visual as EV,native_raster_worker as W,native_raster_materialize as M,raster_provenance as RPV,proof_on_record as P,request as RQ
-RULES='native-occlusion-record-1'
+RULES='native-occlusion-record-2'
 KIND='native-occlusion-observation'
 COVER='native-actor-coverage-observation'
 DEPTH='native-actor-depth-observation'
@@ -77,7 +77,7 @@ def require_source_scope(c,kind):
     need(a['kind']==kind and len(ids)==len(set(ids)),'wrong/duplicate selected actor or occlusion evidence')
     if kind==KIND:
         core=('renderrequest',ER.KIND,EV.KIND);parts=('bloodshot-raster',COVER,DEPTH)
-        need(all(kinds.count(k)==1 for k in core) and len({kinds.count(k) for k in parts})==1 and set(kinds)<=set(core+parts),'exact selected request/environment evidence/actor observations required')
+        need(all(kinds.count(k)==1 for k in core) and len({kinds.count(k) for k in parts})==1 and kinds.count('prop-layer-scope')<=1 and set(kinds)<=set(core+parts+('prop-layer-scope',)),'exact selected request/environment evidence/actor observations required')
     else:
         core=('renderrequest','bloodshot-raster','picture-plan' if kind==COVER else COVER)
         optional=('optical-metric-observation-intent',ER.KIND,'optical-actor-metric-surface-reference')
@@ -98,10 +98,10 @@ def inputs(c):
     m=G.Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=G.closure(m,c.id,G.declared_paths(c));p,a=rec[c.id]
     need(all(c.m.d['artifacts'].get(i)==b for i,(_,b) in rec.items()) and a['kind']==KIND and p==Path(c.file).resolve(),'wrong/stale occlusion observation')
     selected=PC.noncode(a,rec);need(len(selected)==len(PC.selected(a)),'code must be guard-only')
-    by={k:[i for i in selected if rec[i][1]['kind']==k] for k in ('renderrequest',ER.KIND,EV.KIND,'bloodshot-raster',COVER,DEPTH)}
+    by={k:[i for i in selected if rec[i][1]['kind']==k] for k in ('renderrequest',ER.KIND,EV.KIND,'bloodshot-raster',COVER,DEPTH,'prop-layer-scope')}
     need(all(len(by[k])==1 for k in ('renderrequest',ER.KIND,EV.KIND)) and len(selected)==sum(map(len,by.values())),'exact selected request/environment evidence/actor observations required')
     need(len(by['bloodshot-raster'])==len(by[COVER])==len(by[DEPTH]),'one exact native actor raster/coverage/depth record per part')
-    d=RPV.jd(rec,c.id);keys(d,'format request package environment_observation rate shot i actors authority','occlusion observation')
+    d=RPV.jd(rec,c.id);keys(d,'format request package environment_observation rate shot i actors authority'+(' prop_layers' if by['prop-layer-scope'] else ''),'occlusion observation')
     qid,pid,eid=(by[k][0] for k in ('renderrequest',ER.KIND,EV.KIND))
     need(d['format']==FORMAT and d['authority']=='INDEPENDENT_OCCLUSION_MEASUREMENT_ONLY' and
         d['request']==pin(rec[qid][1]) and d['package']==pin(rec[pid][1]) and d['environment_observation']==pin(rec[eid][1]),'foreign source/authority')
@@ -167,6 +167,20 @@ def inputs(c):
     required=O.native_required(d['request'],q,F,d['rate'],d['shot'],d['i'],specs,supports)
     result=O.frame(layout,d['shot'],d['i'],environment,scope,required,observations)
     geometry,expected_env=EV.expected(layout,d['shot'],d['i'],environment)
+    from render import prop_layer_scope as PLS
+    live_props=[r for r in layout.roles.values() if r['role']=='prop' and r['location']==layout.shotloc[d['shot']]['location']]
+    if live_props or by['prop-layer-scope']:
+        PC.wait(len(by['prop-layer-scope'])==1,'current exact native prop-layer scope and independent region/contact evidence required')
+        psi=by['prop-layer-scope'][0];PC.approved(c,m,[psi])
+        pd=RPV.jd(rec,psi);need(d['prop_layers']==pin(rec[psi][1]) and pd['request']==pin(rec[qid][1]),'foreign exact current prop layer work')
+        fs=PLS.frame(pd,d['rate'],d['i']//layout.clock.export_step(int(d['rate'])),d['shot'],d['i'])
+        need({u['object'] for u in fs['units']}=={r['id'] for r in live_props},'missing or foreign optical current prop roster')
+        expected_faces=set(expected_env)-{EV.BACKGROUND}
+        holds.extend(PLS.optical(fs,loaded[5],expected_faces,environment['prop_source_lineage']))
+        # Actual rendered actor/prop contact still needs independent proof.
+        if any(u['owner_state']['mode']=='attached' for u in fs['units']):
+            holds.append('actual independently observed held prop contact/amodal region evidence still required')
+
     all_layers={**O.env_layers(geometry,expected_env),**{k:v['layer'] for k,v in observations.items()}}
     again=G.Manifest(m.path,project=m.project,trust=m.trust)
     need(G.closure(again,c.id,G.declared_paths(c))==rec,'occlusion ancestry changed')

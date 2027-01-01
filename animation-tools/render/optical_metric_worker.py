@@ -38,7 +38,7 @@ def roles(mode,kinds):
     elif mode==N.COVER:need(kinds in (['renderrequest','bloodshot-raster','picture-plan',ER.KIND,INTENT],['renderrequest','bloodshot-raster','picture-plan',ER.KIND,'optical-actor-metric-surface-reference',INTENT]),'exact independent actor support inputs')
     elif mode==N.DEPTH:need(kinds in (['renderrequest','bloodshot-raster',N.COVER,ER.KIND,INTENT],['renderrequest','bloodshot-raster',N.COVER,ER.KIND,'optical-actor-metric-surface-reference',INTENT]),'exact independent actor metric inputs')
     elif mode==EV.KIND:need(c['renderrequest']==c[ER.KIND]==1 and c[EV.RAW_KIND]==c[EV.OBS_KIND]>0 and set(c)=={'renderrequest',ER.KIND,EV.RAW_KIND,EV.OBS_KIND},'exact environment layer/measurement pairs')
-    elif mode==N.KIND:need(c['renderrequest']==c[ER.KIND]==c[EV.KIND]==1 and c['bloodshot-raster']==c[N.COVER]==c[N.DEPTH] and set(c)<={'renderrequest',ER.KIND,EV.KIND,'bloodshot-raster',N.COVER,N.DEPTH},'exact actor raster/coverage/depth and environment observation pairs')
+    elif mode==N.KIND:need(c['renderrequest']==c[ER.KIND]==c[EV.KIND]==1 and c['bloodshot-raster']==c[N.COVER]==c[N.DEPTH] and c['prop-layer-scope']<=1 and set(c)<={'renderrequest',ER.KIND,EV.KIND,'bloodshot-raster',N.COVER,N.DEPTH,'prop-layer-scope'},'exact actor raster/coverage/depth and environment observation pairs')
     else:raise ValueError('unsupported optical metric route')
 
 def intent_shape(d,mode,o,pins):
@@ -134,7 +134,10 @@ def noc_aggregate(rec,ids,o,qref,pref,expected):
         cover=json(rec,ci);check_scope(cover,o);need(cover['raster']==d['raster'] and cover['request']==qref and cover['cel']==d['cel'] and cover['layer']==k and cover['scope_sha256']==d['scope_sha256'],'foreign independent actor support')
         seen.add(ri);sc.add(ci);rows[k]=dict(raster=pin(rec,ri),coverage=pin(rec,ci),depth=pin(rec,j))
     need(seen==raw and sc==coverage,'unused actor source pair')
-    return aggregates(N.KIND,qref,pref,o,expected,rows)|{'environment_observation':pin(rec,ei)}
+    out=aggregates(N.KIND,qref,pref,o,expected,rows)|{'environment_observation':pin(rec,ei)}
+    ps=refs(rec,ids,'prop-layer-scope')
+    if ps:out['prop_layers']=pin(rec,ps[0])
+    return out
 
 def derive(m,c,rec,ids,guards,o):
     mode=o['kind'];MA.active(mode);roles(mode,[rec[i][1]['kind'] for i in ids]);need(all(rec[i][1]['kind']=='code' for i in guards),'only code guards')

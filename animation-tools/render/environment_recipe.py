@@ -10,7 +10,7 @@ import signer as SG
 from finish import background_observation as V,production_cels as PC,background_projection_preflight as BP,background_raster as BR
 from world import background_plan as B,background_gate as G,background_contracts as BC
 from render import environment_raster as E,native_raster_worker as W,raster_provenance as RPV,proof_on_record as P,request as RQ
-RULES='environment-surface-recipe-2'
+RULES='environment-surface-recipe-3'
 KIND='environment-surface-package'
 PROP_KIND='environment-prop-rgba'
 FORMAT='environment-surface-package-1'
@@ -149,7 +149,7 @@ def load(c):
         raw=RPV.stable(rec,j,P.MAX_PNG);rgba=RPV.decode_image(raw,[L.w,L.h],'plate' if kind=='plate' else 'raster')[:,:,[2,1,0,3]].copy()
         ob,ff=decode_observation(L,sf,row,rgba,kind)
         if kind=='plate':background_obs[j]=ob;back[j]=rgba;digests[j]=V.digest(rgba[:,:,:3])
-        else:faces.extend(ff)
+        else:faces.extend([dict(v,source_asset=pin(b),source_rate=row['rate']) for v in ff] if native else ff)
     fresh(c,m,rec)
     return m,rec,a,q,layout_at,rows,catalog,background_obs,back,digests,faces
 
@@ -189,9 +189,16 @@ def expected_memory(c,loaded,rate,shot,i):
     # Source row may belong to another export rate. A source camera tick
     # can be reused only when the same native tick exists in this layout;
     # all geometric/observed content must be invariant except frame ordinal.
-    applicable=[]
+    applicable=[];prop_lineage={}
     for d in faces:
         sf=d['source_frame'];ss,si=sf['shot'],sf['i']
+        native_asset=d.get('source_asset')
+        if native_asset is not None:
+            # Native approved moving prop art explicitly per-rate/view.
+            if d['source_rate']!=rate or (ss,si)!=(shot,i):continue
+            need(d['surface'] not in prop_lineage,'ambiguous exact same-view native prop face source')
+            prop_lineage[d['surface']]=native_asset
+            d={k:v for k,v in d.items() if k not in ('source_asset','source_rate')}
         if si%L.clock.export_step(L.fps) or si not in L.cams.get(ss,{}):continue
         current=frame_record(L,ss,si)
         need(PC.same({k:v for k,v in current.items() if k!='frame'},
@@ -199,6 +206,7 @@ def expected_memory(c,loaded,rate,shot,i):
         applicable.append(dict(d,source_frame=current,receipt=E.observe(L,current,d['surface'],d['rgba'],d['mask'])))
     out=E.frame(L,f,cat,ob,{j:back[j] for j in used},{j:digests[j] for j in used},applicable)
     bg=BR.compose_pixels(mp,BP.summary(L,f,cat,ob),{j:back[j] for j in used},{j:digests[j] for j in used})
+    out['prop_source_lineage']={k:v for k,v in prop_lineage.items() if k in out['prop_rgba']}
     out['background_rgba']=bg['rgba']
     out['background_labels']=mp['geometry']['labels']
     out['background_depth']=mp['geometry']['depth']

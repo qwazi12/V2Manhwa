@@ -249,6 +249,17 @@ def prepare_ledger(m,root,project,selected,guards=()):
     from studio import media_authority as MA
     MA.active('ledger')
     live,c,rec=stage_scope(m,root,project,selected,guards);qid,q,F=request_scope(live,c,rec,selected)
+    # Optical baseline is actor/source evidence only; its actual subsequent
+    # prop face/region consumer independently checks prop-layer-scope. The
+    # ordinary final ledger cannot omit props simply because legacy LP has
+    # no actual whole-prop raster role.
+    if project.get('render_mode','bloodshot')=='bloodshot':
+        from world import prop_production as PPP
+        proof=[i for i in live._all_upstream(qid) if rec[i][1]['kind']==PPP.KIND]
+        if proof:
+            need(len(proof)==1,'ambiguous current prop physical scope')
+            props=RPV.jd(rec,proof[0])['art']
+            PC.wait(not props,'ordinary prop-layer-scope requires actual whole-prop raster/independent region consumer; fixed native ledger would omit current props')
     raster_ids=[i for i in selected if rec[i][1]['kind']=='bloodshot-raster']
     need(raster_ids and set(selected)==set(raster_ids)|{qid},'ledger needs exactly request and selected individual raster artifacts')
     bindings=[];specs={};within_stage={}

@@ -112,7 +112,7 @@ def source_measurements(c,m,rec,by,q,F,uses,mode,plate=None,surface=None):
     qpin=pin(rec[by['renderrequest']][1]);seen=set();frames=[]
     for aid in ids:
         a=rec[aid][1];PC.approved(c,m,[aid])
-        d=RPV.jd(rec,aid);PC.keys(d,'format request package environment_observation rate shot i actors authority','independent NOC')
+        d=RPV.jd(rec,aid);PC.keys(d,'format request package environment_observation rate shot i actors authority'+(' prop_layers' if 'prop_layers' in d else ''),'independent NOC')
         r=d['rate'];need(r in want and r not in seen,'foreign/repeated native rate observation');seen.add(r);u=want[r]
         need(d['format']==N.FORMAT and d['authority']=='INDEPENDENT_OCCLUSION_MEASUREMENT_ONLY' and d['request']==qpin and (d['shot'],d['i'])==(u['shot'],u['i']) and a.get('frames')==[u['i'],u['i']] and a.get('shot')==u['shot'],'foreign current NOC frame/role')
         par=PC.selected(a);need(qpin['id'] in par,'NOC request not selected')
