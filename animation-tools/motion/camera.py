@@ -110,7 +110,7 @@ def solve_camera(stage,motion,*,width=1280,height=720,sensor_width_mm=36.):
             # Eye side chosen to give left/right order on the picture.
             front=unit(np.cross(flat,UP))
         angle_deg={'eye':0.,'high':25.,'low':-15.}[shot['angle']]
-        fov=2*math.degrees(math.atan(sensor_width_mm/(2*lens)));k=width/2/math.tan(math.radians(fov/2));target_span=max(.03,float(hi[1]-lo[1]));distance=max(.1,k*target_span/(height*SIZE[size]))
+        fov=2*math.degrees(math.atan(sensor_width_mm/(2*lens)));k=width/2/math.tan(math.radians(fov/2));target_span=max(.03,max(float(np.ptp(P[:,1])) for P in pts) if move=='tracking' else float(hi[1]-lo[1]));distance=max(.1,k*target_span/(height*SIZE[size]))
         # Track only when requested; other camera movements use explicit,
         # reported bounded engineering amplitudes from actual geometry.
         centres=[(P.min(0)+P.max(0))/2 for P in pts];amplitude=min(.2*extent,.5)
