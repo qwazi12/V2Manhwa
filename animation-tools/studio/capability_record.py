@@ -5,7 +5,7 @@ ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 from motion import worker as W
 from world import state_gate as WG,record_worker as REC
-RULES='capability-record-1';KIND='capability-preflight'
+RULES='capability-record-2';KIND='capability-preflight'
 def need(x,msg):
     if not x:raise ValueError(msg)
 def raw(E,i):
@@ -45,5 +45,5 @@ def main():
         need(a.diagnostic,'diagnostics only');path,h,E=W.snapshot(a.inputs);d=derive(E,a.source,a.mode,a.plan,a.stage,a.reader);W.fresh(path,h,E);W.atomic_output(Path(a.output),{'capability.json':W.canon(d)+b'\n'})
     except (Exception,SystemExit) as e:print('REFUSED:',str(e)[:300]);return 2
     return 0
-REGISTRY=[dict(id='CAP-01',family='capability-record',purpose='exact independent source-dependent capability inventory',applies_to=['studio'],inputs=['source','plan-2','stage-1'],unit='item',tolerance='exact current selected independent reports and actual policy',tolerance_source='current native handlers and source requests',department='studio',severity='blocking',checker='studio/capability_record.py:gate',controls=['capability_record:test_worker_actual_gate'],faults=['capability_record:test_foreign_or_tampered'])]
+REGISTRY=[dict(id='CAP-01',family='capability-record',purpose='exact independent source-dependent capability inventory',applies_to=['studio'],inputs=['source','plan-2','stage-1'],unit='item',tolerance='exact current selected independent reports and actual policy',tolerance_source='current native handlers and source requests',department='studio',severity='blocking',checker='studio/capability_record.py:gate',controls=['capability_record:test_worker_actual_gate','capability_record:test_registered_action_envelope_exact_stage_and_edited_report','capability_preflight:test_actual_ordinary_request_envelope_exact_phases_and_faults','adaptive_supported_surfaces:test_two_actual_source_supported_stages'],faults=['capability_record:test_foreign_or_tampered','capability_record:test_registered_action_envelope_exact_stage_and_edited_report','capability_preflight:test_actual_ordinary_request_envelope_exact_phases_and_faults','capability_preflight:test_diagnostic_handler_not_ordinary_source_capability'])]
 if __name__=='__main__':raise SystemExit(main())

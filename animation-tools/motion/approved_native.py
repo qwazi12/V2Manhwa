@@ -28,6 +28,62 @@ def selected_layout(m,c,rec,p,l):
     need(W.canon(L)==W.canon(data(rec,l)),'current approved layout differs from exact source geometry')
     return L
 
+def supported_action_map(w):
+    """Exact existing bounded straight transport action names, not any prop verb."""
+    if not w:return {}
+    exact_support={w['reach']:'reach',w['grip']:'grab',w['lift']:'prop_lift',w['put_down']:'prop_place',w['release']:'release',w['placement_action']:'idle'} if w else {}
+    if w and w.get('carry'):exact_support[w['carry']]='prop_carry'
+    return exact_support
+
+def ordinary_action_family(r,exact_support,jumps):
+    """Shared admission predicate used by the actual approved stage and
+    static capability report. Handler existence alone is not admission."""
+    v=r['verb'];i=r['id']
+    if exact_support.get(i)==v:return 'supported-straight-transport'
+    if v in ('walk','idle'):return 'walk-idle'
+    if v=='grounded_jump' and i in jumps:return 'grounded-jump-source-bound'
+    return None
+
+def validate_action_request(P,S,a,r,w=None,jump_authority=None):
+    """Exact original per-action stage restrictions. Does not replace
+    stage_scope's full source/layout/authority and declaration replay."""
+    from grey3d.motion3_clock import rational,exact_index
+    clock=ST.clock(S);per=exact_index(clock.hz/rational(P['timing']['hz']),'native ticks per source frame')
+    exact_support=supported_action_map(w)
+    jumps=jump_authority['scope']['jumps'] if jump_authority else {}
+    need(r['id']==a['id'] and a['role']=='told','unreviewed inferred native action')
+    v=r['verb'];family=ordinary_action_family(r,exact_support,jumps);need(family is not None,'source action outside exact reviewed walk/idle, supported straight contact route or calibrated grounded jump')
+    need(r.get('phases'),'native explicit phase roster is missing')
+    phases=AC.phases(r);i,j=r['i'];h=float(clock.hz)
+    if v=='grounded_jump':
+        need(phases==jump_authority['scope']['jumps'][r['id']]['native_phases'],'exact reviewed grounded jump native phases differ')
+        return family
+    if w and r['id'] in exact_support:
+        need(v==exact_support[r['id']],'wrong exact supported-source native action')
+        if v!='idle':need(r.get('part')==w['hand'][0],'source supported action changes exact physical hand')
+        T=P['timing']['actions'][r['id']]
+        if v in ('grab','prop_lift','prop_place','release'):
+            want=ST.straight_prop_phases(v,T,lambda f:f*per,r['phases'])
+            need(phases==want,'actual exact source transport phase/effect differs')
+        elif v=='reach':
+            e=T['effect']*per;need(phases=={'extend':[i,e],'hover':[e,j]},'source reach phase differs')
+        elif v=='prop_carry':
+            ta=min(1.,.35*(j-i)/h)*h;need(abs(ta-round(ta))<1e-8,'loaded acceleration off native clock');ta=round(ta)
+            need(phases=={'start':[i,i+ta],'cycle':[i+ta,j-ta],'settle':[j-ta,j]},'loaded explicit phases differ from actual gait profile')
+        else:need(phases=={'breathe':[i,j]},'source supported wait phase differs')
+        return family
+    if v=='walk':
+        from motion import moving_respiration as MR
+        params=r.get('params') or {}
+        need(r.get('part') in ('L','R') and set(params) in (set(),{MR.PARAM}) and not a.get('arrives'),'walk requires explicit reviewed leading foot, no unknown arrival/params')
+        if params:MR.model(S,r['actor'],plan=P)
+        ta=min(1.,.35*(j-i)/h)*h
+        need(abs(ta-round(ta))<1e-8,'walk acceleration boundaries off native clock')
+        ta=round(ta)
+        need(phases=={'start':[i,i+ta],'cycle':[i+ta,j-ta],'settle':[j-ta,j]},'explicit native walk phases differ from real acceleration/settle profile')
+    else:need(phases=={'breathe':[i,j]},'idle phase differs from exact source interval')
+    return family
+
 def stage_scope(P,L,jump_authority=None):
     S=ST.from_plan(P,L['layout']);bad=ST.problems(S,AC.VERBS)
     need(not bad and not S.get('unresolved'),'actual native stage unresolved: '+str(bad[:4]))
@@ -63,40 +119,9 @@ def stage_scope(P,L,jump_authority=None):
         out={q['field']:q for q in rows};need(len(out)==len(rows),'duplicate native stage declaration');return out
     need(W.canon(by_field(actual))==W.canon(by_field(expected)),'stage has new source action/default/physical declaration beyond reviewed geometry')
     A={a['id']:a for a in P['actions']}
-    exact_support={w['reach']:'reach',w['grip']:'grab',w['lift']:'prop_lift',w['put_down']:'prop_place',w['release']:'release',w['placement_action']:'idle'} if w else {}
-    if w and w.get('carry'):exact_support[w['carry']]='prop_carry'
     for r in S['requests']:
-        need(r['id'] in A and A[r['id']]['role']=='told','unreviewed inferred native action')
-        a=A[r['id']];v=r['verb'];need(v in ('walk','idle') or exact_support.get(r['id'])==v or v=='grounded_jump' and r['id'] in jumps,'source action outside exact reviewed walk/idle, supported straight contact route or calibrated grounded jump')
-        need(r.get('phases'),'native explicit phase roster is missing')
-        phases=AC.phases(r);i,j=r['i'];h=float(clock.hz)
-        if v=='grounded_jump':
-            need(phases==jump_authority['scope']['jumps'][r['id']]['native_phases'],'exact reviewed grounded jump native phases differ')
-            continue
-        if w and r['id'] in exact_support:
-            need(v==exact_support[r['id']],'wrong exact supported-source native action')
-            if v!='idle':need(r.get('part')==w['hand'][0],'source supported action changes exact physical hand')
-            T=P['timing']['actions'][r['id']]
-            if v in ('grab','prop_lift','prop_place','release'):
-                want=ST.straight_prop_phases(v,T,lambda f:f*per,r['phases'])
-                need(phases==want,'actual exact source transport phase/effect differs')
-            elif v=='reach':
-                e=T['effect']*per;need(phases=={'extend':[i,e],'hover':[e,j]},'source reach phase differs')
-            elif v=='prop_carry':
-                ta=min(1.,.35*(j-i)/h)*h;need(abs(ta-round(ta))<1e-8,'loaded acceleration off native clock');ta=round(ta)
-                need(phases=={'start':[i,i+ta],'cycle':[i+ta,j-ta],'settle':[j-ta,j]},'loaded explicit phases differ from actual gait profile')
-            else:need(phases=={'breathe':[i,j]},'source supported wait phase differs')
-            continue
-        if v=='walk':
-            from motion import moving_respiration as MR
-            params=r.get('params') or {}
-            need(r.get('part') in ('L','R') and set(params) in (set(),{MR.PARAM}) and not a.get('arrives'),'walk requires explicit reviewed leading foot, no unknown arrival/params')
-            if params:MR.model(S,r['actor'],plan=P)
-            ta=min(1.,.35*(j-i)/h)*h
-            need(abs(ta-round(ta))<1e-8,'walk acceleration boundaries off native clock')
-            ta=round(ta)
-            need(phases=={'start':[i,i+ta],'cycle':[i+ta,j-ta],'settle':[j-ta,j]},'explicit native walk phases differ from real acceleration/settle profile')
-        else:need(phases=={'breathe':[i,j]},'idle phase differs from exact source interval')
+        need(r['id'] in A,'unreviewed inferred native action')
+        validate_action_request(P,S,A[r['id']],r,w,jump_authority)
     return S
 
 def stage(m,c,rec,selected,guards):

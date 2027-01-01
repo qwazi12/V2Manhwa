@@ -17,7 +17,7 @@ from plan import schema as P,story as STORY,planner as PL,readings as RD
 from motion import stage as ST,actions as ACT
 from world import actor_state as AS,source_state_effects as SSE
 from studio import project_factory as PF
-FORMAT='native-capability-preflight-1';RULES=FORMAT
+FORMAT='native-capability-preflight-1';RULES='native-capability-preflight-2'
 class Refused(ValueError):pass
 def need(x,msg):
     if not x:raise Refused(msg)
@@ -50,7 +50,7 @@ GROUPS={
 # Known target/state limitations of current real action/solver implementation.
 # No scene IDs or story constants. Keep these checked against actual routes;
 # they do not override later independent solver confirmation.
-PROP_HANDLERS={'grab','reach','carry','give','release'}
+PROP_HANDLERS={'grab','reach','carry','give','release','prop_lift','prop_carry','prop_place'}
 KINEMATIC_ONLY={'fall','slip','support','pull','release','give','carry','grab','reach','walk','run','plant','brace','stand_up','recover','look','turn','stop','idle'}
 NOOP_INITIAL={'wait','breathe','notice','look'}
 
@@ -108,6 +108,8 @@ def probe(source_raw,source_sha256,source_mode,*,plan_raw=None,plan_sha256=None,
     p_actions={a['id']:a for a in (plan or {}).get('actions',[])};by_event={a['event']:a for a in p_actions.values() if a.get('event')};cast={c['id']:c for c in (plan or {}).get('characters',[])};props={c['id']:c for c in (plan or {}).get('props',[])};places={c['id']:c for c in (plan or {}).get('places',[])}
     if plan is None:
         cast={e['id']:e for e in reading.get('entities',[]) if e['kind']=='character'};props={e['id']:e for e in reading.get('entities',[]) if e['kind']=='prop'};places={e['id']:e for e in reading.get('entities',[]) if e['kind']=='place'}
+    from motion import action_envelope as AE,approved_native as AN
+    source_transport,_=AE.source_transport(plan);source_transport_handlers=AN.supported_action_map(source_transport)
     # Derive event demands from the independent source read, not planner's
     # possibly simplified verb. Initial ongoing posture/action is preserved.
     event_ids=set()
@@ -117,7 +119,7 @@ def probe(source_raw,source_sha256,source_mode,*,plan_raw=None,plan_sha256=None,
         if plan and a is None:hold(eid,'missing-source-action','independent event not represented in plan',**common)
         spec=P.ACTIONS.get(verb)
         if not spec:hold(eid,'unknown-action','source verb absent from actual plan vocabulary',**common);continue
-        channel=spec.get('channel');eff=spec.get('source_effect');native=ST.VERB.get(verb)
+        channel=spec.get('channel');eff=spec.get('source_effect');native=source_transport_handlers.get(a['id'],ST.VERB.get(verb)) if a else ST.VERB.get(verb)
         if eff:
             hold(eid,'source-effect:'+str(eff.get('field')),eff.get('why','unimplemented physical source state'),group='precipitation' if eff.get('field') in ('precipitation','residual_water') else 'source-effects',**common)
         if actor not in cast:
@@ -129,13 +131,13 @@ def probe(source_raw,source_sha256,source_mode,*,plan_raw=None,plan_sha256=None,
         if native not in ACT.VERBS or not callable(ACT.VERBS.get(native)):
             group='audio' if channel=='voice' else 'visual' if channel in ('face','eyes','head') else 'motion'
             hold(eid,'unimplemented-action:'+verb,'no exact native body handler for independently read action; a planned substitute or hold does not implement it',group=group,**common);continue
-        if a and a['verb']!=verb and ST.VERB.get(a['verb'])!=native:
+        if a and a['verb']!=verb and source_transport_handlers.get(a['id'],ST.VERB.get(a['verb']))!=native:
             hold(eid,'action-proxy:'+verb,'planned action reduces the independently read action to another native handler',group='motion',**common)
-        conditional(eid,'native-action:'+native,'actual callable native handler exists for bounded requests; exact physical calibration/contact/movement checks required',group='motion',**common)
+        conditional(eid,'native-action:'+native,'actual callable diagnostic native handler exists; ordinary approved admission and exact physical checks are separate',group='motion',**common)
         if target in props:
             if native not in PROP_HANDLERS:hold(eid,'prop-target:'+native,'actual handler is not a general prop interaction',group='props',**common)
             if verb=='drop':hold(eid,'rigid-drop','unsupported free rigid-body drop/impact/landing, voluntary detach is not a physical drop',group='props',**common)
-            if native in ('carry','give'):conditional(eid,'exact-prop-attachment','exact named prop, holder hand, mass, attachment and transfer lineage required; handler existence never proves transfer',group='props',**common)
+            if native in ('carry','give','prop_carry','prop_lift','prop_place'):conditional(eid,'exact-prop-attachment','exact named prop, holder hand, mass, attachment and transfer lineage required; handler existence never proves transfer',group='props',**common)
         if native in ('fall','support','pull'):conditional(eid,'fall/load-branch','horizontal/vertical support, landing and full articulated contact branches require actual current solver proof; no generic fall success',group='motion',**common)
         if channel in ('voice','face','eyes','head') or e.get('expression') or e.get('words'):
             hold(eid,'visible-expression-or-speech','source expression/speech needs separate mouth/face/voice/eye performance and decoded evidence, not an idle proxy',group='audio' if channel=='voice' else 'visual',**common)
@@ -189,6 +191,13 @@ def probe(source_raw,source_sha256,source_mode,*,plan_raw=None,plan_sha256=None,
             x=st.get(k);return [r for r in x if isinstance(r,dict) and isinstance(r.get('id'),str)] if isinstance(x,list) else []
         for k,expected in [('people',set(cast)),('things',set(props))]:
             ids={x['id'] for x in stage_rows(k)}
+            if k=='things' and source_transport is not None:
+                # Exact approved-source fixed support is represented by a
+                # static object+finite surface, not a movable thing.
+                try:
+                    from world import source_fixed_support as FS
+                    ids|=set(FS.derive(plan,st)['fixed'])
+                except (Exception,SystemExit):pass
             if ids!=expected:hold('stage','native-'+k+'-roster','source and actual native roster differ',group='motion',detail=dict(missing=sorted(expected-ids),extra=sorted(ids-expected)))
         for o in stage_rows('things'):
             if not ST.known(o.get('mass')):hold(o['id'],'unknown-prop-mass','missing measured/source-linked mass',group='props',entity=o['id'])
@@ -196,8 +205,8 @@ def probe(source_raw,source_sha256,source_mode,*,plan_raw=None,plan_sha256=None,
             if not ST.known(s.get('friction')):hold(s['id'],'unknown-surface-friction','native physical contact material friction unresolved',group='world',entity=s['id'])
         rq={r['id']:r for r in stage_rows('requests')};per=Fraction(*ST.HZ)/Fraction(*plan['timing']['hz'])
         for id,a in p_actions.items():
-            if a['actor'] not in cast or a['verb'] not in ST.VERB:continue
-            r=rq.get(id);native=ST.VERB[a['verb']];tim=plan['timing']['actions'][id]['f'];want=[int(Fraction(x)*per) for x in tim]
+            if a['actor'] not in cast or a['verb'] not in ST.VERB and id not in source_transport_handlers:continue
+            r=rq.get(id);native=source_transport_handlers.get(id,ST.VERB.get(a['verb']));tim=plan['timing']['actions'][id]['f'];want=[int(Fraction(x)*per) for x in tim]
             if not r or r.get('actor')!=a['actor'] or r.get('verb')!=native or r.get('i')!=want:hold(id,'native-action-missing-or-substituted','native request must use exact action ID, actor, handler and frame range',group='motion',action=id,entity=a['actor']);continue
             target=r.get('target') or {};p=a.get('target')
             if p in props and target.get('thing')!=p or p in cast and target.get('person')!=p:hold(id,'native-action-target-mismatch','native body request names other prop/person than the source action',group='motion',action=id,entity=a['actor'])
@@ -209,6 +218,11 @@ def probe(source_raw,source_sha256,source_mode,*,plan_raw=None,plan_sha256=None,
         for sh in plan['shots']:
             if sh.get('move') not in ST.MOVES or sh.get('size') not in ST.SIZES or sh.get('angle') not in ST.ANGLES:hold(sh['id'],'unsupported-camera','shot not representable by actual native camera vocabulary',group='camera')
             else:conditional(sh['id'],'native-camera','camera move/angle handler exists; finite world projections and independently measured framing still required',group='camera')
+    ordinary=AE.roster(plan,reading,st)
+    for row in ordinary['actions']:
+        fn=conditional if row['ordinary_status']=='CONDITIONAL_EXACT_REQUEST' else hold
+        fn(row.get('action') or row.get('event') or 'source','ordinary-action:'+row['ordinary_status'],row['why'],group='motion',action=row.get('action'),entity=(row.get('planned') or {}).get('actor'),detail=row)
+    for why in ordinary['issues']:hold('stage','ordinary-stage-scope',why,group='motion')
     # Production departments are actual obligations even when a short action
     # fits numeric motion. They require separate current signed/observed proof.
     for group in ('visual','render','audio','final'):hold('production',group+'-proof','actual independent accepted artifacts/executable evidence not supplied to static capability preflight',group=group)
@@ -218,7 +232,7 @@ def probe(source_raw,source_sha256,source_mode,*,plan_raw=None,plan_sha256=None,
         for r in rows:
             if r['state'] in ('UNBUILT','MISSING_ROUTE','MISSING_CHECKER_SOURCE'):hold('route',r['kind']+':'+r['gate'],'actual current required gate unavailable: '+r['state'],group=g,detail=r['rule_version'])
     handlers=[dict(source_verb=v,native_handler=ST.VERB.get(v),implemented=bool(ST.VERB.get(v) in ACT.VERBS and callable(ACT.VERBS.get(ST.VERB.get(v)))),channel=P.ACTIONS[v].get('channel')) for v in sorted(P.ACTIONS)]
-    counts=Counter(d['status'] for d in demands);return dict(format=FORMAT,version=RULES,source_sha256=source_sha256,normalized_source_sha256=source['sha256'],plan_sha256=plan_sha256,pair_sha256=pair_sha256,stage_sha256=stage_sha256,reading='independent-pair' if pair is not None and reading is not offline else 'deterministic-offline-diagnostic',status='BLOCKED' if counts['BLOCKED'] else 'CONDITIONAL_ONLY',production_ready=False,provider_invoked=False,media_generated=False,counts=dict(counts),demands=demands,handlers=handlers,routes=route_rows,authority='DATA_ONLY_CAPABILITY_INVENTORY_NOT_PHYSICAL_OR_RELEASE_PROOF')
+    counts=Counter(d['status'] for d in demands);return dict(format=FORMAT,version=RULES,source_sha256=source_sha256,normalized_source_sha256=source['sha256'],plan_sha256=plan_sha256,pair_sha256=pair_sha256,stage_sha256=stage_sha256,reading='independent-pair' if pair is not None and reading is not offline else 'deterministic-offline-diagnostic',status='BLOCKED' if counts['BLOCKED'] else 'CONDITIONAL_ONLY',production_ready=False,provider_invoked=False,media_generated=False,counts=dict(counts),demands=demands,handlers=handlers,ordinary_action_envelope=ordinary,routes=route_rows,authority='DATA_ONLY_CAPABILITY_INVENTORY_NOT_PHYSICAL_OR_RELEASE_PROOF')
 
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--source',required=True);p.add_argument('--source-sha256',required=True);p.add_argument('--source-mode',choices=('typed-text','chapter-package'),required=True);p.add_argument('--plan');p.add_argument('--plan-sha256');p.add_argument('--stage');p.add_argument('--stage-sha256');a=p.parse_args();doc=probe(Path(a.source).read_bytes(),a.source_sha256,a.source_mode,plan_raw=Path(a.plan).read_bytes() if a.plan else None,plan_sha256=a.plan_sha256,stage_raw=Path(a.stage).read_bytes() if a.stage else None,stage_sha256=a.stage_sha256);print(canonical(doc).decode());sys.exit(3 if doc['status']=='BLOCKED' else 0)

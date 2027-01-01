@@ -35,6 +35,18 @@ class Tests(unittest.TestCase):
                 self.assertEqual(set(proof['fixed']),{w['source_support'],w['destination_support']});self.assertEqual(proof['movable'],[w['target']])
                 self.assertTrue(np.allclose(L['layout']['things'][w['target']]['at']['p'],l['things'][w['target']]['at']['p'],atol=1e-7))
                 self.assertFalse(r['production_eligible'])
+                from motion import action_envelope as AE
+                from plan import story
+                envelope=AE.roster(p,story.OfflineReader().read(p['source']),S)
+                self.assertFalse(envelope['issues']);self.assertFalse(envelope['production_ready']);self.assertEqual(len(envelope['actions']),len(p['actions']))
+                self.assertTrue(all(q['ordinary_status']=='CONDITIONAL_EXACT_REQUEST' for q in envelope['actions']),envelope)
+                for fault in ('hand','phase','target'):
+                    bad=copy.deepcopy(S);z=next(q for q in bad['requests'] if q['id']==w['carry'])
+                    if fault=='hand':z['part']='R' if z['part']=='L' else 'L'
+                    elif fault=='phase':z['phases']['start'][1]+=1
+                    else:z['target']['thing']='foreign'
+                    q=next(x for x in AE.roster(p,story.OfflineReader().read(p['source']),bad)['actions'] if x['action']==w['carry'])
+                    self.assertEqual(q['ordinary_status'],'BLOCKED_REQUEST_BINDING',(fault,q))
     def test_foreign_support_wrong_destination_and_manual_coordinates_refused(self):
         with tempfile.TemporaryDirectory() as t:
             raw,K,ss,b,Pr,p,l,w=kit(0,Path(t))
