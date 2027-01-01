@@ -37,9 +37,10 @@ def fixture(k,spoken,rate,recurring=False):
     vr.update(format=M.V_REVIEW+'-1',authority='CURRENT_INDEPENDENT_SOURCE_GLOBAL_VISUAL_REVIEW_ONLY',admission=refs['visual_admission'],clip=refs['visual_clip'],visual_master=refs['visual_master'],source_scope_sha256=a['source_scope_sha256'],source_work=v['source_work'],size=v['canvas'],cut_review_sha256=M.dsha(v['cut_review']),rate=[rate,1],frames_n=count,frames_sha256=vm['frames_sha256'],request_sha256='a'*64,review_sha256='b'*64,unit_roster_sha256='c'*64,review_event='fixture',reviewer='fixture',reviewer_key_id='fixture',reviewed_units=sum((s['rates'][str(rate)]['frame_count']+2*rate-1)//(2*rate) for s in v['scenes'])+len(v['cut_review']),actual_global_visual_reviewed=True,audio_verified=False,production_release=False)
     am={k:a[k] for k in ('source','reading','source_event','source_scope_sha256','join_sha256','global_native_range','global_samples','original_narrator')}
     am.update(format=M.AM.rules(M.AM.MASTER),authority='CURRENT_APPROVED_GLOBAL_SCENE_PCM_AND_INDEPENDENT_LISTENING_ONLY_NO_MUX_OR_RELEASE',admission=refs['audio_admission'],pcm=refs['audio_pcm'],sample_rate=48000,channels=2,rates=[24,48,60],actual_mix_verified=True,production_release=False,scene_clocks=[dict(scene=s['scene'],global_native_range=s['global_native_range'],global_samples=s['global_samples'],effects_master=s['local_effects_master']) for s in a['scenes']],pcm_measurement=dict(raw_sha256=refs['audio_pcm']['sha256'],pcm_sha256='c'*64,channels=2,rate=48000,width=2,samples_per_channel=N,duration=[duration.numerator,duration.denominator]),transition_review=dict(event='test-only',by='fixture',key_id='fixture',evidence_sha256='d'*64),independent_listening=dict(event='test-only-2',by='fixture',key_id='fixture',evidence_sha256='e'*64))
-    state=dict(format=M.STATE+'-1',metric_work=v['source_work'],source=v['source'],reading=v['reading'],source_event=v['source_event'],assembly_sha256=v['assembly_sha256'],global_native_range=v['global_native_range'],production_release=False,global_physical_world=None,actual_global_transport_verified=False,actual_diegetic_elapsed_verified=False,status='HOLD_EXACT_LOCAL_PHYSICAL_OR_SOURCE_TRANSITION_PROOF' if recurring else 'CURRENT_LOCAL_PHYSICAL_AND_GLOBAL_EDITORIAL_SCOPE_ONLY',holds=[{'source_transition':'recurring source actor'}] if recurring else [],source_identity_transitions=[{'status':'HOLD_INDEPENDENT_SOURCE_TRANSITION_CAUSAL_STATE_AND_ELAPSED_EVIDENCE'}] if recurring else [],recurring_location_transitions=[],scenes=[],editorial_cuts=[])
+    state=dict(format=M.STATE+'-2',metric_work=v['source_work'],source=v['source'],reading=v['reading'],source_event=v['source_event'],assembly_sha256=v['assembly_sha256'],global_native_range=v['global_native_range'],production_release=False,global_physical_world=None,actual_global_transport_verified=False,actual_diegetic_elapsed_verified=False,status='HOLD_EXACT_LOCAL_PHYSICAL_OR_SOURCE_TRANSITION_PROOF' if recurring else 'CURRENT_LOCAL_PHYSICAL_AND_GLOBAL_EDITORIAL_SCOPE_ONLY',holds=[{'transition':{'status':'HOLD_INDEPENDENT_SOURCE_TRANSITION_CAUSAL_STATE_AND_ELAPSED_EVIDENCE'}}] if recurring else [],source_identity_transitions=[{'status':'HOLD_INDEPENDENT_SOURCE_TRANSITION_CAUSAL_STATE_AND_ELAPSED_EVIDENCE'}] if recurring else [],recurring_location_transitions=[],scenes=[],editorial_cuts=[])
     for s in v['scenes']:state['scenes'].append({k:s[k] for k in ('scene','location','source_units','source_events')}|dict(global_editorial_i=s['global_native_range'],roles=s['roles'],join=pin('state-'+s['scene'],'approved-native-state-join'),local_review_debts=[],production_release=False,global_physical_world=None,global_transport_verified=False))
     for z in join['cuts']:state['editorial_cuts'].append(dict(from_scene=z['from_scene'],to_scene=z['to_scene'],global_editorial_tick=z['native_tick'],physical_elapsed=None,physical_transport=None,shared_metric_world=None,authority='EXACT_EDITORIAL_ORDER_ONLY'))
+    state['transition_work']=dict(format='source-recurrence-review-work-1',**{k:state[k] for k in ('source','reading','source_event','assembly_sha256')},rows=[dict(transition=t,hold_reasons=['EXACT_EXPLICIT_ADJACENT_SOURCE_EVENT_ELAPSED_EVIDENCE_MISSING_OR_AMBIGUOUS']) for t in state['source_identity_transitions']],local_debts=[],actual_global_transport_verified=False,actual_diegetic_elapsed_verified=False,production_release=False)
     return [rate,refs,v,vm,vr,state,a,am]
 class Tests(unittest.TestCase):
     def test_two_sources_all_rates(self):
@@ -48,9 +49,10 @@ class Tests(unittest.TestCase):
                 for rate in (24,48,60):
                     x=fixture(k,spoken,rate);d=M.scope(*x);self.assertEqual(d['frames_n'],d['global_native_range'][1]//(240//rate));self.assertEqual(d['samples_per_channel'],x[6]['global_samples'][1]);self.assertFalse(d['production_release'])
                     self.assertEqual(bool(d['original_narrator']),spoken)
-                    for f in ('source','motion','plan','missing','order','wrong-rate','visual-clip','no-visual-master','no-visual-review','review-count','state-debt','state-role','state-transfer','pcm','narrator','no-listening','cut','frame'):
+                    for f in ('state-v1','source','motion','plan','missing','order','wrong-rate','visual-clip','no-visual-master','no-visual-review','review-count','state-debt','state-role','state-transfer','pcm','narrator','no-listening','cut','frame'):
                         z=copy.deepcopy(x);v,vm,vr,state,a,am=z[2:]
-                        if f=='source':a['source_event']='foreign'
+                        if f=='state-v1':state['format']=M.STATE+'-1'
+                        elif f=='source':a['source_event']='foreign'
                         elif f=='motion':a['scenes'][0]['native_motion']={**a['scenes'][0]['native_motion'],'sha256':'f'*64}
                         elif f=='plan':a['scenes'][0]['ordinary_plan']={**a['scenes'][0]['ordinary_plan'],'id':'foreign'}
                         elif f=='missing':v['scenes'].pop()
@@ -97,6 +99,36 @@ class Tests(unittest.TestCase):
                 self.assertEqual(M.gate(c)[0]['verdict'],'NEEDS REVIEW')
                 self.assertRaises(ValueError,M.stage,c.m,None,{},[],[],None,M.declaration(mode,'x',24),mode=mode,approved_media=True)
                 for x in (tree,exact,qual,dec):x.assert_not_called()
+    def test_state_recurrence_v2_documentary_evidence_only(self):
+        from tempfile import TemporaryDirectory
+        from world import source_recurrence_review as RR
+        from regress import source_recurrence_review as Q
+        # Actual original source recurrence, native numeric state work. The
+        # real fixture has local review debt and can never be admitted.
+        with TemporaryDirectory() as t:
+            for i in (0,1):
+                h=Path(t)/str(i);h.mkdir();text,src,rd=Q.source(i);state=Q.G.scope(*Q.fixture(h,text,src,rd))
+                evidence=dict(event='inert-shape-only',by='test-only',key_id='fixture-only',evidence_sha256='a'*64)
+                self.assertRaises(M.PC.Hold,M.state_review_scope,state,evidence)
+                # Isolated schema control only: remove the fixture debt to
+                # test the later documentary reviewer contract. This does NOT
+                # supply current SGSA independent witness or actual approval.
+                q=copy.deepcopy(state)
+                for scene in q['scenes']:scene['local_review_debts']=[]
+                q['transition_work']=RR.source_work(q,src,rd);q['holds']=[dict(transition=x) for x in q['source_identity_transitions']+q['recurring_location_transitions']]
+                self.assertRaises(M.PC.Hold,M.state_review_scope,q,None)
+                w=M.state_review_scope(q,evidence);self.assertEqual(w['work_sha256'],M.dsha(q['transition_work']))
+                self.assertEqual(w['authority'],'INDEPENDENT_REVIEWED_SOURCE_ELAPSED_HARD_CUT_IDENTITY_ONLY_NO_PHYSICAL_TRANSFER')
+                for f in ('old','debt','unknown','omission','transport','foreign-source','invented-location'):
+                    b=copy.deepcopy(q);r=b['transition_work']['rows'][0]
+                    if f=='old':b['format']=M.STATE+'-1'
+                    elif f=='debt':b['scenes'][0]['local_review_debts']=['missing actual native physical review']
+                    elif f=='unknown':r['hold_reasons']=['unsupported recurrence state']
+                    elif f=='omission':b['transition_work']['rows']=[]
+                    elif f=='transport':r['actual_transport']=[0,1]
+                    elif f=='foreign-source':b['transition_work']['source_event']='foreign'
+                    else:r['role']='location'
+                    self.assertRaises((ValueError,M.PC.Hold),M.state_review_scope,b,evidence)
     def test_dg_visual_successor_actual_extend(self):
         from tempfile import TemporaryDirectory
         from studio import run as RUN,department_graph as DG,role_output as RO
