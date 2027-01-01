@@ -45,6 +45,7 @@ STUDIO = 'studio'                                       # applies_to for a rule 
 # checker file/function, but a finding of one role cannot qualify another.
 # Rule coverage still requires genuine current regression receipt evidence.
 SCENE_SOURCE_EMITTERS={
+    'approved-scene-local-audio-intent/scene-local-audio-intent':('finish/scene_local_audio_intent.py',('TSLAI-01',)),
     'typed-scene-local-finishing-work/scene-finishing-work':('finish/scene_finishing_work.py',('TSFW-01','TSFW-02')),
     'chapter-scene-prop-geometry-review/chapter-prop-intrinsic-review':('world/chapter_scene_prop_intrinsic.py',('CSPI-01',)),
     'approved-chapter-scene-prop-intrinsic-binding/chapter-prop-intrinsic-binding':('world/chapter_scene_prop_intrinsic.py',('CSPI-02',)),

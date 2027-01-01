@@ -18,6 +18,7 @@ def h(s):return hashlib.sha256(s.encode()).hexdigest()
 def kinds(mode,n):
     return {
         'approved-scene-ordinary-plan':[R.PLAN],
+        'approved-scene-local-audio-intent':[R.PLAN,'audio-intent'],
         'approved-scene-ordinary-layout':['plan-2',LM.RETURN],
         'approved-scene-ordinary-stage':['plan-2','metric-layout',R.STAGE],
         'chapter-scene-prop-geometry-review':['chapter-scene-design-work-orders']+['data']*(1+2*n),
