@@ -53,6 +53,11 @@ def verify_data_graph(project):
             need(st.get('diagnostic') is True,'performance/world continuity/rank coordinator is diagnostic metadata only')
         elif mode is not None:
             need(mode in metadata and not st.get('diagnostic'),'only closed non-diagnostic metadata coordinators are supported: '+st['id'])
+        elif cmd[1]=='motion/standing_bow_record.py':
+            # Closed metadata-only standing bow diagnostic; exact declaration.
+            outs=st.get('makes');o=outs[0] if isinstance(outs,list) and len(outs)==1 and isinstance(outs[0],dict) else {}
+            i=o.get('id','');folders=[i]+(['standing-bow'] if i=='standing-bow-proof' else [])
+            need(st.get('diagnostic') is True and isinstance(i,str) and FACTORY.ID.fullmatch(i) and any(cmd==['{py}','motion/standing_bow_record.py','--inputs','{inputs}','--output','{stage}/'+folder,'--diagnostic'] and o==dict(id=i,kind='standing-bow-proof',path=folder+'/proof.json') for folder in folders),'invalid exact standing bow diagnostic declaration')
         elif cmd[1]=='motion/hand_wave_record.py':
             # Closed metadata-only native wave diagnostic. Do not permit generic
             # script arguments, output names, media or a non-diagnostic privilege.

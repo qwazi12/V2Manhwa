@@ -115,7 +115,7 @@ from assets import environment_reuse_catalog as HERC
 from render import ordinary_prop_visual_story_review as OVS
 from film import ordinary_prop_master as OPM,ordinary_prop_playback as OPAV
 from world import environment_layout_seed as ESEED,source_reaction_scope as REACT
-from motion import head_action_record as HEAD,hand_wave_record as WAVE
+from motion import head_action_record as HEAD,hand_wave_record as WAVE,standing_bow_record as BOW
 from plan import story_scene_record as TSA,story_scene_jobs_record as TSJ,story_scene_join_record as TSC,story_scene_native_candidate as TSN
 from world import finite_fracture as FFR
 from studio import renderer_profile_advice as RPA
@@ -408,6 +408,7 @@ ROUTES={
  'background-layout-seed':{'background-layout-seed':(ESEED.gate,NATIVE+['world/environment_layout_seed.py','world/native_layout_authoring.py','world/geometry_roles.py','studio/manifest.py','studio/signer.py'])},
  'head-action-proof':{'head-action':(HEAD.gate,list(HEAD.CODE))},
  'hand-wave-proof':{'hand-wave':(WAVE.gate,list(WAVE.CODE))},
+ 'standing-bow-proof':{'standing-bow':(BOW.gate,list(BOW.CODE))},
  'typed-story-native-candidate':{'typed-story-native-candidate':(TSN.gate,NATIVE+['plan/story_scene_native_candidate.py','world/anatomical_segment_model_v1.json','plan/story_scene_jobs_record.py','plan/story_scene_jobs.py','plan/story_scene_record.py','plan/story_scene_assembly.py','motion/layout_requirements.py','motion/layout_approved.py','studio/source_normalization.py','studio/manifest.py','studio/signer.py'])},
  'typed-story-scene-jobs':{'typed-story-scene-jobs':(TSJ.gate,['plan/story_scene_jobs_record.py','plan/story_scene_jobs.py','plan/story_scene_record.py','plan/story_scene_assembly.py','motion/layout_requirements.py','motion/stage.py','studio/source_normalization.py','studio/manifest.py','studio/signer.py'])},
  'typed-story-scene-join':{'typed-story-scene-join':(TSC.gate,['plan/story_scene_join_record.py','plan/story_scene_join.py','plan/story_scene_jobs_record.py','plan/story_scene_jobs.py','plan/story_scene_record.py','plan/story_scene_assembly.py','narration/align.py','studio/manifest.py','studio/signer.py'])},

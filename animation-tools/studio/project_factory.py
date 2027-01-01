@@ -470,6 +470,18 @@ def create(spec_bytes,spec_sha256,home):
                     stages[-1]['inputs']=['plan','metric-layout','metric-stage','motion',*skels.values(),model_ref['id']]
                     hold('head-action-proof','diagnostic numerical head geometry only; actual eye/perception/physiology and visual source remain independent')
 
+            if any(a.get('verb')=='bow' for a in plan.get('actions',[])):
+                from motion import standing_bow as SB
+                try:
+                    requests=[r for r in stage_doc['requests'] if r['verb']=='bow']
+                    need({r['id'] for r in requests}=={a['id'] for a in plan['actions'] if a['verb']=='bow'},'exact source standing bow roster required')
+                    for r in requests:SB.stage_record(stage_doc,r)
+                except (ValueError,KeyError,TypeError,StopIteration) as e:hold('standing-bow-proof','source standing bow unresolved: '+str(e)[:190])
+                else:
+                    stage('standing-bow-proof','motion',['plan',layout_sid,'stage','motion',*rig_stages,model_ref['stage']],['motion/standing_bow_record.py','--inputs','{inputs}','--output','{stage}/standing-bow','--diagnostic'],[output('standing-bow-proof','standing-bow-proof','standing-bow/proof.json')])
+                    stages[-1]['inputs']=['plan','metric-layout','metric-stage','motion',*skels.values(),model_ref['id']]
+                    hold('standing-bow-proof','exact diagnostic standing torso bow geometry only; independently calibrated inertia/torque/pressure and source visual performance remain held')
+
             if any(a.get('verb')=='wave' for a in plan.get('actions',[])):
                 from motion import hand_wave as HW
                 try:

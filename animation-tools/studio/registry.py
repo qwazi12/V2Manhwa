@@ -123,6 +123,7 @@ SUITES = {
     'environment_layout_seed':'regress/environment_layout_seed.py',
     'f6_head_action_record':'regress/f6_head_action_record.py',
     'f6_hand_wave':'regress/f6_hand_wave.py','f6_hand_wave_route':'regress/f6_hand_wave_route.py',
+    'f6_standing_bow':'regress/f6_standing_bow.py','f6_standing_bow_route':'regress/f6_standing_bow_route.py',
     'layout_input_claims':'regress/layout_input_claims.py',
     'layout_requirements_record':'regress/layout_requirements_record.py',
     'metric_source_routes':'regress/metric_source_routes.py',
