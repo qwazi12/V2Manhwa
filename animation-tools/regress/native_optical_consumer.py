@@ -65,4 +65,36 @@ class Test(unittest.TestCase):
             with self.assertRaises(PC.Invalid):C.stage(None,None,None,[],[],None,o)
             with self.assertRaises(MA.Refused):C.stage(None,None,None,[],[],None,o,approved_media=True)
             a.assert_not_called();b.assert_not_called()
+    def test_actual_route(self):
+        from studio import run as R,department_graph as D,studio_app as APP,lineage as L,policy as P,gateset as G,registry as REG
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            ids=['request','recipe','style','receiver'];roles=['renderrequest',C.R.KIND,C.STYLE_PROOF,C.RECEIVER_PROOF]
+            p=dict(name='original',fps=24,stages=[dict(id=i,department='planning',diagnostic=True,run=['{py}','motion/worker.py'],makes=[dict(id=i,kind=k,path=i+'.json')]) for i,k in zip(ids,roles)])
+            r=dict(id='raster',mode=C.MODE,needs=ids,inputs=ids,params=dict(output_id='raster',shot='s',i=0,fps=24))
+            q=D.extend(p,[r],Path(tmp))['project'];s=q['stages'][-1];o=s['makes'][0]
+            self.assertEqual(R.coordinator_mode(s),C.MODE);self.assertTrue(R.media_stage(s))
+            self.assertEqual(MA.roster(q,['raster'],R.coordinator_mode,R.MEDIA_MODES)[0]['mode'],C.MODE)
+            with self.assertRaises(ValueError):APP.verify_data_graph({'stages':[s]})
+            with self.assertRaises(ValueError):R.coordinator_mode(dict(s,diagnostic=False))
+            with self.assertRaises(ValueError):D.extend(p,[dict(r,inputs=ids[::-1])],Path(tmp))
+            with self.assertRaises(MA.Refused):R.coordinator_call(C.MODE,None,q,ids,[],None,declared=o,approved_media=True)
+            with self.assertRaises(ValueError):R.coordinator_call(C.MODE,None,q,ids,[],None,declared=o)
+            w=dict(format=C.RULES,mode=C.MODE,must_register_draft=True,production_eligible=False,authority='PRIVATE_OPTICAL_RASTER_CANDIDATE_ONLY',scope=dict(rate='24',shot='s',frames=[0,0]),source_recipe_sha256='1'*64,schedule_sha256='2'*64,decoded_rgba_sha256='3'*64,selected=[dict(id=i,kind=k) for i,k in zip(ids,roles)],holds=['visual observer unavailable'],output={k:o[k] for k in ('id','kind','path')}|{'sha256':'a'*64})
+            f={o['path']:{'sha256':'a'*64}};self.assertTrue(L.depth_rank_matches(s,w,f));self.assertFalse(L.depth_rank_matches(s,dict(w,selected=w['selected'][::-1]),f));self.assertFalse(L.depth_rank_matches(s,dict(w,production_eligible=True),f))
+            self.assertEqual(G.ROUTES[C.KIND]['native-optical-raster'][0],C.gate);self.assertEqual(P.POLICY['gates'][C.KIND]['effect-visual'],'not-built')
+            for z in C.REGISTRY:self.assertFalse(REG.checker_problem(z))
+    def test_registered_no_scope(self):
+        from manifest import Manifest
+        from studio import gateset as G,policy as P
+        import tempfile
+        from world import background_gate as BG
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp);f=p/'placeholder.json';f.write_text('{}');m=Manifest(p/'manifest.json',project='fixture')
+            # Registration of metadata only deliberately exercises refusal
+            # before actual candidate bytes; no PNG or image is made.
+            m.register('raster',C.KIND,f.name,draft=True,shot='s',frames=[0,0]);c=G.Ctx(ROOT,dict(name='fixture',stages=[]),f,m=m,id='raster')
+            with patch.object(BG,'closure') as closure,patch.object(C.RPV,'decode_image') as decode:
+                self.assertEqual(G.run_gates(m,'raster',P.POLICY,c)['native-optical-raster'],'NEEDS REVIEW');closure.assert_not_called();decode.assert_not_called()
+            with self.assertRaises(MA.Refused):C.verify_decoded(None,None,{},None,None,{})
 if __name__=='__main__':unittest.main()

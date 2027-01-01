@@ -195,5 +195,60 @@ def stage(m,root,project,selected,guards,output,declared,*,approved_media=False)
     f=W.atomic_stage(latest,folder,declared['path'],raw);auth(latest,project,declared)
     last,ctx,now=CW.selected_tree(latest,root,project,selected,guards);need(now==rec,'optical sources changed after stage');approved_input_proofs(last,ctx,now,selected[2],selected[3]);auth(last,project,declared)
     need(f.resolve()==f and f.is_file() and not f.is_symlink() and P.sha(f.read_bytes())==P.sha(raw),'optical staged bytes changed')
-    return dict(format=RULES,mode=MODE,output=dict(id=declared['id'],kind=KIND,path=declared['path'],sha256=P.sha(raw)),source_recipe_sha256=B.digest(r),schedule_sha256=B.digest(plan),decoded_rgba_sha256=V.digest(out),
+    return dict(format=RULES,mode=MODE,output=dict(id=declared['id'],kind=KIND,path=declared['path'],sha256=P.sha(raw)),scope=dict(rate=str(declared['fps']),shot=declared['shot'],frames=declared['frames']),source_recipe_sha256=B.digest(r),schedule_sha256=B.digest(plan),decoded_rgba_sha256=V.digest(out),
         selected=[PC.pin(rec[i][1]) for i in selected],guards=[PC.pin(rec[i][1]) for i in guards],must_register_draft=True,production_eligible=False,authority='PRIVATE_OPTICAL_RASTER_CANDIDATE_ONLY',holds=['independent actual pixel observer and final semantic review required; no production consumption'])
+
+RULE='NOC-RSTR-01';HOLD='NOC-RSTR-02'
+def verify_decoded(m,project,o,base,actual,plan):
+    """Future independent boundary-sweep comparison, not the writer's
+    per-rank mutation function. Every decoded point must equal exact base or
+    independently replayed ordered alpha. No actual image in tests."""
+    auth(m,project,o)
+    import numpy as np
+    w,h=plan['size'];need(base.shape==actual.shape==(h,w,4) and base.dtype==actual.dtype==np.uint8 and np.all(base[:,:,3]==255) and np.all(actual[:,:,3]==255),'decoded optical frame receiver/alpha differs')
+    need(plan['authority']=='STRAIGHT_SRGB8_CEL_OVER_ONLY','wrong independent blend mode')
+    colors={}
+    for r in plan['runs']:
+        color=rgba(r['rgba_u8']);need(r['id'] not in colors or colors[r['id']]==color,'one effect has multiple optical styles');colors[r['id']]=color
+    a=actual.reshape(-1,4);b=base.reshape(-1,4)
+    # Independent boundary list yields complete partition, including preserved
+    # outside support. Compare directly without creating a second RGBA image.
+    boundaries=[dict(start=0,far_to_near=[])]+plan['boundary_order']+[dict(start=w*h,far_to_near=[])]
+    for x,y in zip(boundaries,boundaries[1:]):
+        lo,hi=x['start'],y['start'];need(type(lo) is int and type(hi) is int and 0<=lo<=hi<=w*h,'invalid independent rank sweep range')
+        if lo==hi:continue
+        if not x['far_to_near']:
+            need(np.array_equal(a[lo:hi],b[lo:hi]),'optical raster changed untouched receiver')
+            continue
+        expected=b[lo:hi,:3].astype(np.uint32)
+        for id in x['far_to_near']:
+            s=colors[id];alpha=s[3];expected=(np.array(s[:3],np.uint32)*alpha+expected*(255-alpha)+127)//255
+        need(np.array_equal(a[lo:hi,:3],expected),'optical raster differs from independent ordered receiver replay')
+    return V.digest(actual)
+
+def finding(c,rule,v,msg):
+    a=c.m.d['artifacts'][c.id]
+    return dict(rule=rule,verdict=v,entity=c.id,unit='environment-frame',shot=a.get('shot') or 'all',frames=a.get('frames'),units=[c.id] if v=='PASS' else [],missing=[] if v=='PASS' else [c.id],observed=msg,expected='exact future optical source-composite decoded comparison and separate independent actual art review',evidence=dict(kind='measured' if v!='NEEDS REVIEW' else 'declared',source='current signed independent optical source, depth and scalar alpha replay',artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],checker='render/native_optical_consumer.py',checker_version=RULES))
+
+def gate(c):
+    try:
+        # The exact owner token must be checked before any raster or ancestry
+        # byte access, including the already registered candidate.
+        MA.active(MODE)
+        hits=[o for s in c.project['stages'] if s.get('diagnostic') is True for o in s.get('makes',[]) if o['id']==c.id]
+        need(len(hits)==1,'missing original private optical raster stage');o=hits[0];auth(c.m,c.project,o)
+        from world import background_gate as G
+        m=G.Manifest(c.m.path,project=c.m.project,trust=c.m.trust);full=G.closure(m,c.id,G.declared_paths(c));p,a=full[c.id]
+        need(a['kind']==KIND and a.get('draft') is True and a.get('shot')==o['shot'] and a.get('frames')==o['frames'] and p==Path(c.file).resolve() and all(c.m.d['artifacts'].get(i)==z for i,(_,z) in full.items()),'wrong/stale optical raster diagnostic record')
+        live,ctx,rec,q,r,plan,base=replay(m,c.root,c.project,PC.selected(a),PC.guarded(a),o);auth(live,c.project,o)
+        raw=RPV.stable(full,c.id,P.MAX_PNG);actual=RPV.decode_image(raw,q['size'],'raster')[:,:,[2,1,0,3]].copy()
+        measure=BL.raster_pixels(raw,q);need(measure['decoded_bgra_sha256']==P.sha(actual[:,:,[2,1,0,3]].copy().tobytes()),'optical raster BSR/RPV readback mismatch')
+        verify_decoded(live,c.project,o,base,actual,plan);auth(live,c.project,o)
+        need(G.closure(G.Manifest(m.path,project=m.project,trust=m.trust),c.id,G.declared_paths(c))==full,'optical raster source changed')
+        approved_input_proofs(live,ctx,rec,PC.selected(a)[2],PC.selected(a)[3])
+        return [finding(c,RULE,'PASS','exact decoded optical candidate equals independent ordered source and preserves every untouched receiver sample'),finding(c,HOLD,'NEEDS REVIEW','independent actual optical pixel/shape/material visual review and rank/production consumer remain unavailable')]
+    except (PC.Hold,MA.Refused) as e:return [finding(c,HOLD,'NEEDS REVIEW',str(e))]
+    except (Exception,SystemExit) as e:return [finding(c,RULE,'FAIL',str(e)[:300])]
+REGISTRY=[
+ dict(id=RULE,token='RULE',family='world',department='effects',purpose='independent decoded future optical source composite and exact receiver preservation',applies_to=['environment','frame'],checker='render/native_optical_consumer.py:gate',inputs=[KIND,R.KIND,STYLE_PROOF,RECEIVER_PROOF],unit='environment-frame',tolerance='exact straight-alpha ordered source and untouched receiver',tolerance_source='signed independently observed effect source and exact receiver numerical recipe',severity='blocking',controls=['native_optical_consumer:test_scalar_color','native_optical_consumer:test_exact_sparse_order'],faults=['native_optical_consumer:test_rank_and_support_faults','native_optical_consumer:test_registered_no_scope']),
+ dict(id=HOLD,token='HOLD',family='world',department='effects',purpose='unknown actor/receiver/source or actual visual evidence not waived',applies_to=['environment','frame'],checker='render/native_optical_consumer.py:gate',inputs=[KIND],unit='environment-frame',tolerance='no media access without exact owner scope and independent source witnesses',tolerance_source='current registered independent source proof and actual optical observer obligation',severity='blocking',controls=['native_optical_consumer:test_exact_sparse_order'],faults=['native_optical_consumer:test_actual_proof_enrollment_missing','native_optical_consumer:test_registered_no_scope'])]

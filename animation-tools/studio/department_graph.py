@@ -70,6 +70,11 @@ SINGLE={
  'sound-procurement':(RUN.SOUND_WORKER,'sound','sound-procurement-draft','sound-procurement.json'),
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 def declaration(mode,sid,params):
+    if mode==RUN.OPTICAL_RASTER_MODE:
+        from render import native_optical_consumer as NCR
+        need(set(params)=={'output_id','shot','i','fps'},'exact private optical raster rate/tick required')
+        o=dict(id=params['output_id'],kind=NCR.KIND,path=f"native-optical-rasters/{params['output_id']}-{params['fps']}-{params['i']}.png",shot=params['shot'],frames=[params['i'],params['i']],fps=params['fps'])
+        NCR.declaration(o);return RUN.OPTICAL_RASTER_WORKER,'effects',[o]
     if mode in RUN.OPTICAL_PROOF_MODES:
         from render import native_optical_proof as NOP
         need(set(params)=={'output_id','shot','i','fps'},'exact optical proof rate/tick required')
@@ -234,6 +239,9 @@ def extend(project,requests,home,*,root=ROOT,policy=None):
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need(sorted(kinds[i] for i in selected)==sorted(['plan-2','audio-intent','narration','reviewed-narration-timing']),'exact narrator body candidate source roles required')
         if mode==RUN.NARRATOR_BODY_MODE:
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need(sorted(kinds[i] for i in selected)==sorted(['plan-2','audio-intent','narration','reviewed-narration-timing','narrator-body-review']),'exact narrator source and independent body selected roles required')
+        if mode==RUN.OPTICAL_RASTER_MODE:
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need([kinds[i] for i in selected]==['renderrequest','native-optical-recipe','native-optical-style-proof','native-optical-receiver-proof'],'exact request, optical recipe and two independent source proofs required')
+            rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates];need(makes[0]['fps'] in rates,'optical raster rate outside project')
         if mode in RUN.OPTICAL_PROOF_MODES:
             from render import native_optical_proof as NOP
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};roles=[kinds[i] for i in selected]

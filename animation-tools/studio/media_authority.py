@@ -25,7 +25,7 @@ def roster(project,stage_ids,mode_fn,media_modes):
     out=[]
     for i in sorted(stage_ids):
         s=stages[i];mode=mode_fn(s)
-        need(mode in media_modes and (s.get('diagnostic') is True if mode in ('depth-rank-raster','environment-rank-raster','environment-rank-ledger','native-optical-recipe','native-optical-style-proof','native-optical-receiver-proof') else not s.get('diagnostic')),'only exact trusted media stage; rank raster must remain private draft')
+        need(mode in media_modes and (s.get('diagnostic') is True if mode in ('depth-rank-raster','environment-rank-raster','environment-rank-ledger','native-optical-recipe','native-optical-style-proof','native-optical-receiver-proof','native-optical-raster') else not s.get('diagnostic')),'only exact trusted media stage; rank raster must remain private draft')
         out.append(dict(id=i,mode=mode,declaration_sha256=SG.digest(s)))
     return out
 def payload(m,project,project_raw,ids,tools,issued,expiry,mode_fn,media_modes):

@@ -204,9 +204,12 @@ def design_view_matches(st,w,files):
 
 def depth_rank_matches(st,w,files):
     try:
-        from render import depth_rank_worker as D,ranked_candidate as RC,environment_rank_consumer as ERC
+        from render import depth_rank_worker as D,ranked_candidate as RC,environment_rank_consumer as ERC,native_optical_consumer as NCR
         o=st['makes'][0];f=files[o['path']]
         mode=st['run'][2]
+        if mode==NCR.MODE:
+            NCR.declaration(o)
+            return st.get('diagnostic') is True and w['format']==NCR.RULES and w['mode']==mode and w['must_register_draft'] is True and w['production_eligible'] is False and w['authority']=='PRIVATE_OPTICAL_RASTER_CANDIDATE_ONLY' and w['scope']==dict(rate=str(o['fps']),shot=o['shot'],frames=o['frames']) and all(re.fullmatch('[a-f0-9]{64}',w[k]) is not None for k in ('source_recipe_sha256','schedule_sha256','decoded_rgba_sha256')) and [p['id'] for p in w['selected']]==st['inputs'] and [p['kind'] for p in w['selected']]==['renderrequest',NCR.R.KIND,NCR.STYLE_PROOF,NCR.RECEIVER_PROOF] and w['holds'] and w['output']=={k:o[k] for k in ('id','kind','path')}|{'sha256':f['sha256']}
         if mode in (ERC.RASTER_MODE,ERC.LEDGER_MODE):
             ERC.declaration(mode,o)
             kinds=[p['kind'] for p in w['selected']];j=kinds.count(ERC.E.KIND);k=kinds.count(ERC.RASTER)
