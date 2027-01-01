@@ -48,6 +48,60 @@ class T(unittest.TestCase):
             with patch.object(O.RPV,'jd',side_effect=lambda _,i:docs[i]):
                 self.assertEqual(O.sound_scope(rec,'m',ad,'motion','shots')['mix'],'mix')
                 with self.assertRaises(PC.Invalid):O.sound_scope(rec,'m',ad,'other','shots')
+    def test_actual_prepare_two_native_source_cases(self):
+        # Exercise both coordinator modes through exact typed source/clock
+        # checks. Approved media, actual PNG/PCM and producer gate boundaries
+        # are mocked with inert metadata/arrays; no file or codec operation.
+        from contextlib import ExitStack
+        from types import SimpleNamespace
+        from fractions import Fraction
+        from regress.f_semantic_on_record import case
+        from grey3d.motion3_clock import MotionClock
+        import numpy as np
+        for k,rate,local in ((0,24,False),(1,48,True)):
+            with self.subTest(k=k,rate=rate,local=local):
+                source,shots,q,native,_=case(k,rate)
+                native['samples']=[dict(i=i) for i in range(native['samples_n'])]
+                C=MotionClock.from_motion(native);N=int(C.duration*48000);seconds=[C.duration.numerator,C.duration.denominator]
+                q['size']=[16,16];q['rates']={r:case(k,int(r))[2]['rates'][r] for r in ('24','48','60')}
+                K={'ad':O.OR.ADMISSION,'request':'renderrequest','exec':O.Q.EXECUTION,'shots':'shot-plan','motion':'motion','plan':'sound-plan','sm':O.LS.KINDS['sound_master'] if local else 'sound-master','report':O.LS.KINDS['sound_report'] if local else 'sound-worker-report','mix':O.LS.KINDS['mix'] if local else 'sound-worker-pcm','intent':O.INTENT}
+                refs={i:dict(pin(i,kind),sha256=O.B.digest([source['plan_sha256'],i])) for i,kind in K.items()}
+                raw=b'inert source mix bytes not audio';refs['mix']['sha256']=O.P.sha(raw)
+                parent={'ad':['request','exec','shots'],'intent':['ad','sm']}
+                rec={i:(Path('/inert')/i/'receipt.json',dict(ref,draft=False,parents=[refs[x] for x in parent.get(i,[])])) for i,ref in refs.items()}
+                q['inputs']={'movement':refs['motion']}
+                # Numerical pixels are entirely synthetic, never encoded.
+                image=np.zeros((16,16,3),dtype=np.uint8);image[:,:,0]=k
+                src=b'inert pixel payload';pcm='a'*64
+                with patch.object(O.MA,'active'):
+                    rgba=O.OP.rgba_digest(image,O.INTENT)
+                clock,expected=O.FIN.clock_records(native,shots,q,rate)
+                rows=[dict(n=n,i=i,shot=sid,path=f'{rate}/f{n}.png',image_sha256=O.P.sha(src),bytes=len(src),decoded_bgr_sha256=O.RW.sha(image.tobytes()),decoded_rgba_sha256=rgba) for n,i,sid in expected]
+                ad=dict(format=O.OR.ADMISSION+'-1',authority='APPROVED_OPTICAL_FLATTENED_INPUT_ONLY',release_authority=False,rate=[rate,1],request=refs['request'],execution=refs['exec'],shots=refs['shots'],size=q['size'],frames=rows,frames_n=len(rows),seconds_exact=seconds,samples_per_channel=N)
+                rr=lambda i:dict(id=i,version=refs[i]['version'],fingerprint=refs[i]['fp'],sha256=refs[i]['sha256'])
+                sc=dict(sample_rate=48000,channels=2,samples_per_channel=N,rates=[24,48,60]);E=dict(pcm_sha256=dict(mix=pcm));report=dict(stems=dict(mix=dict(sha256=refs['mix']['sha256'],pcm_sha256=pcm)))
+                if local:
+                    lin=dict(roles=dict(motion=rr('motion'),shots=rr('shots'),sound_plan=rr('plan')))
+                    report.update(clock=sc,evidence=E,source_lineage=lin)
+                    sm=dict(format=O.LS.FORMATS['sound_master'],mode=O.LS.MODE,authority='EXACT_APPROVED_LOCAL_SOURCE_PCM_MASTER_INTERNAL_ONLY',clock=sc,pcm=E,source_lineage=lin,roles=dict(report=rr('report'),mix=rr('mix')))
+                else:
+                    sm=dict(format=O.SM.FORMAT,version=O.SM.VERSION,authority='EXACT_EXISTING_SOUND_MASTER_INPUT_ONLY_NO_FILM_OR_RELEASE',clock=dict(sc,seconds_exact=seconds),pcm=E,roles=dict(report=rr('report'),mix=rr('mix'),motion=rr('motion'),shots=rr('shots'),sound_plan=rr('plan')))
+                docs=dict(ad=ad,request=q,shots=shots,motion=native,sm=sm,report=report,plan=dict(format='sound-plan-2',motion=dict(sha256=refs['motion']['sha256']),seconds_exact=seconds,sample_rate=48000))
+                live=SimpleNamespace(_all_upstream=lambda i:{'motion','shots','report','mix','plan'})
+                ctx=SimpleNamespace()
+                outputs=[dict(id='intent',kind=O.INTENT,path=f'optical-master-intents/{rate}/intent.json',fps=rate),dict(id='film',kind='film',path=f'optical-masters/{rate}/master.mov',fps=rate)]
+                specs=[(O.INTENT,['ad','sm'],outputs[0]),(O.MASTER,['intent','ad','sm'],outputs[1])]
+                project={'stages':[dict(makes=[o],run=['{py}','film/optical_master.py',mode],inputs=ids) for mode,ids,o in specs]}
+                with ExitStack() as st:
+                    for mod,fn,kw in ((O.MA,'active',{}),(O.MA,'require',{}),(O.CW,'selected_tree',{'return_value':(live,ctx,rec)}),(O.CW,'snapshot_same',{}),(O.PC,'approved',{}),(O.Q.D,'verified_request',{'return_value':(q,{'movement':native})}),(O.RPV,'jd',{'side_effect':lambda _,i:docs[i]}),(O.MX,'live_master',{}),(Path,'iterdir',{'return_value':[Path(f'f{x["n"]}.png') for x in rows]}),(O.MX,'safe_path',{'side_effect':lambda b,p:b/p}),(O.RW,'read_png',{'return_value':(src,image)}),(O.FIN,'pcm_wav',{'return_value':(range(N),pcm)}),(O.P,'safe_bytes',{'return_value':raw})):
+                        st.enter_context(patch.object(mod,fn,**kw))
+                    for mode,ids,o in specs:
+                        actual=O.prepare(live,ROOT,project,ids,[],o,mode)
+                        self.assertEqual(actual[2]['rate'],[rate,1]);self.assertEqual(actual[2]['samples_per_channel'],N)
+                        self.assertFalse(actual[2]['release_authority']);docs['intent']=actual[2]
+                    # Missing/moved selected frame/PCM authority must refuse.
+                    sm['clock']=dict(sm['clock'],samples_per_channel=N-1)
+                    with self.assertRaises(ValueError):O.prepare(live,ROOT,project,specs[0][1],[],specs[0][2],O.INTENT)
     def test_no_scope(self):
         from studio import run as R,department_graph as D,studio_app as APP,policy as P,registry as REG,lineage as L
         for mode in (O.INTENT,O.MASTER):
