@@ -20,7 +20,7 @@ def fixture(k):
     exe=dict(format=Q.EXECUTION+'-1',request=refs[0],source=refs[4],frames=[],runtime_sha256='d'*64,authority='ACTUAL_APPROVED_INPUT_OPTICAL_EXECUTION_ONLY')
     rev=dict(format=Q.REVIEW+'-1',request=refs[0],source=refs[4],execution=refs[5],frame_observations=[],sequence_observations=observations({x['id']:dict(scope=x,execution=refs[5],source=refs[4]) for x in sem}),authority='INDEPENDENT_ACTUAL_PRODUCTION_OPTICAL_REVIEW_ONLY')
     for (r,n),w in rows.items():
-        c={p:w[p] for p in ('rate','n','i','shot','time','t_ns')};s=dict(clock=c,baseline_frame_sha256='b'*64,approved_frame_sha256='e'*64,frame_scope_sha256=w['frame_scope_sha256'])
+        c={p:w[p] for p in ('rate','n','i','shot','time','t_ns')};s=dict(clock=c,baseline_frame_sha256='b'*64,approved_frame_sha256='e'*64,frame_scope_sha256=w['frame_scope_sha256'],raw=pin(f'raw-{n}','production-optical-source-frame'),attestation=pin(f'att-{n}','production-optical-frame-attestation'),occlusion=pin(f'noc-{n}','native-occlusion-observation'))
         s['source_evidence']=observations({i:dict(clock=c,requirement=i,frame_scope_sha256=w['frame_scope_sha256'],baseline_frame_sha256=s['baseline_frame_sha256'],approved_frame_sha256=s['approved_frame_sha256']) for i in Q.SOURCE_UNITS})
         src['frames'].append(s);e=dict(clock=c,image_sha256='f'*64,decoded_rgba_sha256='e'*64,decoded_bgr_sha256='d'*64,path=f'{r}/f{n}.png',bytes=100,width=16,height=9,source_frame_sha256=Q.B.digest(s));exe['frames'].append(e)
         rev['frame_observations'].append(dict(clock=c,execution_frame_sha256=Q.B.digest(e),observations=observations({i:dict(clock=c,unit=i,execution_frame_sha256=Q.B.digest(e),frame_scope_sha256=w['frame_scope_sha256']) for i in ['full-frame-optical-pixel-and-semantic',*w['owed_part_units']]})))
@@ -51,8 +51,8 @@ class T(unittest.TestCase):
         with patch.object(Q.CW,'selected_tree') as tree:
             with self.assertRaises(MA.Refused):R.coordinator_call(Q.MODE,None,{'stages':[s]},s['inputs'],[],None,declared=os[0],approved_media=True)
             tree.assert_not_called()
-        self.assertTrue(all('not-built' in P.POLICY['gates'][x].values() for x in (Q.SOURCE,Q.EXECUTION,Q.REVIEW,Q.KIND)))
-        with self.assertRaisesRegex(PC.Hold,'not enrolled'):Q.verify_capabilities(None,{'s':(None,dict(kind=Q.SOURCE,version=1,fp='a'*64,sha256='b'*64))},['s'],{})
+        self.assertTrue(all('not-built' in P.POLICY['gates'][x].values() for x in (Q.REVIEW,Q.KIND)))
+        with patch.object(Q,'CAPABILITIES',{}),self.assertRaisesRegex(PC.Hold,'not enrolled'):Q.verify_capabilities(None,{'s':(None,dict(kind=Q.SOURCE,version=1,fp='a'*64,sha256='b'*64))},['s'],{})
         from studio import lineage as L
         selected=[dict(id=i,kind=k) for i,k in zip(s['inputs'],Q.ROLES)]
         w=dict(format=Q.RULES,mode=Q.MODE,output=os[0]|{'sha256':'a'*64},selected=selected,production_eligible=False,authority='QUALIFIED_CURRENT_APPROVED_INPUT_TECHNICAL_SOURCE_ONLY')

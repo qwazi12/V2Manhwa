@@ -22,7 +22,10 @@ EXECUTION='production-optical-render-execution'
 REVIEW='production-optical-independent-review'
 RULE='POQ-01';HOLD='POQ-02'
 PATH='production-optical-qualification.json'
-CAPABILITIES=MappingProxyType({})
+CAPABILITIES=MappingProxyType({
+    SOURCE:dict(gate='independent-optical-production-source',version='production-optical-upstream-1',rule='POS-SOURCE',checker='render/optical_production.py',owner_gate='production-optical-source-owner',reviewer_gate='production-optical-source-reviewer'),
+    EXECUTION:dict(gate='independent-optical-production-execution',version='production-optical-upstream-1',rule='POS-EXEC',checker='render/optical_production.py',owner_gate='production-optical-execution-owner',reviewer_gate='production-optical-execution-reviewer'),
+})
 need=PC.need
 ROLES=['renderrequest','bloodshotlayers','plan-2','shot-plan',SOURCE,EXECUTION,REVIEW]
 SOURCE_UNITS=('actor-identity-depth-and-occlusion','base-environment-receiver-and-hidden-underpaint','effect-source-state-and-causality','style-material-palette-light-and-alpha','independent-composite-depth-order')
@@ -74,7 +77,8 @@ def join(refs,q,F,rows,sem,source,execution,review):
     result=[];by_tick={}
     for (rate,n),s,e,r in zip(rows,source['frames'],execution['frames'],review['frame_observations']):
         w=rows[rate,n];clock={k:w[k] for k in ('rate','n','i','shot','time','t_ns')}
-        PC.keys(s,'clock baseline_frame_sha256 approved_frame_sha256 frame_scope_sha256 source_evidence','source frame')
+        PC.keys(s,'clock baseline_frame_sha256 approved_frame_sha256 frame_scope_sha256 source_evidence raw attestation occlusion','source frame')
+        need([s[k]['kind'] for k in ('raw','attestation','occlusion')]==['production-optical-source-frame','production-optical-frame-attestation','native-occlusion-observation'],'foreign approved optical frame roles')
         need(s['clock']==clock and s['frame_scope_sha256']==w['frame_scope_sha256'] and all(PC.hx(s[k]) for k in ('baseline_frame_sha256','approved_frame_sha256')),'stale optical receiver/actor/source or clock')
         expected_source={i:dict(clock=clock,requirement=i,frame_scope_sha256=w['frame_scope_sha256'],baseline_frame_sha256=s['baseline_frame_sha256'],approved_frame_sha256=s['approved_frame_sha256']) for i in SOURCE_UNITS}
         observation_set(expected_source,s['source_evidence'])

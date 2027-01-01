@@ -70,6 +70,13 @@ SINGLE={
  'sound-procurement':(RUN.SOUND_WORKER,'sound','sound-procurement-draft','sound-procurement.json'),
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 def declaration(mode,sid,params):
+    if mode in RUN.OPTICAL_PRODUCTION_MODES:
+        from render import optical_production as OP
+        if mode==OP.RAW:
+            need(set(params)=={'output_id','shot','i','fps'},'exact native approved raw frame output');o=dict(id=params['output_id'],kind=mode,path=f'production-optical-source-frames/{params["output_id"]}-{params["fps"]}-{params["i"]}.png',shot=params['shot'],frames=[params['i'],params['i']],fps=params['fps'])
+        else:
+            need(set(params)=={'output_id'},'exact production optical output');o=dict(id=params['output_id'],kind=mode,path=OP.SOURCE_PATH if mode==OP.SOURCE else OP.EXEC_PATH)
+        OP.declaration(mode,o);return RUN.OPTICAL_PRODUCTION_WORKER,'render',[o]
     if mode==RUN.OPTICAL_QUALIFICATION_MODE:
         from render import optical_qualification as OQ
         need(set(params)=={'output_id'},'exact optical qualification output');o=dict(id=params['output_id'],kind=OQ.KIND,path=OQ.PATH);OQ.declaration(o);return RUN.OPTICAL_QUALIFICATION_WORKER,'render',[o]
@@ -279,6 +286,11 @@ def extend(project,requests,home,*,root=ROOT,policy=None):
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need(sorted(kinds[i] for i in selected)==sorted(['plan-2','audio-intent','narration','reviewed-narration-timing']),'exact narrator body candidate source roles required')
         if mode==RUN.NARRATOR_BODY_MODE:
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need(sorted(kinds[i] for i in selected)==sorted(['plan-2','audio-intent','narration','reviewed-narration-timing','narrator-body-review']),'exact narrator source and independent body selected roles required')
+        if mode in RUN.OPTICAL_PRODUCTION_MODES:
+            from render import optical_production as OP
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};roles=[kinds[i] for i in selected]
+            if mode==OP.SOURCE:OP.source_roles(roles)
+            else:need(roles==(['renderrequest','bloodshotlayers',OP.N.KIND,'world-source-evidence',OP.DELIVERY] if mode==OP.RAW else ['renderrequest',OP.SOURCE,OP.IB.EXE_KIND,OP.BACKEND]),'exact approved optical source roles required')
         if mode==RUN.OPTICAL_QUALIFICATION_MODE:
             from render import optical_qualification as OQ
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need([kinds[i] for i in selected]==OQ.ROLES,'exact approved-only optical qualification roles required')
