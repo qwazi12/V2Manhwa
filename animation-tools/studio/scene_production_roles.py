@@ -30,6 +30,9 @@ GLOBAL_ADMISSION_MODES={
  'approved-scene-global-audio-master':'finish/scene_global_audio_mix.py',
  'approved-scene-global-visual-admission':'film/scene_global_visual_admission.py',
  'approved-scene-global-state-admission':'world/scene_global_state_admission.py',
+ 'scene-global-visual-clip':'film/scene_global_visual_master.py',
+ 'approved-scene-global-visual-master':'film/scene_global_visual_master.py',
+ 'approved-scene-global-visual-review':'film/scene_global_visual_review.py',
 }
 def mode(st):return RUN.coordinator_mode(st)
 def global_mode(st):
@@ -37,7 +40,10 @@ def global_mode(st):
     if q not in GLOBAL_SOURCE_MODES and q not in GLOBAL_ADMISSION_MODES:return None
     worker=(GLOBAL_SOURCE_MODES|GLOBAL_ADMISSION_MODES)[q]
     need(not st.get('diagnostic') and st.get('run')==['{py}',worker,q] and len(st.get('makes',[]))==1 and st['makes'][0]['kind']==q and not st.get('guard_inputs'),'foreign explicit whole-source constructor declaration')
-    u=global_module(q);o=st['makes'][0];want=u.declaration(q,o['id']) if q in GLOBAL_SOURCE_MODES or worker=='finish/scene_global_audio_mix.py' else u.declaration(o['id'])
+    u=global_module(q);o=st['makes'][0]
+    if worker=='film/scene_global_visual_master.py':want=u.declaration(q,o['id'],o.get('fps'))
+    elif worker=='film/scene_global_visual_review.py':want=u.declaration(o['id'],o.get('fps'))
+    else:want=u.declaration(q,o['id']) if q in GLOBAL_SOURCE_MODES or worker=='finish/scene_global_audio_mix.py' else u.declaration(o['id'])
     need(o==want,'foreign exact whole-source output declaration')
     return q
 def global_module(q):
@@ -45,7 +51,7 @@ def global_module(q):
     return importlib.import_module((GLOBAL_SOURCE_MODES|GLOBAL_ADMISSION_MODES)[q][:-3].replace('/','.'))
 def global_roles(q,m,si):
     u=global_module(q);ks=[m.d['artifacts'][i]['kind'] for i in si]
-    need((u.roles(q,ks) if q in GLOBAL_SOURCE_MODES or (GLOBAL_ADMISSION_MODES.get(q)=='finish/scene_global_audio_mix.py') else u.roles(ks)),'foreign exact whole-source constructor selected roles')
+    need((u.roles(q,ks) if q in GLOBAL_SOURCE_MODES or (GLOBAL_ADMISSION_MODES.get(q) in ('finish/scene_global_audio_mix.py','film/scene_global_visual_master.py')) else u.roles(ks)),'foreign exact whole-source constructor selected roles')
 
 
 def semantic(m,i,guard=False):
@@ -170,6 +176,20 @@ def whole_source_admission(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require
             need(Counter(x['kind'] for x in local)==want,'missing/mixed exact canonical local all-rate visual scope '+s)
             need({D[x['id']][1].get('fps') for x in local if x['kind']=='video'}=={24,48,60},'missing or duplicate exact local delivery rate '+s)
 
+    elif q in ('scene-global-visual-clip','approved-scene-global-visual-master','approved-scene-global-visual-review'):
+        from film import scene_global_visual_master as VM,scene_global_visual_review as VR,scene_global_visual_admission as VA
+        rate=st['makes'][0]['fps']
+        need(rate in (24,48,60),'invalid exact whole-source visual delivery rate')
+        # All shared predecessors from the same exact canonical source;
+        # rate-bearing records must use this exact requested rate.
+        for x in shared:
+            if x['kind'] in (VM.CLIP,VM.MASTER,VR.KIND):
+                need(x['id'] in D and D[x['id']][1].get('fps')==rate,'foreign shared whole-source visual delivery rate')
+        if q==VM.CLIP:
+            for s in ordered:
+                local=selected_by_scene[s]
+                need(Counter(x['kind'] for x in local)==Counter({'video':1}) and D[local[0]['id']][1].get('fps')==rate,'missing/mixed exact local scene video at requested global rate '+s)
+        else:need(not any(selected_by_scene.values()),'whole-source visual master/review must select shared exact predecessors only')
     # Prior global admission/combined artifact may carry all lanes as
     # selected ancestry; keep it explicit shared rather than invent a
     # scene-local role. Every plan must exist in selected ancestry.

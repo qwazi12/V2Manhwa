@@ -9,7 +9,7 @@ ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT),str(ROOT/'studi
 from studio import scene_production_roles as Q,obligations as OB,run as RUN
 from finish import scene_global_audio_production as A,scene_local_audio_intent as LI,scene_local_effects_master as LM
 from narration import global_narrator_production as GN
-from film import scene_global_visual_admission as V
+from film import scene_global_visual_admission as V,scene_global_visual_master as VM,scene_global_visual_review as VR
 from world import scene_global_state_admission as ST,approved_native_state_join as J
 from series import scene_asset_source as SAS
 from regress.scene_production_roles import fixture_graph
@@ -82,6 +82,37 @@ class Tests(unittest.TestCase):
                 d=next(s['makes'][0] for s in P['stages'] if s['makes'][0]['id']=='visual-0-video-60')
                 d['fps']=48
                 z=select(m,P,st);self.assertIsNone(z['scope']);self.assertIn('delivery rate',str(z['problems']))
+    def test_current_global_visual_clip_master_review_exact_rate_and_shared_admission(self):
+        with tempfile.TemporaryDirectory() as temp:
+            for n,single in ((0,False),(1,True)):
+                h=Path(temp)/str(n);h.mkdir();m,P,w=fixture_graph(h,n,single=single)
+                vids=[]
+                for j in range(len(w['scenes'])):
+                    i=f'video-{j}';o=dict(id=i,kind='video',path=i+'.json',fps=48)
+                    registration(m,P,i,'video',{},[f'plan-{j}'],'fixture.py','fixture',o);vids.append(i)
+                vi='global-visual-admission';registration(m,P,vi,V.KIND,{},['work']+vids,V.WORKER,V.MODE,V.declaration(vi))
+                m.d['source']={'event':w['source_event']}
+                def declare(mode,parents,rate):
+                    worker=VR.WORKER if mode==VR.MODE else VM.WORKER
+                    o=VR.declaration('future',rate) if mode==VR.MODE else VM.declaration(mode,'future',rate)
+                    return dict(id='global-visual-next',run=['{py}',worker,mode],makes=[o],inputs=parents,diagnostic=False)
+                st=declare(VM.CLIP,[vi]+vids,48);P['stages'].append(st)
+                z=select(m,P,st);self.assertEqual(z['scope'],'whole-source-construction',z['problems'])
+                self.assertEqual([[r['id'] for r in row['direct_selected']] for row in z['global_constructor']['scenes']],[[i] for i in vids])
+                self.assertEqual([r['id'] for r in z['global_constructor']['shared']],[vi])
+                bad=declare(VM.CLIP,[vi]+vids,60);P['stages'][-1]=bad
+                z=select(m,P,bad);self.assertIsNone(z['scope']);self.assertIn('requested global rate',str(z['problems']))
+                P['stages'].pop()
+                # Immutable inert bytes for declared private future clip;
+                # no pixels, encoder, or real independent review executed.
+                ci='global-clip';registration(m,P,ci,VM.CLIP,{},[vi]+vids,VM.WORKER,VM.CLIP,VM.declaration(VM.CLIP,ci,48))
+                m.d['source']={'event':w['source_event']}
+                st=declare(VM.MASTER,[vi,ci],48);P['stages'].append(st);z=select(m,P,st)
+                self.assertEqual(z['scope'],'whole-source-construction',z['problems']);self.assertFalse(any(row['direct_selected'] for row in z['global_constructor']['scenes']))
+                P['stages'].pop();mi='global-master';registration(m,P,mi,VM.MASTER,{},[vi,ci],VM.WORKER,VM.MASTER,VM.declaration(VM.MASTER,mi,48))
+                m.d['source']={'event':w['source_event']}
+                st=declare(VR.MODE,[vi,ci,mi],48);P['stages'].append(st);z=select(m,P,st);self.assertEqual(z['scope'],'whole-source-construction',z['problems']);self.assertFalse(z['global_composition_verified'])
+                bad=declare(VR.MODE,[vi,ci,mi],60);P['stages'][-1]=bad;z=select(m,P,bad);self.assertIsNone(z['scope']);self.assertIn('visual delivery rate',str(z['problems']))
     def test_exact_global_state_scope_requires_each_local_join(self):
         with tempfile.TemporaryDirectory() as temp:
             for n,single in ((0,False),(1,True)):
