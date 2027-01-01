@@ -50,6 +50,29 @@ LOCAL_OWNERS={
  'approved-scene-local-audio-intent':(('approved-scene-local-audio-intent',),'approved-scene-local-audio-intent-1',('scene-local-audio-intent',)),
  'plan-2':(('approved-scene-ordinary-plan',),'plan-2',('plan',)),
 }
+# Canonical chapter documentary identities only under independently current
+# chapter-local source scope. Never classify underlying C2/C3 art, skeleton,
+# rig, support, stage, motion, picture, exposure or physical measurements.
+CHAPTER_LOCAL_OWNERS={
+ 'chapter-scene-local-metric-work-orders':(('chapter-scene-local-metric-work-orders',),'chapter-scene-local-metric-work-orders-1',('chapter-intrinsic-metric-work',)),
+ 'chapter-scene-local-metric-review':(('chapter-scene-local-metric-review',),'chapter-scene-local-metric-review-1',('chapter-local-metric-review-data','chapter-scene-local-metric-owner','chapter-scene-local-metric-reviewer')),
+ 'approved-chapter-scene-local-metric-return':(('approved-chapter-scene-local-metric-return',),'approved-chapter-scene-local-metric-return-1',('chapter-local-metric-return',)),
+ 'chapter-scene-runtime-plan-review':(('chapter-scene-runtime-plan-review',),'chapter-scene-runtime-plan-review-1',('chapter-runtime-plan-review-data','chapter-scene-runtime-source-owner','chapter-scene-runtime-source-reviewer')),
+ 'approved-chapter-scene-runtime-plan':(('approved-chapter-scene-runtime-plan',),'approved-chapter-scene-runtime-plan-1',('chapter-runtime-plan',)),
+ 'approved-chapter-scene-runtime-stage':(('approved-chapter-scene-runtime-stage',),'approved-chapter-scene-runtime-stage-1',('chapter-runtime-stage',)),
+ 'chapter-scene-actor-intrinsic-review':(('chapter-scene-actor-intrinsic-review',),'chapter-scene-actor-intrinsic-review-1',('chapter-actor-intrinsic-review','chapter-scene-actor-intrinsic-owner','chapter-scene-actor-intrinsic-reviewer')),
+ 'approved-chapter-scene-actor-intrinsic-binding':(('approved-chapter-scene-actor-intrinsic-binding',),'approved-chapter-scene-actor-intrinsic-binding-1',('chapter-actor-intrinsic-binding',)),
+ 'chapter-scene-prop-geometry-review':(('chapter-scene-prop-geometry-review',),'chapter-scene-prop-geometry-review-1',('chapter-prop-intrinsic-review','chapter-scene-prop-intrinsic-owner','chapter-scene-prop-intrinsic-reviewer')),
+ 'approved-chapter-scene-prop-intrinsic-binding':(('approved-chapter-scene-prop-intrinsic-binding',),'approved-chapter-scene-prop-intrinsic-binding-1',('chapter-prop-intrinsic-binding',)),
+ 'chapter-environment-documentary-review':(('chapter-environment-documentary-review',),'chapter-environment-documentary-review-1',('chapter-env-documentary-review','chapter-environment-documentary-owner','chapter-environment-documentary-reviewer')),
+ 'approved-chapter-environment-documentary-binding':(('approved-chapter-environment-documentary-binding',),'approved-chapter-environment-documentary-binding-1',('chapter-env-documentary-binding',)),
+ 'plan-2':(('approved-chapter-scene-ordinary-plan',),'plan-2',('plan',)),
+}
+def local_owners(scope):
+    chapter=scope.get('origin')=='canonical-chapter-panels'
+    if chapter:
+        return CHAPTER_LOCAL_OWNERS if scope.get('chapter_source_cohort') or scope.get('local_story_authority',{}).get('origin')=='canonical-chapter-panels' else {}
+    return LOCAL_OWNERS
 # Exact source-only constructors; no physical layout, art, motion or final.
 SOURCE_ONLY={
  'source-continuity-requirements':('plan-2',),
@@ -70,8 +93,10 @@ def declared(m,project,files,policy,i,*,local_scope=None,witness=None):
     import gateset as GS
     a=m.d['artifacts'][i];kind=a['kind']
     if kind in NNC.GIVEN:return NNC.declared_given(m,project,RUN.R,files,policy,i)
-    local=bool(local_scope and local_scope.get('scope') in ('local-construction','pre-local-construction') and i in local_scope.get('file_ids',[]) and kind in LOCAL_OWNERS)
-    modes,fmt,gates=(LOCAL_OWNERS if local else NNC.GENERATED if kind in NNC.GENERATED else OWNERS)[kind]
+    table=local_owners(local_scope or {})
+    local=bool(local_scope and local_scope.get('scope') in ('local-construction','pre-local-construction') and i in local_scope.get('file_ids',[]) and kind in table)
+    chapter=local and table is CHAPTER_LOCAL_OWNERS
+    modes,fmt,gates=(table if local else NNC.GENERATED if kind in NNC.GENERATED else OWNERS)[kind]
     need(i in files and not files[i]['stale'] and a['draft'] is False and files[i]['kind']==kind,'typed metadata is draft, missing or stale')
     hits=[(st,o) for st in project.get('stages',[]) for o in st.get('makes',[]) if o.get('id')==i]
     need(len(hits)==1,'typed metadata has no unique exact closed declaration');st,out=hits[0]
@@ -104,7 +129,28 @@ def declared(m,project,files,policy,i,*,local_scope=None,witness=None):
         need(mode in RUN.MEDIA_MODES or mode in ('typed-scene-asset-source-authority','typed-scene-design-work-orders'),'unrecognized local documentary source mode')
         with (MA.stage_scope(m,project,mode,out) if mode in RUN.MEDIA_MODES else nullcontext()):
             d=W.exact_json(m.file(i).read_bytes(),'exact source-local documentary metadata')
-            if kind=='typed-scene-local-metric-review':
+            if chapter and kind!='plan-2':
+                from studio import chapter_scene_production_roles as CH
+                # Scope is exact selected cohort, not merely a matching
+                # source event string or another chapter artifact kind.
+                if local_scope.get('scope')=='local-construction':
+                    s=local_scope['local_story_authority'];cohort={'chapter_source':s['chapter_source'],'chapter_record':s['chapter_record'],'normalized':s['source'],'reading':s['reading'],'source_event':s['source_event']}
+                else:cohort=local_scope['chapter_source_cohort']
+                r=d['scope'] if kind==CH.RT.PLAN else d
+                need(r.get('source_event')==cohort['source_event']==m.d['source']['event'],'foreign chapter documentary source event')
+                for k,p in [('source',cohort['chapter_source']),('normalized',cohort['normalized']),('reading',cohort['reading']),('chapter_record',cohort['chapter_record'])]:
+                    if k in r:need(r[k]==p,'foreign canonical chapter documentary pin '+k)
+                from studio import scene_production_roles as SRS
+                upstream=SRS.actual_ancestors(m,i)
+                need(all(cohort[k]['id'] in upstream for k in ('chapter_source','normalized','reading','chapter_record')),'foreign/guard-only canonical chapter documentary source cohort')
+                if kind==CH.LM.REVIEW:CH.LM.verify_reviews(m,a,d)
+                elif kind==CH.RT.REVIEW:CH.RT.verified(m,a,d)
+                elif kind==CH.E.REVIEW:CH.E.verify_reviews(m,a,d)
+                elif kind==CH.P.REVIEW:CH.P.verify_reviews(m,a,d)
+                elif kind==CH.A.REVIEW:
+                    A=CH.A;pin=SRS.pin(m,i);ov=A.signed(m,a,A.OWNER,A.OWNER+'-1','owner');rv=A.signed(m,a,A.REVIEWER,A.REVIEWER+'-1','reviewer')
+                    need((ov['by'],ov['key_id'])==A.RI.source_owner(m) and ov['evidence']==A.owner_evidence(d,pin),'foreign actor source owner review');A.RI.distinct(m,rv,[A.RI.source_owner(m)]);need(rv['evidence']==A.reviewer_evidence(d,pin),'foreign independent actor intrinsic review')
+            elif kind=='typed-scene-local-metric-review':
                 from motion import scene_local_metric as L
                 L.verify_reviews(m,a,d)
             elif kind=='typed-scene-runtime-plan-review':
@@ -112,7 +158,7 @@ def declared(m,project,files,policy,i,*,local_scope=None,witness=None):
                 T.verified(m,a,d)
             elif kind=='plan-2':
                 from studio import scene_ordinary_plan as OP
-                need(mode==OP.MODE and local_scope.get('scope')=='local-construction' and local_scope['roles'].get('plan')==i and W.sha(W.canon(d))==a['sha256'] and d['reader']['recorded_as']=='fixture' and d['reader']['review'] is None and d['source']==local_scope['local_story'][0] and d['reader']['source_sha256']==local_scope['local_story'][1]['source_sha256'],'foreign local ordinary projected source or review')
+                need(mode==('approved-chapter-scene-ordinary-plan' if chapter else OP.MODE) and local_scope.get('scope')=='local-construction' and local_scope['roles'].get('plan')==i and W.sha(W.canon(d))==a['sha256'] and d['reader']['recorded_as']=='fixture' and d['reader']['review'] is None and d['source']==local_scope['local_story'][0] and d['reader']['source_sha256']==local_scope['local_story'][1]['source_sha256'],'foreign local ordinary projected source or review')
             else:
                 event=d.get('source_event')
                 if kind=='approved-typed-scene-runtime-plan':event=d['scope']['source_event']
@@ -165,12 +211,14 @@ def project(m,project,root,policy,pack,findings,registry,*,inputs=None,construct
         except (ValueError,TypeError,KeyError):pass
     from studio import scene_production_roles as SRS
     scope=pack.get('native_role_selection',{})
-    local=scope.get('format')==SRS.RULES and scope.get('scope') in ('local-construction','pre-local-construction') and {'normalize-source','approved-scene-ordinary-plan'}<=modes
+    table=local_owners(scope)
+    chapter=table is CHAPTER_LOCAL_OWNERS
+    local=scope.get('format')==SRS.RULES and scope.get('scope') in ('local-construction','pre-local-construction') and (chapter or {'normalize-source','approved-scene-ordinary-plan'}<=modes)
     if not local and not {'normalize-source','compile-plan'}<=modes:
         return dict(pack=pack,findings=list(findings),policy_rows=[],owned={},policy_blockers=[],pre_art_plan=None)
 
     narration_kinds=set(NNC.GENERATED)|set(NNC.GIVEN) if NNC.scope(project) else set()
-    active={i:r for i,r in m.d['artifacts'].items() if (not local or i in pack['files']) and (r['kind'] in OWNERS or r['kind'] in narration_kinds or local and r['kind'] in LOCAL_OWNERS)}
+    active={i:r for i,r in m.d['artifacts'].items() if (not local or i in pack['files']) and (r['kind'] in OWNERS or r['kind'] in narration_kinds or local and r['kind'] in table)}
     owned={};issues=[];source_grant=False
     try:source_grant=m.source_ok()
     except (Exception,SystemExit):pass

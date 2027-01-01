@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT),str(ROOT/'studio'),str(ROOT/'regress')]
 from manifest import Manifest
-from studio import scene_production_roles as S,chapter_scene_production_roles as CH,obligations as OB,run as RUN
+from studio import scene_production_roles as S,chapter_scene_production_roles as CH,obligations as OB,run as RUN,native_asset_coverage as NAC,policy as PL,lineage
 from motion import worker as W
 from plan import schema as X
 from regress.chapter_scene_local_metric import cases
@@ -73,4 +73,28 @@ class Tests(unittest.TestCase):
                         s=next(k for k in P['stages'] if k['id']=='layout-stage-0');s['inputs']=['plan-0','metric-1']
                         held=S.select(m,P,OB.files_now(m),inputs=s['inputs'],guards=[],construction=CH.OP.LAYOUT,stage_id=s['id'],witness=lambda *x:True)
                         self.assertIsNone(held['scope']);self.assertIn('foreign exact source-local',str(held['problems']))
+    def test_exact_prelocal_documentary_identity_without_future_plan_and_no_fake_authority(self):
+        with tempfile.TemporaryDirectory() as t:
+            for label,who,places,props in [('elm','Mira',['gallery'],['clock']),('cedar','Ivo',['station','yard'],['cup','pail'])]:
+                h=Path(t).resolve()/label;h.mkdir();m,P,w=fixture(h,label,who,places,props)
+                with patch.object(m,'source_ok',return_value=True):
+                    # Exact current approved runtime plan constructor before
+                    # the ordinary plan exists (declared local metadata only).
+                    pre=copy.deepcopy(P);pre['stages']=[k for k in pre['stages'] if not any(o['kind']=='plan-2' for o in k['makes']) and not k['id'].startswith('layout-stage-')]
+                    st=next(k for k in pre['stages'] if k['id']=='s-runtime-0')
+                    z=S.select(m,pre,OB.files_now(m),inputs=st['inputs'],guards=[],construction=CH.RT.PLAN,stage_id=st['id'],witness=lambda *x:True)
+                    self.assertEqual(z['scope'],'pre-local-construction',z['problems']);self.assertEqual(z['chapter_source_cohort']['chapter_source'],w['source'])
+                    self.assertIs(NAC.local_owners(z),NAC.CHAPTER_LOCAL_OWNERS)
+                    local=next(k for k in P['stages'] if k['id']=='layout-stage-0')
+                    pack=OB.pack_from_run(m,P,ROOT,direct_inputs=local['inputs'],direct_guards=[],construction=CH.OP.LAYOUT,stage_id=local['id'],role_witness=lambda *x:True)
+                    scope=pack['native_role_selection'];self.assertEqual(scope['origin'],CH.ORIGIN);self.assertEqual(pack['story'][0],scope['local_story'][0]);self.assertNotIn('approved-typed-scene-runtime-plan',NAC.local_owners(scope))
+                    for kind in ('motion','stage','metric-layout','skeleton','asset-pack','articulation','picture-plan','rendered','video','film','xsheet'):
+                        self.assertNotIn(kind,NAC.local_owners(scope))
+                    # Actual input fixture cannot obtain metadata ownership
+                    # without current immutable private source route receipt.
+                    with patch.object(lineage,'proven',return_value=False):
+                        with self.assertRaisesRegex(ValueError,'receipt'):
+                            NAC.declared(m,P,pack['files'],PL.POLICY,'work',local_scope=scope)
+                    # Forged missing cohort must not qualify as chapter local.
+                    self.assertFalse(NAC.local_owners(dict(origin=CH.ORIGIN,scope='pre-local-construction')))
 if __name__=='__main__':unittest.main(verbosity=2)

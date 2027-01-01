@@ -53,3 +53,28 @@ def _runtime_lane(m,files,D,ri,wit,require_lineage,project):
     P=OP.plan_scope(q,src,rd,work,wp,metric,mp,d,rp,m.d['source']['event'])
     need(r['source_panel_coverage_verified'] is True,'chapter local panel coverage not independently current')
     return dict(origin=ORIGIN,runtime=rp,metric_work=wp,metric_return=mp,scene=r['scene'],source=work['normalized'],reading=work['reading'],chapter_source=work['source'],chapter_record=work['chapter_record'],source_event=r['source_event'],source_units=r['source_units'],source_panels=r['source_panels'],source_events=r['source_events'],source_action_map=r['source_action_map'],source_panel_roles=r['source_panel_roles'],global_frames=r['global_frames'],global_native_range=r['local_native_range'],projected_source=r['projection_source'],projected_reading=r['projected_reader'],plan_sha256=P['plan_sha256'],plan_raw_sha256=W.sha(W.canon(P)),clock=a['clock'])
+
+# Closed source-documentary constructors before the ordinary local plan
+# exists. Earlier draft chapter inventory remains a separate planner route.
+from assets import chapter_scene_actor_intrinsic as A
+from world import chapter_scene_prop_intrinsic as P,chapter_environment_intrinsic as E
+from series import chapter_scene_asset_source as C
+DOCUMENTARY_MODES=(MW.MODE,*LM.MODES,*RT.MODES,*A.MODES,*P.MODES,*E.MODES)
+def prelocal_scope(m,files,D,roots,wit,require_lineage,project):
+    from studio import scene_production_roles as S
+    full=set(roots)
+    for i in list(full):full|=S.actual_ancestors(m,i)
+    need(not any(m.d['artifacts'][i]['kind'] in ('typed-scene-local-metric-work-orders','approved-typed-scene-runtime-plan','approved-typed-scene-local-metric-return') for i in full),'original typed source ancestor in canonical chapter source constructor')
+    mw=[i for i in full if m.d['artifacts'][i]['kind']==MW.KIND]
+    if mw:
+        i=S.one_exact(mw,'current chapter-local metric work')
+        wp,d,_,_,_,_=work_scope(m,files,D,i,wit,require_lineage,project)
+        return dict(origin=ORIGIN,metric_work=wp,chapter_source=d['source'],normalized=d['normalized'],reading=d['reading'],chapter_record=d['chapter_record'],source_event=d['source_event'],source_work=d['source_work'])
+    wi=S.one_exact([i for i in full if m.d['artifacts'][i]['kind']==C.WORK],'exact current chapter design source work')
+    S.scoped_declaration(D,wi,C.WORK,C.WORKER,C.WORK,C.declaration(C.WORK,wi));wp=S.exact_current(m,files,D,wi,wit,'chapter-scene-design-work',require_lineage)
+    with (MA.stage_scope(m,project,C.WORK,C.declaration(C.WORK,wi)) if require_lineage else nullcontext()):
+        d=S.read(m,wi);need(d['format']==C.WORK_RULE and d['source_event']==m.d['source']['event'] and d['production_release'] is False,'foreign current chapter documentary source work')
+        for k,kind,gate in (('source','data',None),('normalized','story-source','normalize-source'),('reading','story-reading','normalize-reading'),('chapter_record','chapter-source-record','source-context'),('source_authority',C.SOURCE,'chapter-scene-source-context')):
+            p=d[k];i=p['id'];need(p['kind']==kind and NRS.exact_pin(m,i,files)==p and i in S.actual_ancestors(m,wi),'foreign/guard-only chapter documentary cohort '+k)
+            if gate:S.exact_current(m,files,D,i,wit,gate,require_lineage)
+        return dict(origin=ORIGIN,source_work=wp,chapter_source=d['source'],normalized=d['normalized'],reading=d['reading'],chapter_record=d['chapter_record'],source_event=d['source_event'])

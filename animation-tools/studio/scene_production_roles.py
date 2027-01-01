@@ -294,7 +294,7 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
     wit=witness or (lambda i,g:NRS.witness_default(m,i,g))
     out=dict(format=RULES,applicable=False,scope=None,roles={},source_roles={},rates={},projection_rate=None,pending_roles=[],problems=[],lanes=[],global_composition_verified=False,production_release=False)
     plan_decls={i:p for i,p in D.items() if p[0].get('run') in (['{py}',OP.WORKER,OP.MODE],['{py}',CH.OP.WORKER,CH.OP.PLAN])}
-    if not plan_decls and not (inputs is not None and construction in (GLOBAL_SOURCE_MODES|GLOBAL_ADMISSION_MODES)):return out
+    if not plan_decls and not (inputs is not None and (construction in (GLOBAL_SOURCE_MODES|GLOBAL_ADMISSION_MODES) or construction in CH.DOCUMENTARY_MODES)):return out
     out['applicable']=True
     def issue(about,why,role='plan',code='NOT ON RECORD'):
         out['problems'].append(dict(code=code,about=about,detail=str(why)[:300],role={'layout':'plan','stage':'movement','actor-binding':'asset','native-obligation-intent':'film'}.get(role,role)))
@@ -302,7 +302,7 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
         need(m.source_ok(),'current exact owner source grant required for source-local lane selection')
         origins={CH.ORIGIN if p[0].get('run')==['{py}',CH.OP.WORKER,CH.OP.PLAN] else 'typed-original' for p in plan_decls.values()}
         need(len(origins)<=1,'mixed canonical chapter and original typed plan declarations')
-        origin=next(iter(origins),None);out['origin']=origin
+        origin=next(iter(origins),CH.ORIGIN if construction in CH.DOCUMENTARY_MODES else None);out['origin']=origin
         need(all(p[1]==(CH.OP.declaration(CH.OP.PLAN,i) if origin==CH.ORIGIN else OP.declaration(i)) and not p[0].get('diagnostic') for i,p in plan_decls.items()),'foreign ordinary local plan output declaration')
         foreign=[i for i,p in D.items() if p[1]['kind']=='plan-2' and not p[0].get('diagnostic') and i not in plan_decls]
         rates=PC.rates_of(project);out['rates']={str(r):dict(expected_frames=None,film=None,video=None) for r in rates}
@@ -329,6 +329,8 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
                 out['scope']='pre-local-construction';out['constructor']=st['id'];out['selected']=sorted(si);out['guards']=sorted(gi)
                 local_ids=set(si)|set(gi)
                 for i in local_ids.copy():local_ids|=actual_ancestors(m,i,guards=True)
+                if origin==CH.ORIGIN:
+                    out['chapter_source_cohort']=CH.prelocal_scope(m,files,D,si,wit,require_lineage,project)
                 out['file_ids']=sorted(local_ids)
                 return out
             if whole_mode not in GLOBAL_ADMISSION_MODES:
