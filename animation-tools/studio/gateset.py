@@ -196,6 +196,7 @@ ROUTES={
  NEG.STYLE:{'effect-style':(NEG.style_gate,NEGCODE)},
  OSP.INTENT:{'optical-pixel-review-intent':(OSP.intent_gate,OSPCODE)},
  OSP.REVIEW:{'independent-optical-pixel-review':(OSP.review_gate,OSPCODE)},
+ OC.BACKEND:{'optical-backend-intent':(OC.backend_gate,['render/optical_candidate.py']+OSPCODE)},
  OC.KIND:{'optical-candidate-execution':(OC.gate,['render/optical_candidate.py']+OSPCODE)},
  OSP.KIND:{'optical-successor-provider':(OSP.gate,OSPCODE)},
  NCR.KIND:{'native-optical-raster':(NCR.gate,NCRCODE)},

@@ -267,7 +267,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None):
             from render import optical_successor as OSP
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};roles=[kinds[i] for i in selected]
             if mode=='optical-candidate':
-                need(roles==['renderrequest',OSP.ERC.LEDGER,OSP.IB.EXE_KIND,OSP.KIND],'exact optical candidate request/base/executable/provider required')
+                need(roles==['renderrequest',OSP.ERC.LEDGER,OSP.IB.EXE_KIND,OSP.KIND,'optical-backend-intent'],'exact optical candidate request/base/executable/provider required')
             elif mode==OSP.REVIEW:
                 need(roles==[OSP.C.KIND,OSP.C.R.KIND,OSP.C.STYLE_PROOF,OSP.C.RECEIVER_PROOF,OSP.INTENT],'exact candidate, recipe, independent source proofs and pixel review intent required')
                 rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates];need(makes[0]['fps'] in rates,'optical pixel review rate outside project')

@@ -341,7 +341,7 @@ def coordinator_mode(st):
         from render import optical_successor as OSP
         if mode=='optical-candidate':
             from render import optical_candidate as OC
-            if st.get('diagnostic') is not True or st.get('cwd','.')!='.' or not isinstance(st.get('inputs'),list) or len(st['inputs'])!=4 or len(set(st['inputs']))!=4 or not all(isinstance(i,str) for i in st['inputs']) or not isinstance(makes,list) or len(makes)!=1:raise ValueError('exact private optical candidate roles required')
+            if st.get('diagnostic') is not True or st.get('cwd','.')!='.' or not isinstance(st.get('inputs'),list) or len(st['inputs'])!=5 or len(set(st['inputs']))!=5 or not all(isinstance(i,str) for i in st['inputs']) or not isinstance(makes,list) or len(makes)!=1:raise ValueError('exact private optical candidate roles required')
             OC.declaration(makes[0]);return mode
         if st.get('diagnostic') is not True or st.get('cwd','.')!='.' or not isinstance(st.get('inputs'),list) or len(st['inputs'])<5 or not all(isinstance(i,str) for i in st['inputs']) or len(set(st['inputs']))!=len(st['inputs']) or not isinstance(makes,list) or len(makes)!=1:raise ValueError('exact independently reviewed optical successor metadata scope required')
         if mode==OSP.REVIEW:
