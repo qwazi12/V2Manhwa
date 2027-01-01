@@ -252,7 +252,8 @@ def _verified(m,project,job_id,selected):
     Return only the signed pre-request metadata. Recheck at consumption and
     compare the exact future ledger, budget and request via check_guard_binding.
     """
-    from studio import art_terminal_verifier as ATV, manifest as M, signer as SG
+    from studio import art_terminal_verifier as ATV, manifest as M, signer as SG, policy as PL
+    need(PL.POLICY['human'].get(GATE)=='owner','required owner pre-request gate missing')
     need(type(m) is M.Manifest and m.trust==SG.PINNED.resolve() and not m._held
          and m.path==m.root/'manifest.json'==m.path.resolve() and m.path.is_file()
          and m.path.stat().st_nlink==1 and m.project==project['name']==m.d['project'],

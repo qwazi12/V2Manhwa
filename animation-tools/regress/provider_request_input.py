@@ -86,6 +86,8 @@ class PreRequestInput(unittest.TestCase):
         item=I.conditional_item(b,NOW)
         group=R.groups(m,[item])
         self.assertFalse(group['approved'] or group['release'] or group['provider_authorized'])
+        from studio import production_contract as PC
+        self.assertIn(I.GATE,PC.OWNER_FLOOR)
         self.assertEqual(group['routes'][I.GATE],R.START)
         self.assertIn(dict(item,role='owner'),group['actions'][R.START])
         self.assertRaises(ValueError,R.groups,m,[item,item])
