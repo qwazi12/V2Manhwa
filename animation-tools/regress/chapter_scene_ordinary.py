@@ -49,6 +49,21 @@ class Tests(unittest.TestCase):
                 c=NS(m=NS(d={'artifacts':{'x':dict(kind=O.KINDS[mode],draft=False,version=1,sha256='a'*64,fp='b'*64)}}),project={'stages':[dict(run=['{py}',O.WORKER,mode],makes=[O.declaration(mode,'x')])]},id='x')
                 self.assertEqual(O.gate(c)[0]['verdict'],'NEEDS REVIEW');self.assertRaises(ValueError,O.stage_metadata,None,None,None,[],[],None,{},mode=mode,approved_media=True);read.assert_not_called();tree.assert_not_called()
         self.assertTrue(O.roles(O.PLAN,[R.PLAN]));self.assertFalse(O.roles(O.PLAN,['approved-typed-scene-runtime-plan']));self.assertTrue(O.roles(O.LAYOUT,['plan-2',R.L.RETURN]));self.assertTrue(O.roles(O.STAGE,['plan-2','metric-layout',R.STAGE]))
+    def test_chapter_route_registration_preserves_live_gate_witness(self):
+        import gateset as GS,policy as PL
+        from manifest import Manifest
+        from plan import story
+        with tempfile.TemporaryDirectory() as t:
+            h=Path(t).resolve();m=Manifest(h/'manifest.json','numeric fixture')
+            p=h/'source.txt';p.write_text('A guard waits.');m.register('raw','data',p.name)
+            q=h/'source.json';q.write_bytes(W.canon(story.text_source(p.read_text(),'typed story')))
+            m.register('source','story-source',q.name,guard_parents=['raw'],draft=True)
+            self.addCleanup(GS.reset_witness,m)
+            c=GS.Ctx(ROOT,{},q,m=m,id='source')
+            self.assertEqual(GS.run_gates(m,'source',PL.POLICY,c)['normalize-source'],'FAIL')
+            a=m.d['artifacts']['source'];v=PL.POLICY['gates']['story-source']['normalize-source']
+            self.assertEqual(GS.witness(m)('source',a['version'],a['fp'],'normalize-source',v),'FAIL')
+            self.assertEqual(GS.run_gates(m,'source',PL.POLICY,c)['normalize-source'],'FAIL')
     def test_exact_ordinary_runtime_routes(self):
         from studio import run as RUN,policy as POL,department_graph as DG,source_routes as SR,native_gates as NG,registry as REG
         import gateset as GS

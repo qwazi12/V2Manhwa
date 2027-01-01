@@ -908,9 +908,9 @@ _csrt_code=list(dict.fromkeys(_cilr_code+[CSRT.WORKER,CSO.WORKER,'motion/approve
 ROUTES[CSRT.REVIEW]={'chapter-runtime-plan-review-data':(CSRT.gate,_csrt_code)}
 ROUTES[CSRT.PLAN]={'chapter-runtime-plan':(CSRT.gate,_csrt_code)}
 ROUTES[CSRT.STAGE]={'chapter-runtime-stage':(CSRT.gate,_csrt_code)}
-for _kind,_key in (('plan-2','plan'),('metric-layout','layout'),('stage','stage')):
-    _fn,_files=ROUTES[_kind][_key]
-    ROUTES[_kind][_key]=(_fn,list(dict.fromkeys(_files+_csrt_code)))
+for _kind,_gate_key in (('plan-2','plan'),('metric-layout','layout'),('stage','stage')):
+    _fn,_files=ROUTES[_kind][_gate_key]
+    ROUTES[_kind][_gate_key]=(_fn,list(dict.fromkeys(_files+_csrt_code)))
 from film import scene_global_visual_master as TSGVM,scene_global_visual_review as TSGVR
 _tsgvm_code=list(dict.fromkeys(_tsgva_code+[TSGVM.WORKER,'film/mux_coordinator.py','film/mux_worker.py','film/visual_video.py','film/final_on_record.py','studio/media_authority.py','studio/scene_runtime_receipts.py']))
 ROUTES[TSGVM.CLIP]={'global-visual-clip':(TSGVM.gate,_tsgvm_code)}
