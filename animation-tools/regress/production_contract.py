@@ -21,7 +21,7 @@ class Tests(unittest.TestCase):
         def visit(i):
             if i in seen:return
             v=self.req[i]
-            for d in v.direct+v.ancestors+v.any_direct+v.any_ancestors:visit(d)
+            for d in v.direct+v.ancestors+v.any_direct+v.any_ancestors+v.guard_direct:visit(d)
             seen.add(i);order.append(i)
         for role in self.req:visit(role)
         stages=[];bindings={};source=P.sha(b'synthetic text')
@@ -32,7 +32,7 @@ class Tests(unittest.TestCase):
                 k,n=v.kinds[0];self.assertEqual(n,1)
                 f=str(self.base/(i+'.json'));st.update(files=[f],kind=k,assets={f:{'sha256':source if role=='source' else 'a'*64,'is':'fixture metadata'}})
             else:
-                deps=list(dict.fromkeys([ids[x] for x in v.direct+v.ancestors+v.any_direct+v.any_ancestors]))
+                deps=list(dict.fromkeys([ids[x] for x in v.direct+v.ancestors+v.any_direct+v.any_ancestors+v.guard_direct]))
                 if role=='art-authorization':deps.remove(ids['art-executor-attestation']) # independent attestation is readiness ancestor, not selected seventh role
                 cmd=v.workers[0] if v.workers else 'studio/run.py'
                 out=[]
@@ -43,10 +43,24 @@ class Tests(unittest.TestCase):
                         if v.rate is not None and k not in P.RAW:o['fps']=v.rate
                         out.append(o)
                 st.update(needs=deps,run=['{py}',cmd,'{inputs}','{stage}'],makes=out,diagnostic=v.mode=='diagnostic')
-                if role in ('cel-jobs','cel-returns'):
-                    mode='jobs' if role=='cel-jobs' else 'returns'
-                    st['run']=['{py}','finish/production_cel_worker.py',mode]
-                    st['makes'][0]['path']='production-cel-'+mode+'.json'
+                mode=P.expected_coordinator(role)
+                if mode is not None:
+                    st['run']=['{py}',cmd,mode];o=st['makes'][0]
+                    if mode in ('jobs','returns'):o['path']='production-cel-'+mode+'.json'
+                    elif mode=='raster':
+                        o['id']='native-raster-'+P.sha(role.encode());o['path']='rasters/'+o['id']+'.png'
+                    elif mode=='ledger':o['path']='native-layer-ledger.json'
+                    elif mode=='candidate':o['path']='candidate/render-candidate.json'
+                    elif mode=='intent':o['path']=f'mux-intents/{v.rate}/final-mux-intent.json'
+                    elif mode=='master':o['path']=f'masters/{v.rate}/master.mov'
+                    if mode not in ('jobs','returns'):
+                        allout=[o for d in deps for z in stages if z['id']==d for o in z.get('makes',[])]
+                        guardstage={ids[x] for x in v.guard_direct}
+                        guardids={o['id'] for z in stages if z['id'] in guardstage for o in z.get('makes',[])}
+                        if mode in ('intent','master'):
+                            guardids.update(o['id'] for o in allout if o['kind']=='soundtrack' or (o['kind']=='sound-worker-pcm' and not o['path'].endswith('/mix.wav')))
+                        st['inputs']=[o['id'] for o in allout if o['id'] not in guardids]
+                        if guardids:st['guard_inputs']=sorted(guardids)
             stages.append(st)
         project=dict(name='fixture',fps=[24,48,60],stages=stages)
         scope=dict(format=P.FORMAT,project='fixture',project_sha256=P.sha(P.canon(project)),source_mode='typed-text',source_sha256=source,audio_mode='spoken',cast=['hero','friend'],rates=[24,48,60],bindings=bindings,auxiliary=[])
@@ -62,8 +76,9 @@ class Tests(unittest.TestCase):
         self.assertIsNotNone(r['contract']);self.assertEqual(P.sha(P.canon(r['contract'])),r['contract_sha256'])
         req=PF.contract_rows(P.canon(r['contract']),r['contract_sha256'],r['project_sha256'],self.project['name'])
         self.assertEqual(set(req),{x['id'] for x in self.project['stages']})
-        self.has(r,'EXACT_ARTIFACT_PARENT_SCOPE','film@24',held=True)
-        self.has(r,'EXACT_ARTIFACT_PARENT_SCOPE','mux-intent@60',held=True)
+        self.assertFalse(any(x['code']=='EXACT_ARTIFACT_PARENT_SCOPE' and x['role'] in ('film@24','mux-intent@60','render-candidate') for x in r['holds']))
+        self.has(r,'ISOLATED_RENDER_EXECUTION_UNPROVEN','render-candidate',held=True)
+        self.has(r,'FINAL_MUX_EXECUTION_UNPROVEN','film',held=True)
         self.has(r,'LIVE_EXECUTOR_UNPROVEN','art-authorization',held=True)
         self.has(r,'NATIVE_RASTER_MATERIALIZATION_UNPROVEN','native-raster-plan',held=True)
         self.assertTrue({'prop-continuity','background-observation','observed-render','film@48'}<=set(x['id'] for x in r['canonical_roles']))
@@ -91,13 +106,40 @@ class Tests(unittest.TestCase):
         r=self.report();self.has(r,'COORDINATOR_MODE_INVALID','cel-jobs')
         self.project,self.scope=self.fixture();self.st('cel-returns')['run']=['{py}','finish/production_cels.py','{inputs}','{stage}']
         self.has(self.report(),'COORDINATOR_WORKER_REQUIRED','cel-returns')
+    def test_all_fixed_finishing_coordinators(self):
+        r=self.report();self.assertTrue(r['shape_complete'],r['structural_faults'])
+        roles={k for k in self.req if P.expected_coordinator(k)}
+        self.assertFalse(any(x['role'] in roles and x['code']=='WORKER_ENTRY_NOT_PROVEN' for x in r['holds']))
+        self.assertFalse(any(x['role'] in roles and x['code'].startswith('COORDINATOR_') for x in r['structural_faults']))
+    def test_backend_guard_only_and_exact_complement(self):
+        c=self.st('render-candidate');backend=self.st('renderer-backend')['makes'][0]['id']
+        r=self.report();row=next(x for x in r['bound_rows'] if x['role']=='render-candidate')
+        self.assertEqual(row['guard_inputs'],[backend]);self.assertNotIn(backend,row['selected_inputs'])
+        # An omitted whole dependency is legal only as exact trusted guard.
+        c['guard_inputs']=[] 
+        with self.assertRaises(P.ContractError):self.report()
+        self.project,self.scope=self.fixture();c=self.st('render-candidate');c['inputs'].append(backend);c['guard_inputs']=[]
+        self.has(self.report(),'EXACT_GUARD_ROLE_REQUIRED','render-candidate')
+    def test_render_backend_policy_missing_or_wrong_roles(self):
+        p=copy.deepcopy(self.policy);p['gates']['bloodshot-backend']={'backend':'bloodshot-isolated-backend-1','bloodshot-isolation':'bloodshot-isolation-1','bloodshot-execute':'bloodshot-execute-1'}
+        p['human']['bloodshot-isolation']='owner';p['human']['bloodshot-execute']='reviewer'
+        r=self.report(policy=p);self.has(r,'REVIEWER_GATE_BYPASS','renderer-backend');self.has(r,'OWNER_GATE_BYPASS','renderer-backend')
+    def test_wrong_native_raster_worker_declaration(self):
+        st=self.st('actor-raster');st['makes'][0]['path']='rasters/unrelated.png'
+        self.has(self.report(),'COORDINATOR_MODE_INVALID','actor-raster')
+    def test_whole_guard_not_for_arbitrary_cli(self):
+        x=self.st('camera');source=self.st('motion')['makes'][0]['id']
+        allout=[o['id'] for dep in x['needs'] for st in self.project['stages'] if st['id']==dep for o in st.get('makes',[])]
+        x['inputs']=[i for i in allout if i!=source];x['guard_inputs']=[source]
+        with self.assertRaises(P.ContractError):self.report()
     def test_missing_role_actor_rate_and_hidden_output(self):
         for role in ('world-source-evidence','prop-continuity','art-settlement','actor-visibility','sound-master','film@48','character-sheet@friend','reader-second','background-observation'):
             self.project,self.scope=self.fixture();self.scope['auxiliary']+=self.scope['bindings'].pop(role)
             r=self.report();self.has(r,'MISSING_ROLE',role);self.assertIsNone(r['contract'])
     def test_missing_direct_dependency_and_rate(self):
         self.st('camera')['needs'].remove(self.st('motion')['id']);r=self.report();self.has(r,'MISSING_DIRECT_INPUT','camera');self.assertIsNone(r['contract'])
-        self.project,self.scope=self.fixture();self.st('film@48')['makes'][0]['fps']=24;r=self.report();self.has(r,'RATE_SCOPE_MISMATCH','film@48')
+        self.project,self.scope=self.fixture();self.st('film@48')['makes'][0]['fps']=24
+        with self.assertRaises(P.ContractError):self.report()
     def test_reversed_dependency_and_reader_independence(self):
         # Given reader outputs cannot declare dependencies. A generated first
         # reader can be maliciously wired to second; static contract catches.
@@ -133,7 +175,7 @@ class Tests(unittest.TestCase):
     def test_artifact_selection_direct_guard_and_exact_mux(self):
         def selected(st):
             allout=[o for d in st['needs'] for z in self.project['stages'] if z['id']==d for o in z['makes']]
-            st['inputs']=[o['id'] for o in allout if o['kind'] not in ('soundtrack',) and (o['kind']!='sound-worker-pcm' or o['path'].endswith('/mix.wav'))]
+            st['inputs']=[o['id'] for o in allout if o['kind'] not in ('soundtrack',) and (o['kind']!='sound-worker-pcm' or o['path'].endswith('/mix.wav'))];st['guard_inputs']=[o['id'] for o in allout if o['id'] not in st['inputs']]
         for f in self.scope['rates']:
             for role in (f'mux-intent@{f}',f'film@{f}'):selected(self.st(role))
         r=self.report();self.assertTrue(r['shape_complete'],r['structural_faults'])
@@ -141,7 +183,7 @@ class Tests(unittest.TestCase):
         self.has(r,'INPUT_SELECTION_RUNNER_PROOF',held=True)
         mix=next(o for o in self.st('sound-worker')['makes'] if o['path'].endswith('/mix.wav'))
         effects=next(o for o in self.st('sound-worker')['makes'] if o['path'].endswith('/effects.wav'))
-        st=self.st('film@24');st['inputs']=[effects['id'] if i==mix['id'] else i for i in st['inputs']]
+        st=self.st('film@24');st['inputs']=[effects['id'] if i==mix['id'] else i for i in st['inputs']];st['guard_inputs']=[mix['id'] if i==effects['id'] else i for i in st['guard_inputs']]
         self.has(self.report(),'WRONG_MUX_PCM','film@24')
         st['inputs'].append('foreign-artifact')
         with self.assertRaises(P.ContractError):self.report()
@@ -157,9 +199,11 @@ class Tests(unittest.TestCase):
         self.project,self.scope=self.fixture();self.st('cel-raw')['needs'].remove(self.st('art-settlement')['id']);r=self.report();self.has(r,'MISSING_DIRECT_SCOPED_INPUT','cel-raw');self.assertIsNone(r['contract'])
     def test_optional_transparent_cels_and_effect_raster(self):
         for nm in ('cel-transparent','transparent-raster','effect-raster'):
-            i=self.scope['bindings'].pop(nm)[0];self.project['stages']=[s for s in self.project['stages'] if s['id']!=i]
+            i=self.scope['bindings'].pop(nm)[0];removed={o['id'] for s in self.project['stages'] if s['id']==i for o in s.get('makes',[])};self.project['stages']=[s for s in self.project['stages'] if s['id']!=i]
             for x in self.project['stages']:
                 if i in x.get('needs',[]):x['needs'].remove(i)
+                for key in ('inputs','guard_inputs'):
+                    if key in x:x[key]=[v for v in x[key] if v not in removed]
         r=self.report();self.assertTrue(r['shape_complete'],r['structural_faults']);self.assertFalse(r['production_ready'])
     def test_orphan_raw_branch_and_guard_only_identity(self):
         st=copy.deepcopy(self.st('cel-raw'));st['id']='unconsumed-raw';st['makes'][0]['id']='orphan-raw';st['makes'][0]['path']='orphan/raw.png';self.project['stages'].insert(self.project['stages'].index(self.st('cel-delivery')),st);self.scope['bindings']['cel-raw'].append(st['id'])

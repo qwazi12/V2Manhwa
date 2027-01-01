@@ -20,7 +20,7 @@ ROOT=Path(__file__).resolve().parents[1]
 FORMAT='canonical-production-scope-1'
 CONTRACT='production-readiness-contract-1'
 REPORT='production-contract-report-1'
-RULES='production-contract-2'
+RULES='production-contract-3'
 RATES=(24,48,60)
 RAW={'code','data','report','panel'}
 class ContractError(ValueError):pass
@@ -60,15 +60,16 @@ class Role:
     exact_parent_kinds:tuple[tuple[str,int],...]|None=None
     optional:bool=False
     any_ancestors:tuple[str,...]=()
+    guard_direct:tuple[str,...]=() # exact mandatory guard-only dependency roles
 
 def requirements(source_mode,audio_mode,cast,rates):
     need(source_mode in ('typed-text','chapter-package') and audio_mode in ('spoken','wordless'),'explicit source/audio mode required')
     need(isinstance(cast,list) and cast and all(ident(x) for x in cast) and len(set(cast))==len(cast),'exact nonempty actor roster required')
     need(rates and all(type(x) is int and x in RATES for x in rates) and len(set(rates))==len(rates),'invalid rate roster')
     Q={}
-    def r(i,d,k,direct=(),anc=(),any_=(),mode='production',many=False,rate=None,workers=(),exact_parents=None,optional=False,any_anc=()):
+    def r(i,d,k,direct=(),anc=(),any_=(),mode='production',many=False,rate=None,workers=(),exact_parents=None,optional=False,any_anc=(),guards=()):
         kinds={k:1} if isinstance(k,str) else k
-        Q[i]=Role(i,d,tuple(sorted(kinds.items())),tuple(direct),tuple(anc),tuple(any_),mode,many,rate,tuple(workers),tuple(sorted(exact_parents.items())) if exact_parents is not None else None,optional,tuple(any_anc))
+        Q[i]=Role(i,d,tuple(sorted(kinds.items())),tuple(direct),tuple(anc),tuple(any_),mode,many,rate,tuple(workers),tuple(sorted(exact_parents.items())) if exact_parents is not None else None,optional,tuple(any_anc),tuple(guards))
         return i
     r('source','intake','data',mode='source')
     if source_mode=='chapter-package':
@@ -189,15 +190,20 @@ def requirements(source_mode,audio_mode,cast,rates):
     # output-registration route. The roster is diagnostic, never a production
     # raster ancestor; exact selected RPV source pairs remain the authority.
     r('native-raster-plan','compositing','native-raster-plan',direct=('render-request','cel-jobs','cel-returns','background-catalog'),mode='diagnostic',workers=('render/native_raster_plan.py',))
-    r('actor-raster','compositing','bloodshot-raster',direct=('render-request','cel-returns'),any_=('cel-painted',),many=True,exact_parents={'renderrequest':1,'production-cel':1,'production-cel-return-set':1},workers=('render/native_raster_materialize.py',))
-    r('background-raster','compositing','bloodshot-raster',direct=('render-request','background-catalog'),any_=('background-plates',),many=True,exact_parents={'renderrequest':1,'plate':1,'background-plate-catalog':1},workers=('render/native_raster_materialize.py',))
-    r('transparent-raster','compositing','bloodshot-raster',direct=('render-request','cel-returns'),any_=('cel-transparent',),many=True,optional=True,exact_parents={'renderrequest':1,'production-cel':1,'production-cel-return-set':1},workers=('render/native_raster_materialize.py',))
+    r('actor-raster','compositing','bloodshot-raster',direct=('render-request','cel-returns'),any_=('cel-painted',),many=True,exact_parents={'renderrequest':1,'production-cel':1,'production-cel-return-set':1},workers=('render/native_raster_worker.py',))
+    r('background-raster','compositing','bloodshot-raster',direct=('render-request','background-catalog'),any_=('background-plates',),many=True,exact_parents={'renderrequest':1,'plate':1,'background-plate-catalog':1},workers=('render/native_raster_worker.py',))
+    r('transparent-raster','compositing','bloodshot-raster',direct=('render-request','cel-returns'),any_=('cel-transparent',),many=True,optional=True,exact_parents={'renderrequest':1,'production-cel':1,'production-cel-return-set':1},workers=('render/native_raster_worker.py',))
     # Shadow/effect proof not built yet; any declared auxiliary raster is
     # held until independently source-bound. Actual native layer gate decides
     # whether optional effect layers are owed, never this static inventory.
     r('effect-raster','compositing','bloodshot-raster',direct=('render-request',),anc=('world-directives','air-tracks'),many=True,optional=True)
-    r('layer-ledger','compositing','bloodshotlayers',direct=('render-request','actor-raster','background-raster','transparent-raster','effect-raster'),workers=('render/bloodshot_layers.py','render/bloodshot_scene.py'))
-    r('render-candidate','render','bloodshot-render-candidate',direct=('render-request','layer-ledger'),workers=('render/worker.py',))
+    r('layer-ledger','compositing','bloodshotlayers',direct=('render-request','actor-raster','background-raster','transparent-raster','effect-raster'),workers=('render/native_raster_worker.py',))
+    # Backend contract carries exact signed independent isolation and owner
+    # permission, not arbitrary executable path or provider tool. The backend
+    # is an exact mandatory guard, not a source raster/selected candidate role.
+    r('renderer-executable','render','bloodshot-executable')
+    r('renderer-backend','render','bloodshot-backend',direct=('render-request','layer-ledger','renderer-executable'),workers=('render/isolated_backend.py',),exact_parents={'renderrequest':1,'bloodshotlayers':1,'bloodshot-executable':1})
+    r('render-candidate','render','bloodshot-render-candidate',direct=('render-request','layer-ledger'),guards=('renderer-backend',),workers=('render/candidate_coordinator.py',),exact_parents={'renderrequest':1,'bloodshotlayers':1})
     videos=[]
     for f in rates:
         videos.append(r(f'visual-video@{f}','render','video',direct=('render-candidate','motion','shots'),rate=f))
@@ -208,13 +214,13 @@ def requirements(source_mode,audio_mode,cast,rates):
         # effects/voice/descriptor. Existing runner stage-level needs cannot
         # select those siblings; static exact parent count exposes that seam.
         k={'motion':1,'shot-plan':1,'renderrequest':1,'bloodshot-render-candidate':1,'rendered':1,'sound-plan':1,'sound-worker-report':1,'sound-master':1,'sound-worker-pcm':1}
-        mi=r(f'mux-intent@{f}','final','final-mux-intent',direct=parents,rate=f,workers=('film/mux_worker.py',),exact_parents=k)
-        r(f'film@{f}','final','film',direct=(*parents,mi),rate=f,workers=('film/mux_worker.py',),exact_parents={**k,'final-mux-intent':1})
+        mi=r(f'mux-intent@{f}','final','final-mux-intent',direct=parents,rate=f,workers=('film/mux_coordinator.py',),exact_parents=k)
+        r(f'film@{f}','final','film',direct=(*parents,mi),rate=f,workers=('film/mux_coordinator.py',),exact_parents={**k,'final-mux-intent':1})
     # No invented release stage. Actual last film gates and existing
     # studio/run.py --release are the only release boundary.
     # Check the canonical dependency graph itself for omissions/cycles.
-    for v in Q.values():need(set(v.direct+v.ancestors+v.any_direct+v.any_ancestors)<=set(Q),'canonical role graph missing predecessor')
-    closure(Q,{i:set(v.direct+v.ancestors+v.any_direct+v.any_ancestors) for i,v in Q.items()})
+    for v in Q.values():need(set(v.direct+v.ancestors+v.any_direct+v.any_ancestors+v.guard_direct)<=set(Q),'canonical role graph missing predecessor')
+    closure(Q,{i:set(v.direct+v.ancestors+v.any_direct+v.any_ancestors+v.guard_direct) for i,v in Q.items()})
     return Q
 
 def closure(nodes,edges):
@@ -246,12 +252,12 @@ GATE_FLOOR={
  'production-art-raw':{'raw-delivery','live-delivery'},'production-cel-delivery':{'delivery','live-delivery'},'production-cel':{'visual-art'},'production-cel-return-set':{'visual-art'},
  'background-layout':{'layout','source-proof'},'background-plate-catalog':{'catalog','visual-art'},'background-requests':{'background-plan','visual'},'background-observation':{'background-observation','production-visual'},
  'sound-plan':{'soundplan'},'sound-worker-pcm':{'sound-worker-pcm'},'sound-worker-report':{'sound-worker-report','listening'},'sound-master':{'sound-master'},'soundtrack':{'soundtrack'},
- 'renderrequest':{'request','render'},'bloodshot-raster':{'bloodshot-raster'},'bloodshotlayers':{'bloodshot-pixels','bloodshot-art','raster-provenance'},'bloodshot-render-candidate':{'bloodshot-render-worker','render-proof','render-raster-provenance'},
+ 'renderrequest':{'request','render'},'bloodshot-executable':{'source-record'},'bloodshot-backend':{'backend','bloodshot-isolation','bloodshot-execute'},'bloodshot-raster':{'bloodshot-raster'},'bloodshotlayers':{'bloodshot-pixels','bloodshot-art','raster-provenance'},'bloodshot-render-candidate':{'bloodshot-render-worker','render-proof','render-raster-provenance','isolated-execution'},
  'video':{'delivered'},'rendered':{'rendered'},'final-mux-intent':{'master-intent','master-mux'},'film':{'timeline','final-decoded','sequence','shot','playback'},
  'coverage':{'coverage-file'},
 }
-OWNER_FLOOR={'playback','render','bloodshot-art','master-mux','preview-render','art-dispatch'}
-REVIEWER_FLOOR={*(k+'-review' for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement'}
+OWNER_FLOOR={'playback','render','bloodshot-art','master-mux','preview-render','art-dispatch','bloodshot-execute'}
+REVIEWER_FLOOR={*(k+'-review' for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation'}
 def scope_data(raw,pin,project_raw,project):
     need(isinstance(raw,bytes) and hash_ok(pin) and sha(raw)==pin,'independently pinned production scope required')
     s=strict(raw);exact(s,'format project project_sha256 source_mode source_sha256 audio_mode cast rates bindings auxiliary','production scope')
@@ -286,7 +292,7 @@ def project_structure(p,policy,root,home):
         i=st.get('id');need(ident(i) and i not in by and ident(st.get('department')),'duplicate/invalid stage or department')
         need(('run'in st)!=('files'in st),'stage is neither exactly command nor source')
         d=st.get('needs',[]);need(isinstance(d,list) and len(d)==len(set(d)) and all(j in by for j in d),'stage dependency unknown, forward or cyclic')
-        if 'files'in st:need(isinstance(st['files'],list) and st['files'] and not d,'source stage cannot silently declare executable dependency')
+        if 'files'in st:need(isinstance(st['files'],list) and st['files'] and not d and 'inputs' not in st and 'guard_inputs' not in st,'source stage cannot silently declare executable dependency or selection')
         else:
             need(isinstance(st['run'],list) and len(st['run'])>=2 and st['run'][0]=='{py}' and all(isinstance(a,str) for a in st['run']),'worker command not validated Python runner command')
             need(isinstance(st.get('makes'),list) and st['makes'],'missing executable outputs')
@@ -297,19 +303,29 @@ def project_structure(p,policy,root,home):
                 q=Path(o['path']);need(not q.is_absolute() and '..' not in q.parts and all(not x.startswith('.') for x in q.parts),'unsafe project output path')
                 key=tuple(x.casefold() for x in q.parts);need(not any(key[:len(z)]==z or z[:len(key)]==key for z in paths),'conflicting output path');paths.add(key)
         by[i]=st;out[i]=v;edges[i]=set(d)
-    # Optional exact artifact selection is a PROPOSED runner interface.
-    # Structural validator checks it now; actual runner integration/retest
-    # still required. Omitted selection preserves all sibling semantics.
-    selected={}
+    # Reuse the *actual* current closed runner selection validator, including
+    # exact complement guard_inputs for a whole omitted dependency. A guard
+    # cannot satisfy a selected source role, but remains in M0 ancestry.
+    from studio import run as RUN
+    roster={i:[o['id'] for o in v] for i,v in out.items()}
+    selected={};guards={}
     for i,st in by.items():
         available={o['id']:(d,o) for d in st.get('needs',[]) for o in out[d]}
-        if 'inputs' in st:
-            q=st['inputs'];need('run' in st and isinstance(q,list) and all(isinstance(x,str) for x in q) and len(set(q))==len(q),'invalid explicit direct input artifact selection')
-            need(set(q)<=set(available),'selected input outside declared direct needs: '+i)
-            need({available[x][0] for x in q}==set(st.get('needs',[])),'each declared need must contribute selected artifact: '+i)
-            selected[i]={x:available[x] for x in q}
-        else:selected[i]=available
-    return by,out,edges,closure(by,edges),selected
+        try:chosen=RUN.selected_inputs(st,roster)
+        except ValueError as e:raise ContractError('wrong exact selected/guard inputs for '+i+': '+str(e)) from e
+        selected[i]={x:available[x] for x in chosen}
+        guards[i]={x:v for x,v in available.items() if x not in selected[i]}
+    return by,out,edges,closure(by,edges),selected,guards
+
+def expected_coordinator(role):
+    if role=='cel-jobs':return 'jobs'
+    if role=='cel-returns':return 'returns'
+    if role in ('actor-raster','background-raster','transparent-raster'):return 'raster'
+    if role=='layer-ledger':return 'ledger'
+    if role=='render-candidate':return 'candidate'
+    if role.startswith('mux-intent@'):return 'intent'
+    if role.startswith('film@'):return 'master'
+    return None
 
 def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None):
     """Pure static assertion. Actual project loader should also validate path
@@ -317,7 +333,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
     only for complete canonical stage mapping, with all known holds separate."""
     root=Path(root).resolve();home=Path(home or root).resolve();p=strict(project_raw);s=scope_data(scope_raw,scope_sha,project_raw,p)
     req=requirements(s['source_mode'],s['audio_mode'],s['cast'],s['rates'])
-    by,outs,edges,anc,selected=project_structure(p,policy,root,home)
+    by,outs,edges,anc,selected,guards=project_structure(p,policy,root,home)
     faults=[];holds=[];rows=[];mapped={};bound={}
     def issue(code,role,detail,stage=None,hold=False):
         (holds if hold else faults).append(dict(code=code,role=role,stage=stage,detail=detail))
@@ -341,7 +357,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
         elif any(o['kind'] not in RAW for o in outs[i]):issue('AUXILIARY_BYPASS','auxiliary','typed production output cannot hide as auxiliary',i)
         elif not any(i in ancestors for j,ancestors in anc.items() if j in mapped):issue('ORPHAN_AUXILIARY','auxiliary','not an ancestor of any required stage',i)
     for i in set(by)-set(mapped)-auxiliary:issue('UNBOUND_STAGE','project','executable stage unclassified',i)
-    role_anc=closure(req,{i:set(v.direct+v.ancestors+v.any_direct+v.any_ancestors) for i,v in req.items()})
+    role_anc=closure(req,{i:set(v.direct+v.ancestors+v.any_direct+v.any_ancestors+v.guard_direct) for i,v in req.items()})
     def ids(role):return set(bound.get(role,[]))
     def required_inputs(role):return {i for d in role for i in ids(d)}
     # Independent reader stages must not be direct/transitive siblings of one
@@ -368,7 +384,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
             elif any(x['fps'] is not None and x['kind'] in expected and x['kind'] not in RAW for x in o):
                 issue('GLOBAL_ROLE_RATE_NARROWED',role,'shared all-rate artifact must not be declared one rate only; actual gates verify entire rate set',i)
             # Exact predecessor requirements and anti-cycle/dependency ancestry.
-            missing=required_inputs(v.direct)-edges[i]
+            missing=required_inputs(v.direct+v.guard_direct)-edges[i]
             if missing:issue('MISSING_DIRECT_INPUT',role,'missing direct required stages: '+', '.join(sorted(missing)),i)
             missing=required_inputs(v.ancestors)-anc[i]
             if missing:issue('MISSING_ANCESTRY',role,'missing upstream required stages: '+', '.join(sorted(missing)),i)
@@ -397,6 +413,18 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                     if pred=='sound-worker' and v.exact_parent_kinds is not None:
                         pcm=[Path(o['path']).name for dep,o in selected[i].values() if dep==j and o['kind']=='sound-worker-pcm']
                         if pcm!=['mix.wav'] and 'inputs' in st:issue('WRONG_MUX_PCM',role,'exact selected PCM must be mix.wav, not effects/voice siblings',i)
+            for pred in v.guard_direct:
+                for j in ids(pred)&edges[i]:
+                    have=Counter(o['kind'] for dep,o in guards[i].values() if dep==j)
+                    wrong=[o['id'] for dep,o in selected[i].values() if dep==j]
+                    for k,n in dict(req[pred].kinds).items():
+                        if have[k]!=n or wrong:issue('EXACT_GUARD_ROLE_REQUIRED',role,f'{j}: exact independently approved {k} must be guard-only; cannot omit or select as source',i)
+            if role=='render-candidate' and len([o for _,o in guards[i].values() if o['kind']=='bloodshot-backend'])!=1:
+                issue('EXACT_GUARD_ROLE_REQUIRED',role,'exactly one selected-scope isolated backend guard required',i)
+            if role=='layer-ledger':
+                cnt=Counter(o['kind'] for _,o in selected[i].values() if o['kind']!='code')
+                if cnt['renderrequest']!=1 or not cnt['bloodshot-raster'] or set(cnt)!={'renderrequest','bloodshot-raster'}:
+                    issue('EXACT_ARTIFACT_PARENT_SCOPE',role,'ledger requires exact request and all individually registered raster artifacts; no sibling source or draft plans',i,hold=True)
             if v.exact_parent_kinds is not None:
                 direct_outputs=[x for _,x in selected[i].values()]
                 # Current runner sends all outputs of need stages as parents.
@@ -413,11 +441,11 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                 if not worker.is_file() or worker.suffix!='.py' or not (worker==root or root in worker.parents or worker==home or home in worker.parents):
                     issue('WORKER_PATH_UNRESOLVED',role,'no actual existing declared Python stage entrypoint',i,hold=True)
                 coordinator=None
-                if role in ('cel-jobs','cel-returns'):
+                if expected_coordinator(role) is not None:
                     from studio import run as RUN
                     try:coordinator=RUN.coordinator_mode(st)
                     except ValueError as e:issue('COORDINATOR_MODE_INVALID',role,str(e),i)
-                    want='jobs' if role=='cel-jobs' else 'returns'
+                    want=expected_coordinator(role)
                     if coordinator!=want:issue('COORDINATOR_WORKER_REQUIRED',role,'exact in-process coordinator mode '+want+' required; subprocess cannot reconstruct witnesses',i)
                 if worker.is_file() and worker.suffix=='.py' and coordinator is None:
                     try:
@@ -446,14 +474,14 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                     elif gate in OWNER_FLOOR and policy.get('human',{}).get(gate)!='owner':issue('OWNER_GATE_BYPASS',role,f'{k}:{gate} no current required owner role',i)
                     elif gate in REVIEWER_FLOOR and policy.get('human',{}).get(gate)!='reviewer':issue('REVIEWER_GATE_BYPASS',role,f'{k}:{gate} no current independent reviewer role',i)
                     elif gate not in policy.get('human',{}) and not routes.get(k,{}).get(gate):issue('MACHINE_ROUTE_MISSING',role,f'{k}:{gate} no actual route',i,hold=True)
-            rows.append(dict(role=role,stage=i,department=v.department,mode=v.mode,rate=v.rate,outputs=o,declared_needs=st.get('needs',[]),selected_inputs=list(selected[i])))
+            rows.append(dict(role=role,stage=i,department=v.department,mode=v.mode,rate=v.rate,outputs=o,declared_needs=st.get('needs',[]),selected_inputs=list(selected[i]),guard_inputs=list(guards[i])))
     # Scoped attempts may be parallel and each exact return uses only its own
     # evidence. But no declared raw/evidence branch may silently disappear.
     for upstream,downstream in (
         *((('art-'+k,'art-provider-request') for k in ('provider-executable','provider-config','provider-command','provider-model'))),
         *((('art-'+k,'art-preflight') for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation'))),
         ('art-studio-readiness','art-readiness'),('art-budget','art-authorization'),('art-preflight','art-authorization'),('art-readiness','art-authorization'),('art-ledger','art-authorization'),
-        ('art-provider-request','art-authorization'),('art-executor-attestation','art-started'),('art-authorization','art-terminal-content'),('art-started','art-terminal'),('art-terminal-content','art-settlement'),('art-terminal','art-charge'),('art-billing-record','art-billing-source'),('art-billing-source','art-charge'),('art-charge','art-settlement'),('art-settlement','cel-raw'),('cel-raw','cel-delivery'),('cel-delivery','cel-painted')):
+        ('art-provider-request','art-authorization'),('art-executor-attestation','art-started'),('art-authorization','art-terminal-content'),('art-started','art-terminal'),('art-terminal-content','art-settlement'),('art-terminal','art-charge'),('art-billing-record','art-billing-source'),('art-billing-source','art-charge'),('art-charge','art-settlement'),('art-settlement','cel-raw'),('cel-raw','cel-delivery'),('cel-delivery','cel-painted'),('renderer-executable','renderer-backend'),('renderer-backend','render-candidate')):
         for j in ids(upstream):
             if not any(j in anc[i] for i in ids(downstream)):issue('UNCONSUMED_PRODUCTION_EVIDENCE',upstream,'declared production artifact branch never reaches '+downstream,j)
     if ids('cel-transparent') and not ids('transparent-raster'):issue('MISSING_TRANSPARENT_RASTER','transparent-raster','declared transparent native cel requires actual raster provenance')
@@ -467,13 +495,15 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
     from finish import art_execution as AE
     enrolled=len(AE.EXECUTOR_ENROLLED)
     issue('LIVE_EXECUTOR_UNPROVEN','art-authorization',f'{enrolled} enrolled executor registry entries; structural contract cannot prove actual isolated launch/terminal/charge/settlement, current signed provider evidence or live source authority.',hold=True)
-    issue('NATIVE_RASTER_MATERIALIZATION_UNPROVEN','native-raster-plan','Numerical roster and guarded memory materializer callable exist, but no verified actual output registration/source-pixel/RPV/visual execution; all missing shadow/set/FX roles remain blocked.',hold=True)
+    issue('NATIVE_RASTER_MATERIALIZATION_UNPROVEN','native-raster-plan','Fixed individual raster/ledger coordinator exists, but no actual authorized output readback/source-pixel/RPV/visual execution; all missing shadow/set/FX roles remain blocked.',hold=True)
+    issue('ISOLATED_RENDER_EXECUTION_UNPROVEN','render-candidate','Fixed candidate coordinator/Seatbelt backend contract is code only; no actual independently verified host isolation, current signed backend/owner scope, supervised output or semantic visual proof.',hold=True)
+    issue('FINAL_MUX_EXECUTION_UNPROVEN','film','Fixed exact mux intent/master coordinator exists; real installed tool pins, actual authorized source/audio/visual/decoded master and owner playback remain required.',hold=True)
     if bound.get('effect-raster'):
         issue('EFFECT_RASTER_TYPED_PROOF','effect-raster','Actual typed shadow/set/effect provenance execution remains held until independently bound to source layer and pixels; no decorative substitute.',hold=True)
     if not routes.get('bloodshotlayers',{}).get('raster-provenance') or not routes.get('bloodshot-render-candidate',{}).get('render-raster-provenance'):
         issue('TYPED_RASTER_SOURCE_LINK','actor-raster','Independent RPV source proof routes on layer and candidate both required.',hold=True)
     if any('inputs' in st for st in by.values()):
-        issue('INPUT_SELECTION_RUNNER_PROOF','project','explicit input artifact IDs structurally validated; actual runner selection integration and live guard non-bypass tests required before production',hold=True)
+        issue('INPUT_SELECTION_RUNNER_PROOF','project','actual closed runner selected/guard declaration replayed; this static report cannot prove real publication/current witnesses or runtime guard non-bypass',hold=True)
     # An inventory may describe a graph with held workers/approval/testing,
     # provided every mandatory role is represented structurally. Preflight
     # independently checks every required stage; no partial graph gets a pin.
@@ -482,7 +512,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
         contract=dict(format=CONTRACT,project=p['name'],project_sha256=sha(project_raw),
                       required_stages=[dict(id=i,department=by[i]['department'],outputs={o['id']:o['kind'] for o in outs[i]},needs=by[i].get('needs',[])) for i in by])
     return dict(format=REPORT,version=RULES,authority='STRUCTURAL_REQUIRED_INVENTORY_ONLY_NOT_GATE_PASS_OR_RELEASE',scope_sha256=scope_sha,project_sha256=sha(project_raw),
-                canonical_roles=[dict(id=v.id,department=v.department,kinds=dict(v.kinds),direct=list(v.direct),ancestors=list(v.ancestors),any_direct=list(v.any_direct),mode=v.mode,rate=v.rate,many=v.many,optional=v.optional,any_ancestors=list(v.any_ancestors),known_worker_entries=list(v.workers)) for v in req.values()],
+                canonical_roles=[dict(id=v.id,department=v.department,kinds=dict(v.kinds),direct=list(v.direct),ancestors=list(v.ancestors),any_direct=list(v.any_direct),mode=v.mode,rate=v.rate,many=v.many,optional=v.optional,any_ancestors=list(v.any_ancestors),guard_direct=list(v.guard_direct),known_worker_entries=list(v.workers)) for v in req.values()],
                 bound_rows=rows,structural_faults=faults,holds=holds,shape_complete=not faults,executable_scope_complete=not(faults or holds),production_ready=False,status='HELD_COMPLETE_INVENTORY' if contract else 'INCOMPLETE_REQUIRED_SCOPE',contract=contract,contract_sha256=digest(contract) if contract else None,
                 static_limitations=['Private preview diagnostic is side branch; never use it as released artwork.','Actor/source role scope is independently pinned; actual source/panel/character/job/audio coverage still checked by registered gates.','No live stage, renderer, observer, keeper, cost or owner approval tested by this structural contract.'],release_requirements=['current signed source permission','all exact current runner machine gate witnesses','independent actual semantic/visual/audio review','owner playback for exact film version','existing studio/run.py release only'])
 
