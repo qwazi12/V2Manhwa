@@ -118,6 +118,10 @@ def declaration(mode,sid,params):
         from motion import approved_native as AN
         need(set(params)=={'output_id'},'exact approved native geometry role')
         return RUN.APPROVED_NATIVE_WORKER,{'approved-native-stage':'layout','approved-native-motion':'motion','approved-native-camera':'camera'}[mode],[AN.declaration(mode,params['output_id'])]
+    if mode in RUN.GROUND_JUMP_FORCE_MODES:
+        from motion import grounded_jump_force as GJF
+        need(set(params)=={'output_id'},'exact native jump force record role')
+        return RUN.GROUND_JUMP_FORCE_WORKER,'motion',[GJF.declaration(mode,params['output_id'])]
     if mode in RUN.GROUND_JUMP_AUTH_MODES:
         from motion import grounded_jump_authority as GJA
         need(set(params)=={'output_id'},'exact grounded jump source calibration role')

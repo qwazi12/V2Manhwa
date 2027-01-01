@@ -141,6 +141,10 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('grounded-jump-calibration','layout','data',mode='source',many=True,optional=True)
         r('grounded-jump-calibration-review','layout','grounded-jump-calibration-review',direct=('plan','layout',*rigs,'grounded-jump-calibration'),guards=tuple(arts),optional=True,workers=('motion/grounded_jump_authority.py',))
         r('grounded-jump-source-authority','layout','grounded-jump-source-authority',direct=('plan','layout',*rigs,'grounded-jump-calibration','grounded-jump-calibration-review'),guards=tuple(arts),optional=True,workers=('motion/grounded_jump_authority.py',))
+        r('grounded-jump-force-work-order','motion','grounded-jump-force-work-order',direct=('plan','layout','stage','grounded-jump-source-authority',*rigs),guards=tuple(arts),optional=True,workers=('motion/grounded_jump_force.py',))
+        r('grounded-jump-force-source','motion','data',mode='source',many=True,optional=True)
+        r('grounded-jump-force-calibration-review','motion','grounded-jump-force-calibration-review',direct=('grounded-jump-force-work-order','grounded-jump-force-source'),optional=True,workers=('motion/grounded_jump_force.py',))
+        r('grounded-jump-force-model-proof','motion','grounded-jump-force-model-proof',direct=('motion','grounded-jump-force-work-order','grounded-jump-force-calibration-review'),mode='diagnostic',optional=True,workers=('motion/grounded_jump_force.py',))
         r('stage','layout','stage',direct=('plan','layout','grounded-jump-source-authority'),workers=('motion/approved_native.py',))
         r('motion','motion','motion',direct=('plan','layout','stage',*rigs,*native_rig_roles,'native-segment-model'),guards=('prop-force-calibration-inputs',),anc=(*arts,*reuse_anc),workers=('motion/approved_native.py',))
         r('camera','camera','camera',direct=('plan','stage','motion',*rigs),guards=tuple(arts),workers=('motion/approved_native.py',))
@@ -446,6 +450,7 @@ GATE_FLOOR={
  'precipitation-authoring':{'author','source-authority'},'precipitation-spec':{'spec','source-authority'},'precipitation-tracks':{'transport','physical-execution'},'precipitation-exposure':{'exposure','physical-execution'},
  'background-projection-preflight':{'background-projection-preflight','actual-raster'},'native-raster-plan':{'native-raster-plan','materialization'},
  'plan-2':{'plan'},'character-sheet':{'character-sheet'},'skeleton':{'skeleton'},'articulation':{'articulation'},'asset-catalog':{'catalog'},'asset-pack':{'pack','visual-art'},
+ 'grounded-jump-force-work-order':{'force-work'},'grounded-jump-force-calibration-review':{'force-calibration','grounded-jump-force-reviewer','grounded-jump-force-owner'},'grounded-jump-force-model-proof':{'force-model'},
  'grounded-jump-calibration-review':{'calibration-scope','grounded-jump-calibration-owner','grounded-jump-calibration-reviewer'},'grounded-jump-source-authority':{'source-authority'},
  'adaptive-geometry-review':{'geometry-review','adaptive-metric-owner','adaptive-metric-source-review'},'approved-adaptive-constraints':{'approved-constraints'},'metric-layout':{'layout','review'},'stage':{'stage'},'motion':{'temporal','support','grasp','export','bound'},'camera':{'camera'},
  'world-source-evidence':{'source-evidence'},'world-directives':{'source-proof'},'world-compile':{'compile','source-proof'},'actor-state-plan':{'plan','source-proof'},'actor-visibility':{'visibility'},'actor-state-tracks':{'actors','actor-art'},
@@ -573,6 +578,7 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if character_mode!='supplied' and role in ('wind-source','wind-contract','wind-pin','wind-field'):return 'approved-'+role
     if character_mode!='supplied' and role in ('air-model-calibration-request','air-model-calibration'):return role
     if character_mode!='supplied' and role in ('actor-plan','air-roster','air-spec','world-compile'):return 'approved-actor-state-plan' if role=='actor-plan' else 'approved-'+role
+    if character_mode!='supplied' and role in ('grounded-jump-force-work-order','grounded-jump-force-calibration-review','grounded-jump-force-model-proof'):return role
     if character_mode!='supplied' and role in ('grounded-jump-calibration-review','grounded-jump-source-authority'):return role
     if character_mode!='supplied' and role in ('adaptive-geometry-review','approved-adaptive-constraints','layout'):return 'approved-adaptive-layout' if role=='layout' else role
     if role in ('source-continuity-requirements','approved-source-continuity','approved-continuity-authoring','approved-continuity-compile','source-continuity','continuity-authoring','continuity-compile','native-continuity-proof'):return role

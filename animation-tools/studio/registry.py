@@ -64,6 +64,7 @@ SUITES = {
     'backend_qualification':'regress/backend_qualification.py',
     'dag_linux_qualification':'regress/dag_linux_qualification.py',
     'f6_grounded_jump':'regress/f6_grounded_jump.py',
+    'grounded_jump_force':'regress/grounded_jump_force.py',
     'grounded_jump_native_motion':'regress/grounded_jump_native_motion.py',
     'grounded_jump_authority':'regress/grounded_jump_authority.py',
     'f6_grounded_jump_record':'regress/f6_grounded_jump_record.py',
