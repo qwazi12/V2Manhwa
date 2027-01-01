@@ -19,6 +19,7 @@ class Tests(unittest.TestCase):
         self.assertTrue(A.verify_data_graph(stage('sound-master','sound-master')))
         self.assertTrue(A.verify_data_graph(stage('design-jobs','design-job-set','assets/design_job_worker.py')))
         self.assertTrue(A.verify_data_graph(stage('original-source','original-story-source-record','series/original_source_record.py')))
+        self.assertTrue(A.verify_data_graph(stage('plan','local-sfx-mix-plan','finish/local_sfx_mix.py',path='sound/local-mix-plan/local-sfx-mix-plan.json')))
         for d in (stage('sound-stems','sound-worker-pcm'),stage('sound-master','sound-worker-pcm'),stage('design-art-jobs','design-art-raw','assets/design_dispatch.py'),stage('original-source','original-story-source-record','series/original_source_record.py',diagnostic=True),stage('design-jobs','design-job-set','assets/design_job_worker.py',path='wrong.json')):
             with self.assertRaises(A.Held):A.verify_data_graph(d)
     def test_foreign_commands_and_media_rejected(self):

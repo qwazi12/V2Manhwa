@@ -101,7 +101,7 @@ def g_rig(c):
 import xsheet as XS, layerplan as LP, soundplan as SP, request as RQ, backends as RB, bloodshot_layers as BS, native_gates as NG
 from assets import pack_gate as PG, pack_visual_review as PAV
 from world import precipitation_record as PREC, state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH, wind_worker as WW, source_proof as WSP, air_invariants as AINV, visibility_worker as VIS, actor_performance as APERF, prop_continuity as PCW, source_state_effects as SSE
-from finish import sound_worker as SW, sound_master as SM, sound_editorial as SED, sound_assets as SAS
+from finish import sound_worker as SW, sound_master as SM, sound_editorial as SED, sound_assets as SAS, local_sfx_mix as LSM
 import motion_camera as MCAM
 from narration import timing_record as NTR
 from film import semantic_jobs_record as SJR
@@ -129,6 +129,7 @@ SNCODE=['studio/source_normalization.py','series/source_text.py','plan/story.py'
 PERFCODE=['finish/performance_record.py','finish/performance_exposure.py','finish/performance_work_orders.py','finish/native_guides.py','assets/design_jobs.py','studio/project_factory.py']+CELCODE+PACK+SNCODE
 NOCCODE=['render/native_occlusion_record.py','render/native_occlusion.py','render/environment_recipe.py','render/environment_visual.py','render/native_raster_worker.py','render/native_raster_materialize.py','render/raster_provenance.py','render/proof_on_record.py','studio/observer.py','studio/signer.py','finish/background_observation.py','studio/manifest.py']+PRODUCTIONCEL
 ROUTES={
+ LSM.KIND:{'mix-intent':(LSM.gate,['finish/local_sfx_mix.py','finish/sound_assets.py','finish/sound_editorial.py','finish/sound_master.py','finish/sound_worker.py','studio/signer.py','studio/manifest.py'])},
  NOC.KIND:{'native-occlusion':(NOC.gate,NOCCODE)},
  NOC.COVER:{'coverage-observation':(NOC.support_gate,NOCCODE)},
  NOC.DEPTH:{'depth-observation':(NOC.support_gate,NOCCODE)},
