@@ -150,6 +150,9 @@ def check_review(history, review, stage, commit):
 def states(rows, evidence, history=None):
     history = history or History()
     result = {}
+    # Identical case records can cover many explicit per-rate or per-pose
+    # roles. Reuse their Git reads only within this one inventory snapshot.
+    checked, comparisons = {}, {}
     for key, proof in evidence.items():
         need(key in rows, 'unknown item ' + key)
         row = rows[key]
@@ -158,7 +161,10 @@ def states(rows, evidence, history=None):
         fields = {'state', 'commit', 'test', 'result', 'files', 'covers'}
         need(set(proof) == (fields | {'review'} if verified else fields), 'incomplete or extra evidence')
         sha = proof['commit']
-        suites = check_test(history, proof)
+        claim = json.dumps([sha, proof['test'], proof['result'], proof['covers']],sort_keys=True)
+        if claim not in checked:
+            checked[claim] = check_test(history, proof)
+        suites = checked[claim]
         if verified:
             need(not key.startswith('held/'), 'policy still holds this check')
             check_review(history, proof['review'], row['stage'], sha)
@@ -166,5 +172,9 @@ def states(rows, evidence, history=None):
         need(key != 'milestone/inventory' or 'regress/finish_list.py' in tests,
              'inventory evidence must include the inventory suite')
         paths = paths_for(key, row, proof, suites)
-        result[key] = proof['state'] if history.current(sha, paths) else 'open'
+        # Worker and contract paths are resolved independently for every item.
+        snapshot = sha, tuple(paths)
+        if snapshot not in comparisons:
+            comparisons[snapshot] = history.current(sha, paths)
+        result[key] = proof['state'] if comparisons[snapshot] else 'open'
     return result

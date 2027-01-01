@@ -178,9 +178,14 @@ def serialize(data):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--write', action='store_true', help='replace the generated FINISH-LIST.json')
+    parser.add_argument('--reductions-since', help='full prior stage commit to compare before handoff')
     args = parser.parse_args()
     data = build()
     record = baseline.check(data["items"], audit._mods()["REG"].SUITES, args.write)
+    if args.reductions_since:
+        print(serialize(baseline.since(args.reductions_since,data)),end='')
+        if not args.write:
+            return
     if args.write:
         baseline.BASE.write_text(serialize(record), encoding="utf-8")
         OUTPUT.write_text(serialize(data), encoding='utf-8')
