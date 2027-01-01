@@ -42,6 +42,7 @@ import tempfile
 from typing import Mapping
 
 HERE=Path(__file__).resolve().parent;ROOT=HERE.parent
+if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 if str(HERE) not in sys.path:sys.path.insert(0,str(HERE))
 if str(ROOT/'grey3d') not in sys.path:sys.path.insert(0,str(ROOT/'grey3d'))
 from motion3_clock import MotionClock

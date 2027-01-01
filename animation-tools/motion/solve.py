@@ -23,6 +23,7 @@ from scipy.linalg import solve_banded
 from scipy.optimize import least_squares
 
 HERE = Path(__file__).resolve().parent
+if str(HERE.parent) not in sys.path:sys.path.insert(0,str(HERE.parent))
 for _f in ('character', 'world', 'motion'):
     if str(HERE.parent / _f) not in sys.path: sys.path.insert(0, str(HERE.parent / _f))
 import skeleton as SK          # noqa: E402

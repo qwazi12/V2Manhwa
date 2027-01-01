@@ -37,8 +37,21 @@ class Tests(unittest.TestCase):
         b=F.canon(spec);f=F.create(b,F.sha(b),home);proj=f['project'];cut=next(i for i,x in enumerate(proj['stages']) if x['id']=='camera');proj['stages']=proj['stages'][:cut+1];project=home/'project.json';project.write_bytes(F.canon(proj))
         proc,report,m=runner(project,home/'out')
         for sid in ('metric-layout','stage','motion','camera'):
-            self.assertIn(row(report,sid)['state'],('RAN','CURRENT'),(sid,row(report,sid),proc.stdout[-1000:],proc.stderr[-1200:]))
+            self.assertIn(row(report,sid)['state'],('RAN','CURRENT'),(sid,row(report,sid),proc.stdout[-1000:],proc.stderr[-1200:],((home/'out'/'logs'/f'{sid}.log').read_text()[-2500:] if (home/'out'/'logs'/f'{sid}.log').exists() else '')))
         M=artifact(home/'out',m,'motion');self.assertTrue(M['solver']['supported_posture_report']['usable']);self.assertTrue(report['release']['blocked'])
+    def test_world_actual_seat_release_state(self):
+        from world import plan_world as PW
+        from f6_plan_world import compile
+        p,L,path=self.fixture(0);stage=ST.from_plan(p,L);M,why=S.solve(stage,{stage['people'][0]['skeleton']:str(path)});self.assertIsNotNone(M,why)
+        who=p['characters'][0]['id'];chair=p['props'][0]['id'];n=stage['samples_n'];end=n-1
+        d=dict(format=PW.FORMAT,plan_sha256=PW.raw_sha(PW.canon(p)),stage_sha256=PW.raw_sha(PW.canon(stage)),actors={who:[dict(i=[0,end],condition='healthy',intent='independently authored sit and rise',attention=dict(kind='point',point_m=[0.,1.,3.]),breathing=True,still_reason='seated before standing',source='test world intent fixture')]},props={chair:dict(source='explicit static chair',max_speed_mps=1.,attachments=[])},air=None)
+        report=compile(p,stage,d,M,diagnostic=True)
+        self.assertIsNotNone(report['actor_state_plan'],report['unresolved'])
+        states=report['actor_state_plan']['cast'][0]['states']
+        self.assertEqual(states[0]['posture'],'seated');self.assertEqual(states[-1]['posture'],'standing')
+        last=M['solver']['supported_posture_report']['seat_last_touch_i'];self.assertEqual(next(x for x in states if x['i'][0]<=last<=x['i'][1])['posture'],'seated')
+        if last+1<stage['supported_posture']['spec']['phases']['rise_end_i']:self.assertEqual(next(x for x in states if x['i'][0]<=last+1<=x['i'][1])['posture'],'moving')
+        self.assertFalse(report['production_eligible'] if 'production_eligible' in report else not report['production_blocking'])
     def test_supported_seated_idle(self):
         p,L,path=self.fixture(1,'seated_idle');stage=ST.from_plan(p,L);self.assertFalse(ST.problems(stage),stage['unresolved']);m,r=S.solve(stage,{stage['people'][0]['skeleton']:str(path)})
         self.assertIsNotNone(m,r);self.assertEqual(m['solver']['supported_posture_report']['seat_last_touch_i'],m['samples_n']-1)

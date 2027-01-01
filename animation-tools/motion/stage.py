@@ -18,6 +18,7 @@ import hashlib, json, math, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+if str(HERE.parent) not in sys.path:sys.path.insert(0,str(HERE.parent))
 for _f in ('grey3d',):
     if str(HERE.parent / _f) not in sys.path: sys.path.insert(0, str(HERE.parent / _f))
 from motion3_clock import ClockError, MotionClock, exact_index, rational, integer          # noqa: E402
