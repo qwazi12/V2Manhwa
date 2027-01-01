@@ -255,6 +255,8 @@ def source_outputs(st,home,policy,root):
 
 def project_structure(p,policy,root,home):
     need(isinstance(p,dict) and ident(p.get('name')) and isinstance(p.get('stages'),list) and p['stages'],'invalid declared project')
+    from studio import legacy_fence
+    legacy=legacy_fence.issues(p,root);need(not legacy,'; '.join(legacy))
     by={};out={};ids=set();paths=set();edges={}
     for st in p['stages']:
         i=st.get('id');need(ident(i) and i not in by and ident(st.get('department')),'duplicate/invalid stage or department')

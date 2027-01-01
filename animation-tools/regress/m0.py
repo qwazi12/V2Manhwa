@@ -11,7 +11,7 @@ Every test ends in one of three states, reported separately. A skip is never cou
 
 PUBLIC tests need nothing but this repository. Negative tests on the movement data first show the untouched baseline has no FAIL from the
 rule, then plant exactly one fault in a fresh copy; a failure the baseline already has is never counted as caught. Negative tests on the
-manifest each build their own small studio under the REAL release policy (studio/check.py POLICY), prove it releasable, then break one thing.
+manifest each build their own small studio under the REAL release policy (studio/policy.py POLICY), prove it releasable, then break one thing.
 Positive tests prove that allowed things pass: a hold, a declared cut, a let-go, someone out of view, a repair, a clean release."""
 import sys,os,json,copy,tempfile,subprocess,shutil,numpy as np; from pathlib import Path
 R=Path(__file__).resolve().parent.parent; sys.path[:0]=[str(R/'studio'),str(R/'gates'),str(R/'grey3d'),str(R/'plan')]
@@ -287,7 +287,7 @@ env=dict(os.environ); film=R/'film/film-silent.mp4'
 def run(cmd,cwd): q=subprocess.run([sys.executable,*cmd],cwd=cwd,capture_output=True,text=True,env=env); return q.returncode,(q.stdout+q.stderr)
 if (R/'film/sheets').is_dir() and (R/'film/manifest.json').exists():
     h0=sha(film) if film.exists() else None
-    c,o=run(['check.py','status'],R/'studio'); report('REAL-01','the real sample is blocked from release',c==0 and 'RELEASE: BLOCKED' in o,'RELEASE: BLOCKED' if 'RELEASE: BLOCKED' in o else o.strip()[-160:],'private')
+    c,o=run(['check.py','--legacy-chapter34','status'],R/'studio'); report('REAL-01','the real sample is blocked from release',c==0 and 'RELEASE: BLOCKED' in o,'RELEASE: BLOCKED' if 'RELEASE: BLOCKED' in o else o.strip()[-160:],'private')
     c,o=run(['comp.py','--release'],R/'film'); report('REAL-02','film/comp.py --release on the real sample writes nothing',c!=0 and 'BLOCKED' in o and (h0 is None or sha(film)==h0),f"exit {c}; {'BLOCKED' if 'BLOCKED' in o else o.strip()[-120:]}; delivered film untouched: {h0 is None or sha(film)==h0}",'private')
     c,o=run(['comp.py'],R/'film'); report('REAL-03','film/comp.py with neither --release nor --draft is refused',c!=0 and '--release' in o,f'exit {c}','private')
 else:

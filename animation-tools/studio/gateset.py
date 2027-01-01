@@ -1,5 +1,5 @@
 """GATE ROUTING. The one place where a gate the policy requires is wired to the check that answers it.
-A tool does not decide which gates it gets: the policy (studio/check.py POLICY) says what a kind of file must pass, and this table says what
+A tool does not decide which gates it gets: the policy (studio/policy.py POLICY) says what a kind of file must pass, and this table says what
 runs for each. A required gate with no route here is answered by a person or by a stage that is not built yet, and blocks until then.
 The tool named on each verdict is derived here from the checker's own code (gate@hash of its files), never from a string a caller passes.
 A check that crashes, or stops the process, is a FAIL on record. A check that returns nothing is NEEDS REVIEW.

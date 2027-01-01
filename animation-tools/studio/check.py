@@ -1,12 +1,12 @@
-"""THE SAMPLE'S OWN ENTRY POINT (chapter 34 regression scene), kept for its tests. Any project, this one included, runs through
+"""HISTORICAL DIAGNOSTIC ONLY. THE SAMPLE'S OWN ENTRY POINT (chapter 34 regression scene), kept for its tests. Any project, this one included, runs through
 studio/run.py; the release policy is studio/policy.py; neither knows this chapter.
-Runs every check that needs no drawing on the chapter 34 sample and writes each verdict into the production manifest.
-python3 studio/check.py bake        re-check the movement data (source, joints, movement, camera, blocking, contact, timeline, continuity)
-python3 studio/check.py sheets      register the sample's old drawing sheets and film as DRAFT reference (they predate the manifest)
-python3 studio/check.py plan        register the whole-chapter plan and record story coverage and whole-frame timing (needs MANHWA_PROJECT)
-python3 studio/check.py status      what blocks a release right now
-python3 studio/check.py findings ARTIFACT GATE                              open findings of the current version, with their ids
-python3 studio/check.py resolve ARTIFACT GATE FINDING KEY_FILE NAME "why" "evidence looked at"
+Runs every check that needs no drawing on the chapter 34 sample and writes historical sample verdicts into its own draft/reference manifest.
+python3 studio/check.py --legacy-chapter34 bake        re-check the movement data (source, joints, movement, camera, blocking, contact, timeline, continuity)
+python3 studio/check.py --legacy-chapter34 sheets      register the sample's old drawing sheets and film as DRAFT reference (they predate the manifest)
+python3 studio/check.py --legacy-chapter34 plan        register the whole-chapter plan and record story coverage and whole-frame timing (needs MANHWA_PROJECT)
+python3 studio/check.py --legacy-chapter34 status      what blocks a release right now
+python3 studio/check.py --legacy-chapter34 findings ARTIFACT GATE                              open findings of the current version, with their ids
+python3 studio/check.py --legacy-chapter34 resolve ARTIFACT GATE FINDING KEY_FILE NAME "why" "evidence looked at"
                                     an enrolled person settles ONE finding of this exact version, signed with their own key (studio/signer.py)
 POLICY is what each kind of file must pass, and under which rule version, before it may go into a release.
 A gate listed here that no tool records yet blocks on purpose: nothing of that kind can be released until the stage is built."""
@@ -28,7 +28,9 @@ def open_manifest():
     return m
 LEGACY='made before the manifest existed, over movement data that has since changed; kept as rough reference only'
 if __name__=='__main__':
-    c=sys.argv[1] if len(sys.argv)>1 else 'status'; m=open_manifest()
+    if len(sys.argv)<2 or sys.argv[1]!='--legacy-chapter34':
+        print('LEGACY ONLY: this is the Chapter 34 regression. For a new project use studio/run.py PROJECT.json. Explicit --legacy-chapter34 required.',file=sys.stderr);raise SystemExit(2)
+    sys.argv.pop(1);c=sys.argv[1] if len(sys.argv)>1 else 'status'; m=open_manifest()
     if c=='bake':
         m.register('bake','bake','../grey3d/bake.json',note='from grey3d/scene34.py and shots34.py')
         for g,v in bake_gates(m).items(): print(f'{v:13}{g}')

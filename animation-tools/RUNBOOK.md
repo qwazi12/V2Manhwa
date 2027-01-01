@@ -47,10 +47,13 @@ Give a project its model sheet data as a file stage of kind `design`, make the c
 
 ## People's decisions (signatures)
 A person's decision counts only when signed with their own Ed25519 key and their role allows it.
-- Resolve a review finding (reviewer or owner): `python3 studio/check.py resolve FILE_ID GATE FINDING_ID KEY_FILE NAME "why" "what was looked at"`
+- Resolve a review finding (reviewer or owner): Historical Chapter 34 diagnostic only: `python3 studio/check.py --legacy-chapter34 resolve FILE_ID GATE FINDING_ID KEY_FILE NAME "why" "what was looked at"`
 - Registry: `studio/trust/allowed_signers`, `roles.json`, `revoked`. It enrols nobody. Enrolling the owner is the owner's own act: they make their own key, keep the private half to themself, and add the public line and role in a commit they approve. Never put a private key, or a test key, in the repository, a manifest, a log, Drive or a prompt.
 - Revoke: add the public key to `studio/trust/revoked`. Every decision signed with it stops counting at once.
 - If `/usr/bin/ssh-keygen` is missing, nothing verifies and nothing can be released or signed.
+
+## Historical Chapter 34 files
+The chapter-specific checker, scene/shot tables and legacy film scripts remain in place solely to preserve older regression fixtures and diagnostic reference. Production project commands and declared source ancestry referencing them are refused; use the generic `studio/run.py` and native planner/workers. A standalone historical command requires an explicit legacy flag. No production pipeline depends on a fixed Chapter 34 story.
 
 ## Tests
     python3 regress/m1.py        # runner, movement, camera, transactions, signatures, release

@@ -1,0 +1,29 @@
+"""Historical Chapter 34 reference entrypoints, never a production engine.
+Keep files and private regression imports intact; explicit project commands and
+source paths that use them stay diagnostic. Broad static import inventory may
+include same-name modules that Python does not execute, so it is not used as
+proof of a specific historical script invocation.
+"""
+from pathlib import Path
+LEGACY=frozenset(('studio/check.py','grey3d/scene34.py','grey3d/scene34_v1.py','grey3d/shots34.py','plan/chapter34.py','film/chapter.py','film/sheets.py','film/comp.py','film/plates.py','film/story_sheet.py','grey3d/storyboard.py'))
+def is_legacy(value,root,cwd=None):
+    if not isinstance(value,str) or '{' in value or '}' in value:return False
+    p=Path(value);p=(p if p.is_absolute() else (Path(cwd or root)/p)).resolve();root=Path(root).resolve()
+    return p.is_relative_to(root) and p.relative_to(root).as_posix() in LEGACY
+
+def issues(project,root):
+    """Check actual direct command/plan/source role declarations incl ancestry.
+    Does not monkeypatch or execute historical modules or move existing files.
+    """
+    S=project.get('stages') or [];flags={};out=[];plan_legacy=is_legacy(project.get('plan'),root)
+    for st in S:
+        if not isinstance(st,dict) or not isinstance(st.get('id'),str):continue
+        sid=st['id'];cwd=Path(root)/str(st.get('cwd','.'));own=[]
+        if isinstance(st.get('files'),list):own=[x for x in st['files'] if is_legacy(x,root)]
+        if isinstance(st.get('run'),list):own.extend(x for x in st['run'][1:] if is_legacy(x,root,cwd))
+        deps=st.get('needs',[]);deps=deps if isinstance(deps,list) else []
+        inherited=[x for d in deps if isinstance(d,str) for x in flags.get(d,[])]
+        flags[sid]=sorted(set(own+inherited))
+        if 'run' in st and not st.get('diagnostic') and (flags[sid] or plan_legacy):
+            out.append(f'{sid}: historical Chapter 34 plan/worker is diagnostic-only; use reusable native production route (legacy references: '+', '.join(flags[sid] or [str(project.get('plan'))])+')')
+    return out
