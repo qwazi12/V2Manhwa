@@ -92,8 +92,16 @@ def finding(M, rule, verdict, entity, expected, observed, judged=None, need=None
     art, sha = (M.artifact, M.sha) if M else ('', '')
     where = ','.join(f'{a}-{b}' for a, b in units) if unit == 'sample' else ','.join(map(str, units)) or 'none of ' + ','.join(map(str, need))
     ids = [rule, entity, f'{unit}:{about + ":" if about else ""}{where or "none"}', art, M.version if M else '', M.fingerprint if M else '', sha, VERSIONS.get(rule[:3], '?')]      # contract 2.1, item 4; the gate's version is that of its rules
-    return dict(key='|'.join(ids), rule=rule, verdict=verdict, shot='all', frames=[int(at[0]), int(at[1])], frame_base='native samples', expected=expected, observed=observed,
+    row=dict(key='|'.join(ids), rule=rule, verdict=verdict, shot='all', frames=[int(at[0]), int(at[1])], frame_base='native samples', expected=expected, observed=observed,
                 entity=entity, unit=unit, units=units, missing=gone, fingerprint=ids[5], artifact_version=ids[4], evidence=dict(kind=kind, artifact=art, sha256=sha, checker=f'gates/{CHECKER.get(rule[:3], "?")}', checker_version=VERSIONS.get(rule[:3], '?'), source=source))
+    if M and rule=='SUP-03' and unit=='sample' and about:
+        # Preserve identity *only* for an exact native ground contact whose
+        # primary claim checker supplied that contact's ID. The runner
+        # rebuilds keys from unit_id and otherwise loses same-tick patches.
+        # Supplemental grip/transition/pressure findings are not relabeled.
+        hits=[c for c in M.data.get('contacts',[]) if c.get('id')==about and entity==f"{c.get('a',{}).get('actor')}|{c.get('b',{}).get('surface')}" and c.get('b',{}).get('object')]
+        if len(hits)==1:row.update(unit_id=ids[2],native_contact_id=about)
+    return row
 CHECKER = dict(TMP='temporal.py', SUP='support.py', GRP='grasp.py'); VERSIONS = dict(TMP=VERSION)
 
 
