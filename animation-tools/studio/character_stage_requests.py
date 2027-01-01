@@ -60,11 +60,11 @@ def _proposal(project, home, role, request, kind):
 
 def _typed(project, home, work, by, out, selected, guards):
     """Resume the source-local factory at the first missing design declaration."""
-    def stage(kind):
+    def stage(kind, mode=None):
         hits = [i for i in by if any(o['kind'] == kind for o in out[i])]
         PC.need(len(hits) == 1, 'missing or repeated typed source work stage')
         sid = hits[0]
-        PC.need(len(out[sid]) == 1 and RUN.coordinator_mode(by[sid]) == kind and
+        PC.need(len(out[sid]) == 1 and RUN.coordinator_mode(by[sid]) == (mode or kind) and
                 not by[sid].get('diagnostic') and not guards[sid], 'untrusted typed source work stage')
         return sid
 
@@ -74,7 +74,7 @@ def _typed(project, home, work, by, out, selected, guards):
                 'missing exact character source root '+sid)
         row = out[sid][0]
         p = Path(row['path'])
-        PC.need(p.is_relative_to(home) and p.suffix.lower() in ('.json','.txt'),
+        PC.need(Path(by[sid]['files'][0]) == p and p.is_relative_to(home) and p.suffix.lower() in ('.json','.txt'),
                 'expected local character metadata')
         digest, raw = W.regular(str(p), sid, capture=True)
         PC.need(digest == row['hash'], 'changed character source root '+sid)
@@ -84,11 +84,26 @@ def _typed(project, home, work, by, out, selected, guards):
     source = 'src-story'
     text = root(source)
     source_sha = W.sha(text)
-    PC.need(list(selected[jobs]) == [out[authority][0]['id']] and out[source][0]['id'] in selected[authority]
+    norm, read = stage('story-source','normalize-source'), stage('story-reading','normalize-reading')
+    normalized = [out[source][0]['id'], out[norm][0]['id']]
+    PC.need(list(selected[jobs]) == [out[authority][0]['id']]
+            and list(selected[norm]) == normalized[:1]
+            and list(selected[authority]) == normalized + [out[read][0]['id']]
             and all(j['subject']['canonical_entity'] == OA.entity(source_sha,a)
                     for a,j in work['actors'].items()), 'typed work is not from the selected current source')
+    from studio import reader_attestation as RA, reader_work_orders as RO
+    roots = ['src-reader-first','src-reader-second','src-reader-register','src-reading-review','src-reader-attestations']
+    evidence = {sid:root(sid) for sid in roots}
+    ordered = normalized + [out[sid][0]['id'] for sid in roots]
+    if RO.KIND in by:
+        ordered.append(out[stage(RO.KIND)][0]['id'])
+    accountability = W.exact_json(evidence['src-reader-attestations'],'reader accountability')
+    PC.need(list(selected[read]) == ordered and type(accountability) is dict and accountability.get('format') == RA.FORMAT,
+            'reading must select the current independent reader pair, register, review and accountability')
     choice, intent = 'src-scene-design-choices', 'src-scene-design-dispatch'
     if choice not in by:
+        PC.need(SI.MODE not in by and intent not in by and 'scene-design-art-jobs' not in by,
+                'typed design declaration without creative choices')
         return [_row(SI.MODE, 'SOURCE_OR_REVIEW_REQUIRED',
                      'Which pinned creative choices cover all current subjects?', [choice])]
     choices = W.exact_json(root(choice), 'typed design choices')
@@ -101,9 +116,9 @@ def _typed(project, home, work, by, out, selected, guards):
     from plan import readings as RD
     from studio import character_setup as CS
     from assets import design_dispatch as DD
-    comparison = RD.compare(text.decode(), [root('src-reader-'+k) for k in ('first','second')],
-                            W.exact_json(root('src-reader-register'), 'register'),
-                            review=W.exact_json(root('src-reading-review'), 'review'))
+    comparison = RD.compare(text.decode(), [evidence['src-reader-'+k] for k in ('first','second')],
+                            W.exact_json(evidence['src-reader-register'], 'register'),
+                            review=W.exact_json(evidence['src-reading-review'], 'review'))
     reading = comparison['reading']
     PC.need(not (comparison['disagreements'] or comparison['ungrounded'] or reading['unresolved']),
             'unresolved typed source comparison')
@@ -115,6 +130,8 @@ def _typed(project, home, work, by, out, selected, guards):
     replay, expected = CS.typed(text.decode(),source_sha,reading,choices,profile,rates=work['rates'])
     PC.need(replay['character_work']==work and expected==dispatch,
             'typed work or dispatch differs from the exact derived source jobs')
+    PC.need('scene-design-art-jobs' not in by or (SI.MODE in by and dispatch is not None),
+            'typed design art jobs lack the exact authored intent or selected dispatch')
     for sid, mode, deps, kind in [
             (SI.MODE, SI.MODE, [authority,jobs,source,choice], OA.KIND),
             ('scene-design-art-jobs','design-art-jobs',[jobs,SI.MODE,source,intent],'design-art-job-set')]:
@@ -169,6 +186,13 @@ def _canonical(project, home, work, bound, by, out, ancestors, selected, guards)
                                'Which current independently supplied input covers '+name+'?', [name])
             continue
         missing = [k for k in direct + required_guards if k not in bound]
+        if name == 'design-work-orders' and work['source_mode'] == 'chapter-package':
+            unresolved = {a:j['holds'] for a,j in work['actors'].items() if j['holds']}
+            if unresolved:
+                ready[name] = dict(_row(name, 'SOURCE_OR_REVIEW_REQUIRED',
+                    'Which approved current panel occurrence and appearance resolve each held character?', missing),
+                    subject_holds=unresolved)
+                continue
         if missing:
             ready[name] = _row(name, 'WAIT_DEPENDENCIES',
                                'Which exact approved inputs cover the missing roles?', missing)
@@ -189,6 +213,13 @@ def _canonical(project, home, work, bound, by, out, ancestors, selected, guards)
         if missing:
             ready[name] = _row(name, 'WAIT_EXACT_ANCESTRY', 'Which current ancestors establish this role?', missing)
             continue
+        unsupported = [k for k in direct + required_guards
+                       if contracts[k]['mode'] == 'production' and contracts[k]['coordinator'] is None
+                       and not contracts[k]['workers']]
+        if unsupported:
+            ready[name] = _row(name, 'EXACT_DECLARATION_HELD',
+                               'Which trusted producer supplies these exact plan-scoped inputs?', unsupported)
+            continue
         for k in direct + required_guards:
             for sid in bound[k]:
                 producer = by[sid]
@@ -201,6 +232,9 @@ def _canonical(project, home, work, bound, by, out, ancestors, selected, guards)
                 elif expected['coordinator'] is not None:
                     PC.need(RUN.coordinator_mode(producer)==expected['coordinator'],
                             'wrong character dependency producer '+k)
+                else:
+                    PC.need('run' in producer and producer['run'][1] in expected['workers'],
+                            'missing exact approved producer for character dependency '+k)
         inputs = [o['id'] for d in ds for o in out[d]]
         if rule['exact_parent_kinds'] is not None:
             PC.need(Counter(o['kind'] for d in ds for o in out[d]) == Counter(dict(rule['exact_parent_kinds'])),
