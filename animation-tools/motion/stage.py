@@ -335,6 +335,14 @@ def from_plan(plan, layout=None, *, narrator_disposition=None):
     # but must never manufacture an action or silently hide that decision.
     for issue in plan.get('unresolved', []):
         un.append(dict(field='plan.unresolved.'+str(issue.get('unit','unknown')),why='unresolved source '+str(issue.get('kind','unknown'))+': '+str(issue.get('words',''))+'; '+str(issue.get('why','independent reading required'))))
+    from plan import passive_placement as PS
+    passive,invalid=PS.collect(plan.get('source',{'units':[]}),plan.get('reader',{}).get('relations',[]),plan.get('props',[]),plan.get('reader',{}).get('events',[]))
+    for c in passive:
+        un.append(dict(field='things.'+c['target']+'.source_support',why='PASSIVE_SOURCE_SUPPORT_GEOMETRY_HOLD: actual finite '+c['support']+' support/placement and occlusion require independent authored geometry; no floor fallback'))
+    for c in invalid:
+        un.append(dict(field='plan.passive_support.'+c['unit'],why=c['why']))
+    for u in PS.missing_named_clause(plan.get('source',{'units':[]}),plan.get('props',[]),passive):
+        un.append(dict(field='plan.passive_support.'+u,why='exact named passive placement source relation missing; no floor fallback'))
     hz = rational(HZ); plan_hz = rational((plan.get('timing') or {}).get('hz')); per = exact_index(hz / plan_hz, 'native samples per plan frame')
     def at(f): return integer(f,'plan frame index') * per
     def take(section, id, field, why):

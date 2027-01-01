@@ -3,8 +3,8 @@ No motion is invented or assumed from a held shot. Native world compiler,
 actor states and physical/visual witnesses must resolve these obligations.
 """
 import copy,hashlib,json
-try:from . import schema as X,planner as PP
-except ImportError:import schema as X,planner as PP
+try:from . import schema as X,planner as PP,passive_placement as PS
+except ImportError:import schema as X,planner as PP,passive_placement as PS
 FORMAT='source-continuity-1'
 class Refused(ValueError):pass
 def need(ok,msg):
@@ -39,6 +39,8 @@ def derive(plan):
         need(sh['f'][0]==cursor and sh['f'][1]>cursor,'invalid shot interval');cursor=sh['f'][1]
     need(cursor==V.N,'shot interval does not fill film')
     actors={a:[] for a in C};props={q:[] for q in Q};owed=[]
+    passive,_=PS.collect(plan['source'],plan['reader'].get('relations',[]),plan['props'],plan['reader']['events'])
+    opening_context={k for r in passive for k in (r['target'],r['support'])}
     # State replay partitioned only at exact effect/phase/cut boundaries;
     # camera cuts never reset world identity, state or owner.
     for lo,hi in _partition(V,shots):
@@ -76,7 +78,7 @@ def derive(plan):
             # Fixed and held props persist even when unseen; absence needs
             # explicit destruction/consumption or lifecycle, not a cut.
             props[q].append(dict(f=[lo,hi],shot=shot['id'],identity=copy.deepcopy(prop['prov']),kind=prop['kind'],state=copy.deepcopy(state),holders=holders,
-                relevant_in_shot=q==shot['focus'] or q in shot.get('extra',[]) or any(a['target']==q and V.T[a['id']]['f'][0]<=lo<V.T[a['id']]['f'][1] for a in A),
+                relevant_in_shot=(shot is shots[0] and q in opening_context) or q==shot['focus'] or q in shot.get('extra',[]) or any(a['target']==q and V.T[a['id']]['f'][0]<=lo<V.T[a['id']]['f'][1] for a in A),
                 obligations=['persistent exact registered prop identity and finite world transform through all cuts','verify actual support/attachment/contact, symbolic location is not metric evidence']))
     # Independent source rules identify candidate reaction needs; do not
     # invent a response for unknown exposure/witness, or call proximity proven.

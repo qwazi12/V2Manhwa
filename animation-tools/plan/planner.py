@@ -26,8 +26,8 @@ Everything here is rules and whole-number arithmetic; the same input gives the s
 import copy, json, math, re, sys
 from fractions import Fraction
 from pathlib import Path
-try: from . import schema as X, story, readings, approach, prop_semantics
-except ImportError: import schema as X, story, readings, approach, prop_semantics
+try: from . import schema as X, story, readings, approach, prop_semantics, passive_placement as PS
+except ImportError: import schema as X, story, readings, approach, prop_semantics, passive_placement as PS
 ACTIONS, LIB, LEX, CAM, FPS = X.ACTIONS, X.LIB, X.LEX, X.CAM, X.FPS
 KEEP = ('target', 'recipient', 'target_part', 'arrives', 'mutual', 'manner', 'words', 'expression', 'affects')
 CLOSE = ('close-up', 'extreme close-up', 'insert')
@@ -64,13 +64,14 @@ def cast(reading):
         main = places[0]['surfaces']; main.append(dict(id=s['id'], name=s['name'], edge=main[0]['edge'], wet=s['wet'], material=s['sub'] or 'not stated', prov=s['prov']))
     return people, props, places
 
-def source_effects(reading):
+def source_effects(reading,source=None):
     """A typed account of source state assertions, not a physics simulation.
     Every unsupported source effect stays a blocking unresolved obligation.
     The world/source-state checker can independently derive these from the
     frozen event/relations ledger and native evidence.
     """
     rows=[];holds=[]
+    exact_passive,_=PS.collect(source,reading.get('relations',[]),cast(reading)[1],reading['events']) if source is not None else ([],[])
     source_events={e['id']:e for e in reading['events']}
     causes={}
     for r in reading.get('relations',[]):
@@ -90,6 +91,7 @@ def source_effects(reading):
         # Preserve the exact relation separately from its physical realization.
         # A source quote may be repeated; the comparison retains exact spans.
         unsupported=(r['type'] in ('cause','negation','offscreen') or r['type']=='state' and r.get('about') not in ('holding','posture'))
+        if PS.candidate(r) and any(c['unit']==r['unit'] and c['span']==r['span'] and c['target']==r['of'] for c in exact_passive):unsupported=False
         rows.append(dict(relation=copy.deepcopy(r),physical_status='HOLD' if unsupported else 'SOURCE_ASSERTION'))
         if r['type']=='state' and unsupported:hold(r,'source condition/feeling/place state needs independent native physical or visual implementation')
         if r['type']=='cause':
@@ -157,13 +159,24 @@ def opening(reading, people, props, places,ownership=None,issues=None,source=Non
         if first and first['target'] in E and (first['already'] or first['verb'] == 'wait') and (approach.proximity(first) or first['verb'] in ('hold','grip','carry')):
             P[p['id']]['near'] = first['target']
     T = {t['id']: X.thing(t['owner'][0] if t['owner'] and t['kind'] == 'worn' else ground) for t in props}
-    for prop,support in approach.source_supports(reading,source,props).items():T[prop]['at']=support
+    observed_supports=approach.source_supports(reading,source,props)
+    for prop,support in observed_supports.items():T[prop]['at']=support
+    passive,passive_holds=PS.collect(source,reading.get('relations',[]),props,reading['events']) if source is not None else ([],[])
+    def hold_passive(c,why):
+        if issues is not None:issues.append(dict(unit=c['unit'],words=c['quote'],why=why,kind='unread',reason='ambiguous'))
+    if issues is not None:issues.extend(passive_holds)
+    for c in passive:
+        if c['target'] in observed_supports and observed_supports[c['target']]!=c['support']:hold_passive(c,'conflicting independently stated opening support')
+        else:T[c['target']]['at']=c['support']
+    passive_by={c['target']:c for c in passive}
     claims,explicit,hold=initial_holding(reading,people,props,source)
     if issues is not None:issues.extend(hold)
     ownership=ownership if ownership is not None else []
     # Explicit props claim authored side when given; otherwise a bookkeeping
     # slot is chosen, never represented as an authored physical hand.
     for t,cl in sorted(explicit.items(),key=lambda x:(x[1]['hand'] is None,x[0])):
+        if t in passive_by:
+            hold_passive(passive_by[t],'opening supported prop also claimed already held; no ownership substitution');continue
         who=cl['actor'];hands=P[who]['hands'];named={'left':'Lhand','right':'Rhand'}.get(cl['hand'])
         free=[h for h in X.HANDS if hands[h] is None and (named is None or h==named)]
         if not free or cl['hand']=='both' and len(free)!=2:
@@ -174,7 +187,7 @@ def opening(reading, people, props, places,ownership=None,issues=None,source=Non
         T[t].update(held_by=who,at=who)
         ownership.append(dict(cl,bookkeeping_hand=chosen[0] if len(chosen)==1 else None,bookkeeping_hands=chosen,hand_authority='SOURCE_EXPLICIT_BOTH' if len(chosen)==2 else 'SOURCE_EXPLICIT' if named else 'INFERRED_SLOT_ONLY',physical_status='SOURCE_SIDE_ONLY' if named else 'HOLD',why='exact two-hand source requires coupled physical grip' if len(chosen)==2 else 'source side still needs rig and contact proof' if named else 'abstract bookkeeping slot only; approved single-hand prop/rig/mass evidence required'))
     for t in T:          # legacy first-use preparation, NOT a source claim
-        if t in claims:continue
+        if t in claims or t in passive_by:continue
         handling = {'holds_target', 'hold_target', 'take_target'}; first = next((x for x in ev if x['target'] == t and handling & set(ACTIONS[x['verb']]['pre'] + ACTIONS[x['verb']]['effects'])), None)
         if first is None or first['actor'] not in P or 'holds_target' not in ACTIONS[first['verb']]['pre'] + ACTIONS[first['read_as']]['pre']: continue
         who = first['actor']; hands = P[who]['hands']; free = [h for h in X.HANDS if hands[h] is None]
@@ -625,6 +638,8 @@ def shots(V, order, axis, light, partition=None, chapter_guidance=None):
             e = {'from': y['actor'], 'to': y['target'], 'screen': 'right' if order.index(y['target']) > order.index(y['actor']) else 'left', 'eyes': V.after[y['id']]['people'][y['actor']]['eyes']}
             if e not in eyes: eyes.append(e)
         mine = [B for B in P['beats'] if span[B['id']][0] < b and span[B['id']][1] > a]; units = list(dict.fromkeys([u for B in mine for u in B['units']] + [y['unit'] for y in begins]))
+        passive,_=PS.collect(P['source'],P['reader'].get('relations',[]),P['props'],P['reader']['events'])
+        if n:units=[u for u in units if u not in {c['unit'] for c in passive}]
         source_events={y['event'] for y in begins if y['role']=='told'}
         # Exact sealed chapter source contexts carry into their existing
         # canonical panel event shot. No fake show/idle/repeated action.
@@ -676,7 +691,7 @@ def make(source, reader=None, seconds=None, reading=None, delivery_rates=(24,)):
     if seconds is not None and not 0 < seconds < 36000: raise PlanError('PLN-10', 'a length above 0 s', f'{seconds} s asked for')
     reading = copy.deepcopy(reading or (reader or story.OfflineReader()).read(source))
     if not reading['events']: raise PlanError('PLN-02', 'at least one action read from the source', 'nothing was read: ' + '; '.join(f'"{x["words"]}" ({x["why"]})' for x in reading['unresolved'])[:600])
-    effect_rows,physical_holds=source_effects(reading);ownership=[];initial_issues=[]
+    effect_rows,physical_holds=source_effects(reading,source);ownership=[];initial_issues=[]
     people, props, places = cast(reading); start = opening(reading,people,props,places,ownership,initial_issues,source)
     reading['unresolved'] += [x for x in physical_holds+initial_issues if x not in reading['unresolved']]
     B = Builder(reading, start); A = B.build(); give_time(A, reading)
@@ -698,6 +713,10 @@ def make(source, reader=None, seconds=None, reading=None, delivery_rates=(24,)):
         if a:
             b=next(b for b in bs if b['id']==a['beat'])
             if r['unit'] not in b['units']:b['units'].append(r['unit'])
+    # Exact passive opening context is carried by the opening shot, not invented as an action.
+    context,_=PS.collect(source,base['reader']['relations'],props,reading['events'])
+    units=[c['unit'] for c in context if start['things'][c['target']]['at']==c['support'] and start['things'][c['target']]['held_by'] is None]
+    if units:bs[0]['units']=list(dict.fromkeys([*units,*bs[0]['units']]))
     why = 'the length the caller asked for' if seconds is not None else 'the natural lengths in plan/actions.json, added up'
     if exact_length:
         rates=', '.join(map(str,sorted(delivery_rates)))
@@ -735,7 +754,7 @@ def validate_source_effects(plan,reading):
     if errors:return ['independent reading invalid: '+str(errors)[:300]]
     if plan['reader']['events']!=story.ledger(reading):issues.append('source event ledger differs')
     if plan['reader'].get('relations',[])!=reading.get('relations',[]):issues.append('source state/cause/order relation ledger differs')
-    rows,holds=source_effects(reading);ownership=[];initial_issues=[]
+    rows,holds=source_effects(reading,source);ownership=[];initial_issues=[]
     people,props,places=cast(reading);start=opening(reading,people,props,places,ownership,initial_issues,plan['source'])
     if plan['reader'].get('source_effects')!=rows:issues.append('typed source effects missing or changed')
     if plan['reader'].get('initial_ownership')!=ownership:issues.append('initial ownership source/assumption inventory differs')
@@ -758,15 +777,17 @@ OLD_POSTURE = dict(sitting='kneeling')          # gates/world_actors.py has no s
 def rows(P):
     """SHOTS, STATES, EVENTS, ANCHORS, ROWS, EXCLUDED, CARRIED: plain values, as plan/coverage.py, grey3d/camera_gate.py, gates/timeline.py and gates/world_actors.py read them"""
     V = X.View(P); src = {a['id']: a['unit'] for a in P['actions'] if a['role'] == 'told'}; S = []; lines = []; carried = {}; first = {}; states = {}
-    told_in = {b['units'][0]: b['summary'] for b in P['beats']}
+    told_in = {u:b['summary'] for b in P['beats'] for u in b['units']}
+    passive_context={r['unit']:r for r in PS.collect(P['source'],P['reader'].get('relations',[]),P['props'],P['reader']['events'])[0]}
     def sec(f): return f / FPS
     for s in P['shots']:
-        fresh = [u for u in s['units'] if u not in first]; first.update({u: s['id'] for u in fresh}); focus = s['focus'] if s['focus'] in V.people else None
+        fresh = [u for u in s['units'] if u not in first]; fresh=[u for u in fresh if u not in passive_context]+[u for u in fresh if u in passive_context]; first.update({u: s['id'] for u in fresh}); focus = s['focus'] if s['focus'] in V.people else None
         S.append(dict(id=s['id'], t=(sec(s['f'][0]), sec(s['f'][1])), panel=fresh[0] if fresh else None, size=s['size'], angle=s['angle'], move=s['move'], focus=focus, part=FOCUS.get(s['part'], 'chest'), extra=s['extra'], contact=[(c['a']['actor'], c['a']['part']) for c in P['contacts'] if c['mode'] == 'grip' and c['action'] in s['actions'] and c['a']['actor'] in [s['focus']] + s['extra']],
                       beat=s['beat'], feel=s['feel'], why=s['why'], compose=s['compose'], light=s['light'], cam=None, on=[x for x in [focus] + s['extra'] if x]))
         lines.append(dict(id=s['id'], panel=fresh[0] if fresh else None, sec=sec(s['f'][1] - s['f'][0]), what=s['why'], sec_authored=False))
         for u in fresh[1:]:
             context=next((r for r in P['reader'].get('relations',[]) if r.get('type')=='chapter-context' and r['unit']==u),None)
+            if u in passive_context:carried[u]=dict(shot=s['id'],as_='context',line=passive_context[u]['quote'],why='exact opening passive support context, no second action');continue
             carried[u]=dict(shot=s['id'],as_='context',line=context['quote'],why=f"canonical panel source context carried by exact event {context['event']}, no second action") if context else dict(shot=s['id'],as_='action',line=told_in[u],why=f"its action is seen inside shot {s['id']}, which begins with {fresh[0]}")
     changes = sorted({0, *(V.T[i]['effect'] for i in V.order), *(f for h in P['holds'] for f in h['f'])} - {V.N})
     for who in sorted(V.people):

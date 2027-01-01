@@ -169,6 +169,10 @@ def generate(plan_raw,contract,skeletons,*,narrator_disposition=None):
     if c['placement_policy']!='nearest-region-centroid':raise ReviewRequired('unsupported metric placement policy')
     gap=num(c['clearance_m'],'scene clearance');require(gap>=0,'negative scene clearance')
     if plan.get('unresolved'):raise ReviewRequired('frozen plan unresolved; no layout from incomplete story')
+    from plan import passive_placement as PS
+    passive,invalid=PS.collect(plan['source'],plan['reader'].get('relations',[]),plan['props'],plan['reader']['events'])
+    if invalid or PS.missing_named_clause(plan['source'],plan['props'],passive):raise ReviewRequired('invalid or missing passive source support assertion; no metric fallback')
+    if passive:raise ReviewRequired('PASSIVE_SOURCE_SUPPORT_GEOMETRY_HOLD: exact authored finite support and placement/occlusion proof required for '+', '.join(c['target']+' on '+c['support'] for c in passive))
     from motion import adaptive_support as AS
     supported=c.get('supported_surfaces',{});witness=AS.scope(plan,supported);fixed=set(supported)
     surfaces,anchors=world(c,plan)

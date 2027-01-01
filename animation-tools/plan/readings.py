@@ -54,8 +54,8 @@ to one person or one model, or reword a copy. The register shows only what was e
 like a new one unless its last hash was kept elsewhere. Two honest readers can make the same mistake. That is why a person still signs."""
 import datetime, hashlib, itertools, json, re, sys, uuid
 from pathlib import Path
-try: from . import schema as X, story, grounding_guard as GG
-except ImportError: import schema as X, story, grounding_guard as GG
+try: from . import schema as X, story, grounding_guard as GG, passive_placement as PS
+except ImportError: import schema as X, story, grounding_guard as GG, passive_placement as PS
 FORMAT = 'story-reading-1'; REGISTER = 'reading-register-1'; WORKER = 'compared-readings'; KINDS = ('person', 'model', 'offline')
 ID, IDS, WORDS, TEXT, FLAG, PLACES = 'id', 'ids', 'words', 'text', 'flag', 'places'
 FIELDS = dict(
@@ -269,6 +269,8 @@ def offline(text):
         add('event', e['unit'], e['prov']['span'], id=e['id'], verb=e['read_as'] if e['already'] and e['verb'] == 'wait' else e['verb'], actor=e['actor'], target=e['target'], giver=e['actor'] if give else None, receiver=e['recipient'], part=e['target_part'], hand=e['own_hand'],
             how=[m for m in e['manner'] if m.split()[-1] not in named and m not in X.LEX['manner']], places=way, says=e['words'], both=e['mutual'], already=e['already'], moves=e['affects'])
         if e['join']['type'] != 'next': add('order', e['unit'], e['prov']['span'], first=e['join']['to'], second=e['id'], relation='together' if e['join']['type'] == 'with' else 'during')
+    for rel in r.get('relations',[]):
+        if rel.get('type')=='state':add('state',rel['unit'],rel['span'],**{k:rel[k] for k in FIELDS['state']})
     for f in r['facts']: add('fact', f['prov']['unit'], f['prov']['span'], about=f['what'], value=f['value'])
     for x in r['unresolved']:
         m = re.search(r'(?<!\w)' + re.escape(x['words']) + r'(?!\w)', units[x['unit']]); add('unresolved', x['unit'], [m.start(), m.end()] if m else [0, len(units[x['unit']])], reason=x['reason'], why=f"{x['words']}: {x['why']}")
@@ -408,7 +410,12 @@ def ground(records, text,chapter_request=None):
         if e['says'] and re.sub(r'\W+', ' ', e['says']).strip().lower() not in re.sub(r'\W+', ' ', units[u]).lower(): bad(e, 'words', 'these words are not spoken in the sentence')
         away = {r['of'] for r in of(records, 'offscreen') if r['unit'] == u}; pair = {e['actor'], e['target']}
         if away & pair and e['verb'] in ('grip', 'pull', 'push', 'hit', 'lift', 'hug', 'touch', 'hold', 'give', 'take') and len(pair - {None}) == 2: bad(e, 'off-screen', f"{', '.join(sorted(away & pair))} is out of the picture and cannot be touched")
+    passive_props=[dict(id=x['id'],name=x['name'],kind='fixed' if X.stem(x['name'].lower().split()[-1]) in story.FIXTURES else 'worn' if X.stem(x['name'].lower().split()[-1]) in X.LEX['worn'] else 'held',prov=dict(unit=x['unit'])) for x in E.values() if x['what']=='thing']
     for r in of(records, 'state'):
+        if PS.candidate(r):
+            claim,why=PS.resolve(story.text_source(text),r,passive_props,events)
+            if claim and not all(any(m['span'][0]<=claim[k+'_span'][0] and claim[k+'_span'][1]<=m['span'][1] for m in mentions.get((r['unit'],claim[k]),[])) for k in ('target','support')):claim=None;why='passive support requires exact local source entity mentions for both nouns'
+            if not claim:bad(r,'state',why,bind=True)
         if not {X.stem(w) for w in re.findall(r"[\w']+", r['value'].lower())} & {X.stem(w) for w in re.findall(r"[\w']+", units[r['unit']].lower())} and r['about'] != 'posture' and not GG.linked_inflection(r, events): bad(r, 'state', f"\"{r['value']}\" is not in the sentence")
     # words a reading may not pass over in silence
     held = lambda *types: of(records, *types, 'unresolved')
@@ -710,6 +717,16 @@ class Account:
                 e=next((e for e in self.events if e['id']==r['second']),None)
                 for t in within(r):
                     if e and t.l in ('before','after'):self.put(r['unit'],t,'join',e['id'])
+        props=[dict(id=q['id'],name=q['name'],kind=q['sub'],prov=q['prov']) for q in E.values() if q['kind']=='prop']
+        for r in of(self.records,'state'):
+            if not PS.candidate(r):continue
+            claim,why=PS.resolve(dict(units=self.units),r,props,self.events)
+            if claim:
+                source_line=next(q['text'] for q in self.units if q['id']==r['unit']);m=PS.match(source_line)
+                places=[q for q in E.values() if q['kind']=='place' and q['name'].casefold()==m.get('location') and q['prov']['unit']==r['unit'] and q['prov']['span'][0]<=m['location_span'][0] and m['location_span'][1]<=q['prov']['span'][1]] if m.get('location') else []
+                for t in T[r['unit']]:
+                    if [t.s,t.e] in claim['word_spans']:self.put(r['unit'],t,'placement',entity=claim['target'],of=claim['support'])
+                    if len(places)==1 and [t.s,t.e]==m['locprep_span']:self.put(r['unit'],t,'named',entity=places[0]['id'])
         for r, f in zip(of(self.records, 'fact'), facts):
             for t in within(r):
                 if t.k == 'w' and t.l not in X.PLAIN: self.put(r['unit'], t, 'fact', entity=f['value'], of=f['what'])

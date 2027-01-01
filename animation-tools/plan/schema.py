@@ -20,6 +20,8 @@ Who a shot is about and who it leaves out are framing wishes. Whether a body is 
 Frames exist only in timing, shots, contacts, holds and sounds. The solver writes them and they are checked here against the relations."""
 import copy, hashlib, json, math, re, sys
 from pathlib import Path
+try:from . import passive_placement as PS
+except ImportError:import passive_placement as PS
 
 HERE = Path(__file__).resolve().parent
 FORMAT = 'plan-2'; RULES = VERSION = 'pln-3'; FPS = 24
@@ -33,7 +35,7 @@ SIZES = CAM['size_order']; ANGLES = tuple(CAM['angles'])
 MOVES = ('static', 'dolly in', 'dolly out', 'boom', 'truck', 'tilt', 'pan', 'zoom', 'tracking')
 RELATIONS = ('after', 'once', 'during', 'with', 'before', 'answers')
 PLAIN = ('a', 'an', 'the', 'and', 'but', 'then')          # the only words of a source that may be left without a place in the reading: they carry no event, person, number, time or place
-HOW = set('plain unresolved fact named trait owner count picked verb join manner actor target recipient back_onto affects target_part own_hand expression words record corroboration'.split())
+HOW = set('plain unresolved fact named trait owner count picked verb join manner actor target recipient back_onto affects target_part own_hand expression words record corroboration placement'.split())
 WHY_UNREAD = ('unread', 'ambiguous', 'unknown'); REASON = dict(unread='unsupported', ambiguous='ambiguous', unknown='ambiguous')
 PRESENCE = ('present', 'absent')          # existence only; what is seen is worked out from the camera, later
 ROLES = ('told', 'connecting', 'consequence', 'reaction', 'closing')
@@ -458,6 +460,11 @@ def coverage(V, J):
             and any(acts[0]['id'] in s['actions'] and r['unit'] in s['units'] for s in P['shots']))
         J.one(ok and r.get('unit') not in carries,r.get('unit','chapter context'),'exact source context carried in its canonical panel event shot without new action',r)
         if ok:carries[r['unit']]=acts[0]['id']
+    passive,_=PS.collect(P['source'],P['reader'].get('relations',[]),P['props'],P['reader']['events'])
+    for c in passive:
+        st=P['opening']['things'].get(c['target'],{});u=c['unit'];ok=st.get('at')==c['support'] and st.get('held_by') is None and bool(P['beats']) and bool(P['shots']) and u in P['beats'][0]['units'] and u in P['shots'][0]['units'] and all(u not in s['units'] for s in P['shots'][1:])
+        J.one(ok and u not in carries,u,'exact passive source opening support carried in opening shot without new action',c)
+        if ok:carries[u]='opening-placement'
     for x in P['excluded']: J.one(x['unit'] in V.units and len(x['reason']) >= 8 and x['unit'] not in told, x['unit'], 'an exclusion names a unit no action comes from, and gives its reason', x['reason'])
     for u, U in V.units.items():
         if u in out: continue
@@ -617,11 +624,15 @@ def every_word(V, J):
     P = V.P; R = P['reader']; out = {x['unit'] for x in P['excluded']}; E = {e['id']: e for e in R['events']}; C = {c['id']: c for c in R['cast']}; un = {}; rows = {}
     for x in P['unresolved']: un.setdefault(x['unit'], []).append(x['words'])
     for r in R['account']: rows.setdefault(r['unit'], []).append(r)
+    placements,_=PS.collect(P['source'],R.get('relations',[]),P['props'],R['events'])
     for u, U in V.units.items():
         if u in out: continue
         for r in rows.get(u, []):
             a, b = r['span']; word = U['text'][a:b]
             if r['how'] == 'record': bad = None if U['kind'] != 'sentence' and not any(f['text_at'] <= a < f['text_at'] + len(f['text']) for f in U.get('figures', ())) else 'only the fields of a panel record are held as the record'
+            elif r['how']=='placement':
+                good=[c for c in placements if c['unit']==u and r['span'] in c['word_spans'] and r['entity']==c['target'] and r['of']==c['support'] and r['event'] is None]
+                bad=None if len(good)==1 else 'no exact independently grounded opening passive support source word'
             elif r['how']=='corroboration':
                 e=E.get(r['event']);matches=[q for q in R.get('relations',[]) if q.get('type')=='corroboration' and q.get('unit')==u and q.get('event')==r['event'] and q.get('actor')==r['entity'] and q['span'][0]<=a<b<=q['span'][1]]
                 told=next((a for a in P['actions'] if a['role']=='told' and a['event']==r['event']),None)

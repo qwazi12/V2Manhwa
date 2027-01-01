@@ -139,7 +139,7 @@ class OfflineReader:
     worker = 'offline-rules'
 
     def read(self, source):
-        self.E = {}; self.ev = []; self.facts = []; self.noted = []; self.un = []
+        self.E = {}; self.ev = []; self.facts = []; self.noted = []; self.un = []; self.passive_states=[]
         self.rows = []             # the account: for every word of the source, what in the reading holds it
         self.choices = []          # every word that picked out one of several, and whom or what it picked
         self.marks = {}            # the words each person or thing has been told apart by
@@ -159,7 +159,7 @@ class OfflineReader:
             if u['kind'] == 'sentence': self.sentence(tokens(u['text']))
             else: self.panel(u); self.account_panel(u)
         self.levels(source)
-        return dict(format=READING, source_sha256=source['sha256'], worker=self.worker, recorded_as='computed', entities=list(self.E.values()), events=self.ev, facts=self.facts, noted=self.noted, unresolved=self.un, account=self.rows, choices=self.choices)
+        return dict(format=READING, source_sha256=source['sha256'], worker=self.worker, recorded_as='computed', entities=list(self.E.values()), events=self.ev, facts=self.facts, noted=self.noted, unresolved=self.un, account=self.rows, choices=self.choices, **(dict(relations=self.passive_states) if self.passive_states else {}))
     def levels(self, source):
         """how much a person does decides how near the story they stand; a chapter's cast list decides first"""
         def does(c): return sum(1 for e in self.ev if e['actor'] == c['id'] and not e['already'] and ACTIONS[e['verb']]['purpose'] != 'rest')
@@ -509,6 +509,7 @@ class OfflineReader:
         for i, t in enumerate(T):
             had = t.l in ('will', 'had', 'has', 'have') and i + 1 < len(T) and T[i + 1].l in X.VERB_FORMS and not self.noun_here(T, i + 1)
             if t.k == 'w' and (t.l in LINKS or had): self.used.add(i); self.fail(self.quote(i, len(T), T), f"'{t.w}' changes when or whether this happens, or who it is about; no rule reads that")
+        if self.passive_placement(T):self.leftovers(T,mark);return
         main, first, later = self.parts(T)
         # who the main clause is about is settled before a side clause, which may say 'he' or 'her' of them
         lead = self.peek_subject(T, main) if first else None
@@ -520,6 +521,27 @@ class OfflineReader:
         if made and own and len(first) == 1: self.claim(T, first[0][1] - 1, 'join', event=own[0]['id'])
         for p in later: self.use(p[1], p[2]); self.fail(self.quote(p[1] - 1, p[2], T), 'whether this really happens is not said')
         self.leftovers(T, mark)
+    def passive_placement(self,T):
+        """Only exact opening two-noun copula support; never an action."""
+        try:from . import passive_placement as PP
+        except ImportError:import passive_placement as PP
+        m=PP.match(self.u['text'])
+        if not m or self.ev or m['target'] not in THINGS or m['target'] in LEX['worn'] or m['support'] not in FIXTURES or m['target']==m['support']:return False
+        def idx(span):return next(i for i,t in enumerate(T) if [t.s,t.e]==span)
+        try:ta,sa,ti,si,ci,pi=(idx(m[k+'_span']) for k in ('ta','sa','target','support','copula','prep'))
+        except StopIteration:return False
+        for name,art in ((m['target'],m['ta']),(m['support'],m['sa'])):
+            known=[e for e in self.E.values() if e['kind']=='prop' and noun(e)==X.stem(name)]
+            if art=='the' and len(known)!=1 or art!='the' and known:return False
+        self.setting(T,0,ta)
+        nt=self.np(T,ta,ti+1);ns=self.np(T,sa,si+1)
+        if nt is None or ns is None:return False
+        target=self.resolve(nt,T,'object')[0];support=self.resolve(ns,T,'object')[0]
+        if len(target)!=1 or len(support)!=1:return False
+        r=PP.relation(self.u['id'],self.u['text'],m,target[0]);self.passive_states.append(r)
+        self.claim(T,ti,'named',entity=target[0]);self.claim(T,si,'named',entity=support[0])
+        self.claim(T,[ci,pi],'placement',entity=target[0],of=support[0]);self.use(ta,si+1)
+        return True
     def parts(self, T):
         """the main clause; the clauses that come first in time; the ones that come later -> each (link word, from, to)"""
         cuts = sorted({0} | {i for i, t in enumerate(T) if t.k == 'w' and t.l in CLAUSE and any(self.is_verb(T, j) for j in range(i + 1, len(T)))}); parts = []
@@ -551,7 +573,7 @@ class OfflineReader:
         spans = [e['prov']['span'] for e in self.ev[mark:]]
         for i, t in enumerate(T):
             if t.k == 'w' and t.l in X.VERB_FORMS and i in self.used and not any(a <= t.s and t.e <= b for a, b in spans): self.noted.append(dict(unit=self.u['id'], span=[t.s, t.e], why='a name or a description here, not an action'))
-        if len(self.ev) == mark and not any(x['unit'] == self.u['id'] for x in self.un):
+        if len(self.ev) == mark and not any(x['unit'] == self.u['id'] for x in self.un) and not any(x['unit']==self.u['id'] for x in self.passive_states):
             here = [f for f in self.facts + list(self.E.values()) if f['prov'].get('unit') == self.u['id']]
             if here: self.event('world', 'show', self.src(0, len(T), T))
             else: self.fail(self.u['text'], 'no action or fact was found')
