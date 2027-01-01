@@ -69,7 +69,41 @@ class Tests(unittest.TestCase):
                     self.assertEqual(d['lane'],'completed-handoff');self.assertNotEqual(d['scope']['initial_owner'],d['scope']['final_owner']);self.assertEqual(d['binding_status'],'PHYSICAL_HANDOFF_NOT_IMPLEMENTED')
                     # A planted offer/give request must never authorize the transfer.
                     S['requests'].append(dict(id=a['id'],actor=a['actor'],verb='give',i=[0,10],target={'thing':a['target']},params={}))
-                    self.assertEqual(row(P,S,a)['specialized_source_diagnostic']['binding_status'],'PHYSICAL_HANDOFF_NOT_IMPLEMENTED')
+                    self.assertEqual(row(P,S,a)['specialized_source_diagnostic']['binding_status'],'INVALID_EXACT_STAGE_BINDING')
+    def test_exact_source_handoff_both_cast_and_rig_control(self):
+        from motion import handoff_source as HS
+        from plan import schema as PS
+        from f6_motion import numeric_skeleton
+        from f5_prop_handoff import REFUSE
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);rigs={n:numeric_skeleton(root,n) for n in ('small','tall')}
+            self.assertNotEqual(Path(rigs['small']).read_bytes(),Path(rigs['tall']).read_bytes())
+            for k in (0,1):
+                for text,v in ((GIVE,'give'),(OFFER,'offer'),(TAKE,'take'),(REFUSE,'refuse')):
+                    if k:text=text.replace('shop','kitchen').replace('clerk','cook').replace('cup','box').replace('guard','clerk').replace('right hand','left hand')
+                    P=prop_plan(text);L=prop_layout(P)
+                    for n,who in enumerate(L['people']):L['people'][who]['skeleton']=('small','tall')[(n+k)%2]
+                    S=ST.from_plan(P,L);a=next(x for x in P['actions'] if x['verb']==v);R=story.OfflineReader().read(P['source']);q=HS.derive(P,R,a,S)
+                    self.assertEqual(set(q['stage']['actors'].values()),{'small','tall'})
+                    self.assertNotEqual(q['giver'],q['recipient'])
+                    self.assertEqual(q['source_holder_side'],('right','left')[k])
+                    self.assertEqual(q['native_effect_i'],P['timing']['actions'][a['id']]['effect']*10)
+                    self.assertEqual(q['completed_source_transfer'],v in ('give','take'))
+                    self.assertEqual(q['semantic_holder_after'],q['recipient'] if v in ('give','take') else q['giver'])
+                    self.assertEqual(q['contact_overlap'],'REQUIRED_UNMEASURED' if v in ('give','take') else 'NOT_SOURCE_TRANSFER')
+                    self.assertFalse(q['physical_contact_verified']);self.assertFalse(q['physical_force_verified']);self.assertFalse(q['source_material_verified'])
+                    for fault in ('foreign-stage-cast','wrong-holder-side','foreign-source-reading'):
+                        bad=copy.deepcopy(S);reading=copy.deepcopy(R)
+                        if fault=='foreign-stage-cast':bad['people']=[x for x in bad['people'] if x['id']!=q['recipient']]
+                        elif fault=='wrong-holder-side':bad['things'][0]['at']['hand']='L' if not k else 'R'
+                        else:reading['events'][-1]['actor']=q['giver'] if a['actor']!=q['giver'] else q['recipient']
+                        with self.assertRaises((ValueError,KeyError)):HS.derive(P,reading,a,bad)
+                    if v=='offer':
+                        bad=copy.deepcopy(S);r=next(x for x in bad['requests'] if x['id']==a['id']);r['recipient']=q['giver']
+                        with self.assertRaises(ValueError):HS.derive(P,R,a,bad)
+                    if v=='give':
+                        bad=copy.deepcopy(P);changed=next(x for x in bad['actions'] if x['id']==a['id']);changed['recipient']=q['giver'];PS.seal(bad)
+                        with self.assertRaises(ValueError):HS.derive(bad,R,changed,None)
     def test_actual_registered_specialized_report_replays_and_rejects_false_authority(self):
         from manifest import Manifest
         from studio import capability_record as C

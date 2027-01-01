@@ -60,7 +60,7 @@ def roster(P,reading,S=None):
             finish('BLOCKED_SEPARATE_WORLD_OR_VISUAL','not a body action; source world/visual execution remains separate');continue
         if a['role']!='told':finish('BLOCKED_INFERRED_ACTION','actual approved ordinary stage requires told source action');continue
         if special:
-            q=SPECIAL.inspect(P,S,a,r if clock is not None and i not in duplicates else None,special);row['specialized_source_diagnostic']=q;row['ordinary_family']=None
+            q=SPECIAL.inspect(P,S,a,r if clock is not None and i not in duplicates else None,special,reading);row['specialized_source_diagnostic']=q;row['ordinary_family']=None
             finish('BLOCKED_SPECIALIZED_SOURCE_AUTHORITY',q['binding_reason']);continue
         if native=='grounded_jump':
             finish('BLOCKED_JUMP_AUTHORITY','exact pre-motion source-bound calibrated jump authority and independent downstream full force proof required');continue

@@ -30,14 +30,18 @@ def source_role(P,V,a):
             return dict(lane='completed-handoff' if completed else 'offer-or-refusal',expected_handler=ST.VERB.get(v),scope=dict(actor=who,prop=target,recipient=a.get('recipient'),initial_owner=owner,final_owner=future,source_effect_frame=P['timing']['actions'][i]['effect'],before_semantic_hand_slots=slots(before),after_semantic_hand_slots=slots(after),hand_slots_are_physical_proof=False),required=['exact actor/prop/current holder and recipient source ownership','independent physical side/grip and interaction target' if not completed else 'coupled recipient acquisition, both hands/contact overlap, giver release and exact source effect load transfer','actual native force/ownership/palette/visibility evidence; no offer/idle proxy can settle completed transfer'])
     return None
 
-def inspect(P,S,a,r,role):
+def inspect(P,S,a,r,role,reading=None):
     """Verify only the exact source-bound stage metadata. No solve/execution."""
     lane=role['lane'];out={**role,'ordinary_authority':False,'physical_motion_verified':False,'source_calibration_verified':False,'production_ready':False}
     def ret(status,why,**more):return dict(out,binding_status=status,binding_reason=str(why)[:350],**more)
-    if lane=='completed-handoff':
-        return ret('PHYSICAL_HANDOFF_NOT_IMPLEMENTED','current ordinary source solver does not support coupled recipient acquisition and giver release; even a callable offer handler is not completed transfer')
-    if lane=='offer-or-refusal':
-        return ret('SEMANTIC_ONLY','source ownership remains an independent semantic obligation; actual offer/refusal body/eye/hand treatment and metric/native contact unproved')
+    if lane in ('completed-handoff','offer-or-refusal'):
+        from motion import handoff_source as HS
+        try:
+            proof=HS.derive(P,reading,a,S)
+            status='PHYSICAL_HANDOFF_NOT_IMPLEMENTED' if lane=='completed-handoff' else 'SEMANTIC_ONLY'
+            return ret(status,'exact independently replayed source holder/recipient and event clock; no coupled acquisition/contact/load/release proof' if lane=='completed-handoff' else 'exact source addressed offer/refusal retains owner; no native acquisition or transfer authorized',source_binding=proof)
+        except (Exception,SystemExit) as e:
+            return ret('INVALID_EXACT_STAGE_BINDING',e)
     if S is None or r is None:return ret('MISSING_EXACT_STAGE_BINDING','no independent source-bound diagnostic stage request for this exact action')
     try:
         clock=ST.clock(S);per=exact_index(clock.hz/rational(P['timing']['hz']),'source native tick ratio');t=P['timing']['actions'][a['id']]
