@@ -9,7 +9,8 @@ ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT),str(ROOT/'studi
 from studio import scene_production_roles as Q,obligations as OB,run as RUN
 from finish import scene_global_audio_production as A,scene_local_audio_intent as LI,scene_local_effects_master as LM
 from narration import global_narrator_production as GN
-from film import scene_global_visual_admission as V,scene_global_visual_master as VM,scene_global_visual_review as VR
+from film import scene_global_visual_admission as V,scene_global_visual_master as VM,scene_global_visual_review as VR,scene_global_mux as GM
+from finish import scene_global_audio_mix as AM
 from world import scene_global_state_admission as ST,approved_native_state_join as J
 from series import scene_asset_source as SAS
 from regress.scene_production_roles import fixture_graph
@@ -40,6 +41,20 @@ def select(m,P,st):
 def admission(w,inputs=None):
     n=len(w['scenes']);ids=['source','reading','audio-intent']+[f'{r}-{i}' for i in range(n) for r in ('local-audio','local-effects')]
     return dict(id='global-audio-admission',run=['{py}',A.WORKER,A.MODE],makes=[A.declaration('audio-admission')],inputs=ids if inputs is None else inputs,diagnostic=False)
+def visual_roles(m,P,w):
+    vids=[];ids=['work']
+    for j in range(len(w['scenes'])):
+        pi=f'plan-{j}';ids.append(pi)
+        for k in (*V.LOCAL[1:],'video'):
+            for r in ((24,48,60) if k=='video' else (None,)):
+                i=f'visual-{j}-{k}'+(f'-{r}' if r else '');o=dict(id=i,kind=k,path=i+'.json')
+                if r:o['fps']=r
+                registration(m,P,i,k,{},[pi], Q.MOTION_WORKER if k in ('motion','camera') else 'fixture.py', Q.MOTION if k=='motion' else Q.CAMERA if k=='camera' else 'fixture',o)
+                ids.append(i)
+                if r==48:vids.append(i)
+    vi='global-visual-admission';registration(m,P,vi,V.KIND,{},ids,V.WORKER,V.MODE,V.declaration(vi))
+    return vi,vids
+
 class Tests(unittest.TestCase):
     def test_two_actual_canonical_all_scene_admissions_and_missing_roles(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -86,11 +101,7 @@ class Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             for n,single in ((0,False),(1,True)):
                 h=Path(temp)/str(n);h.mkdir();m,P,w=fixture_graph(h,n,single=single)
-                vids=[]
-                for j in range(len(w['scenes'])):
-                    i=f'video-{j}';o=dict(id=i,kind='video',path=i+'.json',fps=48)
-                    registration(m,P,i,'video',{},[f'plan-{j}'],'fixture.py','fixture',o);vids.append(i)
-                vi='global-visual-admission';registration(m,P,vi,V.KIND,{},['work']+vids,V.WORKER,V.MODE,V.declaration(vi))
+                vi,vids=visual_roles(m,P,w)
                 m.d['source']={'event':w['source_event']}
                 def declare(mode,parents,rate):
                     worker=VR.WORKER if mode==VR.MODE else VM.WORKER
@@ -113,6 +124,54 @@ class Tests(unittest.TestCase):
                 m.d['source']={'event':w['source_event']}
                 st=declare(VR.MODE,[vi,ci,mi],48);P['stages'].append(st);z=select(m,P,st);self.assertEqual(z['scope'],'whole-source-construction',z['problems']);self.assertFalse(z['global_composition_verified'])
                 bad=declare(VR.MODE,[vi,ci,mi],60);P['stages'][-1]=bad;z=select(m,P,bad);self.assertIsNone(z['scope']);self.assertIn('visual delivery rate',str(z['problems']))
+    def test_whole_source_mux_requires_exact_eight_shared_roles_and_rate(self):
+        with tempfile.TemporaryDirectory() as temp:
+            for n,single in ((0,False),(1,True)):
+                h=Path(temp)/str(n);h.mkdir();m,P,w=fixture_graph(h,n,single=single)
+                vi,vids=visual_roles(m,P,w);ci='global-clip';mi='global-master';ri='global-visual-review'
+                registration(m,P,ci,VM.CLIP,{},[vi]+vids,VM.WORKER,VM.CLIP,VM.declaration(VM.CLIP,ci,48))
+                registration(m,P,mi,VM.MASTER,{},[vi,ci],VM.WORKER,VM.MASTER,VM.declaration(VM.MASTER,mi,48))
+                registration(m,P,ri,VR.KIND,{},[vi,ci,mi],VR.WORKER,VR.MODE,VR.declaration(ri,48))
+                local_audio(m,P,w,frontier=True)
+                ai='global-audio-admission';ap='global-audio-pcm';am='global-audio-master'
+                registration(m,P,ai,A.KIND,{},admission(w)['inputs'],A.WORKER,A.MODE,A.declaration(ai))
+                pcm=[];joins=[]
+                for j in range(len(w['scenes'])):
+                    x=f'pcm-{j}';q=f'joined-{j}';pcm.append(x);joins.append(q)
+                    registration(m,P,x,'sound-worker-pcm',{},[f'plan-{j}'],'fixture.py','fixture',dict(id=x,kind='sound-worker-pcm',path=x+'.json'))
+                    registration(m,P,q,J.KIND,{},[f'plan-{j}'],'world/approved_native_state_join.py',J.KIND,dict(id=q,kind=J.KIND,path=q+'.json'))
+                registration(m,P,ap,AM.PCM,{},[ai]+pcm,AM.WORKER,AM.PCM,AM.declaration(AM.PCM,ap))
+                registration(m,P,am,AM.MASTER,{},[ai,ap],AM.WORKER,AM.MASTER,AM.declaration(AM.MASTER,am))
+                si='state-admission';registration(m,P,si,ST.KIND,{},['work']+joins,ST.WORKER,ST.MODE,ST.declaration(si))
+                m.d['source']={'event':w['source_event']}
+                base=[vi,ci,mi,ri,ai,ap,am,si]
+                def decl(mode,ids,rate=48):return dict(id='whole-mux',run=['{py}',GM.WORKER,mode],inputs=ids,makes=[GM.declaration(mode,'future-mux',rate)],diagnostic=False)
+                st=decl(GM.ADMISSION,base);P['stages'].append(st)
+                z=select(m,P,st);self.assertEqual(z['scope'],'whole-source-construction',z['problems'])
+                self.assertEqual({r['kind'] for r in z['global_constructor']['shared']},set(GM.BASE.values()))
+                self.assertFalse(any(r['direct_selected'] for r in z['global_constructor']['scenes']));self.assertFalse(z['global_composition_verified'])
+                bad=decl(GM.ADMISSION,base[:-1]);P['stages'][-1]=bad
+                with self.assertRaises(ValueError):select(m,P,bad)
+                bad=decl(GM.ADMISSION,base,60);P['stages'][-1]=bad
+                z=select(m,P,bad);self.assertIsNone(z['scope']);self.assertIn('mux delivery rate',str(z['problems']))
+                P['stages'].pop()
+                # Same typed state kind with foreign producer cannot satisfy
+                # exact whole-source predecessor declaration.
+                foreign='foreign-state';registration(m,P,foreign,ST.KIND,{},['work']+joins,'fixture.py','fixture',ST.declaration(foreign))
+                m.d['source']={'event':w['source_event']};bad=decl(GM.ADMISSION,base[:-1]+[foreign]);P['stages'].append(bad)
+                z=select(m,P,bad);self.assertIsNone(z['scope']);self.assertIn('predecessor declaration',str(z['problems']))
+                P['stages'].pop()
+                admission_id='mux-admission';output_id='mux-output'
+                registration(m,P,admission_id,GM.ADMISSION,{},base,GM.WORKER,GM.ADMISSION,GM.declaration(GM.ADMISSION,admission_id,48))
+                m.d['source']={'event':w['source_event']};st=decl(GM.OUTPUT,base+[admission_id]);P['stages'].append(st)
+                z=select(m,P,st);self.assertEqual(z['scope'],'whole-source-construction',z['problems'])
+                P['stages'].pop();registration(m,P,output_id,GM.OUTPUT,{},base+[admission_id],GM.WORKER,GM.OUTPUT,GM.declaration(GM.OUTPUT,output_id,48))
+                m.d['source']={'event':w['source_event']};st=decl(GM.DECODED,base+[admission_id,output_id]);P['stages'].append(st)
+                z=select(m,P,st);self.assertEqual(z['scope'],'whole-source-construction',z['problems']);self.assertFalse(z['production_release'])
+                # Exact current registered metadata changed; no codec or
+                # actual film bytes are used in this structural fixture.
+                m.file(si).write_bytes(b'{"changed":true}')
+                z=select(m,P,st);self.assertIsNone(z['scope']);self.assertIn('not exact current',str(z['problems']))
     def test_exact_global_state_scope_requires_each_local_join(self):
         with tempfile.TemporaryDirectory() as temp:
             for n,single in ((0,False),(1,True)):

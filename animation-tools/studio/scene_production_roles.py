@@ -34,6 +34,9 @@ GLOBAL_ADMISSION_MODES={
  'scene-global-visual-clip':'film/scene_global_visual_master.py',
  'approved-scene-global-visual-master':'film/scene_global_visual_master.py',
  'approved-scene-global-visual-review':'film/scene_global_visual_review.py',
+ 'approved-scene-global-mux-admission':'film/scene_global_mux.py',
+ 'approved-scene-global-mux-output':'film/scene_global_mux.py',
+ 'approved-scene-global-mux-decoded':'film/scene_global_mux.py',
 }
 def mode(st):return RUN.coordinator_mode(st)
 def global_mode(st):
@@ -42,7 +45,7 @@ def global_mode(st):
     worker=(GLOBAL_SOURCE_MODES|GLOBAL_ADMISSION_MODES)[q]
     need(not st.get('diagnostic') and st.get('run')==['{py}',worker,q] and len(st.get('makes',[]))==1 and st['makes'][0]['kind']==q and not st.get('guard_inputs'),'foreign explicit whole-source constructor declaration')
     u=global_module(q);o=st['makes'][0]
-    if worker=='film/scene_global_visual_master.py':want=u.declaration(q,o['id'],o.get('fps'))
+    if worker in ('film/scene_global_visual_master.py','film/scene_global_mux.py'):want=u.declaration(q,o['id'],o.get('fps'))
     elif worker=='film/scene_global_visual_review.py':want=u.declaration(o['id'],o.get('fps'))
     else:want=u.declaration(q,o['id']) if q in GLOBAL_SOURCE_MODES or worker=='finish/scene_global_audio_mix.py' else u.declaration(o['id'])
     need(o==want,'foreign exact whole-source output declaration')
@@ -52,7 +55,7 @@ def global_module(q):
     return importlib.import_module((GLOBAL_SOURCE_MODES|GLOBAL_ADMISSION_MODES)[q][:-3].replace('/','.'))
 def global_roles(q,m,si):
     u=global_module(q);ks=[m.d['artifacts'][i]['kind'] for i in si]
-    need((u.roles(q,ks) if q in GLOBAL_SOURCE_MODES or (GLOBAL_ADMISSION_MODES.get(q) in ('finish/scene_global_audio_mix.py','film/scene_global_visual_master.py')) else u.roles(ks)),'foreign exact whole-source constructor selected roles')
+    need((u.roles(q,ks) if q in GLOBAL_SOURCE_MODES or (GLOBAL_ADMISSION_MODES.get(q) in ('finish/scene_global_audio_mix.py','film/scene_global_visual_master.py','film/scene_global_mux.py')) else u.roles(ks)),'foreign exact whole-source constructor selected roles')
 
 
 def semantic(m,i,guard=False):
@@ -153,7 +156,13 @@ def whole_source_admission(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require
     for i in sorted(si):
         scope=({i}|actual_ancestors(m,i))&expected
         need((({i}|actual_ancestors(m,i,guards=True))&set(plan_decls))<=expected,'foreign local source plan hidden in whole-source selected ancestry')
-        if m.d['artifacts'][i]['kind'] in GLOBAL_ADMISSION_MODES or m.d['artifacts'][i]['kind'] in GLOBAL_SOURCE_MODES:
+        k=m.d['artifacts'][i]['kind']
+        if k in GLOBAL_ADMISSION_MODES or k in GLOBAL_SOURCE_MODES:
+            need(i in D and global_mode(D[i][0])==k,'foreign exact shared whole-source predecessor declaration '+i)
+            NRS.declared_current(m,files,i,D[i],require_lineage=require_lineage)
+            global_roles(k,m,semantic(m,i))
+            if k in GLOBAL_ADMISSION_MODES:need(scope==expected,'shared whole-source predecessor omitted an exact current canonical scene '+i)
+            else:need(not scope,'source-only original narrator carries foreign ordinary scene ancestry')
             shared.append(pin(m,i));continue
         # A same-scene local audio intent has RT.PLAN ancestry but no
         # ordinary plan ancestor. Assign it using exact current runtime pin,
@@ -193,6 +202,18 @@ def whole_source_admission(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require
                 local=selected_by_scene[s]
                 need(Counter(x['kind'] for x in local)==Counter({'video':1}) and D[local[0]['id']][1].get('fps')==rate,'missing/mixed exact local scene video at requested global rate '+s)
         else:need(not any(selected_by_scene.values()),'whole-source visual master/review must select shared exact predecessors only')
+    elif q in ('approved-scene-global-mux-admission','approved-scene-global-mux-output','approved-scene-global-mux-decoded'):
+        from film import scene_global_mux as GM
+        rate=st['makes'][0]['fps'];need(rate in (24,48,60),'invalid exact global mux rate')
+        need(not any(selected_by_scene.values()),'whole-source mux requires shared exact global predecessors, never local clip/master substitutes')
+        want=Counter(GM.BASE.values())
+        if q in (GM.OUTPUT,GM.DECODED):want[GM.ADMISSION]=1
+        if q==GM.DECODED:want[GM.OUTPUT]=1
+        need(Counter(x['kind'] for x in shared)==want and want.get('approved-scene-global-state-admission')==1,'exact approved global state, visual and audio scope mandatory for mux')
+        for x in shared:
+            o=D[x['id']][1]
+            if x['kind'] in ('scene-global-visual-clip','approved-scene-global-visual-master','approved-scene-global-visual-review',GM.ADMISSION,GM.OUTPUT):
+                need(o.get('fps')==rate,'foreign shared whole-source mux delivery rate')
     # Prior global admission/combined artifact may carry all lanes as
     # selected ancestry; keep it explicit shared rather than invent a
     # scene-local role. Every plan must exist in selected ancestry.
