@@ -90,6 +90,9 @@ SINGLE={
  'sound-procurement':(RUN.SOUND_WORKER,'sound','sound-procurement-draft','sound-procurement.json'),
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 def declaration(mode,sid,params):
+    if mode==RUN.PROP_RENDER_MODE:
+        from render import prop_render_work as PRW
+        need(set(params)=={'output_id'},'exact prop render work ID required');return RUN.PROP_RENDER_WORKER,'render',[PRW.declaration(params['output_id'])]
     if mode=='precipitation-contact-budget':
         need(set(params)=={'output_id','terminal_i'} and type(params['terminal_i']) is int and params['terminal_i']>0,'exact full native collector contact scope required')
         return 'world/precipitation_contact.py','world',[dict(id=params['output_id'],kind=mode,path='precipitation-contact-budget.json',frames=[0,params['terminal_i']])]
@@ -472,6 +475,10 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             forbidden=OPT.NONOPTICAL if profile=='optical' else OPT.OPTICAL
             need(not ((prior|added)&forbidden) and (mode!='master' if profile=='optical' else mode!='optical-master'),'mixed ordinary and optical production finishing profiles')
 
+        if mode==RUN.PROP_RENDER_MODE:
+            from collections import Counter
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};cnt=Counter(kinds[i] for i in selected)
+            need(all(cnt.pop(k,0)==1 for k in ('renderrequest','background-layout','prop-continuity-production','stage','actor-state-tracks')) and set(cnt)<= {'environment-prop-rgba'},'exact current native prop world, approved scoped art and request roles required')
         if mode in (RUN.NATIVE_WSP_MODE,RUN.APPROVED_DIRECTIVES_MODE):
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};cnt=Counter(kinds[i] for i in selected);guard=Counter(kinds[i] for i in available-set(selected))
