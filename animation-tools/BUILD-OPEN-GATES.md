@@ -1,4 +1,9 @@
 # Actual policy/route inventory
+
+**Current status (2027-01-01 05:35 ET):** This file's original table below is the historical Dec 31 baseline, not today's route count or completion status. The [current build board](BUILD-BOARD.md) and [frozen exact gate inventory](verification/2027-01-01-0525-b8a0cc7b/README.md) supersede it. The latest independently measured policy inventory has 635 policy pairs and 775 distinct mapped rule/checker identities, including 102 signer-required roles, 123 missing/insufficient test metadata, 358 deferred current evidence and 52 absent/excluded/conditional routes; no module mapping or unused callback errors. There is no production PASS claim.
+
+The ordinary native profile's code routes and selected worker declarations are distinguished from the separate legacy supplied-art background actual-raster route, which remains explicitly unbuilt/held despite new metadata adoption work. Genuine source, owner/reviewer, physical, optical, audio and artistic evidence is still required. Use the read-only `studio/active_gate_audit.py --json` against a frozen source tree for exact per-route inventory; exit 1 means unresolved coverage, not a script crash.
+
 Snapshot from the current development code at a84f4fd, 18:01 ET Dec 31. This is a code-level inventory, not a claim of production acceptance. The owner has explicitly deferred all new sample/video/media creation until the studio is fully built.
 
 Executed the real imports of studio/policy.py and studio/gateset.py and counted every policy (kind, gate, version) tuple. There are 86 total: 55 executable routed machine gate pairs, 7 explicit human signer gate pairs, and 24 unwired/unbuilt pairs. A route existing by itself is not evidence of correctness or eligibility. Several newer worker modules are already built and awaiting their exact route registration.
