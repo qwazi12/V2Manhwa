@@ -61,22 +61,17 @@ class Tests(unittest.TestCase):
                 e=Entry(self,name);p=json.loads(e.raw);p['stages'].append(dict(id='extra',department='final',needs=[p['stages'][0]['id']],run=['{py}','-c','pass'],makes=[dict(id='extra',kind='data',path='extra.txt')]))
                 e.pf.chmod(0o644);e.pf.write_bytes(F.canon(p))
                 with self.assertRaisesRegex(A.Held,'changed'):A.prepared(e.spec,e.sha,e.rp,e.rh)
-    @unittest.expectedFailure
     def test_front_door_accepts_the_graph_its_own_factory_prepared(self):
-        """KNOWN DEFECT (see studio/integration_PENDING_FIXES.md, F1). The factory emits the
-        normalize-source stage as diagnostic for a source nobody has signed; studio_app.verify_data_graph
-        refuses a diagnostic normalization coordinator, so `prepare` -> `run-data` stops for every
-        unsigned story. The runner itself accepts the stage. This test passes once the two agree."""
         for name in CONTEXTS:
             with self.subTest(context=name):
                 e=Entry(self,name);r,p,cur=A.prepared(e.spec,e.sha,e.rp,e.rh);self.assertTrue(cur['production_blocking'])
-    def test_defect_is_the_front_door_check_not_the_runner_or_factory(self):
+    def test_exact_diagnostic_normalization_is_accepted(self):
         for name in CONTEXTS:
             with self.subTest(context=name):
                 e=Entry(self,name);st=next(x for x in e.project['stages'] if x['id']=='source-normalization')
-                self.assertIs(st['diagnostic'],True);self.assertEqual(RUN.coordinator_mode(st),'normalize-source')   # factory emits, runner accepts
-                with self.assertRaisesRegex(A.Held,'non-diagnostic'):A.verify_data_graph(e.project)                    # front door refuses
-                self.assertTrue(IA.front_door(IA._mods())['factory_diagnostic_normalization']['conflict'])
+                self.assertIs(st['diagnostic'],True);self.assertEqual(RUN.coordinator_mode(st),'normalize-source')
+                self.assertTrue(A.verify_data_graph(e.project))
+                self.assertFalse(IA.front_door(IA._mods())['factory_diagnostic_normalization']['conflict'])
     def test_graphs_carry_the_story_given_and_no_sample_story(self):
         seen={}
         for name in CONTEXTS:
