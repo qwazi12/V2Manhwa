@@ -113,6 +113,7 @@ SUITES = {
     'studio_integration_source_pairs':'regress/studio_integration_source_pairs.py',
     'studio_integration_stale_retake':'regress/studio_integration_stale_retake.py',
     'scene_pipeline_requests':'regress/scene_pipeline_requests.py',
+    'ordinary_scene_read_fence':'regress/ordinary_scene_read_fence.py',
     'legacy_fence':'regress/legacy_fence.py',
     'review_rewitness':'regress/review_rewitness.py',
     'chapter_scene_authority_factory':'regress/chapter_scene_authority_factory.py',
