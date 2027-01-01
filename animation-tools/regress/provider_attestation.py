@@ -92,6 +92,34 @@ class Tests(unittest.TestCase):
             self.assertTrue(A.validate_inputs(s,project['stages'],s['inputs'],ROOT))
             A._policy(o['kind'])
 
+    def test_bound_order_for_each_request(self):
+        from studio import provider_stage_requests as PS,production_contract as PC
+        base,requests=graph()
+        project=DG.extend(base,requests,ROOT)['project']
+        req=PC.requirements('typed-text','wordless',['actor'],[24,48,60],character_mode='native-generated')
+        g=PC.project_structure(project,RUN.PL.POLICY,ROOT,ROOT)
+        names=['design-tool-'+k for k in A.KINDS]
+        scope={ROLE:['request'],**{name:[q['id']] for name,q in zip(names,requests)}}
+        self.assertEqual(list(PS.attestation_faults(req,scope,g,ROOT)),[])
+        for name in names:
+            self.assertEqual(req[name].per_request,(ROLE,))
+            self.assertEqual(req[name].workers,(A.WORKER,))
+            self.assertEqual(PC.expected_coordinator(name),A.MODE)
+            bad=deepcopy(scope)
+            bad[name].clear()
+            self.assertTrue(list(PS.attestation_faults(req,bad,g,ROOT)))
+            other='component-tool-'+name.removeprefix('design-tool-')
+            bad[other]=scope[name]
+            self.assertTrue(list(PS.attestation_faults(req,bad,g,ROOT)))
+        many=PC.requirements('typed-text','wordless',['second','first'],[24],character_mode='native-generated')
+        for name in names:
+            self.assertEqual(many[name].per_request,('design-provider-request@first','design-provider-request@second'))
+        for lane in ('art','environment'):
+            for kind in A.KINDS:
+                self.assertEqual(many[lane+'-'+kind].per_request,(lane+'-provider-request',))
+        with self.assertRaises(ValueError):
+            A._distinct(dict(by='One Name',key_id='aa',event='a'),dict(by='one-name',key_id='bb',event='b'))
+
     def test_wrong_request(self):
         base,requests = graph()
         for role in ('design-provider-request@other','component-provider-request@actor',

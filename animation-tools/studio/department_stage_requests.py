@@ -273,6 +273,12 @@ def _bound_role(role, rule, stages, graph, profile):
 
 def _check_edges(row, deps, bound, graph):
     _,out,_,anc,selected,guards = graph
+    if deps.get('per_request'):
+        roles=deps['per_request']
+        need(all(k in bound for k in roles),'missing observation request family')
+        actual=[list(selected[i]) for i in bound[row['role']]]
+        need(actual==[[out[j][0]['id']] for k in roles for j in bound[k]],
+             'missing, duplicate or foreign observation request')
     for sid in bound[row['role']]:
         for key,observed in [('inputs',selected),('guards',guards)]:
             for k in deps[key]:
