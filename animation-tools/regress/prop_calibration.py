@@ -81,6 +81,35 @@ class Tests(unittest.TestCase):
         stage=dict(id='stage',version=1,fp='b'*64,sha256='c'*64)
         a=C.review_facts(d,'original',stage);b=copy.deepcopy(d);b['project_identity']['scope_id']='other'
         self.assertNotEqual(a,C.review_facts(b,'original',stage));self.assertNotEqual(a,C.review_facts(d,'original',{**stage,'version':2}))
+    def test_signed_author_separation(self):
+        import keys,uuid
+        from character.common import signed
+        from studio import signer as SG
+        with tempfile.TemporaryDirectory() as t:
+            trust,people=keys.make(Path(t)/'throwaway',{'author':'owner','reviewer':'reviewer'})
+            stage=dict(id='stage',version=1,fp='b'*64,sha256='c'*64)
+            d=dict(format=C.REVIEW,project_identity={'scope_id':'fixture'},author='author',observations={'digit_pressure_Pa':{'sha256':'1'*64}},author_statement=None,approval=None)
+            def sign(f,who):return signed(f,who,'2026-12-31T00:00:00Z',uuid.uuid4().hex)
+            d['author_statement']=sign(C.author_facts(d,'original',stage),people['author']);d['approval']=sign(C.review_facts(d,'original',stage),people['reviewer'])
+            self.assertTrue(C.verify_signers(d,'original',stage,trust,{}))
+            q=copy.deepcopy(d);q['author_statement']=None;q['approval']=sign(C.review_facts(q,'original',stage),people['reviewer'])
+            with self.assertRaisesRegex(C.Hold,'signed accountable'):C.verify_signers(q,'original',stage,trust,{})
+            q=copy.deepcopy(d);q['author']='reviewer';q['approval']=sign(C.review_facts(q,'original',stage),people['reviewer'])
+            with self.assertRaisesRegex(C.Invalid,'author calibration facts'):C.verify_signers(q,'original',stage,trust,{})
+            q=copy.deepcopy(d);q['observations']={};q['approval']=sign(C.review_facts(q,'original',stage),people['reviewer'])
+            with self.assertRaisesRegex(C.Invalid,'author calibration facts'):C.verify_signers(q,'original',stage,trust,{})
+            q=copy.deepcopy(d);q['author_statement']=sign(C.author_facts(q,'original',stage),people['author'])
+            with self.assertRaisesRegex(C.Invalid,'reviewer calibration facts'):C.verify_signers(q,'original',stage,trust,{})
+            with self.assertRaisesRegex(C.Invalid,'author calibration facts'):C.verify_signers(d,'original',{**stage,'version':2},trust,{})
+            roles=json.loads((trust/'roles.json').read_text());roles['author-alias']='reviewer';(trust/'roles.json').write_text(json.dumps(roles))
+            line=next(x for x in (trust/'allowed_signers').read_text().splitlines() if x.startswith('author '))
+            with (trust/'allowed_signers').open('a') as f:f.write(line.replace('author ','author-alias ',1)+'\n')
+            alias=SG.Signer(people['author'].key,'author-alias');q=copy.deepcopy(d);q['approval']=sign(C.review_facts(q,'original',stage),alias)
+            with self.assertRaisesRegex(C.Invalid,'shared signing key'):C.verify_signers(q,'original',stage,trust,{})
+            q=copy.deepcopy(d);q['approval']=sign(C.review_facts(q,'original',stage),people['author'])
+            with self.assertRaisesRegex(C.Invalid,'owner alone'):C.verify_signers(q,'original',stage,trust,{})
+            q=copy.deepcopy(d);q['author']='reviewer';q['author_statement']=sign(C.author_facts(q,'original',stage),people['reviewer']);q['approval']=sign(C.review_facts(q,'original',stage),people['reviewer'])
+            with self.assertRaisesRegex(C.Invalid,'self-authored'):C.verify_signers(q,'original',stage,trust,{})
     def test_guard_only_calibration_packet_and_stale_source(self):
         from manifest import Manifest
         from gateset import Ctx

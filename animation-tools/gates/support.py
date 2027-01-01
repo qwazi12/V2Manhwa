@@ -35,7 +35,7 @@ import grasp, temporal as T
 from convex_solid import Solid
 from temporal import finding, judge, norm, dot, unit, steps, runs, number
 
-RULES = VERSION = 'sup-10'; T.VERSIONS['SUP'] = VERSION
+RULES = VERSION = 'sup-11'; T.VERSIONS['SUP'] = VERSION
 G = 9.81
 TOUCH = .006                     # m: a sole this near counts as down (the 6 mm of the audited sample)                  [engineering choice]
 RESTS = .002                     # m: nearer than this without a claim is an undeclared contact                         [engineering choice]
@@ -849,7 +849,7 @@ REGISTRY = [
     _e('SUP-08', 'balance', 'actor or joined actors', 'samples', {'tilt_m': TILT, 'static_m': STATIC, 'moment_s': MOMENT, 'still_s': STILL}, 'contact_wrench.py; sizes engineering choice; BLK-06 is looser', _S, ['standing far outside the feet']),
     _e('SUP-09', 'friction', 'actor or joined actors', 'samples', {'friction': AMAX / G, 'weak': WEAK, 'missing': FALL}, 'blocking.py AMAX; weak push engineering choice', _S, ['stop on ice', 'thrown sideways with no weight on the ground']),
     _e('SUP-10', 'stopping distance', 'actor', 'samples', {'a': AMAX}, 'blocking.py BLK-01', _S, ['instant stop']),
-    _e('SUP-11', 'stated loads carry the body together', 'plant, slide or hold', 'contacts', {'room': ROOM, 'tilt_m': TILT, 'static_m': STATIC}, 'engineering choice', _S+['prop_calibration:test_finite_distributed_pressure_and_friction','prop_calibration:test_actual_two_source_work_orders'], ['prop_calibration:test_opposed_hand_and_shared_capacity','prop_calibration:test_source_observation_and_signature_scopes','load of half the real one', 'loads that are all 0', 'loads that are all one body weight', 'loads twice the weight in all', 'all the load on the toes', 'all the load on one foot of two', 'a hold said to carry three times the one who hangs']),
+    _e('SUP-11', 'stated loads carry the body together', 'plant, slide or hold', 'contacts', {'room': ROOM, 'tilt_m': TILT, 'static_m': STATIC}, 'engineering choice', _S+['prop_calibration:test_finite_distributed_pressure_and_friction','prop_calibration:test_actual_two_source_work_orders'], ['prop_calibration:test_opposed_hand_and_shared_capacity','prop_calibration:test_source_observation_and_signature_scopes','prop_calibration:test_signed_author_separation','load of half the real one', 'loads that are all 0', 'loads that are all one body weight', 'loads twice the weight in all', 'all the load on the toes', 'all the load on one foot of two', 'a hold said to carry three times the one who hangs']),
 ]
 
 if __name__ == '__main__': T.main(check)

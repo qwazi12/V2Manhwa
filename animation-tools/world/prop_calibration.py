@@ -13,7 +13,7 @@ ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT),str(ROOT/'studi
 from world import prop_transport as PT,body_parcels as BP,rigid_angular as RA
 from plan import schema as PS,approach
 from finish import cel_on_record as CEL
-FORMAT='straight-prop-force-calibration-1';REQUEST='straight-prop-force-work-order-1';REPORT='straight-prop-force-numeric-1';REVIEW='straight-prop-force-source-review-1';RULES='straight-prop-force-1'
+FORMAT='straight-prop-force-calibration-1';REQUEST='straight-prop-force-work-order-1';REPORT='straight-prop-force-numeric-1';REVIEW='straight-prop-force-source-review-2';RULES='straight-prop-force-2'
 class Invalid(ValueError):pass
 class Hold(Invalid):pass
 def need(ok,msg):
@@ -239,9 +239,30 @@ def source_observations(cal,records,refs,order):
         if k=='body_parcels':need(cal['body_parcels']['evidence']['sha256']==refs[k]['sha256'],'body parcel source bytes differ')
     return True
 
+def author_facts(doc,project,stage):
+    from studio import signer as SG
+    return SG.facts(action='author-straight-prop-force-calibration',project=project,artifact=stage['id'],version=stage['version'],fingerprint=stage['fp'],sha256=stage['sha256'],gate='support',rule_version=RULES,unit='calibration-field',units=sorted(doc['observations']),decision='authored-exact-independent-measurement-roster',evidence=digest({k:v for k,v in doc.items() if k not in ('author_statement','approval')}))
+
 def review_facts(doc,project,stage):
     from studio import signer as SG
     return SG.facts(action='review-straight-prop-force-calibration',project=project,artifact=stage['id'],version=stage['version'],fingerprint=stage['fp'],sha256=stage['sha256'],gate='support',rule_version=RULES,unit='calibration-field',units=sorted(doc['observations']),decision='independent-calibration-source-reviewed',evidence=digest({k:v for k,v in doc.items() if k!='approval'}))
+
+def verify_signers(doc,project,stage,trust,ledger):
+    from studio import signer as SG
+    from character.common import signature_problem
+    author=doc.get('author_statement');reviewer=doc.get('approval')
+    wait(isinstance(author,dict),'missing signed accountable force-calibration author')
+    wait(isinstance(reviewer,dict),'independent calibration reviewer missing')
+    def checked(sig,f,label):
+        need(set(sig)==set(SG.FORM)|{'sig'} and all(same(sig.get(k),v) for k,v in f.items() if k not in ('signer','key_id','event','time')),'stale/foreign '+label+' calibration facts')
+        need(not signature_problem(sig,'reviewer',trust,ledger),'invalid independently enrolled '+label+' signature')
+        return SG.verify({k:v for k,v in sig.items() if k!='sig'},sig['sig'],trust,'reviewer')
+    checked(author,author_facts(doc,project,stage),'author')
+    need(author['signer']==doc['author'],'signed force-calibration author differs')
+    need(checked(reviewer,review_facts(doc,project,stage),'reviewer')=='reviewer','independent enrolled reviewer required, owner alone not substitute')
+    need(reviewer['signer']!=author['signer'] and reviewer['key_id']!=author['key_id'] and reviewer['event']!=author['event'],'self-authored force calibration review or shared signing key')
+    return True
+
 
 def live_review(c):
     """Find explicitly selected guard-only pre-motion independent calibration.
@@ -261,11 +282,11 @@ def live_review(c):
         p,b=rec[i]
         if b['kind']=='data' and p.suffix=='.json':
             x=CEL.read(p)
-            if isinstance(x,dict) and x.get('format')==REVIEW:packets.append((i,x))
+            if isinstance(x,dict) and x.get('format') in (REVIEW,'straight-prop-force-source-review-1'):packets.append((i,x))
     if not packets:return None
     need(len(packets)==1,'ambiguous independent straight calibration review')
     i,d=packets[0]
-    need(set(d)=={'format','project_identity','plan','stage','rig','calibration','observations','author','approval'} and same(d['project_identity'],m.source_scope()['identity']),'wrong exact source calibration project scope')
+    need(d.get('format')==REVIEW and set(d)=={'format','project_identity','plan','stage','rig','calibration','observations','author','author_statement','approval'} and same(d['project_identity'],m.source_scope()['identity']),'wrong exact source calibration project scope')
     def pick(r,kind,where):
         j=r['id'];need(j in where and j in rec,'unselected independent calibration source')
         p,b=rec[j];need(b['kind']==kind and same(CEL.pin(b),r) and not b.get('draft'),'foreign/stale/draft independent calibration source')
@@ -287,10 +308,7 @@ def live_review(c):
     need(len(obsids)==len(set(obsids)),'duplicate calibration observation')
     source_observations(cal,records,d['observations'],work['contacts'][0])
     need(isinstance(d['author'],str) and d['author'].strip(),'unknown calibration author')
-    sig=d['approval'];wait(isinstance(sig,dict),'independent calibration reviewer missing')
-    facts=review_facts(d,m.d['project'],selected['stage'][1])
-    need(set(sig)==set(SG.FORM)|{'sig'} and all(same(sig.get(k),v) for k,v in facts.items() if k not in ('event','time','signer','key_id')) and sig['signer']!=d['author'],'stale/foreign/self-authored calibration review')
-    need(not signature_problem(sig,'reviewer',m.trust,m.ledger()) and SG.verify({k:v for k,v in sig.items() if k!='sig'},sig['sig'],m.trust,'reviewer')=='reviewer','independent enrolled reviewer required')
+    verify_signers(d,m.d['project'],selected['stage'][1],m.trust,m.ledger())
     from policy import POLICY
     from gateset import witness
     try:guard(m,[*[b['id'] for _,b in selected.values()],i,b['id'],*obsids],POLICY,'release',witness(m))

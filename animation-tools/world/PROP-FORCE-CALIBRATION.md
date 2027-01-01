@@ -9,11 +9,11 @@ identities, and the missing physical measurements. No measurement is filled by
 default, and no source permission or signed decision is created.
 
 A future production motion may explicitly bind an independently supplied
-`straight-prop-force-source-review-1` record and its calibration and measurement
+`straight-prop-force-source-review-2` record and its calibration and measurement
 sources as immutable guard-only direct dependencies. The source review pins
 current manifest source identity, plan, stage, rig and exact reviewed
 `straight-prop-force-calibration-1` input, all independently measured field
-observations (units included), and a separate enrolled reviewer signature.
+observations (units included), and a verified accountable author signature followed by an independent enrolled reviewer signature over the exact author statement. Distinct principal and key are mandatory.
 The actor and held prop must refer to the exact source supported straight
 transport. Native source/destination/grasp/release effects must agree with the
 actual native trajectory. An owner source grant, approved current stage/rig
