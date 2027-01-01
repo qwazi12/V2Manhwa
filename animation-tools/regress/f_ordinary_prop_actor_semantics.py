@@ -54,6 +54,25 @@ class T(unittest.TestCase):
         for mut in (lambda z:z['hands'][0].update(side='R'),lambda z:z['hands'][0].update(count=6),lambda z:z['face'].update(eye_marks={'L':[5,5],'R':[7,5]}),lambda z:z['face'].update(expression='fear')):
             y=copy.deepcopy(x);mut(y)
             with self.assertRaises(ValueError):A.FH.raw_actor(s,y)
+    def test_independent_whole_prop_contact_not_static_alias(self):
+        from types import SimpleNamespace
+        proof=pin(A.OPA.PROOF,'proof');acq=pin(A.OPA.ACQ,'acq');clock=dict(rate='48',n=1,i=5,shot='s');contact=dict(id='grip',mode='grip',a=dict(actor='a',part='Lhand'),b=dict(object='box',surface='box-face'))
+        h=dict(mode='attached',actor='a',hand='Lhand',contact='grip',held_drawn_i=0,hold=None);u=dict(logical='prop.box',scope_sha256='a'*64,scope=dict(prop='box',faces=['box-face'],held_contact=h));r=dict(frames=[dict(clock=clock,props=[u])])
+        z=np.zeros((8,8),bool);z[1,1:4]=True;runs=A.PV.mask_runs(z)
+        obs=dict(mode='attached',actor='a',side='L',receiver=None,state='OBSERVED',contact_pixels=[9],other_runs=runs);ind=dict(scope_sha256='a'*64,proof=proof,acquisition=acq,answer=dict(contact=obs),measured=dict(contact_pixels=[9]))
+        sc=dict(rate='48',n=1,i=5,shot='s',drawn={'a':0},nonactors={'prop.box':dict(kind='whole-prop',independent=ind)})
+        comp=dict(units=[dict(clock=clock,logical='prop.box',proof=proof,scope_sha256='a'*64)],force_proof=pin('native-prop-contact-force','force'),holds=[],force_coverage=[dict(rate='48',n=1,prop='box',actor_force_owed=True)])
+        f=SimpleNamespace(vis={'a.Lhand':z,'prop.box':z},whole={'prop.box':z},ordinary={'prop.box':dict(verdict='PASS',measured_colour=True)})
+        self.assertEqual(A.whole_grip(contact,f,sc,r,comp),'prop.box')
+        for fault in ('side','surface','contact','proof','force','reviewed-hand'):
+            q=copy.deepcopy(contact);s=copy.deepcopy(sc);rr=copy.deepcopy(r);co=copy.deepcopy(comp);ff=copy.deepcopy(f)
+            if fault=='side':q['a']['part']='Rhand'
+            elif fault=='surface':q['b']['surface']='foreign'
+            elif fault=='contact':rr['frames'][0]['props'][0]['scope']['held_contact']['contact']='foreign'
+            elif fault=='proof':s['nonactors']['prop.box']['independent']['proof']['id']='foreign'
+            elif fault=='force':co['force_coverage'][0]['actor_force_owed']=False
+            else:ff.vis['a.Lhand']=np.roll(z,4,axis=0)
+            with self.assertRaises((ValueError,A.PC.Hold),msg=fault):A.whole_grip(q,ff,s,rr,co)
     def test_no_actual_review_and_no_private_read(self):
         with patch.object(A.CW,'selected_tree',side_effect=AssertionError('private source read')):
             for mode in A.MODES:

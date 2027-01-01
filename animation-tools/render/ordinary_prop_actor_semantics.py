@@ -70,6 +70,30 @@ def projection_record(d,acq):
         parts.append(dict(id=k,visible=d['visible_refs'].get(k),amodal=d['amodal_refs'].get(k),landmarks=marks))
     return dict(**d['clock'],image=d['image'],bound_to=d['bound_to'],expected=d['expected'],projection=acq['projection'],observed=dict(parts=parts),source_profile='ordinary-prop-current-frame')
 
+def whole_grip(contact,f,scope,req,complete):
+    """Require actual same-source OPA hand/prop contact and native force
+    before permitting existing BT to compare projected exact surface and
+    local painted seam. Never use a generic prop-region or contact claim."""
+    obj=contact['b'].get('object');lid='prop.'+str(obj)
+    l=scope.get('nonactors',{}).get(lid)
+    if l is None:return None # ordinary/optical legacy retains prior behavior
+    need(l['kind']=='whole-prop' and contact['mode']=='grip','foreign whole-prop grip scope')
+    units=[u for r in req['frames'] if r['clock']==dict(rate=scope['rate'],n=scope['n'],i=scope['i'],shot=scope['shot']) for u in r['props'] if u['logical']==lid]
+    wait(len(units)==1,'missing exact actual current whole-prop source use')
+    u=units[0];s=u['scope'];held=s['held_contact'];a=contact['a'];actor=a['actor'];side=a['part'][0]
+    need(s['prop']==obj and contact['b']['surface'] in s['faces'] and held['mode']=='attached' and held['actor']==actor and held['hand']==a['part'] and held['contact']==contact['id'] and held['held_drawn_i']==scope['drawn'][actor] and held['hold'] is None,'wrong exact native whole-prop source contact, side or held pose')
+    v=l['independent'];wait(v['scope_sha256']==u['scope_sha256'] and v['proof']['kind']==OPA.PROOF and v['acquisition']['kind']==OPA.ACQ,'unbound exact independently reviewed whole-prop contact')
+    rows=[z for z in complete['units'] if z['clock']==dict(rate=scope['rate'],n=scope['n'],i=scope['i'],shot=scope['shot']) and z['logical']==lid]
+    wait(len(rows)==1 and rows[0]['proof']==v['proof'] and rows[0]['scope_sha256']==u['scope_sha256'] and complete['force_proof'] and not complete['holds'],'independent per-use actual contact/force not current')
+    force=[z for z in complete['force_coverage'] if (z['rate'],z['n'],z['prop'])==(scope['rate'],scope['n'],obj)]
+    wait(len(force)==1 and force[0]['actor_force_owed'] is True,'actual held prop missing independent native force obligation')
+    obs=v['answer']['contact'];need((obs['mode'],obs['actor'],obs['side'],obs['receiver'],obs['state'])==('attached',actor,side,None,'OBSERVED') and obs['contact_pixels']==v['measured']['contact_pixels'] and obs['contact_pixels'],'independent actual contact source or measured points differ')
+    part=actor+'.'+a['part'];region=f.vis.get(part);wait(region is not None,'missing current independently observed visible contact hand')
+    wait(PV.iou(PV.mask_runs(region),obs['other_runs'])>=.95,'current independent whole-scene contact hand differs from source-view grip observation')
+    # Separate full-scene prop mask/actual color checked by frame media gate.
+    wait(f.ordinary.get(lid,{}).get('verdict')=='PASS' and f.ordinary[lid].get('measured_colour') is True and lid in f.vis and lid in f.whole,'actual independently measured whole prop/source palette unavailable')
+    return lid
+
 def body_kernel(picture,motion,camera,frame,sc,mask,px,plate,rigs,nonactors,prop_contacts=None):
     """Adapt actual separately measured pixels/masks to the reusable joint
     attachment/seam numerical kernel without importing renderer labels."""
@@ -86,7 +110,7 @@ def body_kernel(picture,motion,camera,frame,sc,mask,px,plate,rigs,nonactors,prop
     f.tick=lambda r,ent,judged=True:coverage.append(dict(rule=r,entity=ent,judged=judged))
     f.say=lambda r,v,fault,ent,msg,kind='measured':rows.append(dict(rule=r,verdict=v,fault=fault,entity=ent,observed=msg,kind=kind))
     s=SimpleNamespace(P=P,native_assets=dict(skeletons=rigs),none=defaultdict(list),optical=False)
-    BT.frame(s,f,current)
+    BT.frame(s,f,current,whole_prop_contact=prop_contacts)
     return dict(findings=rows,coverage=coverage,sockets={k:v[1] for k,v in current.items()},known_hidden_or_out=[dict(entity=k[2],state=k[4]) for k in sorted(s.none)],raw_picture_sha256=frame['image']['sha256'])
 
 def body_observation(d,frame,scope,raw):
@@ -132,7 +156,7 @@ def scope_frame(c,m,rec,selected,guards,o):
     p=m.root/d['image']['path'];raw=RP.safe_bytes(p,RP.MAX_PNG);px=RP.decode_png(raw,d['canvas'],'frame');need(W.sha(raw)==d['image']['sha256'] and W.sha(px.tobytes())==d['pixels_sha256'],'actual final composed source changed')
     pi=d['plate']['id'];need(pi in PC.selected(a) and d['plate']==PC.pin(rec[pi][1]),'foreign actual independent empty plate')
     plate=RP.decode_png(RPV.stable(rec,pi,RP.MAX_PNG),d['canvas'],'frame')
-    top=body_kernel(picture,motion,camera,frame,sc,mask,px,plate,{x:sk.data for x,(_,sk) in skels.items()},d['nonactor_proof'])
+    top=body_kernel(picture,motion,camera,frame,sc,mask,px,plate,{x:sk.data for x,(_,sk) in skels.items()},d['nonactor_proof'],prop_contacts=lambda contact,f:whole_grip(contact,f,sc,j['context']['req'],j['context']['prop_complete']))
     speech=speech_source(m,ids,plan,intent);actual={(frame['fps'][0],frame['frame']):dict(shot=frame['shot'],i=i,image_sha256=d['image']['sha256'])}
     # Exact PCM intersection: narrator-only never receives mouth proof.
     mode=speech['treatment']['mode'];mouths=[];used=set()

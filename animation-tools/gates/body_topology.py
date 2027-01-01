@@ -86,7 +86,7 @@ def registered_skeletons(m,records,mi,motion,*,c=None):
         d=RPV.jd(records,i);need(d['character']==asset and SK.Skeleton(d).character==asset and ref.get('character',asset)==asset,'foreign registered grip source rig');out[a]=d
     return out
 
-def frame(s,f,previous):
+def frame(s,f,previous,*,whole_prop_contact=None):
     from gates import rendered as RD
     from character import skeleton as SK
     P=s.P;shape=(P.h,P.w);zero=np.zeros(shape,bool);E={x['id']:x for x in f.d.get('expected',{}).get('parts',[])};current={}
@@ -172,6 +172,16 @@ def frame(s,f,previous):
                 report(ent,dict(state='unknown',why='exact source held object/surface missing'));continue
             hits=[id for id,z in f.ordinary.items() if z['source'].get('kind')=='prop' and z['source'].get('source_object')==obj and z['source'].get('surface')==b['surface']]
             if not hits and s.optical and b['surface'] in P.parts and P.actor[b['surface']]=='set':hits=[b['surface']]
+            if not hits and whole_prop_contact is not None:
+                # Distinct whole-prop route must independently bind this exact
+                # current source contact/owner/surface/force through its own
+                # observer record. It cannot masquerade as ordinary static
+                # source art or waive the finite surface+painted seam checks.
+                lid=whole_prop_contact(c,f)
+                if lid is not None:
+                    source=f.ordinary.get(lid,{}).get('source',{})
+                    need(source.get('kind')=='whole-prop' and lid in f.obs and lid in f.vis and lid in f.whole,'foreign exact actual whole-prop contact region')
+                    hits=[lid]
             if len(hits)!=1:
                 report(ent,dict(state='unknown',why='actual independently scoped rendered prop/surface absent; no incidental overlap proxy'));continue
             object_rows=[x for x in P.m.get('objects',[]) if x['id']==obj]
