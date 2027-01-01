@@ -196,12 +196,12 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     r('art-settlement','drawing','provider-settlement-attestation',any_=('art-authorization','art-terminal','art-charge','art-terminal-content'),many=True,exact_parents={'art-execution-authorization':1,'provider-terminal-attestation':1,'provider-charge-attestation':1,'provider-terminal-delivery-evidence':1})
     raw_direct=('art-authorization','art-terminal-content','art-terminal','art-charge','art-settlement')
     raw_kinds={'production-cel-job-set':1,'art-execution-authorization':1,'provider-terminal-delivery-evidence':1,'provider-terminal-attestation':1,'provider-charge-attestation':1,'provider-settlement-attestation':1}
-    r('cel-raw','drawing','production-art-raw',direct=('cel-jobs',),any_=raw_direct,many=True,exact_parents=raw_kinds)
-    r('cel-delivery','drawing','production-cel-delivery',direct=('cel-jobs',),any_=(*raw_direct,'cel-raw'),many=True)
-    r('cel-painted','drawing','production-cel',direct=('cel-jobs',),any_=('cel-delivery',),many=True,exact_parents={'production-cel-job-set':1,'production-cel-delivery':1})
+    r('cel-raw','drawing','production-art-raw',direct=('cel-jobs',),any_=raw_direct,many=True,exact_parents=raw_kinds,workers=('finish/production_cel_delivery.py',))
+    r('cel-delivery','drawing','production-cel-delivery',direct=('cel-jobs',),any_=(*raw_direct,'cel-raw'),many=True,workers=('finish/production_cel_delivery.py',))
+    r('cel-painted','drawing','production-cel',direct=('cel-jobs',),any_=('cel-delivery',),many=True,exact_parents={'production-cel-job-set':1,'production-cel-delivery':1},workers=('finish/production_cel_delivery.py',))
     # Not every story requires a transparent sentinel. If there are any,
     # actual production return gate demands exact complete derived job roster.
-    r('cel-transparent','drawing','production-cel',direct=('cel-jobs',),many=True,optional=True,exact_parents={'production-cel-job-set':1})
+    r('cel-transparent','drawing','production-cel',direct=('cel-jobs',),many=True,optional=True,exact_parents={'production-cel-job-set':1},workers=('finish/production_cel_delivery.py',))
     r('cel-returns','drawing','production-cel-return-set',direct=('cel-jobs','cel-painted','cel-transparent'),workers=('finish/production_cel_worker.py',))
     r('background-layout','background','background-layout',direct=('motion','camera','picture'),any_=('world-source-evidence',),anc=('world-directives',),workers=('world/background_contracts.py','studio/project_factory.py'))
     # Actual plate catalog includes typed exact approved plate asset parents.
@@ -414,6 +414,7 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if role=='sound-master':return 'local-master' if sound_mode=='local-sfx' else 'sound-master'
     if role=='cel-jobs':return 'jobs'
     if role=='cel-returns':return 'returns'
+    if role in ('cel-raw','cel-delivery','cel-painted','cel-transparent'):return 'production-'+role
     if role in ('actor-raster','background-raster','transparent-raster'):return 'raster'
     if role=='layer-ledger':return 'ledger'
     if role=='render-candidate':return 'candidate'

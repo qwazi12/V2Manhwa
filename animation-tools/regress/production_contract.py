@@ -51,6 +51,10 @@ class Tests(unittest.TestCase):
                         from narration import reviewed_coordinator as NRC
                         o['path']=NRC.MODES[mode][1]
                     elif mode in ('jobs','returns'):o['path']='production-cel-'+mode+'.json'
+                    elif mode in ('production-cel-raw','production-cel-delivery','production-cel-painted','production-cel-transparent'):
+                        from finish import production_cel_delivery as CD
+                        job=None if mode==CD.DELIVERY else dict(id=P.sha(('fixture-transparent' if mode==CD.TRANSPARENT else 'fixture-paint').encode()),actor='hero',side='L',part='hand',shot='S',i=0)
+                        st['makes']=[CD.declaration(mode,o['id'],job)]
                     elif mode=='raster':
                         o['id']='native-raster-'+P.sha(role.encode());o['path']='rasters/'+o['id']+'.png'
                     elif mode=='ledger':o['path']='native-layer-ledger.json'
@@ -251,7 +255,7 @@ class Tests(unittest.TestCase):
         with self.assertRaises(P.ContractError):self.report()
     def test_production_cels_no_diagnostic_kind_or_missing_settlement(self):
         self.st('cel-jobs')['makes'][0]['kind']='cel-job-set';r=self.report();self.has(r,'WRONG_OUTPUT_KIND','cel-jobs');self.assertIsNone(r['contract'])
-        self.project,self.scope=self.fixture();self.st('cel-raw')['needs'].remove(self.st('art-settlement')['id']);r=self.report();self.has(r,'MISSING_DIRECT_SCOPED_INPUT','cel-raw');self.assertIsNone(r['contract'])
+        self.project,self.scope=self.fixture();raw=self.st('cel-raw');settled=self.st('art-settlement');raw['needs'].remove(settled['id']);raw['inputs'].remove(settled['makes'][0]['id']);r=self.report();self.has(r,'MISSING_DIRECT_SCOPED_INPUT','cel-raw');self.assertIsNone(r['contract'])
     def test_optional_transparent_cels_and_effect_raster(self):
         for nm in ('cel-transparent','transparent-raster','effect-raster'):
             i=self.scope['bindings'].pop(nm)[0];removed={o['id'] for s in self.project['stages'] if s['id']==i for o in s.get('makes',[])};self.project['stages']=[s for s in self.project['stages'] if s['id']!=i]
