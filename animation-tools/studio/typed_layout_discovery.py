@@ -86,6 +86,10 @@ def _roster(graph,sids,rows,grant):
 
 
 def _records(graph,sids,fields,records,source,*,extra=()):
+    return _records_for(graph,sids,[fields['metric_work'],*fields['metric_documents'],*extra],records,source)
+
+
+def _records_for(graph,sids,ids,records,source):
     """Compare actual selected/guard ancestry and every immutable source pin."""
     from studio.chapter_registered_continuation import visual_lineage
     by,out,_,_,selected,guards = graph
@@ -106,7 +110,6 @@ def _records(graph,sids,fields,records,source,*,extra=()):
             path = Path(a['path']).parts
             need(path[:2]==('.store',sid) and '..' not in path
                  and path[3:]==Path(o['path']).parts, 'different registered worker output')
-    ids = [fields['metric_work'],*fields['metric_documents'],*extra]
     products = visual_lineage(ids,records,pins,owners,by,selected,guards)
     need(set(products)=={i for i,(_,o) in owners.items() if not o.get('source')},
          'missing producer in current local metric ancestry')
