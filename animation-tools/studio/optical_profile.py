@@ -11,7 +11,7 @@ from film import optical_master as OM
 from render import optical_physical_light as L,source_shadow_proof as SSV
 from render import optical_metric_worker as M,optical_metric_proof as MP,optical_calibrated_acquisition as CA
 
-MODES=('bloodshot','optical')
+MODES=('bloodshot','optical','ordinary-prop')
 WORKERS={
  OP.RAW:'render/optical_production.py',Q.SOURCE:'render/optical_production.py',Q.EXECUTION:'render/optical_production.py',
  Q.REVIEW:'render/optical_review.py',Q.KIND:'render/optical_qualification.py',OR.ADMISSION:'render/optical_review.py',
@@ -31,22 +31,35 @@ NONOPTICAL={'ordinary-prop-visual-story-jobs','ordinary-prop-visual-story-review
 OPTICAL=(set(WORKERS)-{OM.MASTER,L.KIND,SSV.KIND}-set(M.MODES)-set(CA.MODES))|{OP.DELIVERY,OP.INTENT,OP.BACKEND,OR.INTENT,O.INTENT,O.DELIVERY,A.INTENT}
 SHARED_METRIC_ROLES={'optical-environment-props','optical-environment-package-intent','optical-environment-measurement-intent','optical-camera-intent','optical-calibrated-view-delivery','optical-calibrated-view-intent','optical-calibrated-reference-intent','optical-calibrated-view-job','optical-calibrated-pose-view','optical-actor-reference','optical-actor-coverage-intent','optical-actor-depth-intent','optical-environment-package','optical-environment-layer','optical-environment-measurement','optical-environment-observation','optical-actor-coverage','optical-actor-depth','optical-occlusion','optical-light-design','optical-light-design-intent','optical-physical-light-intent','optical-physical-light-proof',SSV.KIND,SSV.INTENT}
 
+# The whole-prop route is a distinct production profile. Common raster,
+# renderer executable/runtime proof, world/request and observer capability
+# may be shared, but no legacy flattened/observed/mixed film artifact aliases
+# or optional whole-prop escape hatch are accepted.
+PROP_ONLY={k for k in NONOPTICAL if k.startswith('ordinary-prop-') or k in ('native-prop-contact-force-proof','prop-layer-rgba')}|{'ordinary-prop-master-intent','ordinary-prop-mixed-master','ordinary-prop-master-decoded'}
+LEGACY_ORDINARY=(NONOPTICAL-PROP_ONLY)-{'bloodshot-runtime-observation'}
+def forbidden(mode):
+    if mode=='optical':return NONOPTICAL|PROP_ONLY
+    if mode=='ordinary-prop':return OPTICAL|LEGACY_ORDINARY|{'bloodshotlayers','film'}
+    if mode=='bloodshot':return OPTICAL|PROP_ONLY
+    raise ValueError('unsupported explicit render profile')
+
 def profile_issues(project):
     """Optional explicit project marker is a guard, not authority. Old
     projects with no marker keep their existing standalone/draft routes."""
     mode=project.get('render_mode')
     if mode is None:return []
     if mode not in MODES:return ['unsupported explicit render profile']
-    bad=[];forbidden=NONOPTICAL if mode=='optical' else OPTICAL
+    bad=[];blocked=forbidden(mode)
     for stage in project.get('stages',[]):
         if not isinstance(stage,dict):continue
         makes=stage.get('makes');kinds={o['kind'] for o in makes if isinstance(o,dict) and isinstance(o.get('kind'),str)} if isinstance(makes,list) else set()
         if 'files' in stage and isinstance(stage.get('kind'),str):kinds.add(stage['kind'])
-        if kinds&forbidden:bad.append(str(stage.get('id'))+': opposite production render profile')
+        if kinds&blocked:bad.append(str(stage.get('id'))+': opposite production render profile')
         if 'renderrequest' in kinds and stage.get('run')!=['{py}','render/request_production.py','approved-render-request']:
             bad.append(str(stage.get('id'))+': explicit production profile requires exact independently guarded render request')
         if 'film' in kinds:
             cmd=stage.get('run')
+            if mode=='ordinary-prop':bad.append(str(stage.get('id'))+': distinct prop mixed-master is internal only; generic film release forbidden')
             if mode=='optical' and cmd!=['{py}','film/optical_master.py',OM.MASTER]:bad.append(str(stage.get('id'))+': optical film must use exact optical master worker')
             if mode=='bloodshot' and cmd==['{py}','film/optical_master.py',OM.MASTER]:bad.append(str(stage.get('id'))+': optical master in ordinary profile')
     return bad

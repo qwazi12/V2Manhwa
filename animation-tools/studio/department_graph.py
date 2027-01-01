@@ -108,6 +108,14 @@ SINGLE={
  'sound-procurement':(RUN.SOUND_WORKER,'sound','sound-procurement-draft','sound-procurement.json'),
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 def declaration(mode,sid,params):
+    if mode in getattr(RUN,'PROP_MASTER_MODES',()):
+        from film import ordinary_prop_master as PM
+        need(set(params)=={'output_id','fps'},'exact distinct prop master output and delivery rate')
+        return RUN.PROP_MASTER_WORKER,'final',[PM.declaration(mode,params['output_id'],params['fps'])]
+    if mode==getattr(RUN,'TYPED_STORY_SCENE_MODE','typed-story-scene-assembly'):
+        from plan import story_scene_record as SR
+        need(set(params)=={'output_id'},'exact typed-story scene assembly output')
+        return SR.WORKER,'planning',[SR.declaration(params['output_id'])]
     if mode in RUN.PROP_ACTOR_SEMANTICS_MODES:
         from render import ordinary_prop_actor_semantics as AS
         need(set(params)==({'output_id','clock'} if mode==AS.FRAME else {'output_id'}),'exact prop actor semantic native scope')
@@ -579,7 +587,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
         need(all(o['kind'] in policy['gates'] for o in makes),'typed actual gate not registered yet')
         if profile is not None:
             prior=kinds_present;added={x['kind'] for x in makes}
-            forbidden=OPT.NONOPTICAL if profile=='optical' else OPT.OPTICAL
+            forbidden=OPT.forbidden(profile)
             need(not ((prior|added)&forbidden) and (mode!='master' if profile=='optical' else mode!='optical-master'),'mixed ordinary and optical production finishing profiles')
 
         if mode in RUN.METRIC_SOURCE_MODES:
@@ -609,6 +617,18 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
             from world import finite_occlusion as FO
             need(tuple(kinds[i] for i in selected) in (FO.ROLES,(*FO.ROLES,'world-geometry-role-candidate')) and set(selected)==available,'exact ordered current finite source/material geometry scope')
+        if mode in getattr(RUN,'PROP_MASTER_MODES',()):
+            from film import ordinary_prop_master as PM
+            kinds={o['id']:o for n in q['needs'] for o in out[n]}
+            z=PM.roles({i:(None,v) for i,v in kinds.items()},selected,mode)
+            rate=makes[0]['fps'];need(all(kinds[z[k]].get('fps')==rate for k in ('clip','intent','master') if k in z),'foreign prop master exact delivery rate')
+            extra=available-set(selected)
+            snd=[n for n in q['needs'] if z['report'] in {o['id'] for o in out[n]} and z['mix'] in {o['id'] for o in out[n]}]
+            need(not extra or (len(snd)==1 and extra=={o['id'] for o in out[snd[0]]}-{z['report'],z['mix']} and {Path(kinds[i]['path']).name for i in extra} in ({'effects.wav','voice.wav'},{'effects.wav','voice.wav','soundtrack.json'})),'only exact same-stage sound siblings may be guards')
+        if mode==getattr(RUN,'TYPED_STORY_SCENE_MODE','typed-story-scene-assembly'):
+            from collections import Counter
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            need(Counter(kinds[i] for i in selected)==Counter({'story-source':1,'story-reading':1}) and set(selected)==available,'exact typed source and independent reading input')
         if mode in RUN.PROP_ACTOR_SEMANTICS_MODES:
             from render import ordinary_prop_actor_semantics as AS
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};rec={i:(None,{'kind':k}) for i,k in kinds.items()};AS.grouped(rec,selected,mode);need(set(selected)==available,'exact selected current prop actor semantic roles')
@@ -910,7 +930,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
 
         if mode==RUN.SEMANTIC_REVIEW_MODE:
             need(roles==['film'],'exact selected film for independent review roster');st['diagnostic']=True
-        if mode in (RUN.WORLD_GEOMETRY_ROLE_MODE,RUN.FINITE_OCCLUSION_MODE):st['diagnostic']=True
+        if mode in (RUN.WORLD_GEOMETRY_ROLE_MODE,RUN.FINITE_OCCLUSION_MODE,getattr(RUN,'TYPED_STORY_SCENE_MODE','typed-story-scene-assembly')):st['diagnostic']=True
         if mode not in RUN.CONTINUITY_APPROVED_MODES and mode in (RUN.GROUND_JUMP_DIAG_MODE,RUN.GROUND_JUMP_FORCE_MODES[2])+RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','sound-delivery-credit-work',RUN.DUCK_MODE,RUN.QUAL_PRECIP_MODE,RUN.PRECIP_RETENTION_MODE,RUN.SOURCE_INTEGRITY_MODE,RUN.APERTURE_MODE,RUN.APERTURE_ADAPTER_MODE,RUN.COUPLED_APERTURE_MODE,'environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
         need(RUN.coordinator_mode(st)==(None if mode in ('prop-continuity-production','source-ambient-response','precipitation-contact-budget') else mode),'declaration does not match actual trusted runner')
         doc['stages'].append(st)

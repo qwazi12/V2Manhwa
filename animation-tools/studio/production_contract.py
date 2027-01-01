@@ -14,13 +14,13 @@ seams remain explicit holds; a draft diagnostic graph is not production.
 """
 import argparse,ast,hashlib,json,os,sys
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass,replace
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 FORMAT='canonical-production-scope-1'
 CONTRACT='production-readiness-contract-1'
 REPORT='production-contract-report-1'
-RULES='production-contract-6'
+RULES='production-contract-7'
 RATES=(24,48,60)
 RAW={'code','data','report','panel'}
 class ContractError(ValueError):pass
@@ -65,9 +65,10 @@ class Role:
 def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',character_mode='supplied',render_mode='bloodshot'):
     from studio import optical_profile as OPT
     need(render_mode in OPT.MODES,'explicit supported render profile required')
-    if render_mode=='optical':need(sorted(rates)==list(RATES),'current optical master requires all three native export rates')
+    if render_mode in ('optical','ordinary-prop'):need(sorted(rates)==list(RATES),'current optical/whole-prop master requires all three native export rates')
     need(character_mode in ('supplied','native-generated','native-reuse'),'explicit supported character source mode required')
-    native=character_mode!='supplied'
+    native=character_mode!='supplied';prop_mode=render_mode=='ordinary-prop'
+    need(not prop_mode or native,'ordinary-prop production requires actual native character/world source profile')
     from studio import native_character_contract as NC
     need(sound_mode in ('procedural','local-sfx'),'explicit supported sound execution mode required')
     need(source_mode in ('typed-text','chapter-package') and audio_mode in ('spoken','wordless'),'explicit source/audio mode required')
@@ -122,6 +123,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     reader_extra=('reader-review','reader-attestations',*(('reader-work-orders','reader-reveal-set','reader-reveal-register','reader-reveal-comparison') if native else ('reader-register',)))
     reader_kinds={'data':5 if native else 6,'story-source':1,**({'reader-work-orders':1,'reader-reveal-set':1,'reader-reveal-register':1,'reader-reveal-comparison':1} if native else {})}
     r('reading-comparison','planning','story-reading',direct=('source','source-normalized','reader-first','reader-second',*reader_extra),workers=('studio/source_normalization.py',),exact_parents=reader_kinds)
+    if not chapter:r('typed-story-scene-assembly','planning','typed-story-scene-assembly',direct=('source-normalized','reading-comparison'),mode='diagnostic',optional=True,workers=('plan/story_scene_record.py',),exact_parents={'story-source':1,'story-reading':1})
     # Actual approved plan is compiled directly from source/reader evidence.
     source_plan_roles=('source','reader-first','reader-second',*reader_extra,'source-normalized','reading-comparison',*(('character-source-context','series-research') if chapter else ()),*(('series-research-continuity',) if chapter else ()))
     plan_kinds={**reader_kinds,'story-reading':1,**({'chapter-source-record':1,'series-research':1,'series-research-continuity':1} if chapter else {})}
@@ -362,6 +364,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     if native:
         from studio import native_environment_contract as NEC
         NEC.build(r,source_mode,tool,att)
+        if prop_mode:Q['environment-props']=replace(Q['environment-props'],optional=False)
     else:
         r('background-layout','background','background-layout',direct=('motion','camera','picture'),any_=('world-source-evidence',),anc=('world-directives',),workers=('world/background_contracts.py','studio/project_factory.py'))
         # Actual plate catalog includes typed exact approved plate asset parents.
@@ -430,42 +433,56 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     r('ordinary-auxiliary-recipe','compositing','ordinary-auxiliary-recipe',direct=('render-request','plan','stage','world-directives','air-roster','air-spec','air-tracks','wind-field'),any_=('ordinary-auxiliary-design',),many=True,optional=True,workers=('render/ordinary_auxiliary.py',))
     r('ordinary-auxiliary-paint','compositing','ordinary-auxiliary-paint',direct=('render-request',),any_=('ordinary-auxiliary-recipe',),many=True,optional=True,workers=('render/ordinary_auxiliary.py',))
     r('effect-raster','compositing','bloodshot-raster',direct=('render-request',),any_=('ordinary-auxiliary-recipe','ordinary-auxiliary-paint'),anc=('world-directives','air-tracks'),many=True,optional=True,exact_parents={'renderrequest':1,'ordinary-auxiliary-recipe':1,'ordinary-auxiliary-paint':1},workers=('render/native_raster_worker.py',))
-    if native and render_mode=='bloodshot':
-        r('ordinary-prop-raster','compositing','prop-layer-rgba',direct=('render-request','prop-raster-request-set'),any_=('environment-props',),many=True,optional=True,workers=('render/ordinary_prop_raster.py',),exact_parents={'renderrequest':1,'prop-raster-request-set':1,'environment-prop-rgba':1})
-        r('ordinary-prop-ledger','compositing','ordinary-prop-ledger',direct=('render-request','prop-raster-request-set','actor-raster','background-raster','transparent-raster','effect-raster','ordinary-prop-raster'),optional=True,workers=('render/ordinary_prop_ledger.py',))
-    if native and render_mode=='bloodshot':
-        r('ordinary-prop-scene','render','ordinary-prop-scene',direct=('render-request','prop-raster-request-set','ordinary-prop-ledger'),optional=True,workers=('render/ordinary_prop_proof.py',))
-        r('ordinary-prop-backend','render','ordinary-prop-backend',direct=('render-request','prop-raster-request-set','ordinary-prop-ledger','ordinary-prop-scene','renderer-executable','renderer-runtime-observation'),optional=True,workers=('render/ordinary_prop_runtime.py',))
-        r('ordinary-prop-render-candidate','render','ordinary-prop-render-candidate',direct=('render-request','prop-raster-request-set','ordinary-prop-ledger','ordinary-prop-scene','ordinary-prop-backend'),optional=True,workers=('render/ordinary_prop_runtime.py',))
-        r('ordinary-prop-render-readback','visual-qc','ordinary-prop-render-readback',direct=('render-request','prop-raster-request-set','ordinary-prop-ledger','ordinary-prop-scene','ordinary-prop-render-candidate','native-observer-capability'),optional=True,workers=('render/ordinary_prop_proof.py',))
-        r('native-prop-contact-force-proof','world','native-prop-contact-force-proof',direct=('plan','stage','motion','actor-tracks','prop-continuity-production'),optional=True,workers=('world/native_prop_contact_force.py',),exact_parents={'plan-2':1,'stage':1,'motion':1,'actor-state-tracks':1,'prop-continuity-production':1})
-        r('ordinary-prop-amodal-capability','visual-qc','ordinary-prop-amodal-capability',mode='supplied',optional=True)
-        r('ordinary-prop-amodal-job','visual-qc','ordinary-prop-amodal-job',direct=('render-request','prop-raster-request-set','ordinary-prop-render-candidate','ordinary-prop-render-readback'),any_=('environment-props',*(('chapter-panels',) if chapter else ())),many=True,optional=True,workers=('render/ordinary_prop_amodal.py',))
-        r('ordinary-prop-amodal-acquisition','visual-qc','ordinary-prop-amodal-acquisition',direct=('ordinary-prop-amodal-capability',),any_=('ordinary-prop-amodal-job',),many=True,optional=True,workers=('render/ordinary_prop_amodal.py',),exact_parents={'ordinary-prop-amodal-job':1,'ordinary-prop-amodal-capability':1})
-        r('ordinary-prop-amodal-proof','visual-qc','ordinary-prop-amodal-proof',any_=('ordinary-prop-amodal-job','ordinary-prop-amodal-acquisition'),many=True,optional=True,workers=('render/ordinary_prop_amodal.py',),exact_parents={'ordinary-prop-amodal-job':1,'ordinary-prop-amodal-acquisition':1})
-        r('ordinary-prop-amodal-complete','visual-qc','ordinary-prop-amodal-complete',direct=('ordinary-prop-render-candidate','prop-raster-request-set','ordinary-prop-amodal-proof','native-prop-contact-force-proof'),optional=True,workers=('render/ordinary_prop_amodal.py',))
+    if prop_mode:
+        r('ordinary-prop-raster','compositing','prop-layer-rgba',direct=('render-request','prop-raster-request-set'),any_=('environment-props',),many=True,workers=('render/ordinary_prop_raster.py',),exact_parents={'renderrequest':1,'prop-raster-request-set':1,'environment-prop-rgba':1})
+        r('ordinary-prop-ledger','compositing','ordinary-prop-ledger',direct=('render-request','prop-raster-request-set','actor-raster','background-raster','transparent-raster','effect-raster','ordinary-prop-raster'),workers=('render/ordinary_prop_ledger.py',))
+    if prop_mode:
+        r('renderer-executable','render','bloodshot-executable',mode='supplied')
+        r('renderer-runtime-observation','render','bloodshot-runtime-observation',mode='supplied')
+        r('native-observer-capability','visual-qc','native-render-observer-capability',mode='supplied')
+        r('ordinary-prop-scene','render','ordinary-prop-scene',direct=('render-request','prop-raster-request-set','ordinary-prop-ledger'),workers=('render/ordinary_prop_proof.py',))
+        r('ordinary-prop-backend','render','ordinary-prop-backend',direct=('render-request','prop-raster-request-set','ordinary-prop-ledger','ordinary-prop-scene','renderer-executable','renderer-runtime-observation'),workers=('render/ordinary_prop_runtime.py',))
+        r('ordinary-prop-render-candidate','render','ordinary-prop-render-candidate',direct=('render-request','prop-raster-request-set','ordinary-prop-ledger','ordinary-prop-scene','ordinary-prop-backend'),workers=('render/ordinary_prop_runtime.py',))
+        r('ordinary-prop-render-readback','visual-qc','ordinary-prop-render-readback',direct=('render-request','prop-raster-request-set','ordinary-prop-ledger','ordinary-prop-scene','ordinary-prop-render-candidate','native-observer-capability'),workers=('render/ordinary_prop_proof.py',))
+        r('native-prop-contact-force-proof','world','native-prop-contact-force-proof',direct=('plan','stage','motion','actor-tracks','prop-continuity-production'),workers=('world/native_prop_contact_force.py',),exact_parents={'plan-2':1,'stage':1,'motion':1,'actor-state-tracks':1,'prop-continuity-production':1})
+        r('ordinary-prop-amodal-capability','visual-qc','ordinary-prop-amodal-capability',mode='supplied', )
+        r('ordinary-prop-amodal-job','visual-qc','ordinary-prop-amodal-job',direct=('render-request','prop-raster-request-set','ordinary-prop-render-candidate','ordinary-prop-render-readback'),any_=('environment-props',*(('chapter-panels',) if chapter else ())),many=True,workers=('render/ordinary_prop_amodal.py',))
+        r('ordinary-prop-amodal-acquisition','visual-qc','ordinary-prop-amodal-acquisition',direct=('ordinary-prop-amodal-capability',),any_=('ordinary-prop-amodal-job',),many=True,workers=('render/ordinary_prop_amodal.py',),exact_parents={'ordinary-prop-amodal-job':1,'ordinary-prop-amodal-capability':1})
+        r('ordinary-prop-amodal-proof','visual-qc','ordinary-prop-amodal-proof',any_=('ordinary-prop-amodal-job','ordinary-prop-amodal-acquisition'),many=True,workers=('render/ordinary_prop_amodal.py',),exact_parents={'ordinary-prop-amodal-job':1,'ordinary-prop-amodal-acquisition':1})
+        r('ordinary-prop-amodal-complete','visual-qc','ordinary-prop-amodal-complete',direct=('ordinary-prop-render-candidate','prop-raster-request-set','ordinary-prop-amodal-proof','native-prop-contact-force-proof'),workers=('render/ordinary_prop_amodal.py',))
         prop_scene=('render-request','motion','camera','picture','ordinary-prop-ledger','prop-raster-request-set','ordinary-prop-render-candidate','ordinary-prop-amodal-complete')
-        r('ordinary-prop-scene-frame-acquisition','visual-qc','ordinary-prop-scene-frame-acquisition',direct=(*prop_scene,'native-observer-capability'),many=True,optional=True,workers=('render/ordinary_prop_scene_bridge.py',))
+        r('ordinary-prop-scene-frame-acquisition','visual-qc','ordinary-prop-scene-frame-acquisition',direct=(*prop_scene,'native-observer-capability'),many=True,workers=('render/ordinary_prop_scene_bridge.py',))
         for kind in ('ordinary-prop-scene-visible-mask','ordinary-prop-scene-amodal-job'):
-            r(kind,'visual-qc',kind,direct=('ordinary-prop-render-candidate',),any_=('ordinary-prop-scene-frame-acquisition',),many=True,optional=True,workers=('render/ordinary_prop_scene_media.py',),exact_parents={'ordinary-prop-render-candidate':1,'ordinary-prop-scene-frame-acquisition':1})
-        r('ordinary-prop-scene-amodal-mask','visual-qc','ordinary-prop-scene-amodal-mask',direct=('ordinary-prop-render-candidate',),any_=('ordinary-prop-scene-frame-acquisition',),anc=('ordinary-prop-amodal-complete',),many=True,optional=True,workers=('render/ordinary_prop_scene_media.py',))
-        r('ordinary-prop-scene-empty-plate','visual-qc','ordinary-prop-scene-empty-plate',direct=('ordinary-prop-render-candidate','background-catalog'),any_=('ordinary-prop-scene-frame-acquisition','background-plates'),many=True,optional=True,workers=('render/ordinary_prop_scene_media.py',),exact_parents={'ordinary-prop-render-candidate':1,'ordinary-prop-scene-frame-acquisition':1,'plate':1,'background-plate-catalog':1})
-        r('ordinary-prop-scene-frame-proof','visual-qc','ordinary-prop-scene-frame-proof',direct=prop_scene,any_=('ordinary-prop-scene-frame-acquisition','ordinary-prop-scene-visible-mask','ordinary-prop-scene-amodal-mask','ordinary-prop-scene-empty-plate'),many=True,optional=True,workers=('render/ordinary_prop_scene_bridge.py',))
+            r(kind,'visual-qc',kind,direct=('ordinary-prop-render-candidate',),any_=('ordinary-prop-scene-frame-acquisition',),many=True,optional=kind=='ordinary-prop-scene-amodal-job',workers=('render/ordinary_prop_scene_media.py',),exact_parents={'ordinary-prop-render-candidate':1,'ordinary-prop-scene-frame-acquisition':1})
+        r('ordinary-prop-scene-amodal-mask','visual-qc','ordinary-prop-scene-amodal-mask',direct=('ordinary-prop-render-candidate',),any_=('ordinary-prop-scene-frame-acquisition',),anc=('ordinary-prop-amodal-complete',),many=True,workers=('render/ordinary_prop_scene_media.py',))
+        r('ordinary-prop-scene-empty-plate','visual-qc','ordinary-prop-scene-empty-plate',direct=('ordinary-prop-render-candidate','background-catalog'),any_=('ordinary-prop-scene-frame-acquisition','background-plates'),many=True,workers=('render/ordinary_prop_scene_media.py',),exact_parents={'ordinary-prop-render-candidate':1,'ordinary-prop-scene-frame-acquisition':1,'plate':1,'background-plate-catalog':1})
+        r('ordinary-prop-scene-frame-proof','visual-qc','ordinary-prop-scene-frame-proof',direct=prop_scene,any_=('ordinary-prop-scene-frame-acquisition','ordinary-prop-scene-visible-mask','ordinary-prop-scene-amodal-mask','ordinary-prop-scene-empty-plate'),many=True,workers=('render/ordinary_prop_scene_bridge.py',))
         clips=[]
         for f in RATES:
-            clips.append(r(f'ordinary-prop-visual-video@{f}','render','ordinary-prop-visual-video',direct=('ordinary-prop-render-candidate','motion','shots','ordinary-prop-amodal-complete'),rate=f,optional=True,workers=('film/ordinary_prop_visual_video.py',),exact_parents={'ordinary-prop-render-candidate':1,'motion':1,'shot-plan':1,'ordinary-prop-amodal-complete':1}))
+            clips.append(r(f'ordinary-prop-visual-video@{f}','render','ordinary-prop-visual-video',direct=('ordinary-prop-render-candidate','motion','shots','ordinary-prop-amodal-complete'),rate=f,workers=('film/ordinary_prop_visual_video.py',),exact_parents={'ordinary-prop-render-candidate':1,'motion':1,'shot-plan':1,'ordinary-prop-amodal-complete':1}))
+        if audio_mode=='spoken':
+            from finish import mouth_calibration as CL
+            r('mouth-calibration','visual-qc',CL.KIND,many=True,optional=True,workers=(CL.WORKER,),exact_parents={'asset-pack':1,'approved-multiview-asset-pack':1,'multiview-component-catalog':1,'component-materialized':1})
         prop_actors=('ordinary-prop-render-candidate','ordinary-prop-amodal-complete','plan','stage','motion','camera','picture','audio-intent',*narr)
-        r('ordinary-prop-actor-frame-semantics','visual-qc','ordinary-prop-actor-frame-semantics',direct=(*prop_actors,*packs,*rigs),any_=('ordinary-prop-scene-frame-proof',),many=True,optional=True,workers=('render/ordinary_prop_actor_semantics.py',))
-        r('ordinary-prop-actor-sequence-semantics','visual-qc','ordinary-prop-actor-sequence-semantics',direct=(*prop_actors,'ordinary-prop-actor-frame-semantics'),optional=True,workers=('render/ordinary_prop_actor_semantics.py',))
-        r('ordinary-prop-visual-story-jobs','visual-qc','ordinary-prop-visual-story-jobs',direct=(*prop_scene,'ordinary-prop-scene-frame-proof',*clips,'plan','shots'),guards=('ordinary-prop-actor-sequence-semantics',),optional=True,workers=('render/ordinary_prop_visual_story_review.py',))
-        r('ordinary-prop-visual-story-review','visual-qc','ordinary-prop-visual-story-review',direct=('ordinary-prop-visual-story-jobs','ordinary-prop-render-candidate'),optional=True,workers=('render/ordinary_prop_visual_story_review.py',),exact_parents={'ordinary-prop-visual-story-jobs':1,'ordinary-prop-render-candidate':1})
-        r('ordinary-prop-rendered','visual-qc','ordinary-prop-rendered',direct=(*prop_scene,'ordinary-prop-scene-frame-proof',*clips),guards=('ordinary-prop-actor-sequence-semantics','ordinary-prop-visual-story-review'),optional=True,workers=('render/ordinary_prop_scene_bridge.py',))
-    r('layer-ledger','compositing','bloodshotlayers',direct=('render-request','actor-raster','background-raster','transparent-raster','effect-raster'),workers=('render/native_raster_worker.py',))
+        r('ordinary-prop-actor-frame-semantics','visual-qc','ordinary-prop-actor-frame-semantics',direct=(*prop_actors,*packs,*rigs),any_=('ordinary-prop-scene-frame-proof',),many=True,workers=('render/ordinary_prop_actor_semantics.py',))
+        r('ordinary-prop-actor-sequence-semantics','visual-qc','ordinary-prop-actor-sequence-semantics',direct=(*prop_actors,'ordinary-prop-actor-frame-semantics'),workers=('render/ordinary_prop_actor_semantics.py',))
+        r('ordinary-prop-visual-story-jobs','visual-qc','ordinary-prop-visual-story-jobs',direct=(*prop_scene,'ordinary-prop-scene-frame-proof',*clips,'plan','shots'),guards=('ordinary-prop-actor-sequence-semantics',),workers=('render/ordinary_prop_visual_story_review.py',))
+        r('ordinary-prop-visual-story-review','visual-qc','ordinary-prop-visual-story-review',direct=('ordinary-prop-visual-story-jobs','ordinary-prop-render-candidate'),workers=('render/ordinary_prop_visual_story_review.py',),exact_parents={'ordinary-prop-visual-story-jobs':1,'ordinary-prop-render-candidate':1})
+        r('ordinary-prop-rendered','visual-qc','ordinary-prop-rendered',direct=(*prop_scene,'ordinary-prop-scene-frame-proof',*clips),guards=('ordinary-prop-actor-sequence-semantics','ordinary-prop-visual-story-review'),workers=('render/ordinary_prop_scene_bridge.py',))
+    if not prop_mode:r('layer-ledger','compositing','bloodshotlayers',direct=('render-request','actor-raster','background-raster','transparent-raster','effect-raster'),workers=('render/native_raster_worker.py',))
+    if prop_mode:
+        from film import ordinary_prop_master as PM
+        for f in rates:
+            parents=('motion','shots','render-request','ordinary-prop-render-candidate','ordinary-prop-rendered',f'ordinary-prop-visual-video@{f}','sound-plan','sound-worker','sound-master')
+            k={v:1 for v in dict(PM.VISUAL_ROLES,**(PM.LOCAL if sound_mode=='local-sfx' else PM.PROCEDURAL)).values()}
+            mi=r(f'{PM.INTENT}@{f}','final',PM.INTENT,direct=parents,rate=f,workers=(PM.WORKER,),exact_parents=k)
+            ma=r(f'{PM.MASTER}@{f}','final',PM.MASTER,direct=(*parents,mi),rate=f,workers=(PM.WORKER,),exact_parents={**k,PM.INTENT:1})
+            r(f'{PM.DECODED}@{f}','final',PM.DECODED,direct=(*parents,mi,ma),rate=f,workers=(PM.WORKER,),exact_parents={**k,PM.INTENT:1,PM.MASTER:1})
     # Backend contract carries exact signed independent isolation and owner
     # permission, not arbitrary executable path or provider tool. The backend
     # is an exact mandatory guard, not a source raster/selected candidate role.
     if render_mode=='optical':OPT.add(r,rates,sound_mode,native=native,source_mode=source_mode,packs=packs,rigs=rigs,audio_mode=audio_mode)
-    else:
+    elif render_mode=='bloodshot':
         OPT.add_metric_roles(r,native=native,source_mode=source_mode,optional=True,package_role='native-environment-surface-package' if native else 'optical-environment-package',include_package=not native)
         OPT.add_light_roles(r,optional=True,package_role='native-environment-surface-package' if native else 'optical-environment-package')
         r('renderer-executable','render','bloodshot-executable',mode='supplied')
@@ -513,6 +530,9 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
             mi=r(f'mux-intent@{f}','final','final-mux-intent',direct=parents,rate=f,workers=('film/mux_coordinator.py',),exact_parents=k)
             r(f'film@{f}','final','film',direct=(*parents,mi),rate=f,workers=('film/mux_coordinator.py',),exact_parents={**k,'final-mux-intent':1})
             r(f'semantic-review-jobs@{f}','visual-qc','semantic-review-job-set',direct=(f'film@{f}',),rate=f,mode='diagnostic',optional=True,workers=('film/semantic_jobs_record.py',),exact_parents={'film':1})
+    if prop_mode:
+        OPT.add_metric_roles(r,native=native,source_mode=source_mode,optional=True,package_role='native-environment-surface-package',include_package=False)
+        OPT.add_light_roles(r,optional=True,package_role='native-environment-surface-package')
     # No invented release stage. Actual last film gates and existing
     # studio/run.py --release are the only release boundary.
     # Check the canonical dependency graph itself for omissions/cycles.
@@ -533,6 +553,7 @@ def closure(nodes,edges):
 # Non-negotiable minimum gate inventory, independent of the policy a caller
 # supplies. Removing an entire gate from policy is not a legitimate completion.
 GATE_FLOOR={
+ 'ordinary-prop-master-intent':{'prop-master-intent','ordinary-prop-master-owner'},'ordinary-prop-mixed-master':{'prop-master-candidate'},'ordinary-prop-master-decoded':{'prop-master-decoded'},
  'mouth-source-requirements':{'mouth-source-requirements'},
  'face-hand-frame-proof':{'face-hand-frame-proof'},'face-hand-coverage':{'face-hand-coverage'},
  'speech-mouth-frame-proof':{'mouth-frame-proof'},'speech-mouth-coverage':{'mouth-coverage'},'mouth-component-calibration':{'mouth-calibration','mouth-component-review'},
@@ -604,18 +625,18 @@ from studio import native_character_contract as NC
 GATE_FLOOR.update(NC.GATES)
 from studio import optical_profile as OPT
 GATE_FLOOR.update({k:set(v) for k,v in OPT.GATES.items()})
-OWNER_FLOOR=NC.OWNERS|OPT.OWNERS|{'historical-env-prior-owner','historical-env-current-owner','prop-render-owner','aperture-kinematic-owner','adaptive-metric-owner','environment-art-owner','ordinary-auxiliary-authority','preview-technical-owner','source-rights','playback','render','bloodshot-art','master-mux','preview-render','art-dispatch','bloodshot-execute'}
+OWNER_FLOOR=NC.OWNERS|OPT.OWNERS|{'ordinary-prop-master-owner','historical-env-prior-owner','historical-env-current-owner','prop-render-owner','aperture-kinematic-owner','adaptive-metric-owner','environment-art-owner','ordinary-auxiliary-authority','preview-technical-owner','source-rights','playback','render','bloodshot-art','master-mux','preview-render','art-dispatch','bloodshot-execute'}
 REVIEWER_FLOOR=NC.REVIEWERS|OPT.REVIEWERS|{'historical-env-prior-reviewer','historical-env-current-reviewer','ordinary-prop-whole-visual-review','prop-isolation-review','aperture-kinematic-reviewer','adaptive-metric-source-review','semantic-review-queue-ack','ordinary-auxiliary-design-review','ordinary-auxiliary-art-review','native-render-capability-review','native-amodal-packet-review','preview-observer-capability-review','preview-backend-isolation','preview-scene-review','narration-witness','source-listening',*(k + '-review' for k in ('provider-auth-attestation', 'provider-billing-attestation', 'provider-quota-attestation', 'studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation','cel-sequence-review','cel-observer-capability-review'}
 def finishing_gate_versions():
     """Use actual shipped implementations, not old hardcoded rule strings.
     Static scope still cannot confer machine/reviewer/owner approval."""
     from render import worker as RW,raster_provenance as RPV,proof_on_record as RPO,bloodshot_layers as BL,isolated_backend as IB,candidate_coordinator as CC
-    from film import mux_coordinator as MC,visual_video as VV
+    from film import mux_coordinator as MC,visual_video as VV,ordinary_prop_master as PM
     from render import observed_render as OBR
     import final_on_record as FIN
     import bodies,rendered,timeline
     from render import backend_qualification as BQ,raster_source_evidence as NRS
-    return {'bloodshot-runtime-observation':{'runtime-qualification':BQ.RULES},'bloodshot-executable':{'source-record':IB.RULES},
+    return {PM.INTENT:{PM.INTENT_GATE:PM.RULES,PM.OWNER:PM.OWNER_RULE},PM.MASTER:{PM.MASTER_GATE:PM.RULES},PM.DECODED:{PM.DECODE_GATE:PM.RULES},'bloodshot-runtime-observation':{'runtime-qualification':BQ.RULES},'bloodshot-executable':{'source-record':IB.RULES},
         'bloodshot-backend':{'backend':IB.RULES,IB.REVIEW:IB.REVIEW_RULE,IB.OWNER:IB.OWNER_RULE},
         'bloodshot-raster':{'bloodshot-raster':BL.RASTER_RULES,'raster-source-evidence':NRS.RULES},
         'bloodshotlayers':{'bloodshot-pixels':BL.RULES,'raster-provenance':RPV.RULES,'bloodshot-art':'owner-art-1'},
@@ -706,6 +727,9 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if role=='renderer-backend':return 'bloodshot-backend'
     if role=='render-request':return 'approved-render-request'
     if role.startswith('ordinary-prop-visual-video@'):return 'ordinary-prop-visual-video'
+    from film import ordinary_prop_master as PM
+    if role.split('@',1)[0] in PM.MODES:return role.split('@',1)[0]
+    if role in ('ordinary-prop-actor-frame-semantics','ordinary-prop-actor-sequence-semantics'):return role
     if role in ('historical-environment-source-proof','historical-environment-candidate','historical-environment-readoption','ordinary-prop-visual-story-jobs','ordinary-prop-visual-story-review','world-geometry-role-candidate','ordinary-prop-scene-visible-mask','ordinary-prop-scene-amodal-job','ordinary-prop-scene-amodal-mask','ordinary-prop-scene-empty-plate','finite-world-occlusion-candidate','ordinary-prop-scene-frame-acquisition','ordinary-prop-scene-frame-proof','ordinary-prop-rendered','source-performance-requirements','source-performance-treatment','native-obligation-intent','native-prop-contact-force-proof','ordinary-prop-amodal-job','ordinary-prop-amodal-acquisition','ordinary-prop-amodal-proof','ordinary-prop-amodal-complete','ordinary-prop-scene','ordinary-prop-backend','ordinary-prop-render-candidate','ordinary-prop-render-readback','ordinary-prop-raster','ordinary-prop-ledger','prop-render-work','prop-layer-scope','prop-raster-request-set'):return role
     if character_mode!='supplied' and role in ('stage','motion','camera'):return 'approved-native-'+role
     if character_mode!='supplied' and role in ('world-source-evidence','world-directive-evidence','wind-transition-evidence'):return 'world-source-evidence-adopt'
@@ -728,6 +752,7 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
         if role in NEC.MODES:return NEC.MODES[role]
         if role=='native-environment-surface-package':return role
         if role in ('background-requests','background-observation'):return 'native-'+role
+    if role=='typed-story-scene-assembly':return role
     if role=='source-normalized':return 'normalize-source'
     if role=='reader-work-orders':return 'reader-work-orders'
     if role=='prior-chapter-source-context':return 'chapter-current-source-replay'
@@ -784,13 +809,13 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     return None
 
 ORDINARY_PROP_CHAIN=('ordinary-prop-raster','ordinary-prop-ledger','ordinary-prop-scene','ordinary-prop-backend','ordinary-prop-render-candidate','ordinary-prop-render-readback','ordinary-prop-amodal-capability','ordinary-prop-amodal-job','ordinary-prop-amodal-acquisition','ordinary-prop-amodal-proof','ordinary-prop-amodal-complete','native-prop-contact-force-proof','ordinary-prop-scene-frame-acquisition','ordinary-prop-scene-frame-proof','ordinary-prop-rendered','ordinary-prop-actor-frame-semantics','ordinary-prop-actor-sequence-semantics','ordinary-prop-visual-story-jobs','ordinary-prop-visual-story-review','ordinary-prop-scene-visible-mask','ordinary-prop-scene-amodal-job','ordinary-prop-scene-amodal-mask','ordinary-prop-scene-empty-plate',*(f'ordinary-prop-visual-video@{f}' for f in RATES))
-def ordinary_prop_chain_missing(bound):
+def ordinary_prop_chain_missing(bound,profile=None):
     """A prop-aware production branch is optional only as a whole. Once
     selected it cannot erase its dependent independent evidence by omitting
     an optional role. The legacy ordinary base ledger separately refuses
     actual prop art, and no media is admitted by this structure check."""
     present={k for k in ORDINARY_PROP_CHAIN if bound.get(k)}
-    return [] if not present else [k for k in ORDINARY_PROP_CHAIN if k not in present and k != 'ordinary-prop-scene-amodal-job']
+    return [] if not present and profile!='ordinary-prop' else [k for k in ORDINARY_PROP_CHAIN if k not in present and k != 'ordinary-prop-scene-amodal-job']
 
 def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None):
     """Pure static assertion. Actual project loader should also validate path
@@ -804,7 +829,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
     def issue(code,role,detail,stage=None,hold=False):
         (holds if hold else faults).append(dict(code=code,role=role,stage=stage,detail=detail))
     for detail in OPT.profile_issues(p):issue('MIXED_RENDER_PROFILE','project',detail)
-    forbidden=OPT.NONOPTICAL if render_mode=='optical' else OPT.OPTICAL
+    forbidden=OPT.forbidden(render_mode)
     for i,os_ in outs.items():
         if set(x['kind'] for x in os_)&forbidden:issue('MIXED_RENDER_PROFILE','project','opposite production finishing artifact cannot enter this profile',i)
     for role,L in s['bindings'].items():
@@ -820,7 +845,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
             mapped[i]=role;bound[role].append(i)
     for role in req:
         if not bound.get(role) and not req[role].optional:issue('MISSING_ROLE',role,'canonical required role has no actual stage')
-    for role in ordinary_prop_chain_missing(bound):issue('MISSING_REQUIRED_PROP_EVIDENCE',role,'prop-aware production branch declared; full independent amodal/contact/force chain must exist')
+    for role in ordinary_prop_chain_missing(bound,render_mode):issue('MISSING_REQUIRED_PROP_EVIDENCE',role,'prop-aware production branch declared; full independent amodal/contact/force chain must exist')
     auxiliary=set(s['auxiliary'])
     for i in auxiliary:
         if i not in by:issue('UNKNOWN_AUXILIARY','auxiliary','declared auxiliary stage missing',i)
@@ -866,10 +891,11 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                 for x in st.get('makes',[]):
                     if x['kind'] in OPT.SCOPED and (x.get('fps') not in s['rates'] or not isinstance(x.get('frames'),list) or len(x['frames'])!=2 or type(x['frames'][0]) is not int or x['frames'][0]!=x['frames'][1] or not x.get('shot')):
                         issue('OPTICAL_NATIVE_SCOPE',role,'exact declared rate, shot and inclusive native tick required',i)
-            elif role in ('ordinary-prop-actor-frame-semantics','ordinary-prop-scene-visible-mask','ordinary-prop-scene-amodal-job','ordinary-prop-scene-amodal-mask','ordinary-prop-scene-empty-plate','ordinary-prop-scene-frame-acquisition','ordinary-prop-scene-frame-proof','ordinary-prop-amodal-job','ordinary-prop-amodal-acquisition','ordinary-prop-amodal-proof','face-hand-frame-proof','mouth-frame-proof','native-visible-acquisition','native-frame-observation','native-observed-mask','native-amodal-job','native-amodal-mask','native-observed-empty-plate') and any(x.get('fps') is not None for x in st.get('makes',[])):
+            elif role in ('ordinary-prop-actor-frame-semantics','ordinary-prop-scene-visible-mask','ordinary-prop-scene-amodal-job','ordinary-prop-scene-amodal-mask','ordinary-prop-scene-empty-plate','ordinary-prop-scene-frame-acquisition','ordinary-prop-scene-frame-proof','ordinary-prop-amodal-job','ordinary-prop-amodal-acquisition','ordinary-prop-amodal-proof','face-hand-frame-proof','mouth-frame-proof','native-visible-acquisition','native-frame-observation','native-observed-mask','native-amodal-job','native-amodal-mask','native-observed-empty-plate') and (render_mode=='ordinary-prop' or any(x.get('fps') is not None for x in st.get('makes',[]))):
                 for x in st.get('makes',[]):
                     if x.get('fps') not in s['rates'] or not isinstance(x.get('frames'),list) or len(x['frames'])!=2 or type(x['frames'][0]) is not int or x['frames'][1]!=x['frames'][0]+1 or not x.get('shot'):
                         issue('NATIVE_OBSERVATION_SCOPE',role,'exact per-native-tick shot and delivery rate required',i)
+                    elif render_mode=='ordinary-prop' and (type(x.get('frame')) is not int or x['frame']<0 or x['frames'][0]!=x['frame']*(240//x['fps'])):issue('PROP_CLOCK_SCOPE',role,'exact native frame to tick grid required',i)
                 if role=='native-frame-observation':
                     acqs=[v for dep,v in selected[i].values() if dep in ids('native-visible-acquisition')]
                     own=st['makes'][0]
@@ -960,6 +986,37 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                         if len(selected_pr)!=1 or selected_pr[0] not in ids('prop-raster-request-set'):issue('EXACT_PROP_FACE_SOURCE_REQUEST',role,'native prop face requires exact selected current prop raster work set',i)
                     elif selected_pr:issue('FOREIGN_PROP_FACE_SOURCE_REQUEST',role,'background cannot select prop-specific source request',i)
                 if actual!=want:issue('EXACT_ARTIFACT_PARENT_SCOPE',role,f'selected/legacy stage-wide parents {dict(actual)} != exact typed gate parents {want}; select exact artifact IDs without omitting required guards',i,hold=True)
+            if render_mode=='ordinary-prop':
+                from render import ordinary_prop_scene_bridge as SB,ordinary_prop_actor_semantics as AS,ordinary_prop_amodal as PA,ordinary_prop_visual_story_review as VS
+                from film import ordinary_prop_master as PM
+                direct_rec={x['id']:(None,x) for _,x in selected[i].values() if x['kind']!='code'}
+                guard_k=Counter(x['kind'] for _,x in guards[i].values() if x['kind']!='code')
+                selected_ids=list(direct_rec)
+                try:
+                    if role in SB.MODES:
+                        SB.groups(direct_rec,selected_ids,role)
+                        need(guard_k==(Counter({AS.SEQUENCE:1,VS.REVIEW:1}) if role==SB.RENDERED else Counter()),'exact final visual actor/story guards')
+                    elif role in AS.MODES:AS.grouped(direct_rec,selected_ids,role);need(not guard_k,'no foreign actor proof guards')
+                    elif role==VS.JOB:VS.job_roles(direct_rec,selected_ids);need(guard_k==Counter({AS.SEQUENCE:1}),'exact actor sequence guard')
+                    elif role.startswith(tuple(x+'@' for x in PM.MODES)):
+                        mode=role.split('@',1)[0];z=PM.roles(direct_rec,selected_ids,mode)
+                        need(all(direct_rec[z[k]][1]['fps']==v.rate for k in ('clip','intent','master') if k in z),'foreign native master rate')
+                        extra=[(dep,x) for dep,x in guards[i].values() if x['kind']!='code']
+                        snd=next(dep for dep,x in selected[i].values() if x['id']==z['report'])
+                        need(not extra or (all(dep==snd for dep,x in extra) and {Path(x['path']).name for dep,x in extra} in ({'effects.wav','voice.wav'},{'effects.wav','voice.wav','soundtrack.json'})),'only full exact sound siblings may guard mixed master')
+                except (ValueError,TypeError,KeyError,StopIteration):issue('PROP_EXACT_SOURCE_SCOPE',role,'current independent typed roles or exact same-rate guards differ',i)
+                # Every per-frame successor must use its own acquisition/tick,
+                # not a different rate/frame from the right artifact kind.
+                own=st.get('makes',[{}])[0]
+                scoped={SB.ACQ,SB.FRAME,AS.FRAME,PA.JOB,PA.ACQ,PA.PROOF,'ordinary-prop-scene-visible-mask','ordinary-prop-scene-amodal-job','ordinary-prop-scene-amodal-mask','ordinary-prop-scene-empty-plate'}
+                if role in scoped:
+                    for dep,x in selected[i].values():
+                        if x['kind'] not in scoped:continue
+                        src=next((o for o in by[dep].get('makes',[]) if o['id']==x['id']),{})
+                        if any(src.get(k)!=own.get(k) for k in ('fps','shot','frame','frames')):
+                            issue('PROP_CLOCK_SCOPE',role,'selected proof is from another delivery frame/shot/tick',i)
+                        elif role in (PA.ACQ,PA.PROOF,'ordinary-prop-scene-amodal-mask') and src.get('logical') is not None and src.get('logical')!=own.get('logical'):
+                            issue('PROP_LOGICAL_SCOPE',role,'selected proof is for a different logical part/prop',i)
             if role in ('ordinary-auxiliary-recipe','ordinary-auxiliary-paint'):
                 from render import ordinary_auxiliary as OA
                 try:OA.role_set([x['kind'] for _,x in selected[i].values() if x['kind']!='code'],role)
@@ -1070,7 +1127,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
         *((('art-'+k,'art-provider-request') for k in ('provider-executable','provider-config','provider-command','provider-model'))),
         *((('art-'+k,'art-preflight') for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation'))),
         ('art-studio-readiness','art-readiness'),('art-budget','art-authorization'),('art-preflight','art-authorization'),('art-readiness','art-authorization'),('art-ledger','art-authorization'),
-        ('art-provider-request','art-authorization'),('art-executor-attestation','art-started'),('art-authorization','art-terminal-content'),('art-started','art-terminal'),('art-terminal-content','art-settlement'),('art-terminal','art-charge'),('art-billing-record','art-billing-source'),('art-billing-source','art-charge'),('art-charge','art-settlement'),('art-settlement','cel-raw'),('cel-raw','cel-delivery'),('cel-delivery','cel-painted'),*((('renderer-executable','optical-execution'),('optical-backend','optical-execution'),('optical-source-delivery','optical-source-frame'),('optical-source-frame','optical-source-proof'),('optical-frame-attestation','optical-source-proof'),('optical-occlusion','optical-source-proof'),('optical-environment-package-intent','optical-environment-package'),('optical-environment-measurement-intent','optical-environment-measurement'),('optical-actor-coverage-intent','optical-actor-coverage'),('optical-actor-depth-intent','optical-actor-depth'),('optical-mask-delivery','optical-mask'),('optical-mask','optical-parts'),('optical-plate-intent','optical-plate'),('optical-plate','optical-parts'),('optical-review-intent','optical-review'),('optical-review','optical-qualification')) if render_mode=='optical' else (('renderer-executable','renderer-backend'),('renderer-backend','render-candidate')))):
+        ('art-provider-request','art-authorization'),('art-executor-attestation','art-started'),('art-authorization','art-terminal-content'),('art-started','art-terminal'),('art-terminal-content','art-settlement'),('art-terminal','art-charge'),('art-billing-record','art-billing-source'),('art-billing-source','art-charge'),('art-charge','art-settlement'),('art-settlement','cel-raw'),('cel-raw','cel-delivery'),('cel-delivery','cel-painted'),*((('renderer-executable','optical-execution'),('optical-backend','optical-execution'),('optical-source-delivery','optical-source-frame'),('optical-source-frame','optical-source-proof'),('optical-frame-attestation','optical-source-proof'),('optical-occlusion','optical-source-proof'),('optical-environment-package-intent','optical-environment-package'),('optical-environment-measurement-intent','optical-environment-measurement'),('optical-actor-coverage-intent','optical-actor-coverage'),('optical-actor-depth-intent','optical-actor-depth'),('optical-mask-delivery','optical-mask'),('optical-mask','optical-parts'),('optical-plate-intent','optical-plate'),('optical-plate','optical-parts'),('optical-review-intent','optical-review'),('optical-review','optical-qualification')) if render_mode=='optical' else (('renderer-executable','ordinary-prop-backend'),('ordinary-prop-backend','ordinary-prop-render-candidate'),('ordinary-prop-render-candidate','ordinary-prop-rendered'),('ordinary-prop-actor-sequence-semantics','ordinary-prop-rendered'),('ordinary-prop-visual-story-review','ordinary-prop-rendered')) if render_mode=='ordinary-prop' else (('renderer-executable','renderer-backend'),('renderer-backend','render-candidate')))):
         for j in ids(upstream):
             if not any(j in anc[i] for i in ids(downstream)):issue('UNCONSUMED_PRODUCTION_EVIDENCE',upstream,'declared production artifact branch never reaches '+downstream,j)
     if character_mode=='native-generated':
@@ -1117,9 +1174,12 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
     issue('LIVE_EXECUTOR_UNPROVEN','art-authorization',f'{enrolled} enrolled executor registry entries; structural contract cannot prove actual isolated launch/terminal/charge/settlement, current signed provider evidence or live source authority.',hold=True)
     issue('NATIVE_RASTER_MATERIALIZATION_UNPROVEN','native-raster-plan','Fixed individual raster/ledger coordinator exists, but no actual authorized output readback/source-pixel/RPV/visual execution; all missing shadow/set/FX roles remain blocked.',hold=True)
     if render_mode!='optical':issue('INDEPENDENT_LOCAL_RUNTIME_UNPROVEN','renderer-runtime-observation','Actual pinned independently observed local runtime verifier not enrolled; signed checked booleans are not a measured isolation witness.',hold=True)
-    issue('ISOLATED_RENDER_EXECUTION_UNPROVEN','optical-execution' if render_mode=='optical' else 'render-candidate','Fixed candidate coordinator/Seatbelt backend contract is code only; no actual independently verified host isolation, current signed backend/owner scope, supervised output or semantic visual proof.',hold=True)
+    issue('ISOLATED_RENDER_EXECUTION_UNPROVEN','optical-execution' if render_mode=='optical' else 'ordinary-prop-render-candidate' if render_mode=='ordinary-prop' else 'render-candidate','Fixed candidate coordinator/Seatbelt backend contract is code only; no actual independently verified host isolation, current signed backend/owner scope, supervised output or semantic visual proof.',hold=True)
     issue('SOUND_EXECUTION_UNPROVEN','sound-worker','Exact sound coordinator and all-output receipt exist; actual authorized nonmusical stems, bounded pinned codecs and independent listening/source acceptance remain unproved.',hold=True)
-    issue('FINAL_MUX_EXECUTION_UNPROVEN','film','Fixed exact mux intent/master coordinator exists; real installed tool pins, actual authorized source/audio/visual/decoded master and owner playback remain required.',hold=True)
+    issue('FINAL_MUX_EXECUTION_UNPROVEN','ordinary-prop-master-decoded' if render_mode=='ordinary-prop' else 'film','Fixed exact mux intent/master coordinator exists; real installed tool pins, actual authorized source/audio/visual/decoded master and owner playback remain required.',hold=True)
+    if render_mode=='ordinary-prop':
+        issue('PROP_INTERNAL_MASTER_NO_GENERIC_RELEASE','ordinary-prop-master-decoded','Distinct independently decoded internal mixed-master receipt only; generic film release and owner whole audiovisual release remain deliberately held.',hold=True)
+        if s['source_mode']=='typed-text':issue('PROP_ORIGINAL_SOURCE_VIEW_HELD','ordinary-prop-amodal-job','Actual original independently authorized source-view image support not yet connected; no invented panel or omitted source-prop evidence.',hold=True)
     if bound.get('effect-raster'):
         issue('EFFECT_RASTER_TYPED_PROOF','effect-raster','Ordinary finite same-view auxiliary worker and distinct reviewed paint are built; actual independently signed source/geometry and pixels, full per-use proof, and authorized execution remain held. Unsupported crossings, unknown lighting/tethers/weather require optical successor.',hold=True)
     if render_mode=='optical':
@@ -1131,7 +1191,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
         issue('OPTICAL_PHYSICAL_LIGHT_HELD','optical-physical-light-proof','No actual independent calibrated incident-light/material instrument or full-frame shadow observer enrolled. Author declaration and body proxies cannot qualify physical lighting.',hold=True)
         issue('OPTICAL_PRODUCTION_LAYERPLAN_HELD','optical-source-proof','Current optical path consumes the exact approved native request and fixed baseline ledger. No independently approved optical-only effect/hidden receiver/metric geometry writer or calibrated observation currently exists; unsupported native layer obligations cannot be stripped or deferred into flattened source input.',hold=True)
         issue('OPTICAL_INDEPENDENT_WITNESS_HELD','optical-review','Real independent source, actual isolated executor, all-frame/sequence/part/empty-plate observers, per-rate video decode and mux permission still unproved. No static role mapping grants authority.',hold=True)
-    if not routes.get('bloodshotlayers',{}).get('raster-provenance') or (render_mode=='bloodshot' and not routes.get('bloodshot-render-candidate',{}).get('render-raster-provenance')):
+    if (render_mode!='ordinary-prop' and not routes.get('bloodshotlayers',{}).get('raster-provenance')) or (render_mode=='ordinary-prop' and not routes.get('ordinary-prop-ledger',{}).get('prop-layer-ledger')) or (render_mode=='bloodshot' and not routes.get('bloodshot-render-candidate',{}).get('render-raster-provenance')):
         issue('TYPED_RASTER_SOURCE_LINK','actor-raster','Independent RPV source proof routes on layer and candidate both required.',hold=True)
     if any('inputs' in st for st in by.values()):
         issue('INPUT_SELECTION_RUNNER_PROOF','project','actual closed runner selected/guard declaration replayed; this static report cannot prove real publication/current witnesses or runtime guard non-bypass',hold=True)
@@ -1145,7 +1205,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
     return dict(format=REPORT,version=RULES,authority='STRUCTURAL_REQUIRED_INVENTORY_ONLY_NOT_GATE_PASS_OR_RELEASE',scope_sha256=scope_sha,project_sha256=sha(project_raw),
                 character_mode=character_mode,render_mode=render_mode,canonical_pose_slots=list(NC.pose_slots()) if character_mode in ('native-generated','native-reuse') else [],canonical_roles=[dict(id=v.id,department=v.department,kinds=dict(v.kinds),direct=list(v.direct),ancestors=list(v.ancestors),any_direct=list(v.any_direct),mode=v.mode,rate=v.rate,many=v.many,optional=v.optional,any_ancestors=list(v.any_ancestors),guard_direct=list(v.guard_direct),known_worker_entries=list(v.workers)) for v in req.values()],
                 bound_rows=rows,structural_faults=faults,holds=holds,shape_complete=not faults,executable_scope_complete=not(faults or holds),production_ready=False,status='HELD_COMPLETE_INVENTORY' if contract else 'INCOMPLETE_REQUIRED_SCOPE',contract=contract,contract_sha256=digest(contract) if contract else None,
-                static_limitations=['Private preview diagnostic is side branch; never use it as released artwork.','Actor/source role scope is independently pinned; actual source/panel/character/job/audio coverage still checked by registered gates.','No live stage, renderer, observer, keeper, cost or owner approval tested by this structural contract.'],release_requirements=['current signed source permission','all exact current runner machine gate witnesses','independent actual semantic/visual/audio review','owner playback for exact film version','existing studio/run.py release only'])
+                static_limitations=['Private preview diagnostic is side branch; never use it as released artwork.','Actor/source role scope is independently pinned; actual source/panel/character/job/audio coverage still checked by registered gates.','No live stage, renderer, observer, keeper, cost or owner approval tested by this structural contract.'],release_requirements=['distinct ordinary-prop internal master/decoded only; generic release unavailable'] if render_mode=='ordinary-prop' else ['current signed source permission','all exact current runner machine gate witnesses','independent actual semantic/visual/audio review','owner playback for exact film version','existing studio/run.py release only'])
 
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
