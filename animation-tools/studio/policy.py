@@ -497,8 +497,8 @@ POLICY=dict(
   'character-sheet':{'character-sheet':_SH.VERSION},   # a whole character sheet; the owner's signature is in the sheet itself and this gate checks it (character/sheet.py)
   'skeleton':{'skeleton':_SK.VERSION+'+'+bodies.RULES},   # built from the sheet on record
   'articulation':{'articulation':_AR.VERSION},    # every pose and view put together and approved: before this passes the character is not animated (character/articulation.py readiness)
-  'motion':{'temporal':temporal.RULES,'support':support.RULES,'swept-body':'swept-body-collision-3','swept-world-support':'swept-world-support-5','swept-world-solids':'swept-world-solids-5','grasp':grasp.RULES,'export':timeline.RULES,'bound':bodies.RULES},      # motion-3
-  'camera':{'camera':MCAM.RULES},
+  'motion':{'temporal':temporal.RULES,'support':support.RULES,'swept-body':'swept-body-collision-3','swept-world-support':'swept-world-support-5','swept-world-solids':'swept-world-solids-5','grasp':grasp.RULES,'export':timeline.RULES,'bound':bodies.RULES+'+approved-scene-ordinary-motion-1'},      # motion-3
+  'camera':{'camera':MCAM.RULES+'+approved-scene-ordinary-camera-1'},
   'picture-plan':{'layerplan':LP.RULES},            # exact registered motion/camera/exposure/skeletons
   'sound-plan':{'soundplan':SP.RULES},              # exact current motion/shots/wind adapter/skeletons
   'cel':{'cel':LEG.RULES,'migration':'not-built'},                      # one drawn layer. The picture it ends up in is judged; the layer by itself has no gate here yet: blocks

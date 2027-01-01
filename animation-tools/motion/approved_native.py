@@ -22,6 +22,8 @@ def roles(rec,selected,kinds):
     ids=[i for i in selected if rec[i][1]['kind']!='code'];r={k:AAG.one(rec,ids,k) for k in kinds};return ids,r
 def selected_layout(m,c,rec,p,l):
     a=rec[l][1];need(a['kind']=='metric-layout' and not a['draft'],'approved typed metric-layout required')
+    from motion import scene_ordinary_motion as SOM
+    if SOM.local_plan(rec,p):return SOM.local_layout(m,c,rec,p,l)[0]
     exact=[q['id'] for q in a['parents'] if rec[q['id']][1]['kind']==AAG.CONSTRAINT]
     need(len(exact)==1 and p in PC.selected(a),'actual exact approved adaptive constraints and current plan required')
     L=AAG.layout(m,c,rec,PC.selected(a),PC.guarded(a))
@@ -137,6 +139,8 @@ def stage(m,c,rec,selected,guards):
 def stage_context(m,c,rec,p,l,s):
     from motion import grounded_jump_authority as GJA
     a=rec[s][1];need(a['kind']=='stage' and not a['draft'],'non-draft exact native stage required')
+    from motion import scene_ordinary_motion as SOM
+    if SOM.local_plan(rec,p):return SOM.local_stage(m,c,rec,p,l,s)
     selected={i for i in PC.selected(a) if rec[i][1]['kind']!='code'}
     auth={i for i in selected if rec[i][1]['kind']==GJA.KIND}
     need(len(auth)<=1 and {p,l,*auth}==selected,'stage source differs from exact selected plan/layout and jump authority')
@@ -150,7 +154,13 @@ def motion(m,c,rec,selected,guards):
     ids,r=roles(rec,selected,('plan-2','metric-layout','stage'));p,l,s=(r[k] for k in ('plan-2','metric-layout','stage'))
     rig=[i for i in ids if rec[i][1]['kind']=='skeleton'];sheets=[i for i in ids if rec[i][1]['kind']=='character-sheet'];arts=[i for i in ids if rec[i][1]['kind']=='articulation']
     model=[i for i in ids if rec[i][1]['kind']=='data' and rec[i][0].resolve()==W.MODEL.resolve()]
-    need(rig and len(sheets)==len(arts)==len(rig) and len(model)==1 and set(ids)=={p,l,s,*rig,*sheets,*arts,*model},'exact current plan/layout/stage and direct character sheet/rig/articulation/model only')
+    from motion import scene_ordinary_motion as SOM
+    local=SOM.local_plan(rec,p);actor=[i for i in ids if rec[i][1]['kind']==SOM.ACTOR]
+    need(len(actor)==int(local),'exact source-local actor binding required only for local ordinary motion')
+    need(rig and len(sheets)==len(arts)==len(rig) and len(model)==1 and set(ids)=={p,l,s,*rig,*sheets,*arts,*model,*actor},'exact current plan/layout/stage and direct character sheet/rig/articulation/model only')
+    if local:
+        SOM.MA.active(SOM.MOTION)
+        _,local_mapping=SOM.actor_scope(m,c,rec,p,l,s,ids,rig,sheets,arts)
     from world import prop_calibration as PCAL,swept_body_authority as SBA,swept_world_authority as SWA,swept_contact_authority as SCA
     swept_roster=SBA.guard_roster(rec,guards);world_roster=SWA.guard_roster(rec,guards);contact_roster=SCA.guard_roster(rec,guards)
     need(not (swept_roster&world_roster or swept_roster&contact_roster or world_roster&contact_roster),'body, world and contact swept calibration must have distinct exact source documents')
@@ -164,8 +174,10 @@ def motion(m,c,rec,selected,guards):
     from motion import grounded_jump_motion as GJP
     jump=GJP.source_context(m,c,rec,p,l,s,S)
     need(len(by)==len(rig),'ambiguous motion rig identities')
-    ci=next(i for i in PC.selected(rec[l][1]) if rec[i][1]['kind']==AAG.CONSTRAINT)
-    mapping={v['skeleton']:by[v['skeleton_sha256']] for v in data(rec,ci)['actors'].values()}
+    if local:mapping=local_mapping
+    else:
+        ci=next(i for i in PC.selected(rec[l][1]) if rec[i][1]['kind']==AAG.CONSTRAINT)
+        mapping={v['skeleton']:by[v['skeleton_sha256']] for v in data(rec,ci)['actors'].values()}
     need(set(mapping.values())==set(rig),'foreign selected skeleton')
     E=worker_entries(rec,[*selected,*guards]);sk=W.skeleton_inputs(E,mapping,L,False)
     from motion import solve as SOLVE
@@ -207,7 +219,11 @@ def motion(m,c,rec,selected,guards):
 def camera(m,c,rec,selected,guards):
     AAG.approved_inputs(m,c,rec,selected,guards)
     ids,r=roles(rec,selected,('plan-2','stage','motion'));p,s,mid=(r[k] for k in ('plan-2','stage','motion'))
-    rig=[i for i in ids if rec[i][1]['kind']=='skeleton'];need(rig and set(ids)=={p,s,mid,*rig},'exact camera plan/stage/motion/selected rig only')
+    from motion import scene_ordinary_motion as SOM
+    local=SOM.local_plan(rec,p);actor=[i for i in ids if rec[i][1]['kind']==SOM.ACTOR]
+    need(len(actor)==int(local),'exact source-local actor binding required only for local ordinary camera')
+    if local:SOM.MA.active(SOM.CAMERA)
+    rig=[i for i in ids if rec[i][1]['kind']=='skeleton'];need(rig and set(ids)=={p,s,mid,*rig,*actor},'exact camera plan/stage/motion/selected rig only')
     from motion import grounded_turn_force_authority as GTRF
     qualified=GTRF.frontier_qualification_guards(m,selected,guards)
     # Full guards were approved above; only exact separately verified
@@ -215,6 +231,16 @@ def camera(m,c,rec,selected,guards):
     AAG.rig_guard(m,c,rec,rig,[i for i in guards if i not in qualified])
     ma=rec[mid][1];need({p,s,*rig}<=set(PC.selected(ma)) and not ma['draft'],'camera lacks exact current selected native motion lineage')
     L=[i for i in PC.selected(ma) if rec[i][1]['kind']=='metric-layout'];need(len(L)==1,'camera requires source-reviewed adaptive native motion')
+    if local:
+        from gateset import Ctx
+        need(actor[0] in PC.selected(ma),'camera must select exact same actor binding as current local motion')
+        _,aid=SOM.actor_scope(m,c,rec,p,L[0],s,ids,rig,arts=[i for i in guards if rec[i][1]['kind']=='articulation'])
+        # Current exact ordinary local motion producer and independent prior
+        # numerical replay, not a self-reported pose or draft qualification.
+        out=SOM.declaration(SOM.MOTION,mid)
+        with SOM.MA.stage_scope(m,c.project,SOM.MOTION,out):
+            SOM.rederive(Ctx(c.root,c.project,rec[mid][0],m=m,id=mid),SOM.MOTION)
+        SOM.MA.active(SOM.CAMERA)
     S=stage_context(m,c,rec,p,L[0],s);M=data(rec,mid)
     from motion import grounded_jump_motion as GJP
     need(GJP.RECEIPT not in M.get('solver',{}),'grounded jump actual numeric motion remains held until independent physical force/pressure/angular and performance proof; cannot authorize production camera')
@@ -231,6 +257,11 @@ def derive(m,c,rec,selected,guards,mode):
 def stage_metadata(m,root,project,selected,guards,output,declared,*,mode,code_only=True):
     need(mode in MODES and type(code_only) is bool,'invalid approved native mode')
     if code_only:need(output is None,'code-only no output');return dict(mode=mode,authority='CODE_ONLY_NO_OUTPUT')
+    # Older ordinary modes cannot hash/read local approved source-private
+    # ancestry; separately scoped local native coordinator only.
+    A=m.d['artifacts']
+    need(not any(A[i]['kind']=='plan-2' and any(A[q['id']]['kind']=='approved-typed-scene-runtime-plan' for q in A[i]['parents']) for i in selected),'source-local approved plan requires separately authorized ordinary local native mode')
+
     need(RO.matches(declared,declaration(mode,declared['id'])),'wrong exact native output')
     hits=[s for s in project['stages'] if s.get('makes')==[declared] and s.get('run')==['{py}',WORKER,mode]]
     need(len(hits)==1 and not hits[0].get('diagnostic') and set(hits[0]['inputs'])==set(selected),'wrong exact non-diagnostic native stage')
@@ -263,6 +294,9 @@ def is_adaptive(c):
         (A[q['id']]['kind']=='plan-2' and any(A[x['id']]['kind']=='approved-typed-scene-runtime-plan' for x in A[q['id']]['parents']))
         for q in a['parents'])
 def rederive(c,mode):
+    from motion import scene_ordinary_motion as SOM
+    if mode in (MOTION,CAMERA) and (SOM.local_context(c) or SOM.applies(c,SOM.MOTION if mode==MOTION else SOM.CAMERA)):
+        return SOM.rederive(c,SOM.MOTION if mode==MOTION else SOM.CAMERA)
     a=c.m.d['artifacts'][c.id];m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=PC.exact(m,c,c.id)
     need(a==rec[c.id][1] and not a['draft'],'wrong current native record')
     d=derive(m,c,rec,PC.selected(a),PC.guarded(a),mode);need(W.canon(d)==W.canon(CEL.read(c.file)),'actual approved native output differs from independent replay')

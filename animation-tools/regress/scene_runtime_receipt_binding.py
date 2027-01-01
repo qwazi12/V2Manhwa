@@ -20,6 +20,8 @@ def kinds(mode,n):
         'approved-scene-ordinary-actor-binding':['plan-2','metric-layout','stage','approved-typed-scene-intrinsic-asset-binding']+list(R.module('assets/scene_ordinary_actor_binding.py').ROLES.values())*n,
         'approved-scene-ordinary-plan':[R.PLAN],
         'approved-scene-local-audio-intent':[R.PLAN,'audio-intent'],
+        'approved-scene-ordinary-motion':['plan-2','metric-layout','stage','data','approved-scene-ordinary-actor-binding']+['skeleton','character-sheet','articulation']*n,
+        'approved-scene-ordinary-camera':['plan-2','stage','motion','approved-scene-ordinary-actor-binding']+['skeleton']*n,
         'approved-scene-ordinary-layout':['plan-2',LM.RETURN],
         'approved-scene-ordinary-stage':['plan-2','metric-layout',R.STAGE],
         'chapter-environment-documentary-review':['chapter-scene-design-work-orders']+['data']*(2*n),
@@ -51,8 +53,12 @@ class Case:
         self.root=Path(root).resolve();self.mode=mode;self.story=story;worker,draft,draft_roles=R.SPECS[mode];self.u=R.module(worker)
         o=R.declaration(mode,{'id':'out-'+story},self.u);self.o=o
         ks=kinds(mode,n);inputs=[f'{story}-in-{i:02}' for i in reversed(range(len(ks)))];guards=['src:'+worker,'src:studio/scene_runtime_receipts.py','src:other-code.py']
-        self.st=dict(id='stage-'+story,run=['{py}',worker,mode],inputs=inputs,makes=[o],diagnostic=draft);self.P={'name':story,'stages':[self.st]}
-        self.A={i:dict(id=i,kind=k,version=1,fp=h(story+i+'fp'),sha256=h(story+i+'data'),draft=k in draft_roles) for i,k in [*zip(inputs,ks),*[(i,'code') for i in guards]]}
+        semguards=([('calibration-'+story,'data')] if mode=='approved-scene-ordinary-motion' else [('art-'+story+'-'+str(i),'articulation') for i in range(n)] if mode=='approved-scene-ordinary-camera' else [])
+        self.st=dict(id='stage-'+story,run=['{py}',worker,mode],inputs=inputs,makes=[o],diagnostic=draft)
+        if semguards:self.st['guard_inputs']=[i for i,k in semguards]
+        self.P={'name':story,'stages':[self.st]}
+        self.A={i:dict(id=i,kind=k,version=1,fp=h(story+i+'fp'),sha256=h(story+i+'data'),draft=k in draft_roles) for i,k in [*zip(inputs,ks),*[(i,'code') for i in guards],*semguards]}
+        guards += [i for i,k in semguards]
         # Inert source snapshot only: actual source-scope and signing checks are
         # intentionally not simulated outside this worker-receipt fixture.
         self.m=NS(project=story,root=self.root,d=dict(artifacts=self.A,source=dict(event='synthetic-'+story)),source_ok=lambda:True)
@@ -78,6 +84,7 @@ class Case:
             elif worker in (R.CHAPTER_PROP,R.CHAPTER_ENV):q.enter_context(patch.object(self.u,'review' if mode==self.u.REVIEW else 'binding',return_value=fixture))
             elif mode=='chapter-local-metric-scope':q.enter_context(patch.object(self.u,'registered',return_value=fixture))
             else:q.enter_context(patch.object(self.u,'derive',return_value=fixture))
+            if mode in RUN.SCENE_ORDINARY_MOTION_MODES:q.enter_context(patch.object(self.u,'refresh_authority')) # inert receipt fixture only, actual source/physical authority deliberately absent
             kw={'mode':mode} if worker in R.MULTI_MODE_WORKERS else {}
             self.w=self.u.stage_metadata(self.m,ROOT,self.P,inputs,guards,self.dir,o,approved_media=True,**kw)
         self.files=L.files_in(self.dir)
@@ -111,10 +118,12 @@ class Tests(unittest.TestCase):
         for c in self.each():
             self.assertTrue(c.ok());self.assertEqual(c.w['selected'],c.S);self.assertEqual(c.w['guards'],c.G)
             self.assertEqual(RUN.coordinator_execution(c.mode),R.EXECUTION);self.assertIn(c.mode,RUN.PRIVATE_GATE_READ_MODES);self.assertIn(c.mode,RUN.MEDIA_MODES);self.assertIn(c.mode,RUN.CODE_GUARD_MODES)
-            route=next(iter(GS.ROUTES[c.o['kind']].values()));
+            route=GS.ROUTES['motion']['bound'] if c.mode==RUN.SCENE_ORDINARY_MOTION_MODES[0] else next(iter(GS.ROUTES[c.o['kind']].values()));
             if c.mode=='approved-scene-ordinary-plan':
                 from studio import source_routes as SR
                 self.assertIs(route[0],SR.plan_gate);self.assertIn(c.u.WORKER,route[1])
+            elif c.mode in RUN.SCENE_ORDINARY_MOTION_MODES:
+                self.assertIn(c.u.WORKER,GS.ROUTES[c.o['kind']]['bound' if c.mode==RUN.SCENE_ORDINARY_MOTION_MODES[0] else 'camera'][1])
             elif c.mode in RUN.SCENE_ORDINARY_GEOMETRY_MODES:
                 import native_gates as NG
                 self.assertIs(route[0],NG.layout if c.mode==RUN.SCENE_ORDINARY_GEOMETRY_MODES[0] else NG.stage);self.assertIn(c.u.WORKER,route[1])
@@ -123,7 +132,10 @@ class Tests(unittest.TestCase):
             i=c.registered(c.publish());self.assertEqual(L.broken(c.m,i,c.st)[0],'',L.broken(c.m,i,c.st))
             # An inert receipt cannot authorize the actual independent gate.
             ctx=NS(root=ROOT,project=c.P,m=c.m,id=i,file=c.dir/c.o['path'])
-            findings=c.u.gate(ctx);self.assertTrue(findings);self.assertTrue(all(f['verdict']!='PASS' for f in findings),findings)
+            if c.mode in RUN.SCENE_ORDINARY_MOTION_MODES:
+                with self.assertRaises(ValueError):c.u.rederive(ctx,c.mode)
+            else:
+                findings=c.u.gate(ctx);self.assertTrue(findings);self.assertTrue(all(f['verdict']!='PASS' for f in findings),findings)
             count+=1
         self.assertEqual(count,2*len(R.SPECS))
     def test_exact_receipt_faults_rejected(self):

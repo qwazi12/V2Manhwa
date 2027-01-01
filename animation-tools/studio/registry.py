@@ -284,6 +284,7 @@ SUITES = {
     'scene_finishing_work':'regress/scene_finishing_work.py',
     'scene_ordinary_plan':'regress/scene_ordinary_plan.py',
     'scene_ordinary_geometry':'regress/scene_ordinary_geometry.py',
+    'scene_ordinary_motion':'regress/scene_ordinary_motion.py',
     'scene_global_department_join':'regress/scene_global_department_join.py',
     'scene_department_join':'regress/scene_department_join.py',
     'scene_runtime_physical_intake':'regress/scene_runtime_physical_intake.py',

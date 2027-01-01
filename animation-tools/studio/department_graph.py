@@ -171,6 +171,10 @@ def declaration(mode,sid,params):
         from assets import scene_ordinary_actor_binding as A
         need(set(params)=={'output_id'},'exact local ordinary actor identity')
         return A.WORKER,'character-design',[A.declaration(params['output_id'])]
+    if mode in RUN.SCENE_ORDINARY_MOTION_MODES:
+        from motion import scene_ordinary_motion as A
+        need(set(params)=={'output_id'},'exact local ordinary native identity')
+        return A.WORKER,'animation' if mode==A.MOTION else 'camera',[A.declaration(mode,params['output_id'])]
     if mode in RUN.SCENE_ORDINARY_GEOMETRY_MODES:
         from motion import scene_ordinary_geometry as A
         need(set(params)=={'output_id'},'exact local ordinary geometry identity')
@@ -1040,6 +1044,12 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             need(A.roles(kinds[i] for i in selected) and set(selected)==available,"exact current source actor roles and independent approved design/rig/pose evidence required")
         if mode==RUN.SCENE_ORDINARY_ACTOR_MODE:
             need(RUN.scene_ordinary_actor_inputs(q,list(by.values()),selected) and set(selected)==available,'exact current ordinary local actor producer')
+        if mode in RUN.SCENE_ORDINARY_MOTION_MODES:
+            from motion import scene_ordinary_motion as A
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            producers={o['id']:by[n] for n in q['needs'] for o in out[n]}
+            want={'plan-2':A.G.OP.MODE,'metric-layout':A.G.LAYOUT,'stage':A.G.STAGE,'motion':A.MOTION,A.ACTOR:A.ACTOR}
+            need(A.roles(mode,(kinds[i] for i in selected)) and A.guard_roles(mode,(kinds[i] for i in available-set(selected)),rigs=sum(kinds[i]=='skeleton' for i in selected)) and all(not producers[i].get('diagnostic') and (kinds[i] not in want or RUN.coordinator_mode(producers[i])==want[kinds[i]]) for i in selected),'exact selected non-draft same-source local native and current actor/guard roles required')
         if mode in RUN.SCENE_ORDINARY_GEOMETRY_MODES:
             from motion import scene_ordinary_geometry as A
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}

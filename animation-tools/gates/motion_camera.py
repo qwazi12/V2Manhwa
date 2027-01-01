@@ -501,6 +501,12 @@ def gate(c):
     me=(getattr(c,'id','camera'),'','','')
     try:
         need(c.m is not None and c.id in c.m.d['artifacts'],'camera has no registered artifact')
+        from motion import scene_ordinary_motion as SOM
+        local=[]
+        if SOM.local_context(c) or SOM.applies(c,SOM.CAMERA):
+            local=SOM.camera_gate(c)
+            if not all(x['verdict']=='PASS' for x in local):return local
+
         me=R.on_record(c.m,c.id,c.file);A=c.m.d['artifacts'];record=A[c.id]
         from studio.manifest import record_fingerprint
         from assets import pack_gate as PG
@@ -542,7 +548,7 @@ def gate(c):
         need(set(rigs)==used,'foreign or unused exact selected camera skeleton')
         result=check(c.file,paths['stage'],paths['motion'],paths['plan'],artifact=me,registered=bindings,rig_bytes=rig_bytes)
         need(PG._closure(PG.Manifest(c.m.path,project=c.m.project,trust=c.m.trust),c.id,declared)==closure,'camera ancestry changed during replay')
-        return result
+        return local+result
     except Exception as ex:return blocked(str(ex),me)
 
 def _reg(k,purpose):
