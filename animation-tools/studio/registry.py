@@ -43,6 +43,11 @@ STUDIO = 'studio'                                       # applies_to for a rule 
 
 # Which file holds the tests a `controls` or `faults` entry names, written suite:TEST-ID.
 SUITES = {
+    'backend_qualification':'regress/backend_qualification.py',
+    'dag_linux_qualification':'regress/dag_linux_qualification.py',
+    'f6_grounded_jump':'regress/f6_grounded_jump.py',
+    'f6_grounded_jump_record':'regress/f6_grounded_jump_record.py',
+    'selected_art_package':'regress/selected_art_package.py',
     'approved_render_request':'regress/approved_render_request.py',
     'registry_byte_digests':'regress/registry_byte_digests.py',
     'profile_gate_inventory':'regress/profile_gate_inventory.py',
