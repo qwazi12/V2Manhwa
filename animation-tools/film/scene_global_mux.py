@@ -75,6 +75,24 @@ def chapter_state_review_scope(state,source_review=None):
     need(state['status']=='CURRENT_LOCAL_PHYSICAL_AND_CHAPTER_EDITORIAL_SCOPE_ONLY' and source_review is None and state['physical_verified'] is False and state['visual_verified'] is False,'foreign chapter state standing or invented transfer')
     return None
 
+def chapter_join(rate, refs, visual, audio):
+    """Verify the pinned source records and each scene's exact common interval."""
+    from studio import chapter_global_source_scope as CG
+    need(type(rate) is int and rate in (24, 48, 60), 'unsupported chapter delivery rate')
+    G.pin_shape(refs['visual_admission'], V_ADMISSION)
+    CG.docpin(visual, refs['visual_admission'], V_ADMISSION)
+    AM.chapter_admission(audio, refs['audio_admission'])
+    need(visual.get('origin') == 'canonical-chapter-panels' and
+         visual['global_samples'] == audio['global_samples'] and
+         visual['global_native_range'] == audio['global_native_range'] and
+         [s['scene'] for s in visual['scenes']] == [s['scene'] for s in audio['scenes']],
+         'missing or reordered chapter picture and sound scenes')
+    for scene, track in zip(visual['scenes'], audio['scenes']):
+        frames = scene['rates'][str(rate)]['destination_frames']
+        need(scene['global_native_range'] == track['global_native_range'] and
+             scene['global_samples'] == track['global_samples'] == [n * (48000 // rate) for n in frames],
+             'chapter picture and sound disagree at an exact scene boundary')
+
 def scope(rate,refs,v,vm,vr,state,a,am,source_review=None):
     """Pure current metadata cross-contract; no media access/approval."""
     need(type(rate) is int and rate in (24,48,60) and set(refs)==set(BASE),'wrong exact whole-source selected visual/audio roles')
@@ -86,6 +104,7 @@ def scope(rate,refs,v,vm,vr,state,a,am,source_review=None):
     from studio import chapter_global_source_scope as CG
     chapter_keys=set(CHAPTER_KEYS)
     if chapter:
+        chapter_join(rate,refs,v,a)
         need(all(d.get('origin')=='canonical-chapter-panels' and all(d[k]==v[k] for k in CHAPTER_KEYS) for d in (vm,vr,a,am)) and v['origin']=='canonical-chapter-panels' and v['source_work']['kind']==CG.KIND and a['source_work']==am['source_work']==v['source_work'] and v['assembly_sha256']==v['join_sha256']==v['chapter_scope_sha256']==a['assembly_sha256']==am['assembly_sha256'],'foreign chapter visual/audio source cohort')
     else:
         need(not any(chapter_keys&set(d) for d in (v,vm,vr,a,am)) and not ((chapter_keys-{'metric_work'})&set(state)) and v['source_work']['kind']==MW.KIND and v['source']['kind']=='story-source' and v['reading']['kind']=='story-reading','foreign chapter/typed origin mix; no chapter mux admission')

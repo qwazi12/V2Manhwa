@@ -150,7 +150,11 @@ def sound_source_records(audio,soundplans):
         V.fullpin(x['pin'],'sound-plan');d=x['plan'];mo=x['motion']
         need(d['format']=='sound-plan-2' and d['sample_rate']==48000 and d['motion']['sha256']==a['native_motion']['sha256'] and Fraction(*d['seconds_exact'])==Fraction(a['local_samples'][1],48000) and d.get('slots')==[],'foreign source-local sound/motion clock or invented local voice')
         need(type(d['cues']) is type(d['unheard']) is type(d['silences']) is list and len({c['id'] for c in d['cues']})==len(d['cues']) and len({c['event'] for c in d['unheard']})==len(d['unheard']),'duplicate/malformed local sound cue, unheard or silence roster')
-        need({q['id'] for q in a['cues']}=={q['id'] for q in d['cues']} and all(next(c for c in d['cues'] if c['id']==q['id'])['cause']==q['cause'] for q in a['cues']),'whole-source approved effects omit/replace actual local planned cue')
+        # The local sound master retains soundplan's ordered cue list. Set
+        # equality would discard multiplicity and allow a swapped pair.
+        need(a['scene'] not in out and type(a.get('cues')) is list and
+             [(q['id'], q['cause']) for q in a['cues']] == [(q['id'], q['cause']) for q in d['cues']],
+             'whole-source effects omit, repeat, reorder or replace a planned cue or scene')
         out[a['scene']]=x
     return out
 

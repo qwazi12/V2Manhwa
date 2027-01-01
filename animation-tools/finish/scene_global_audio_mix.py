@@ -45,6 +45,51 @@ def selected_pcm(admission):
 def selected_check(admission,actual):
     expected=selected_pcm(admission);need(type(actual) is list and actual==expected,'missing, wrong, stale, reordered or duplicate exact global audio PCM input')
     return expected
+
+def chapter_admission(admission, pin):
+    """Recheck the admitted cue order and exact half-open sample placement.
+
+    The original admission is pinned independently of the mixer. Its local
+    effects masters and the full source sound plans are replayed separately.
+    Overlapping effects are legal. The sound planner orders equal onsets by ID.
+    """
+    from studio import chapter_global_source_scope as CG
+    G.pin_shape(pin, A.KIND)
+    CG.docpin(admission, pin, A.KIND)
+    need(admission.get('origin') == 'canonical-chapter-panels' and admission['sample_rate'] == 48000
+         and admission['rates'] == [24, 48, 60] and admission['channels'] == 2
+         and admission['global_samples'] == [tick * 200 for tick in admission['global_native_range']],
+         'wrong chapter audio source, rates or sample clock')
+    selected_pcm(admission)
+    scenes = set()
+    for scene in admission['scenes']:
+        start, end = scene['global_samples']
+        need(scene['scene'] not in scenes and type(start) is type(end) is int
+             and all(type(tick) is int for tick in scene['global_native_range'])
+             and [tick * 200 for tick in scene['global_native_range']] == [start, end]
+             and type(scene.get('cues')) is list,
+             'duplicate scene, missing cue roster or invalid chapter audio clock')
+        scenes.add(scene['scene'])
+        ids, causes = set(), set()
+        previous = None
+        for cue in scene['cues']:
+            name = cue['id']
+            cause = cue['cause']
+            key = (cause['type'], cause['id'])
+            lo, hi = cue['local_samples']
+            need(type(name) is str and name and name not in ids and key not in causes
+                 and type(lo) is type(hi) is int and 0 <= lo < hi <= end - start
+                 and type(cause.get('i')) is int and lo == cause['i'] * 200
+                 and all(type(n) is int for n in cue['global_samples'])
+                 and cue['global_samples'] == [start + lo, start + hi]
+                 and W.ishex(cue['asset_pcm_sha256']),
+                 'duplicate, shifted or foreign chapter sound cue')
+            order = (lo, name)
+            need(previous is None or previous < order, 'reordered chapter sound cues')
+            previous = order
+            ids.add(name)
+            causes.add(key)
+
 def transition(m,aid,admission,ap):
     v=m.verdict(aid,A.REVIEW,A.REVIEW_RULES);PC.wait(v is not None and v['verdict']=='PASS' and len(v['evidence'])==1,'actual independent current source acoustic transition approval required before global PCM')
     review=v['evidence'][0]['witness']['review'];expected=A.transition_witness(admission,ap,review)
@@ -112,6 +157,7 @@ def preflight(m,root,project,mode,declared,selected):
     MA.active(mode);MA.require(m,project,mode,declared)
     B=m.d['artifacts'];ids=[i for i in selected if B[i]['kind']!='code'];need(roles(mode,[B[i]['kind'] for i in ids]) and all(not B[i]['draft'] for i in ids),'wrong selected non-draft whole-source audio execution')
     aid=next(i for i in ids if B[i]['kind']==A.KIND);ap=PC.pin(B[aid]);q=W.exact_json(SM.read(m.file(aid),ap['sha256']),'exact approved global audio admission metadata')
+    if q.get('origin')=='canonical-chapter-panels':chapter_admission(q,ap)
     t=transition(m,aid,q,ap)
     if mode==PCM:selected_check(q,[PC.pin(B[i]) for i in ids if i!=aid])
     else:

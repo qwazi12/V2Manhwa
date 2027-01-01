@@ -12,7 +12,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'studio')]
 from film import scene_global_visual_admission as V, scene_global_visual_master as VM
-from film import scene_global_mux as M
+from film import scene_global_mux as M, scene_global_final_review as R
+from finish import scene_global_audio_mix as AM
 
 
 RATES = (24, 48, 60)
@@ -74,6 +75,46 @@ def visual(durations):
     return v
 
 
+def refs_for(v, a):
+    def record(name, kind, doc):
+        return dict(pin(name, kind), sha256=V.W.sha(V.W.canon(doc) + b'\n'))
+    return dict(visual_admission=record('visual', V.KIND, v),
+                audio_admission=record('audio', AM.A.KIND, a))
+
+
+def audio_for(v):
+    """A matching chapter clock and independently retained local cue plans."""
+    a = dict(origin=v['origin'], format=AM.A.RULES,
+             authority='CURRENT_APPROVED_WHOLE_SOURCE_EXACT_LOCAL_EFFECTS_AND_ORIGINAL_NARRATOR_ADMISSION_ONLY',
+             actual_mix_verified=False, actual_listening_verified=False, production_release=False,
+             global_samples=v['global_samples'][:], global_native_range=v['global_native_range'][:],
+             sample_rate=48000, channels=2, rates=list(RATES), original_narrator=None, scenes=[])
+    plans = []
+    for scene in v['scenes']:
+        sid = scene['scene']
+        start, end = scene['global_samples']
+        track = dict(scene=sid, global_samples=[start, end], global_native_range=scene['global_native_range'][:],
+                     local_samples=[0, end-start], effects=pin(sid+'-effects', 'sound-worker-pcm'),
+                     native_motion=pin(sid+'-motion', 'motion'),
+                     local_effects_master=pin(sid+'-master', AM.A.LM.KIND), cues=[],
+                     local_voice_included=False, tail_imported=False, gain=[1, 1], resample=False, fade=False)
+        # Two overlapping effects at the same tick must both survive, ordered by ID.
+        for name, tick in [('a', 1), ('b', 1), ('c', 5)]:
+            cause = dict(type='event', id=name, i=tick)
+            lo, hi = tick * 200, tick * 200 + 240
+            track['cues'].append(dict(id=name, cause=cause, local_samples=[lo, hi],
+                                      global_samples=[start+lo, start+hi], asset_pcm_sha256=V.hashrows([sid, name])))
+        a['scenes'].append(track)
+        duration = Fraction(end-start, 48000)
+        plan = dict(format='sound-plan-2', sample_rate=48000, motion=dict(sha256=track['native_motion']['sha256']),
+                    seconds_exact=[duration.numerator, duration.denominator],
+                    cues=[dict(id=c['id'], cause=dict(c['cause'])) for c in track['cues']],
+                    slots=[], unheard=[], silences=[])
+        plans.append(dict(scene=sid, pin=pin(sid+'-plan', 'sound-plan'), plan=plan, motion={},
+                          master=track['local_effects_master']))
+    return a, plans
+
+
 def measurements(v, rate):
     """Synthetic timestamps, counts and digest labels for the pure sync validator."""
     pixels = M.expected_pixels(v, rate)
@@ -103,6 +144,47 @@ def measurements(v, rate):
 
 
 class Tests(unittest.TestCase):
+    def test_cue_order_source_and_exact_samples_at_every_rate(self):
+        for lengths in ((40,), (40, 60, 40)):
+            v = visual(lengths)
+            a, plans = audio_for(v)
+            refs = refs_for(v, a)
+            inputs = [s['effects'] for s in a['scenes']]
+            self.assertEqual(AM.selected_check(a, inputs), inputs)
+            self.assertEqual(list(R.sound_source_records(a, plans)), [s['scene'] for s in v['scenes']])
+            for rate in RATES:
+                M.chapter_join(rate, refs, v, a)
+                for fault in FAULTS:
+                    with self.subTest(rate=rate, fault=fault, scenes=len(lengths)):
+                        bad = copy.deepcopy(a)
+                        cues = bad['scenes'][-1]['cues']
+                        if fault == 'repeated':
+                            cues.append(copy.deepcopy(cues[-1]))  # Preserve the original set of IDs.
+                        else:
+                            corrupt(cues, fault)
+                        self.assertRaises(ValueError, M.chapter_join, rate, refs, v, bad)
+                        self.assertRaises(ValueError, R.sound_source_records, bad, plans)
+                        if fault != 'missing':
+                            # Even a new hash cannot authorize a duplicate or noncanonical order.
+                            self.assertRaises(ValueError, M.chapter_join, rate, refs_for(v, bad), v, bad)
+                        if len(inputs) > 1:
+                            broken = inputs.copy()
+                            corrupt(broken, fault)
+                            self.assertRaises(ValueError, AM.selected_check, a, broken)
+                            bad = copy.deepcopy(a)
+                            corrupt(bad['scenes'], fault)
+                            self.assertRaises(ValueError, M.chapter_join, rate, refs_for(v, bad), v, bad)
+                bad = copy.deepcopy(a)
+                bad['scenes'][-1]['cues'][0]['global_samples'][0] += 1
+                self.assertRaises(ValueError, M.chapter_join, rate, refs_for(v, bad), v, bad)
+                bad = copy.deepcopy(a)
+                bad['scenes'][-1]['cues'][0]['cause']['i'] += 1
+                self.assertRaises(ValueError, M.chapter_join, rate, refs_for(v, bad), v, bad)
+                self.assertRaises(ValueError, R.sound_source_records, bad, plans)
+                bad = copy.deepcopy(v)
+                bad['scenes'][0]['rates'][str(rate)]['destination_frames'][1] -= 1
+                self.assertRaises(ValueError, M.chapter_join, rate, refs_for(bad, a), bad, a)
+
     def test_exact_one_and_many_scenes(self):
         for lengths in ((40,), (40, 60, 40)):
             v = visual(lengths)
