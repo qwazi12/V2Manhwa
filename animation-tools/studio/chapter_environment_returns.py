@@ -46,14 +46,23 @@ class _Batch:
 
     def add(self,mode,inputs,**params):
         need(inputs and len(inputs)==len(set(inputs)),'duplicate or missing environment predecessor')
-        deps = list(dict.fromkeys(self.owners[i][0] for i in inputs))
-        need(set(inputs)=={i for s in deps for i in self.outputs[s]},
+        proofs = []
+        if mode==NEI.REQUEST:
+            from studio import provider_tool_inputs as PTI
+            need(len(inputs)==1+len(NEI.TOOL),'exact environment tools required')
+            for i,(kind,role) in zip(inputs[1:],PTI.environment_roles().items()):
+                sid,tool = self.owners[i]
+                need(sid==PTI.ROOTS[role] and tool.get('source') and tool['kind']==kind,
+                     'wrong environment tool source '+role)
+                proofs.append(self.add(PTI.V.MODE,[i],role=role))
+        deps = list(dict.fromkeys(self.owners[i][0] for i in [*inputs,*proofs]))
+        need(set(inputs+proofs)=={i for s in deps for i in self.outputs[s]},
              'unselected environment sibling or aliased stage')
         sid = 'env-'+CONTRACT.digest([mode,inputs,params])[:38]
         args = dict(params,output_id=sid)
         worker,dept,(o,) = DG.declaration(mode,sid,args)
         hits = set(self.existing[o['kind'],o['path']])
-        if mode in (NEI.REQUEST,JOBS,BATCH,PACK,EAR.CATALOG,BG.PLAN,BG.OBS):
+        if mode in (NEI.REQUEST,JOBS,BATCH,PACK,EAR.CATALOG,BG.PLAN,BG.OBS,RUN.PROVIDER_TOOL_MODE):
             hits.update(self.by_inputs[o['kind'],tuple(inputs)])
         need(len(hits)<=1,'ambiguous existing environment declaration '+mode)
         if hits:
@@ -61,10 +70,10 @@ class _Batch:
             old = self.owners[i][0]
             st = self.by[old]
             want = DG.declaration(mode,old,dict(params,output_id=i))[2]
-            expected = dict(id=old,department=dept,needs=deps,inputs=inputs,guard_inputs=[],
+            expected = dict(id=old,department=dept,needs=deps,inputs=inputs,guard_inputs=sorted(proofs),
                             run=['{py}',worker,mode],makes=want,retries=0)
             need((sid==i or sid not in self.owners) and (old==sid or sid not in self.by)
-                 and st==expected and RUN.coordinator_mode(st)==mode and not self.guards[old],
+                 and st==expected and RUN.coordinator_mode(st)==mode and set(self.guards[old])==set(proofs),
                  'stale or foreign existing environment declaration '+mode)
         else:
             need(sid not in self.by and sid not in self.owners,'environment output collision')

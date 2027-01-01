@@ -47,10 +47,30 @@ def work_roster(work):
         out.append(dict(id=i,role=s['role'],scope_sha256=j['scope_sha256'],source_refs=s['source_refs'],source_view_sha256=EP.source_view(s),uses_n=len(j['uses'])))
     need(len({r['source_view_sha256'] for r in out})==len(out),'same exact source artwork repeated in work order')
     return out
+def require_validations(rec,guards,pins):
+    """Only current approved tool checks for these four original pins."""
+    from studio import provider_tool_inputs as PTI
+    roles=PTI.environment_roles()
+    pending={role:pins[k] for k,role in roles.items()}
+    for i in guards:
+        a=rec[i][1]
+        if a['kind']=='code':continue
+        need(a['kind']==PTI.V.KIND,'unexpected environment guard')
+        proof=data(rec,i)
+        role=proof.get('role')
+        need(role in pending and proof.get('format')==PTI.V.RULES
+             and proof.get('provider_authorized') is False and proof.get('production_release') is False
+             and proof.get('tool')==pending[role] and PC.selected(a)==[pending[role]['id']],
+             'repeated or unrelated tool validation')
+        del pending[role]
+    need(not pending,'missing environment tool validation')
+
+
 def context(m,c,rec,selected,guards):
     g=NLA.grant(m);s=[i for i in selected if rec[i][1]['kind']!='code'];ids={k:one(rec,s,k) for k in (EJ.KIND,*TOOL)}
     need(set(s)==set(ids.values()),'exact selected current work plus four approved design tools required')
     PC.approved(c,m,[*selected,*guards]);pins={k:PC.pin(rec[i][1]) for k,i in ids.items()}
+    require_validations(rec,guards,pins)
     roots={i['id']:i for i in m.d['source']['scope']['inputs']}
     for k in TOOL:
         p=pins[k];need(p['id'] in roots and all(p[t]==roots[p['id']][t] for t in ('id','kind','version','fp','sha256')),'tool not in already authorized exact source grant')
