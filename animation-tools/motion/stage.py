@@ -556,9 +556,12 @@ def from_plan(plan, layout=None, *, narrator_disposition=None):
                 f=GC.source(plan,a,params['grounded_crouch']);engine_phases={k:[at(v[0]),at(v[1])] for k,v in f.items()}
             except (ValueError,KeyError,TypeError,StopIteration) as e:un.append(dict(field=f"requests.{a['id']}.grounded_crouch",why=str(e)))
         if engine=='sit_down':
-            if params or engine_phases or part is not None or L.get('seat_support',{}).get('format')!='seat-support-binding-2':
+            if params or engine_phases or part is not None or L.get('seat_support',{}).get('format') not in ('seat-support-binding-2','seat-support-binding-3'):
                 un.append(dict(field=f"requests.{a['id']}.sit_down",why='exact named seat acquisition requires source-calibrated finite seat support; no hidden pose or phase overrides'))
             else:params=dict(seat_contact_i=at(T['effect']))
+        if engine=='stand_up' and L.get('seat_support',{}).get('format')=='seat-support-binding-3':
+            if params or engine_phases or part is not None or target is not None:un.append(dict(field=f"requests.{a['id']}.seat_cycle_rise",why='exact seat rise cannot carry hidden target/phase/pose override'))
+            else:params=dict(seat_rise_effect_i=at(T['effect']))
         if engine=='stand_up' and any(q['actor']==a['actor'] and q['verb']=='crouch' and plan['timing']['actions'][q['id']]['f'][1]<=T['f'][0] for q in plan['actions']):
             if engine_phases or params or target is not None or part is not None or not T['f'][0]<T['effect']<T['f'][1]:
                 un.append(dict(field=f"requests.{a['id']}.rise",why='grounded crouch rise requires exact source effect and no hidden posture/target overrides'))

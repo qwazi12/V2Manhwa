@@ -5,7 +5,7 @@ props, unknown seat geometry or source calibration stay blocked.
 import copy,math
 import numpy as np
 RULE='source-supported-posture-1'
-BINDING='seat-support-binding-1';DOWN_BINDING='seat-support-binding-2'
+BINDING='seat-support-binding-1';DOWN_BINDING='seat-support-binding-2';CYCLE_BINDING='seat-support-binding-3'
 def need(x,msg):
     if not x:raise ValueError(msg)
 def vec(x,n):return isinstance(x,(tuple,list)) and len(x)==n and all(type(v) in (float,int) and math.isfinite(v) for v in x)
@@ -14,8 +14,9 @@ def rotation(q):
     return np.array([[1-2*(y*y+z*z),2*(x*y-w*z),2*(x*z+w*y)],[2*(x*y+w*z),1-2*(x*x+z*z),2*(y*z-w*x)],[2*(x*z-w*y),2*(y*z+w*x),1-2*(x*x+y*y)]])
 def compile(stage,b):
     keys={'format','source','actor','chair','skeleton_sha256','chair_yaw_deg','chair_friction','seat_anchor_m','sole_anchors_m','stand_root_m','lean_end_i','lean_deg','breath','normal_capacity_N','initial_min_seat_bw'}
-    down=type(b) is dict and b.get('format')==DOWN_BINDING
-    need(type(b) is dict and set(b)==keys|({'source_action','plan_sha256'} if down else set()) and b['format']==(DOWN_BINDING if down else BINDING) and isinstance(b['source'],str) and b['source'].strip(),'exact source-authored seat/support binding required')
+    cycle=type(b) is dict and b.get('format')==CYCLE_BINDING
+    down=type(b) is dict and b.get('format') in (DOWN_BINDING,CYCLE_BINDING)
+    need(type(b) is dict and set(b)==keys|({'source_action','plan_sha256'} if down else set())|({'rise_action','rise_lean_end_i','rise_effect_i'} if cycle else set()) and b['format']==(CYCLE_BINDING if cycle else DOWN_BINDING if down else BINDING) and isinstance(b['source'],str) and b['source'].strip(),'exact source-authored seat/support binding required')
     if down:need(stage['source']['plan_sha256']==b['plan_sha256'],'stale source seat acquisition binding')
     need(len(stage['people'])==len(stage['things'])==1,'seated physical lane supports one actor and one fixed named chair; additional actors/props require coupled solver')
     p,t=stage['people'][0],stage['things'][0];need(p['id']==b['actor'] and t['id']==b['chair'] and p['posture']==('standing' if down else 'sitting'),'source actor/chair/posture differs')
@@ -34,15 +35,22 @@ def compile(stage,b):
     sx,h,sz=t['shape']['size'];fr=b['chair_friction'];need(type(fr) is dict and set(fr)=={'value','source'} and type(fr['value']) in (int,float) and math.isfinite(fr['value']) and fr['value']>=0 and isinstance(fr['source'],str) and fr['source'].strip(),'source chair friction not known')
     seat_id=t['id']+'_seat_top';need(seat_id not in {x['id'] for x in stage['surfaces']},'duplicate seat surface')
     surfaces=copy.deepcopy(stage['surfaces'])+[dict(id=seat_id,object=t['id'],material='source-authored chair bearing top',friction=fr,local=[[-sx/2,h,-sz/2],[-sx/2,h,sz/2],[sx/2,h,sz/2],[sx/2,h,-sz/2]])]
-    Rq=stage['requests'];need(Rq and all(r['actor']==p['id'] and r['verb'] in (('idle','sit_down') if down else ('idle','stand_up')) for r in Rq),'only exact single supported posture transitions and idle; no proxy actions')
+    Rq=stage['requests'];need(Rq and all(r['actor']==p['id'] and r['verb'] in (('idle','sit_down','stand_up') if cycle else ('idle','sit_down') if down else ('idle','stand_up')) for r in Rq),'only exact single supported posture transitions and idle; no proxy actions')
     rise=[r for r in Rq if r['verb']==('sit_down' if down else 'stand_up')];need(len(rise)<=1 and (not down or len(rise)==1),'multiple/missing posture transitions not built')
     for r in Rq:
         if r['verb']=='idle':need(r.get('target') in (None,{'thing':t['id']}),'idle target differs from exact named source chair')
-        else:need(r.get('target')==({'thing':t['id']} if down else None),'unsupported posture target')
+        else:need(r.get('target')==({'thing':t['id']} if r['verb']=='sit_down' else None),'unsupported posture target')
     if down:
         r=rise[0];t0,t1=r['i'];mid=b['lean_end_i'];need(r['id']==b['source_action'] and set(r.get('params',{}))=={'seat_contact_i'} and r['params']['seat_contact_i']==mid and 0<=t0<mid<t1<stage['samples_n'] and vec(b['stand_root_m'],3),'seat contact must match exact source effect/timing')
-        need(all(r['i'][1]<=t0 or r['i'][0]>=t1 for r in Rq if r['verb']=='idle'),'overlapping idle and seat acquisition source actions')
-        phases=dict(stand_end_i=t0,seat_touch_i=mid,settle_end_i=t1);mode='stand_to_sit'
+        if cycle:
+            rs=[q for q in Rq if q['verb']=='stand_up'];need(len(rs)==1,'exact one source rise after seat acquisition required')
+            u=rs[0];ru,rv=u['i'];le=b['rise_lean_end_i'];re=b['rise_effect_i']
+            need(u['id']==b['rise_action'] and u.get('params')=={'seat_rise_effect_i':re} and type(le) is type(re) is int and t0<mid<t1<=ru<le<re<rv<stage['samples_n'],'cycle source rise, lean, release and exact stand effect order differs')
+            need(all(q['i'][1]<=t0 or mid<=q['i'][0] and q['i'][1]<=ru or q['i'][0]>=rv for q in Rq if q['verb']=='idle'),'idle overlaps actual lowering/rising movement')
+            phases=dict(stand_end_i=t0,seat_touch_i=mid,settle_end_i=t1,rise_start_i=ru,lean_end_i=le,rise_end_i=re,terminal_rise_i=rv);mode='stand_sit_stand'
+        else:
+            need(all(r['i'][1]<=t0 or r['i'][0]>=t1 for r in Rq if r['verb']=='idle'),'overlapping idle and seat acquisition source actions')
+            phases=dict(stand_end_i=t0,seat_touch_i=mid,settle_end_i=t1);mode='stand_to_sit'
     elif rise:
         t0,t1=rise[0]['i'];mid=b['lean_end_i'];need(type(mid) is int and 0<=t0<mid<t1<stage['samples_n'] and vec(b['stand_root_m'],3),'actual authored lean/rise phases must lie in exact source action window')
         need(all(r['i'][1]<=t0 or r['i'][0]>=t1 for r in Rq if r['verb']=='idle'),'overlapping idle and rise source actions')
@@ -57,12 +65,21 @@ def STMONO(P):
 def from_plan(plan,stage,b):
     need(len(plan['characters'])==len(plan['props'])==1,'seated lane one exact actor and source chair')
     who=plan['characters'][0]['id'];prop=plan['props'][0];opening=plan['opening']['people'][who]
-    down=type(b) is dict and b.get('format')==DOWN_BINDING
+    cycle=type(b) is dict and b.get('format')==CYCLE_BINDING
+    down=type(b) is dict and b.get('format') in (DOWN_BINDING,CYCLE_BINDING)
     need(opening['posture']==('standing' if down else 'sitting') and opening['near']==prop['id'] and prop['kind']=='fixed' and opening['support']==stage['people'][0]['surface'],'source opening must establish exact named fixed chair and posture')
     if down:
         a=next(a for a in plan['actions'] if a['id']==b['source_action']);ev=next(e for e in plan['reader']['events'] if e['id']==a['event'])
         need(a['verb']=='sit' and a['actor']==who and a['role']=='told' and a['prov']['kind']=='source' and 'down' in a['manner'] and 'on '+prop['id'] in a['manner'] and a['target']==prop['id'] and ev['already'] is False,'exact told source acquisition of named seat required')
         need(b['plan_sha256']==plan['plan_sha256'],'stale exact source seat acquisition plan')
+        if cycle:
+            u=next(x for x in plan['actions'] if x['id']==b['rise_action']);ue=next(e for e in plan['reader']['events'] if e['id']==u['event'])
+            need(u['actor']==who and u['verb']=='rise' and u['role']=='told' and u['prov']['kind']=='source' and u['target'] is None and ue['already'] is False,'exact told untargeted rise required')
+            from grey3d.motion3_clock import rational,exact_index
+            scale=exact_index(rational(stage['hz'])/rational(plan['timing']['hz']),'seat cycle source ratio')
+            td=plan['timing']['actions'][a['id']];tu=plan['timing']['actions'][u['id']]
+            need(b['lean_end_i']==td['effect']*scale and b['rise_effect_i']==tu['effect']*scale and td['f'][1]<=tu['f'][0],'source seat/rise effect or progression differs')
+
     need(any(a['actor']==who and a['verb']=='wait' and a.get('target')==prop['id'] for a in plan['actions']),'source sitting/seat role not explicitly established')
     v=compile(stage,b);return dict(rule=RULE,binding=copy.deepcopy(b),spec=v)
 def validate(stage):

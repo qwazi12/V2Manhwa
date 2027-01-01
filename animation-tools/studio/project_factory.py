@@ -354,7 +354,7 @@ def create(spec_bytes,spec_sha256,home):
             layout_path=typed('metric-layout','layout','metric-layout',mr,extra=['plan',*rig_stages])
         else:hold('layout','no exact authored metric regions, prop shapes, surfaces, positions or layout')
     else:hold('layout','missing sealed plan or complete explicit rig roster')
-    stage_doc=None;motion_ready=False;elevated_steps=[];grounded_jumps=[]
+    stage_doc=None;motion_ready=False;elevated_steps=[];grounded_jumps=[];seat_cycles=[]
     if layout_doc is not None:
         actor_keys={p['skeleton'] for p in layout_doc['layout']['people'].values()};need(actor_keys==set(skels),'metric actor/rig roster differs')
         stage_doc=ST.from_plan(plan,layout_doc['layout'])
@@ -375,9 +375,13 @@ def create(spec_bytes,spec_sha256,home):
                 stage('grounded-jump-proof','motion',['plan',layout_sid,'stage','motion',*rig_stages,model_ref['stage']],['motion/grounded_jump_record.py','--inputs','{inputs}','--output','{stage}/grounded-jump','--diagnostic'],[output('grounded-jump-proof','grounded-jump-proof','grounded-jump/proof.json')])
                 grounded_jumps=['grounded-jump-proof'];hold('grounded-jump-proof','independent actual jump/contact/wrench proof is diagnostic only; owner physical calibration remains missing')
 
+            if stage_doc.get('supported_posture',{}).get('spec',{}).get('mode')=='stand_sit_stand':
+                stage('seat-cycle-proof','motion',['plan',layout_sid,'stage','motion',*rig_stages,model_ref['stage']],['motion/seat_cycle_record.py','--inputs','{inputs}','--output','{stage}/seat-cycle','--diagnostic'],[output('seat-cycle-proof','seat-cycle-proof','seat-cycle/proof.json')])
+                seat_cycles=['seat-cycle-proof'];hold('seat-cycle-proof','independent complete seat cycle support/wrench is diagnostic only; actual chair volume and owner full force calibration remain held')
+
     width,height,sw=s.get('width'),s.get('height'),s.get('sensor_width_mm');camera_ready=False
     if motion_ready and type(width) is int and width>0 and type(height) is int and height>0 and type(sw) in (int,float) and math.isfinite(sw) and sw>0:
-        stage('camera','camera',['plan','stage','motion',*rig_stages,*elevated_steps,*grounded_jumps],['motion/worker.py','--inputs','{inputs}','--mode','camera','--stage','metric-stage','--motion','motion','--output','{stage}/camera','--width',str(width),'--height',str(height),'--sensor-width-mm',str(sw),'--diagnostic'],[output('camera','camera','camera/camera.json'),output('camera-evidence','report','camera/receipt.json')]);camera_ready=True
+        stage('camera','camera',['plan','stage','motion',*rig_stages,*elevated_steps,*grounded_jumps,*seat_cycles],['motion/worker.py','--inputs','{inputs}','--mode','camera','--stage','metric-stage','--motion','motion','--output','{stage}/camera','--width',str(width),'--height',str(height),'--sensor-width-mm',str(sw),'--diagnostic'],[output('camera','camera','camera/camera.json'),output('camera-evidence','report','camera/receipt.json')]);camera_ready=True
     else:hold('camera','motion or explicit resolution/sensor metrics missing')
     if motion_ready and s.get('world_directives') is not None:
         wr=source_stage('world-directives',s['world_directives']);d=json_candidate('world-directives',raws[wr['id']])

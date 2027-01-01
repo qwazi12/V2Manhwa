@@ -238,6 +238,10 @@ def compile_world(plan_bytes,stage_bytes,directives_bytes,pins,*,motion_bytes=No
                 start=spec['phases']['stand_end_i'];stop=spec['phases']['seat_touch_i'];need(start<first<=stop and last==end,'native chair acquisition contradicts exact source seat-down phase')
                 evidence=M.get('solver',{}).get('supported_posture_report',{});need(evidence.get('seat_bearing_start_i')==stop,'actual strict seat bearing at source effect not measured')
                 seated[who]=('down',stop,last,start,stop)
+            elif spec['mode']=='stand_sit_stand':
+                ph=spec['phases'];start=ph['stand_end_i'];touch=ph['seat_touch_i'];le=ph['lean_end_i'];stop=ph['rise_end_i'];need(start<first<=touch and le<=last<stop,'actual seat cycle acquisition/release outside source windows')
+                evidence=M.get('solver',{}).get('supported_posture_report',{});need(evidence.get('seat_bearing_start_i')==touch and evidence.get('seat_load_end_i')==le and evidence.get('stand_effect_i')==stop,'actual seat cycle bearing/release/standing witness differs')
+                seated[who]=('cycle',touch,le,start,stop)
             else:
                 need(first==0,'exact initial native seat contact absent');stop=spec['phases'].get('rise_end_i',end+1)
                 need(last==end if spec['mode']=='seated_idle' else spec['phases']['lean_end_i']<=last<stop,'native chair release contradicts exact source rise phase')
@@ -321,6 +325,7 @@ def compile_world(plan_bytes,stage_bytes,directives_bytes,pins,*,motion_bytes=No
             if w in seated:
                 mode,first,last,start,stop=seated[w]
                 if mode=='down':posture='standing' if k<start else 'moving' if k<first else 'seated'
+                elif mode=='cycle':posture='standing' if k<start else 'moving' if k<first else 'seated' if k<last else 'moving' if k<stop else 'standing'
                 else:posture='seated' if k<=last else 'moving' if k<stop else 'standing'
             elif posture=='seated':un('actor',w,'seated source posture needs actual native calibrated seat support');states.append(None);continue
             if a and a['id'] in elevated:

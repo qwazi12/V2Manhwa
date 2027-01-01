@@ -60,7 +60,7 @@ def contact_roster(m,base,actor,floor,seat,mode='seated_idle'):
     for side in 'LR':
         for patch,part,contact_mode in (('sole','foot','plant'),('heel','foot','touch'),('ball','foot','touch'),('toe','toes','touch')):
             add(side+patch,side+part,floor,contact_mode,lambda a,b:a==0 and b==M.n-1)
-    a,b=add('seat_bottom','pelvis',seat,'rest',lambda a,b:b==M.n-1 and a>0 if mode=='stand_to_sit' else a==0 and b>=0)
+    a,b=add('seat_bottom','pelvis',seat,'rest',lambda a,b:0<a<b<M.n-1 if mode=='stand_sit_stand' else b==M.n-1 and a>0 if mode=='stand_to_sit' else a==0 and b>=0)
     return out,a,b
 
 def wrench(m,base,spec,last_seat,first_seat=0):
@@ -87,10 +87,12 @@ def wrench(m,base,spec,last_seat,first_seat=0):
                 if spec['mode']=='seated_idle':lower=minimum*mass*S.G
                 elif spec['mode']=='stand_to_sit':
                     end=spec['phases']['settle_end_i'];start=spec['phases']['seat_touch_i'];lower=minimum*mass*S.G*smooth((i-start)/max(1,end-start))
+                elif spec['mode']=='stand_sit_stand':
+                    p=spec['phases'];u=smooth((i-p['seat_touch_i'])/max(1,p['settle_end_i']-p['seat_touch_i']));v=1-smooth((i-p['rise_start_i'])/max(1,p['lean_end_i']-p['rise_start_i']));lower=minimum*mass*S.G*u*v
                 else:
                     lean_end=spec['phases']['lean_end_i'];start=spec['phases']['sit_end_i']
                     u=(i-start)/max(1,lean_end-start);lower=minimum*mass*S.G*(1-smooth(u))
-            supports.append(dict(mode='FIXED',feature=patch,phase_id='seat' if patch=='seat_bottom' else 'foot',observed_vertices_m=world.tolist(),anchor_vertices_m=world.tolist(),normal_world=[0.,1.,0.],mu=min(s.mu,S.AMAX/S.G),normal_load_N=[lower,values[patch]],geometry_evidence=ev,load_evidence=ev))
+            supports.append(dict(mode='FIXED',feature=patch,phase_id='seat' if patch=='seat_bottom' else 'foot',observed_vertices_m=world.tolist(),anchor_vertices_m=world.tolist(),normal_world=[0.,1.,0.],mu=min(s.mu,S.AMAX/S.G),normal_load_N=[lower,0. if patch=='seat_bottom' and spec['mode']=='stand_sit_stand' and i>=spec['phases']['lean_end_i'] else values[patch]],geometry_evidence=ev,load_evidence=ev))
         box=[[-mass*S.G*.05,mass*S.G*.05]]*3
         f=dict(frame=i,actual_com_world_m=C[i].tolist(),com_accel_world_mps2=A[i].tolist(),gravity_world_mps2=[0.,-S.G,0.],external_accel_world_mps2=[0.,0.,0.],angular_momentum_rate_world_Nm=box,external_torque_world_Nm=[[0.,0.]]*3,supports=supports,com_evidence=ev,external_force_evidence=ev,angular_momentum_evidence=ev,external_torque_evidence=ev)
         res=CW.evaluate_frame(f,dict(mass_kg=[mass,mass],principal_inertia_kg_m2=[[.001*mass,mass]]*3,mass_evidence=ev,inertia_evidence=ev),max_lp_calls=1)
@@ -107,7 +109,7 @@ def accel(C,hz):
 
 def candidate(spec,skeleton_path):
     V.box(spec,('format','actor','skeleton_sha256','hz','samples_n','mode','objects','surfaces','seat_surface','floor_surface','yaw_deg','seat_anchor_m','sole_anchors_m','stand_root_m','phases','lean_deg','breath','normal_capacity_N','initial_min_seat_bw'),'supported posture')
-    need(spec['format']==RULES and spec['mode'] in ('seated_idle','sit_to_stand','stand_to_sit'),'unsupported posture action')
+    need(spec['format']==RULES and spec['mode'] in ('seated_idle','sit_to_stand','stand_to_sit','stand_sit_stand'),'unsupported posture action')
     clock=MotionClock(spec['hz'],spec['samples_n']);n=clock.samples_n;need(clock.hz in (120,240,480) and 5<=n<=MAX_SAMPLES,'bounded exact native clock')
     hz=float(clock.hz);path=Path(skeleton_path).resolve();raw=path.read_bytes();need(hashlib.sha256(raw).hexdigest()==spec['skeleton_sha256'],'stale skeleton source')
     sk=SK.load(path);need('seat_bottom' in sk.patches and sk.patches['seat_bottom'].get('evidence'),'old skeleton has no calibrated downward seat bearing patch')
@@ -125,12 +127,25 @@ def candidate(spec,skeleton_path):
         need(spec['stand_root_m'] is None and spec['phases']=={},'idle cannot include unplanned standing');root1=root0;lean=0.;sit=rise=stop=n-1
     else:
         root1=vec(spec['stand_root_m']);need(root1[1]>root0[1]+.03,'standing pelvis not above chair')
-        labels=('stand_end_i','seat_touch_i','settle_end_i') if spec['mode']=='stand_to_sit' else ('sit_end_i','lean_end_i','rise_end_i')
-        ph=V.box(spec['phases'],labels,'posture phases')
-        sit,rise,stop=(clock.sample_i(ph[k]) for k in labels);need(0<=sit<rise<stop<n,'invalid phase order')
+        if spec['mode']=='stand_sit_stand':
+            labels=('stand_end_i','seat_touch_i','settle_end_i','rise_start_i','lean_end_i','rise_end_i','terminal_rise_i');ph=V.box(spec['phases'],labels,'complete seat cycle phases')
+            sit,rise,stop,ru,le,re,rv=(clock.sample_i(ph[k]) for k in labels);need(0<=sit<rise<stop<=ru<le<re<rv<n,'invalid complete cycle phase order')
+        else:
+            labels=('stand_end_i','seat_touch_i','settle_end_i') if spec['mode']=='stand_to_sit' else ('sit_end_i','lean_end_i','rise_end_i')
+            ph=V.box(spec['phases'],labels,'posture phases')
+            sit,rise,stop=(clock.sample_i(ph[k]) for k in labels);need(0<=sit<rise<stop<n,'invalid phase order')
     rows=[];prev=None
     for i in range(n):
-        if spec['mode']=='stand_to_sit':
+        if spec['mode']=='stand_sit_stand':
+            if i<=rise:
+                f=smooth((i-sit)/(rise-sit));root=root1+(root0-root1)*f;angle=lean*f
+            elif i<=stop:
+                f=smooth((i-rise)/(stop-rise));root=root0;angle=lean*(1-f)
+            elif i<=le:
+                f=smooth((i-ru)/(le-ru));root=root0;angle=lean*f
+            else:
+                f=smooth((i-le)/(re-le));root=root0+(root1-root0)*f;angle=lean*(1-f)
+        elif spec['mode']=='stand_to_sit':
             if i<=rise:
                 f=smooth((i-sit)/(rise-sit));root=root1+(root0-root1)*f;angle=lean*f
             else:
@@ -153,6 +168,10 @@ def candidate(spec,skeleton_path):
         # not allow tensile/normal load from an air gap or claim early sitting.
         obs=T.Motion(m,path.parent);K=S.Contacts(obs);gap=K.rows[w,'seat_bottom',sid]['height']
         bearing=rise;need(np.max(np.abs(gap[bearing:]))<=max(1e-5,3*obs.q),'seat material patch not actually on bearing plane at source effect')
+    elif spec['mode']=='stand_sit_stand':
+        need(sit<first<=rise and le<=last<re,'actual broad seat contact outside source cycle windows')
+        obs=T.Motion(m,path.parent);K=S.Contacts(obs);gap=K.rows[w,'seat_bottom',sid]['height'];bearing=rise
+        need(np.max(np.abs(gap[bearing:le+1]))<=max(1e-5,3*obs.q),'actual strict seat bearing missing in source cycle hold')
     else:need(rise<=last<stop,'chair release not in authored rise span')
     F=[]
     for gate in (T.check,S.check,G.check):F.extend(gate(m,base=path.parent))
@@ -161,9 +180,11 @@ def candidate(spec,skeleton_path):
     chest=np.asarray([r['actors'][w]['joints']['chest'] for r in rows]);idle_n=n if spec['mode']=='seated_idle' else sit+1
     breath_range=float(np.linalg.norm(np.ptp(chest[stop:] if spec['mode']=='stand_to_sit' else chest[:idle_n],axis=0)))
     report=dict(actual_seated_chest_range_m=breath_range,format='supported-posture-report-1',native_ticks=n,seat_first_touch_i=first,seat_bearing_start_i=bearing,seat_last_touch_i=last,strict_f3_failures=fails,strict_f3_reviews=sum(r['verdict']=='NEEDS REVIEW' for r in F),production_approved=False,diagnostic_only=True,usable=not fails)
+    if spec['mode']=='stand_sit_stand':report['seat_load_end_i']=le;report['stand_effect_i']=re
     if not fails:
         try:
-            loads=wrench(m,path.parent,spec,last,bearing);report['provisional_loads']=loads
+            loads=wrench(m,path.parent,spec,le-1 if spec['mode']=='stand_sit_stand' else last,bearing);report['provisional_loads']=loads
+            if spec['mode']=='stand_sit_stand':need(all(x['seat_N']==0 for x in loads[:bearing]) and loads[stop]['seat_N']>0 and all(x['seat_N']==0 for x in loads[le:]) and loads[-1]['feet_N']>0,'actual calibrated seat load pickup/release cycle absent')
             if spec['mode']=='sit_to_stand':need(loads[0]['seat_N']>0 and loads[-1]['seat_N']==0 and loads[-1]['feet_N']>0,'actual support transfer absent')
             if spec['mode']=='stand_to_sit':need(all(x['seat_N']==0 for x in loads[:bearing]) and loads[-1]['seat_N']>0 and loads[0]['feet_N']>0,'actual seat acquisition/load transfer absent')
         except Refused as e:report.update(usable=False,wrench_refusal=str(e))

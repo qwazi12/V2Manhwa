@@ -1434,6 +1434,8 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
         more+=ESTEP.production_hold(m,selected,makes)
         from motion import grounded_jump_record as GJUMP
         more+=GJUMP.production_hold(m,selected,makes)
+        from motion import seat_cycle_record as SCYCLE
+        more+=SCYCLE.production_hold(m,selected,makes)
         from motion import native_turn_authority as NTSA
         more+=NTSA.production_hold(m,selected,makes)
         if set(makes)&set(POL['picture']) and not kinds&{'bake','motion'}: more.append(dict(code='NO MOVEMENT',artifact='project',gate=None,detail='this stage makes pictures of a film and no movement is on record among what it is made from'))
