@@ -204,9 +204,15 @@ def design_view_matches(st,w,files):
 
 def depth_rank_matches(st,w,files):
     try:
-        from render import depth_rank_worker as D,ranked_candidate as RC
+        from render import depth_rank_worker as D,ranked_candidate as RC,environment_rank_consumer as ERC
         o=st['makes'][0];f=files[o['path']]
         mode=st['run'][2]
+        if mode in (ERC.RASTER_MODE,ERC.LEDGER_MODE):
+            ERC.declaration(mode,o)
+            kinds=[p['kind'] for p in w['selected']];j=kinds.count(ERC.E.KIND);k=kinds.count(ERC.RASTER)
+            roles=(kinds==['renderrequest',ERC.E.KIND] if mode==ERC.RASTER_MODE else j>0 and k>0 and kinds==['renderrequest']+[ERC.E.KIND]*j+[ERC.RASTER]*k)
+            extra=(w['spec']['id']==o['id'] and w['spec']['shot']==o['shot'] and all(w['spec'][x]==v for x,v in o['draws'].items()) and w['spec']['request']==w['selected'][0] and w['spec']['environment_plan']==w['selected'][1] and bool(w['holds']) if mode==ERC.RASTER_MODE else True)
+            return st.get('diagnostic') is True and w['format']==ERC.RULES and w['mode']==mode and w['must_register_draft'] is True and w['production_eligible'] is False and w['authority']==('PRIVATE_ENVIRONMENT_RANK_BYTES_ONLY' if mode==ERC.RASTER_MODE else 'PRIVATE_ENVIRONMENT_RANK_LEDGER_ONLY') and roles and extra and [p['id'] for p in w['selected']]==st['inputs'] and w['output']=={k:o[k] for k in ('id','kind','path')}|{'sha256':f['sha256']}
         if mode=='rank-provider':
             return (st.get('diagnostic') is True and w['format']==RC.RULES and w['mode']==mode and
                     w['must_register_draft'] is True and w['production_eligible'] is False and

@@ -36,6 +36,7 @@ def verify_data_graph(project):
         metadata=set(RUN.POSE_RASTER_META)|set(RUN.ARTICULATION_MODES)|set(RUN.NARRATION_MODES)|set(RUN.RIG_SUCCESSOR_MODES)|set(RUN.C2_METADATA_MODES)|{'environment-light-design','c2-unsigned-package','reviewed-sfx-binding','component-catalog-recipe','multiview-component-catalog','approved-multiview-asset-pack','local-master','local-sfx-plan','sound-master','design-jobs','design-art-jobs','design-candidate-batch','design-candidate-pack','character-sheet-recipe','candidate-design-adoption','original-source'}
         try:mode=RUN.coordinator_mode(st)
         except (ValueError,TypeError,KeyError) as e:raise Held('invalid trusted metadata coordinator: '+str(e)) from e
+        need(mode not in RUN.ENV_RANK_MEDIA,'environment rank stage reads or writes actual raster bytes; signed media run only')
         if mode in ('performance-exposure','performance-work-orders','source-continuity','continuity-compile','continuity-authoring','continuity-directives','depth-rank-ledger','rank-provider','environment-frame-plan','environment-rank-layer-plan'):
             need(st.get('diagnostic') is True,'performance/world continuity/rank coordinator is diagnostic metadata only')
         elif mode is not None:

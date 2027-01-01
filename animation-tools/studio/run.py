@@ -173,6 +173,8 @@ ENVIRONMENT_WORKER='render/environment_frame_plan.py'
 ENVIRONMENT_MODES=('environment-frame-plan','environment-light-design')
 ENV_RANK_WORKER='render/environment_rank_layers.py'
 ENV_RANK_MODE='environment-rank-layer-plan'
+ENV_RANK_CONSUMER='render/environment_rank_consumer.py'
+ENV_RANK_MEDIA=('environment-rank-raster','environment-rank-ledger')
 C2_PACKAGE_WORKER='assets/c2_package.py'
 POSE_RASTER_WORKER='assets/articulation_raster.py'
 POSE_RASTER_META=('articulation-component-calibration','articulation-pose-raster-plan')
@@ -192,19 +194,23 @@ PERFORMANCE_MODES=('performance-exposure','performance-work-orders')
 DESIGN_MEDIA=('design-art-return-bytes','design-art-raw')
 DESIGN_METADATA=('design-candidate-batch','design-candidate-pack')
 DESIGN_ADOPTION=('character-sheet-recipe','candidate-design-adoption')
-CODE_GUARD_MODES=NARRATION_MODES+POSE_RASTER_MODES+ARTICULATION_MODES+RIG_SUCCESSOR_MODES+C2_METADATA_MODES+DESIGN_MEDIA+DESIGN_METADATA+DESIGN_ADOPTION+PERFORMANCE_MODES+CONTINUITY_MODES+COMPONENT_META+RANK_MODES+(RANK_PROVIDER_MODE,)+ENVIRONMENT_MODES+(ENV_RANK_MODE,)+('c2-unsigned-package',)+('component-materialized','design-view-materialized')+('local-stems','local-master')+('original-source','local-sfx-plan','reviewed-sfx-binding','sound-stems','sound-master','design-jobs','design-art-jobs','raster','ledger','candidate','intent','master')
-MEDIA_MODES=POSE_RASTER_MEDIA+DESIGN_MEDIA+('depth-rank-raster',)+('design-view-materialized','component-materialized','local-stems','sound-stems','raster','ledger','candidate','master')
+CODE_GUARD_MODES=NARRATION_MODES+POSE_RASTER_MODES+ARTICULATION_MODES+RIG_SUCCESSOR_MODES+C2_METADATA_MODES+DESIGN_MEDIA+DESIGN_METADATA+DESIGN_ADOPTION+PERFORMANCE_MODES+CONTINUITY_MODES+COMPONENT_META+RANK_MODES+(RANK_PROVIDER_MODE,)+ENVIRONMENT_MODES+(ENV_RANK_MODE,)+ENV_RANK_MEDIA+('c2-unsigned-package',)+('component-materialized','design-view-materialized')+('local-stems','local-master')+('original-source','local-sfx-plan','reviewed-sfx-binding','sound-stems','sound-master','design-jobs','design-art-jobs','raster','ledger','candidate','intent','master')
+MEDIA_MODES=ENV_RANK_MEDIA+POSE_RASTER_MEDIA+DESIGN_MEDIA+('depth-rank-raster',)+('design-view-materialized','component-materialized','local-stems','sound-stems','raster','ledger','candidate','master')
 def design_draws(d):
     role=lambda x:isinstance(x,str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}',x) is not None
     return isinstance(d,dict) and set(d)=={'actor','side','part','item'} and role(d['actor']) and role(d['part']) and d['side'] in ('L','R','C') and isinstance(d['item'],str) and re.fullmatch(r'[a-f0-9]{64}',d['item']) is not None
 
 def coordinator_mode(st):
     """Closed in-process workers; no arbitrary Python callback."""
-    cmd=st.get('run');workers={POSE_RASTER_WORKER:POSE_RASTER_MODES,ENV_RANK_WORKER:(ENV_RANK_MODE,),ENVIRONMENT_WORKER:ENVIRONMENT_MODES,ARTICULATION_WORKER:ARTICULATION_MODES,NARRATION_WORKER:NARRATION_MODES,RIG_SUCCESSOR_WORKER:RIG_SUCCESSOR_MODES,C2_METADATA_WORKER:C2_METADATA_MODES,DEPTH_RANK_WORKER:RANK_MODES,C2_PACKAGE_WORKER:('c2-unsigned-package',),DESIGN_VIEW_WORKER:('design-view-materialized',),CONTINUITY_WORKER:CONTINUITY_MODES,REVIEWED_SOUND_WORKER:('build',),COMPONENT_WORKER:COMPONENT_META+('component-materialized',),PERFORMANCE_WORKER:PERFORMANCE_MODES,LOCAL_PACKAGE_WORKER:('local-stems','local-master'),LOCAL_SFX_WORKER:('plan',),ORIGINAL_SOURCE_WORKER:('original-source',),DESIGN_ADOPTION_WORKER:DESIGN_ADOPTION,DESIGN_RETURN_WORKER:DESIGN_MEDIA+DESIGN_METADATA,SOUND_WORKER:('sound-stems','sound-master'),DESIGN_ART_WORKER:('design-art-jobs',),DESIGN_JOB_WORKER:('design-jobs',),CEL_WORKER:('jobs','returns'),RASTER_WORKER:('raster','ledger'),CANDIDATE_WORKER:('candidate',RANK_PROVIDER_MODE),MUX_WORKER:('intent','master')}
+    cmd=st.get('run');workers={ENV_RANK_CONSUMER:ENV_RANK_MEDIA,POSE_RASTER_WORKER:POSE_RASTER_MODES,ENV_RANK_WORKER:(ENV_RANK_MODE,),ENVIRONMENT_WORKER:ENVIRONMENT_MODES,ARTICULATION_WORKER:ARTICULATION_MODES,NARRATION_WORKER:NARRATION_MODES,RIG_SUCCESSOR_WORKER:RIG_SUCCESSOR_MODES,C2_METADATA_WORKER:C2_METADATA_MODES,DEPTH_RANK_WORKER:RANK_MODES,C2_PACKAGE_WORKER:('c2-unsigned-package',),DESIGN_VIEW_WORKER:('design-view-materialized',),CONTINUITY_WORKER:CONTINUITY_MODES,REVIEWED_SOUND_WORKER:('build',),COMPONENT_WORKER:COMPONENT_META+('component-materialized',),PERFORMANCE_WORKER:PERFORMANCE_MODES,LOCAL_PACKAGE_WORKER:('local-stems','local-master'),LOCAL_SFX_WORKER:('plan',),ORIGINAL_SOURCE_WORKER:('original-source',),DESIGN_ADOPTION_WORKER:DESIGN_ADOPTION,DESIGN_RETURN_WORKER:DESIGN_MEDIA+DESIGN_METADATA,SOUND_WORKER:('sound-stems','sound-master'),DESIGN_ART_WORKER:('design-art-jobs',),DESIGN_JOB_WORKER:('design-jobs',),CEL_WORKER:('jobs','returns'),RASTER_WORKER:('raster','ledger'),CANDIDATE_WORKER:('candidate',RANK_PROVIDER_MODE),MUX_WORKER:('intent','master')}
     if not isinstance(cmd,list) or len(cmd)<2 or not isinstance(cmd[1],str) or cmd[1] not in workers:return None
     path=cmd[1];modes=workers[path]
     if len(cmd)!=3 or cmd[0]!='{py}' or cmd[2] not in modes:raise ValueError('invalid trusted coordinator mode')
     mode='local-sfx-plan' if path==LOCAL_SFX_WORKER else 'reviewed-sfx-binding' if path==REVIEWED_SOUND_WORKER else cmd[2];makes=st.get('makes')
+    if mode in ENV_RANK_MEDIA:
+        from render import environment_rank_consumer as ERC
+        if st.get('diagnostic') is not True or st.get('cwd','.')!='.' or not isinstance(st.get('inputs'),list) or not all(isinstance(i,str) for i in st['inputs']) or len(set(st['inputs']))!=len(st['inputs']) or len(st['inputs'])<(2 if mode==ERC.RASTER_MODE else 3) or mode==ERC.RASTER_MODE and len(st['inputs'])!=2 or not isinstance(makes,list) or len(makes)!=1:raise ValueError('environment rank consumer requires distinct exact diagnostic media stage')
+        ERC.declaration(mode,makes[0]);return mode
     if mode==ENV_RANK_MODE:
         from render import environment_rank_layers as ERL
         if st.get('diagnostic') is not True or st.get('cwd','.')!='.' or not isinstance(st.get('inputs'),list) or len(st['inputs']) not in (4,5) or len(set(st['inputs']))!=len(st['inputs']) or not isinstance(makes,list) or len(makes)!=1:raise ValueError('environment rank source plan requires exact diagnostic metadata stage')
@@ -312,13 +318,13 @@ def coordinator_mode(st):
     return mode
 
 NATIVE_RENDER_MEDIA=('native-render-visible-mask','native-render-amodal-mask','native-render-empty-plate')
-MATERIAL_MEDIA_KINDS={*NATIVE_RENDER_MEDIA,'film','video','bloodshot-raster','native-preview-frame','production-art-raw','production-cel','cel-candidate','cel','plate','sound-worker-pcm','narration-source-audio','local-sfx-source','local-sfx-stem-pcm','depth-ranked-raster','depth-ranked-render-candidate','component-materialized','design-view-materialized','environment-prop-rgba','environment-layer-rgba','articulation-pose-layer','articulation-pose-picture','articulation-pose-mask','articulation-renderer-mask',*DESIGN_MEDIA}
+MATERIAL_MEDIA_KINDS={*NATIVE_RENDER_MEDIA,'film','video','bloodshot-raster','native-preview-frame','production-art-raw','production-cel','cel-candidate','cel','plate','sound-worker-pcm','narration-source-audio','local-sfx-source','local-sfx-stem-pcm','depth-ranked-raster','depth-ranked-render-candidate','environment-depth-ranked-raster','environment-depth-ranked-ledger','component-materialized','design-view-materialized','environment-prop-rgba','environment-layer-rgba','articulation-pose-layer','articulation-pose-picture','articulation-pose-mask','articulation-renderer-mask',*DESIGN_MEDIA}
 def media_stage(st):
     """Any declared media materialization, even a legacy/direct command."""
     return coordinator_mode(st) in MEDIA_MODES or any(o.get('kind') in MATERIAL_MEDIA_KINDS or Path(o['path']).suffix.lower() in MEDIA for o in st.get('makes',[]))
 
 def coordinator_execution(mode):
-    return {'environment-rank-layer-plan':'in-process-environment-metadata','environment-frame-plan':'in-process-environment-metadata','environment-light-design':'in-process-environment-metadata','rank-provider':'in-process-depth-rank','depth-rank-raster':'in-process-depth-rank','depth-rank-ledger':'in-process-depth-rank','design-view-materialized':'in-process-design-view','component-materialized':'in-process-component-materialization','local-stems':'in-process-sound','local-master':'in-process-sound','design-art-return-bytes':'in-process-design-return','design-art-raw':'in-process-design-return','sound-stems':'in-process-sound','sound-master':'in-process-sound','raster':'in-process-raster','ledger':'in-process-raster','candidate':'in-process-render','master':'in-process-mux'}.get(mode,'in-process-metadata' if mode else 'subprocess')
+    return {'environment-rank-raster':'in-process-depth-rank','environment-rank-ledger':'in-process-depth-rank','environment-rank-layer-plan':'in-process-environment-metadata','environment-frame-plan':'in-process-environment-metadata','environment-light-design':'in-process-environment-metadata','rank-provider':'in-process-depth-rank','depth-rank-raster':'in-process-depth-rank','depth-rank-ledger':'in-process-depth-rank','design-view-materialized':'in-process-design-view','component-materialized':'in-process-component-materialization','local-stems':'in-process-sound','local-master':'in-process-sound','design-art-return-bytes':'in-process-design-return','design-art-raw':'in-process-design-return','sound-stems':'in-process-sound','sound-master':'in-process-sound','raster':'in-process-raster','ledger':'in-process-raster','candidate':'in-process-render','master':'in-process-mux'}.get(mode,'in-process-metadata' if mode else 'subprocess')
 
 def coordinator_call(mode,m,project,selected,guards,output,*,declared=None,approved_media=False,mux_tools=None,timeout=1800):
     if mode in MEDIA_MODES:
@@ -349,6 +355,9 @@ def _coordinator_call(mode,m,project,selected,guards,output,*,declared=None,appr
         from assets import component_catalog as worker
         if mode=='component-materialized':return worker.stage_materialized(m,R,project,selected,guards,output,declared,approved_media=True)
         return worker.stage_metadata(m,R,project,selected,guards,output,declared,mode=mode,code_only=False)
+    if mode in ENV_RANK_MEDIA:
+        from render import environment_rank_consumer as worker
+        return (worker.stage_raster if mode==worker.RASTER_MODE else worker.stage_ledger)(m,R,project,selected,guards,output,declared,approved_media=True)
     if mode==ENV_RANK_MODE:
         from render import environment_rank_layers as worker
         return worker.stage(m,R,project,selected,guards,output,declared,code_only=False)
@@ -441,7 +450,7 @@ def load(project,out,expected_project_sha=None):
     fps_=P.get('fps',24); fps_=fps_ if isinstance(fps_,list) else [fps_]
     if not fps_ or any(type(x) is not int or x not in bodies.timeline.RATES for x in fps_): bad.append(f"fps is one or more of {', '.join(map(str,sorted(bodies.timeline.RATES)))}")
     def draws(d,kind):
-        if kind=='depth-ranked-raster':return isinstance(d,dict) and set(d)=={'rate','n','i','rank'} and d['rate'] in ('24','48','60') and all(type(d[k]) is int and d[k]>=0 for k in ('n','i','rank'))
+        if kind in ('depth-ranked-raster','environment-depth-ranked-raster'):return isinstance(d,dict) and set(d)=={'rate','n','i','rank'} and d['rate'] in ('24','48','60') and all(type(d[k]) is int and d[k]>=0 for k in ('n','i','rank'))
         if kind in DESIGN_MEDIA+NATIVE_RENDER_MEDIA:return design_draws(d)
         expected={'actor','side','part','item'} if kind in ('cel-candidate','production-cel','production-art-raw') else {'actor','side','part'}
         return (isinstance(d,dict) and set(d)==expected and tok(d['actor']) and tok(d['part']) and d['side'] in ('L','R','C')
@@ -484,7 +493,7 @@ def load(project,out,expected_project_sha=None):
             mk=st.get('makes')
             if not isinstance(mk,list) or not mk: bad.append(f'{sid}: a command stage says what it makes')
             for o in mk if isinstance(mk,list) else []:
-                if not isinstance(o,dict) or not (tok(o.get('id')) or o.get('kind')=='bloodshot-raster' and isinstance(o.get('id'),str) and re.fullmatch(r'native-raster-[a-f0-9]{64}',o['id']) or o.get('kind')=='depth-ranked-raster' and isinstance(o.get('id'),str) and re.fullmatch(r'depth-rank-[a-f0-9]{64}',o['id'])) or o['id'] in made: bad.append(f'{sid}: every output needs its own plain id, used once in the project'); continue
+                if not isinstance(o,dict) or not (tok(o.get('id')) or o.get('kind')=='bloodshot-raster' and isinstance(o.get('id'),str) and re.fullmatch(r'native-raster-[a-f0-9]{64}',o['id']) or o.get('kind')=='depth-ranked-raster' and isinstance(o.get('id'),str) and re.fullmatch(r'depth-rank-[a-f0-9]{64}',o['id']) or o.get('kind')=='environment-depth-ranked-raster' and isinstance(o.get('id'),str) and re.fullmatch(r'environment-rank-[a-f0-9]{64}',o['id'])) or o['id'] in made: bad.append(f'{sid}: every output needs its own plain id, used once in the project'); continue
                 made.add(o['id']); p=str(o.get('path',''))
                 if not p or Path(p).is_absolute() or '..' in Path(p).parts or p.startswith('.'): bad.append(f"{sid}: output {o['id']} needs a relative path inside the output folder"); continue
                 c=tuple(unicodedata.normalize('NFC',x).casefold() for x in Path(os.path.normpath(p)).parts)          # the path as the disk will see it
@@ -710,6 +719,9 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
                 row.update(state='BLOCKED',why=['legacy or nontrusted media worker cannot run under a media authorization']);log('WARN','untrusted media worker',stage=sid,state='BLOCKED');continue
             if approved_media is not True and media_stage(st):
                 row.update(state='BLOCKED',why=['code-only: actual media materialization requires explicit approved media run']);log('WARN','media authorization required',stage=sid,state='BLOCKED');continue
+            if mode in ENV_RANK_MEDIA:
+                from studio import media_authority as MA
+                MA.require(m,P,mode,st['makes'][0])
             ins=selected_inputs(st,made); cwd=R/st.get('cwd','.')
             for x in st['run'][1:]:                                 # every script the command names is an input too
                 if '{out}' in x or '{stage}' in x: continue
@@ -830,7 +842,12 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
             made[sid]=[o['id'] for o in st['makes']]; row['makes']=made[sid]
             def rerun(t,st=st,cwd=cwd):
                 subprocess.run([fmt(x,t) for x in st['run']],cwd=cwd,capture_output=True); return Path(t)/st['makes'][0]['path']
-            for o in st['makes']: row['gates'][o['id']]=gateset.run_gates(m,o['id'],POL,gateset.Ctx(R,P,m.file(o['id']),None if coordinator_mode(st) else rerun,m,o['id']))
+            if mode in ENV_RANK_MEDIA:
+                from studio import media_authority as MA
+                with MA.stage_scope(m,P,mode,st['makes'][0]):
+                    for o in st['makes']: row['gates'][o['id']]=gateset.run_gates(m,o['id'],POL,gateset.Ctx(R,P,m.file(o['id']),None,m,o['id']))
+            else:
+                for o in st['makes']: row['gates'][o['id']]=gateset.run_gates(m,o['id'],POL,gateset.Ctx(R,P,m.file(o['id']),None if coordinator_mode(st) else rerun,m,o['id']))
         except Exception as x: row.update(state='FAILED',why=row['why']+[f'the runner could not finish this stage ({type(x).__name__}: {str(x)[:140]}). Nothing it made was recorded']); log('ERROR',row['why'][-1][:160],stage=sid,state='FAILED')
     if dag is not None:
         import dag_scheduler as D, dag_runner_adapter as A, manager as M
