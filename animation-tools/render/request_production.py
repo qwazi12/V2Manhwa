@@ -5,7 +5,7 @@ from motion import worker as W
 from studio import role_output as RO
 from render import request as RQ
 from manifest import Manifest
-MODE='approved-render-request';WORKER='render/request_production.py';KIND='renderrequest';PATH='approved-render-request.json';RULES='approved-render-request-4'
+MODE='approved-render-request';WORKER='render/request_production.py';KIND='renderrequest';PATH='approved-render-request.json';RULES='approved-render-request-5'
 def need(ok,msg):
     if not ok:raise ValueError(msg)
 def declaration(o):
@@ -18,7 +18,8 @@ def roles(rec,selected,guards):
     need(all(rec[i][1].get('draft') is False for i in chosen),'all selected inputs must be explicit non-draft records')
     joined=[i for i in g if rec[i][1]['kind']=='approved-native-state-join']
     chapter=[i for i in g if rec[i][1]['kind']=='approved-chapter-coverage']
-    need(len(proof)==1 and len(joined)<=1 and len(chapter)<=1 and len(g)==1+len(joined)+len(chapter) and all(rec[i][1].get('draft') is False for i in proof+joined+chapter),'exact current non-draft prop/native/chapters proof must be guard-only')
+    intent=[i for i in g if rec[i][1]['kind']=='native-obligation-intent']
+    need(len(proof)==1 and len(joined)<=1 and len(chapter)<=1 and len(intent)<=1 and len(g)==1+len(joined)+len(chapter)+len(intent) and all(rec[i][1].get('draft') is False for i in proof+joined+chapter+intent),'exact current non-draft prop/native/chapters proof must be guard-only')
     need(not (set(chosen)&set(g)),'selected/guard overlap')
     return dict(movement=by['motion'][0],camera=by['camera'][0],xsheet=by['xsheet'][0],layerplan=by['picture-plan'][0],designs=by['asset-pack']),proof[0]
 def proof_identity(packet,rec,r):
@@ -37,6 +38,13 @@ def derive(m,c,rec,selected,guards):
     join=[i for i in guards if rec[i][1]['kind']=='approved-native-state-join']
     native=any(st.get('run',[None,None])[:2]==['{py}','motion/approved_native.py'] for st in c.project.get('stages',[]))
     need(not native or len(join)==1,'native request requires exact current approved native state join guard')
+    ni=[i for i in guards if rec[i][1]['kind']=='native-obligation-intent']
+    need(not native or len(ni)==1,'native request requires exact native expected obligation intent guard')
+    if ni:
+        from studio import native_obligation_intent as NOI
+        j=ni[0];f=NOI.gate(Ctx(c.root,c.project,m.file(j),m=m,id=j));need(f and all(q['verdict']=='PASS' for q in f),'independent native expected obligations not current')
+        v=W.exact_json(m.file(j).read_bytes(),'current native obligation intent')
+        need(all(v['roles'][k]==PC.pin(rec[i][1]) for k,i in [('motion',r['movement']),('exposure',r['xsheet']),('picture',r['layerplan'])]),'native expected obligation intent refers to different movement or drawings')
     if join:
         from world import approved_native_state_join as NJ
         j=join[0];f=NJ.gate(Ctx(c.root,c.project,m.file(j),m=m,id=j));need(f and all(q['verdict']=='PASS' for q in f),'independent current native state join not clear')

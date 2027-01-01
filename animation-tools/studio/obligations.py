@@ -1254,7 +1254,7 @@ def pack_from_run(m, project, root):
     files = files_now(m)
     pack = dict(name=project.get('name'), artifacts={}, files=files, assets=[], parts=[], story=[], found=[])
     miss = lambda about, detail: pack['found'].append(problem('NOT ON RECORD', about, detail, 'plan'))
-    roles = {};source_meta={'chapter-source-record':'chapter-source-record-1','series-research':'series-research-1','series-research-continuity':'series-research-continuity-1','reader-work-orders':'reader-work-orders-1','chapter-source-integrity':'chapter-source-integrity-1','reader-commitment-set':'reader-commit-reveal-1','reader-reveal-set':'reader-commit-reveal-1','reader-reveal-register':'reading-register-1','reader-reveal-comparison':'readings-compared-1'}
+    roles = {};source_meta={'chapter-source-record':'chapter-source-record-1','series-research':'series-research-1','series-research-continuity':'series-research-continuity-1','reader-work-orders':'reader-work-orders-1','chapter-source-integrity':'chapter-source-integrity-1','reader-commitment-set':'reader-commit-reveal-1','reader-reveal-set':'reader-commit-reveal-1','reader-reveal-register':'reading-register-1','reader-reveal-comparison':'readings-compared-1','native-obligation-intent':'native-obligation-intent-1'}
     for i in files:
         roles.setdefault(one_role(m, i), []).append(i)
         # The exact typed normalization outputs are story evidence, not a
@@ -1303,7 +1303,22 @@ def pack_from_run(m, project, root):
             miss('plan', 'the plan file the project names, which gates read, does not hold the same bytes as the plan on record')
     elif 'plan' not in roles:
         miss('plan', "no plan is on record: a file of kind 'plan', not one read on the side")
-    if project.get('coverage'):
+    # Native expected scope is created from exact independently current
+    # department records. No hand-written coverage file can overwrite it.
+    typed=[i for i,x in files.items() if x['kind']=='native-obligation-intent']
+    if typed:
+        if project.get('coverage'):miss('coverage','native expected obligation intent cannot be combined with manual coverage')
+        if len(typed)!=1:miss('coverage','ambiguous current native obligation intent')
+        else:
+            from studio import gateset,policy
+            i=typed[0];a=m.d['artifacts'][i];rv=policy.POLICY['gates'][a['kind']].get('native-obligations')
+            rows=gateset.witness_rows(m,i,a['version'],a['fp'],'native-obligations',rv)
+            if a.get('draft') or files[i]['stale'] or not rows or any(x['verdict']!='PASS' for x in rows):miss('coverage','native obligation intent is not independently witnessed/current; no expected fields adopted')
+            else:
+                d=read(i);cov=d.get('coverage',{})
+                if d.get('authority')!='NATIVE_EXPECTED_OBLIGATIONS_ONLY_NOT_MEASURED_OUTPUT' or set(cov)!=set(('exposures','layers','sound','export')):miss('coverage','native obligation intent wrong declared scope')
+                else:pack.update(cov)
+    if project.get('coverage') and not typed:
         path = (Path(root) / project['coverage']).resolve()
         ids = [i for i in files if m.file(i).resolve() == path and files[i]['kind'] in ('coverage', 'data') and not files[i]['stale']]
         if not ids:

@@ -108,6 +108,10 @@ SINGLE={
  'sound-procurement':(RUN.SOUND_WORKER,'sound','sound-procurement-draft','sound-procurement.json'),
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 def declaration(mode,sid,params):
+    if mode==RUN.NATIVE_OBLIGATION_MODE:
+        from studio import native_obligation_intent as NOI
+        need(set(params)=={'output_id'},'exact native obligation intent output ID')
+        return RUN.NATIVE_OBLIGATION_WORKER,'quality',[NOI.declaration(params['output_id'])]
     if mode==RUN.NATIVE_PROP_FORCE_MODE:
         from world import native_prop_contact_force as NF
         need(set(params)=={'output_id'},'exact private native prop force output ID')
@@ -532,6 +536,10 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             forbidden=OPT.NONOPTICAL if profile=='optical' else OPT.OPTICAL
             need(not ((prior|added)&forbidden) and (mode!='master' if profile=='optical' else mode!='optical-master'),'mixed ordinary and optical production finishing profiles')
 
+        if mode==RUN.NATIVE_OBLIGATION_MODE:
+            from collections import Counter
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            need(Counter(kinds[i] for i in selected)==Counter({'plan-2':1,'motion':1,'xsheet':1,'picture-plan':1,'sound-plan':1}) and set(selected)==available,'exact native expected obligation input roster')
         if mode==RUN.NATIVE_PROP_FORCE_MODE:
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
