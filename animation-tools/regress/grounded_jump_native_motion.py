@@ -22,7 +22,7 @@ class Tests(unittest.TestCase):
                 r=stage(GJA,GJA.REVIEW,'review',ids,guards);d=AAG.CEL.read(r.file)
                 m.record('review',GJA.RG,'PASS',GJA.decision(GJA.RG,d),GJA.RR,by=sign['fixture-reviewer'])
                 m.record('review',GJA.OG,'PASS',GJA.decision(GJA.OG,d),GJA.OR,by=sign['fixture-owner'])
-                stage(GJA,GJA.KIND,'auth',[*ids,'review'],guards)
+                auth=stage(GJA,GJA.KIND,'auth',[*ids,'review'],guards);assert GS.run_gates(m,'auth',PL.POLICY,auth)[GJA.SG]=='PASS'
                 s=stage(AN,AN.STAGE,'stage',['plan','layout','auth'],[])
                 a=stage(AN,AN.MOTION,'motion',['plan','layout','stage','rig','sheet','art','segment-model'],[])
                 M=AAG.CEL.read(a.file)
@@ -56,5 +56,8 @@ class Tests(unittest.TestCase):
             bad=copy.deepcopy(M);a=next(q for q in P['actions'] if q['verb']=='jump');landing=bad['solver'][GJP.RECEIPT]['jumps'][a['id']]['landing_i']
             bad['contacts']=[q for q in bad['contacts'] if not (q.get('a',{}).get('patch')=='Lsole' and q.get('mode')=='plant' and q['i']['hold'][0]==landing)]
             ctx=put('forged-landing','motion',bad,['plan','layout','stage','rig','sheet','art','segment-model'])
+            self.assertEqual(GJP.bound(ctx)[0]['verdict'],'FAIL')
+            bad=copy.deepcopy(M);bad['objects'][0]['transforms'][0]['p'][1]+=.02
+            ctx=put('forged-ground','motion',bad,['plan','layout','stage','rig','sheet','art','segment-model'])
             self.assertEqual(GJP.bound(ctx)[0]['verdict'],'FAIL')
 if __name__=='__main__':unittest.main(verbosity=2)

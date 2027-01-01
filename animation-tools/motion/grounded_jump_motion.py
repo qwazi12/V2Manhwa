@@ -7,6 +7,7 @@ whole-body angular dynamics and unreviewed physiology remain mandatory
 nonwaivable gate findings on the registered movement.
 """
 import math,tempfile
+import numpy as np
 from pathlib import Path
 from motion import grounded_jump as J,grounded_jump_authority as GJA,stage as ST,worker as W,layout_approved as AAG
 from finish import production_cels as PC
@@ -87,6 +88,36 @@ def semantic_motion(M):
     out={k:v for k,v in M.items() if k!='solver'}
     out['solver']={k:v for k,v in M['solver'].items() if k!=RECEIPT}
     return W.sha(W.canon(out))
+def source_support_geometry(M,context,jumps,measured,base):
+    """Read actual native fixed bearing geometry independently of producer
+    labels. Every planted native sole vertex must match the source anchor,
+    facing, calibrated foot and stationary finite ground transform.
+    """
+    from gates import temporal as T
+    from character import skeleton as SK
+    from motion.actions import left_of,heading
+    obs=T.Motion(M,base);surfaces={q['id']:q for q in M['surfaces']};objects={q['id']:q for q in M['objects']}
+    need(len(surfaces)==len(M['surfaces']) and len(objects)==len(M['objects']),'ambiguous native ground geometry')
+    out={}
+    for aid,q in jumps.items():
+        who=q['actor'];bound=context['value']['scope']['jumps'][aid];ground=bound['ground'];surface=ground['surface'];o=ground['object'];z=ground['initial_actor']
+        need(surfaces.get(surface['id'])==surface and objects.get(o['id'])==dict(id=o['id'],static=True,transforms=[dict(p=o['p'],q=o['q'])]),'actual native finite ground geometry or static transform differs from reviewed source')
+        r=SK.from_quaternion(o['q']);Y=np.asarray(surface['local'],float)@r.T+np.asarray(o['p'],float)
+        need(np.ptp(Y[:,1])<=1e-6,'source jump support no longer exact horizontal plane')
+        ground_y=float(Y[0,1]);yaw=z['facing'];ref=SK.root_matrix(yaw);hip_half=abs(float(obs.skeleton[who].offsets['Lhip'][0]))
+        sole=bound['body']['sole_patches'];ankle_h=-float(sole['Lsole']['center'][1]);sole_fwd=float(sole['Lsole']['center'][2]);center=np.array([z['at'][0],ground_y,z['at'][1]])
+        ticks=[v['i'] for v in measured[aid]['support_wrench']];errs={}
+        for side in 'LR':
+            name=side+'sole';patch=obs.patch(who,name);corners=np.asarray(sole[name]['points'],float)
+            need(patch and W.canon(patch['points'])==W.canon(sole[name]['points']),'actual calibrated source sole patch differs')
+            ankle=center+left_of(yaw)*hip_half*(1 if side=='L' else -1)-heading(yaw)*sole_fwd+np.array([0.,ankle_h,0.])
+            expected=ankle+corners@ref.T;actual=obs.place(who,patch,patch['points'])[ticks]
+            err=float(np.linalg.norm(actual-expected,axis=2).max())
+            need(math.isfinite(err) and err<=max(1e-5,3*obs.q),'actual native source-ground sole vertices drift or differ from exact initial stationary source placement: '+who+'/'+side+' '+str(err))
+            errs[side]=err
+        out[aid]=dict(surface_sha256=W.sha(W.canon(surface)),object_sha256=W.sha(W.canon(o)),initial_actor_sha256=W.sha(W.canon(z)),max_sole_vertex_error_m=errs,measured_support_ticks=len(ticks))
+    return out
+
 def receipt(S,M,context,base,rig_refs,model,checks=None):
     need(context and context['value']['physical_force_approved'] is False and not context['value']['production_release'],'actual source scope must remain explicitly not physical approval')
     need(M.get('format')=='motion-3' and M['parents']['stage']==W.sha(W.canon(S)) and (M['hz'],M['samples_n'])==(S['hz'],S['samples_n']),'current motion differs from source stage and native clock')
@@ -96,13 +127,14 @@ def receipt(S,M,context,base,rig_refs,model,checks=None):
     measured=J.measure(M,S,base);need(measured==M['solver'].get('grounded_jump_witness'),'actual independently remeasured jump ground/flight/wrench differs from producer witness')
     jumps={q['id']:q for q in S['requests'] if q['verb']=='grounded_jump'}
     need(set(measured)==set(jumps) and set(context['value']['scope']['jumps'])==set(jumps),'actual source jump measurement roster differs')
+    support_geometry=source_support_geometry(M,context,jumps,measured,base)
     units={};holds=[]
     for aid,v in measured.items():
         q=jumps[aid];i,j=q['i'];take,land=q['phases']['flight'];who=q['actor'];bound=context['value']['scope']['jumps'][aid]
         need(v['takeoff_i']==take and v['landing_i']==land and v['production_eligible'] is False and v['status']=='PROVISIONAL_NUMERIC_JUMP' and bound['native_phases']==q['phases'],'exact source takeoff/landing or provisional authority differs')
         need([r['i'] for r in v['support_wrench']]==list(range(i,take+1))+list(range(land,j+1)),'missing exact measured native support-wrench tick')
         need(all(math.isfinite(float(r['normal_N'])) and r['normal_N']>=0 for r in v['support_wrench']),'nonfinite or negative actual vertical support wrench')
-        units[aid]=dict(actor=who,native_i=[i,j],takeoff_i=take,landing_i=land,measured_air_i=v['measured_air_i'],support_samples=len(v['support_wrench']),measurement_sha256=W.sha(W.canon(v)))
+        units[aid]=dict(actor=who,native_i=[i,j],takeoff_i=take,landing_i=land,measured_air_i=v['measured_air_i'],support_samples=len(v['support_wrench']),measurement_sha256=W.sha(W.canon(v)),source_support_geometry=support_geometry[aid])
         holds.extend(f'{who}/{aid}/{k}' for k in ('independent_ground_contact_pressure_distribution','independent_dynamic_material_force_calibration','whole_body_angular_inertia_momentum_and_contact_torque'))
     holds.extend('unreviewed-declaration/'+q['field'] for q in dec['unreviewed_declarations'])
     holds.extend('unreviewed-unknown/'+q['field'] for q in dec['unreviewed_unknowns'])
