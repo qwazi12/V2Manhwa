@@ -336,6 +336,10 @@ PREVIEWVISUAL=['motion/preview_visual.py','motion/preview_alignment.py','observe
 def approved_render_request_gate(c):
     from render import request_production as ARQ
     return ARQ.gate(c)
+def department_roster_gate(c):
+    from studio import department_work_roster_record as DWR
+    return DWR.gate(c)
+
 ROUTES={
  **{k:{'reader-protocol':(reader_commit_reveal_gate,SNCODE+['studio/reader_commit_reveal.py','studio/reader_attestation.py','studio/reader_work_orders.py','studio/manifest.py','studio/signer.py','plan/readings.py'])} for k in ('reader-commitment-set','reader-reveal-set','reader-reveal-register','reader-reveal-comparison')},
  'approved-chapter-coverage':{'approved-chapter-coverage':(approved_chapter_coverage_gate,['series/approved_chapter_coverage.py','series/chapter_coverage_record.py','series/research_continuity.py','series/research_record.py','series/catalog.py','plan/chapter_intent.py','studio/source_normalization.py','studio/manifest.py','studio/signer.py']+CSRCODE)},
@@ -388,6 +392,7 @@ ROUTES={
  'typed-story-scene-jobs':{'typed-story-scene-jobs':(TSJ.gate,['plan/story_scene_jobs_record.py','plan/story_scene_jobs.py','plan/story_scene_record.py','plan/story_scene_assembly.py','motion/layout_requirements.py','motion/stage.py','studio/source_normalization.py','studio/manifest.py','studio/signer.py'])},
  'typed-story-scene-join':{'typed-story-scene-join':(TSC.gate,['plan/story_scene_join_record.py','plan/story_scene_join.py','plan/story_scene_jobs_record.py','plan/story_scene_jobs.py','plan/story_scene_record.py','plan/story_scene_assembly.py','narration/align.py','studio/manifest.py','studio/signer.py'])},
  'finite-fracture-candidate':{'finite-fracture':(FFR.gate,['world/finite_fracture.py','world/source_state_effects.py','world/source_proof.py','world/background_plan.py','gates/articulated_collision.py','studio/manifest.py','studio/signer.py'])},
+ 'department-work-roster':{'department-roster':(department_roster_gate,['studio/department_work_roster_record.py','studio/department_work_roster.py','studio/production_contract.py','studio/department_graph.py','studio/production_desk.py','studio/source_normalization.py','studio/plan_compilation.py','plan/story_scene_join_record.py','studio/manifest.py','studio/signer.py'])},
  'grounded-turn-proof':{'grounded-turn':(GTR.gate,['motion/grounded_turn_record.py','motion/grounded_turn.py','motion/stage.py','motion/solve.py','motion/worker.py','gates/support.py','gates/foot_clearance.py','gates/temporal.py','gates/grasp.py'])},
  'terminal-route-proposal':{'terminal-proposal':(TR.proposal_gate,['motion/terminal_route.py','motion/terminal_proposal.py','motion/terminal_phase.py','motion/terminal_footfall.py','motion/terminal_balance.py','motion/worker.py','motion/solve.py','motion/stage.py','gates/support.py','gates/foot_clearance.py','gates/temporal.py','gates/grasp.py'])},
  'terminal-route-proof':{'terminal-proof':(TR.proof_gate,['motion/terminal_route.py','motion/terminal_proposal.py','motion/terminal_phase.py','motion/terminal_footfall.py','motion/terminal_balance.py','motion/worker.py','motion/solve.py','motion/stage.py','gates/support.py','gates/foot_clearance.py','gates/temporal.py','gates/grasp.py'])},

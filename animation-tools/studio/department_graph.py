@@ -116,6 +116,10 @@ def declaration(mode,sid,params):
         from film import ordinary_prop_master as PM
         need(set(params)=={'output_id','fps'},'exact distinct prop master output and delivery rate')
         return RUN.PROP_MASTER_WORKER,'final',[PM.declaration(mode,params['output_id'],params['fps'])]
+    if mode==RUN.DEPARTMENT_ROSTER_MODE:
+        from studio import department_work_roster_record as DWR
+        need(set(params)=={'output_id'},'exact department work roster identity')
+        return DWR.WORKER,'planning',[DWR.declaration(params['output_id'])]
     if mode=='grounded-turn-proof':
         need(set(params)=={'output_id'},'exact grounded turn diagnostic identity');i=params['output_id']
         return 'motion/grounded_turn_record.py','motion',[dict(id=i,kind=mode,path=i+'/proof.json')]
@@ -647,6 +651,10 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             extra=available-set(selected)
             snd=[n for n in q['needs'] if z['report'] in {o['id'] for o in out[n]} and z['mix'] in {o['id'] for o in out[n]}]
             need(not extra or (len(snd)==1 and extra=={o['id'] for o in out[snd[0]]}-{z['report'],z['mix']} and {Path(kinds[i]['path']).name for i in extra} in ({'effects.wav','voice.wav'},{'effects.wav','voice.wav','soundtrack.json'})),'only exact same-stage sound siblings may be guards')
+        if mode==RUN.DEPARTMENT_ROSTER_MODE:
+            from collections import Counter
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};c=Counter(kinds[i] for i in selected)
+            need(c in (Counter({'story-source':1,'story-reading':1,'plan-2':1,'data':1}),Counter({'typed-story-scene-join':1,'data':1})) and set(selected)==available,'exact current department source/profile roster')
         if mode=='grounded-turn-proof':
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};counts=Counter(kinds[i] for i in selected)
@@ -978,7 +986,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
 
         if mode==RUN.SEMANTIC_REVIEW_MODE:
             need(roles==['film'],'exact selected film for independent review roster');st['diagnostic']=True
-        if mode in (RUN.WORLD_GEOMETRY_ROLE_MODE,RUN.FINITE_OCCLUSION_MODE,RUN.TYPED_STORY_JOBS_MODE,RUN.TYPED_STORY_JOIN_MODE,RUN.FINITE_FRACTURE_MODE,getattr(RUN,'TYPED_STORY_SCENE_MODE','typed-story-scene-assembly')):st['diagnostic']=True
+        if mode in (RUN.DEPARTMENT_ROSTER_MODE,RUN.WORLD_GEOMETRY_ROLE_MODE,RUN.FINITE_OCCLUSION_MODE,RUN.TYPED_STORY_JOBS_MODE,RUN.TYPED_STORY_JOIN_MODE,RUN.FINITE_FRACTURE_MODE,getattr(RUN,'TYPED_STORY_SCENE_MODE','typed-story-scene-assembly')):st['diagnostic']=True
         if mode not in RUN.CONTINUITY_APPROVED_MODES and mode in (RUN.GROUND_JUMP_DIAG_MODE,RUN.GROUND_JUMP_FORCE_MODES[2])+RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','sound-delivery-credit-work',RUN.DUCK_MODE,RUN.QUAL_PRECIP_MODE,RUN.PRECIP_RETENTION_MODE,RUN.SOURCE_INTEGRITY_MODE,RUN.APERTURE_MODE,RUN.APERTURE_ADAPTER_MODE,RUN.COUPLED_APERTURE_MODE,'environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
         need(RUN.coordinator_mode(st)==(None if mode in ('prop-continuity-production','source-ambient-response','precipitation-contact-budget') else mode),'declaration does not match actual trusted runner')
         doc['stages'].append(st)

@@ -123,6 +123,9 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     reader_extra=('reader-review','reader-attestations',*(('reader-work-orders','reader-reveal-set','reader-reveal-register','reader-reveal-comparison') if native else ('reader-register',)))
     reader_kinds={'data':5 if native else 6,'story-source':1,**({'reader-work-orders':1,'reader-reveal-set':1,'reader-reveal-register':1,'reader-reveal-comparison':1} if native else {})}
     r('reading-comparison','planning','story-reading',direct=('source','source-normalized','reader-first','reader-second',*reader_extra),workers=('studio/source_normalization.py',),exact_parents=reader_kinds)
+    r('department-work-profile','planning','data',mode='source',optional=True)
+    r('department-work-roster','planning','department-work-roster',direct=('source-normalized','reading-comparison','plan','department-work-profile'),mode='diagnostic',optional=True,workers=('studio/department_work_roster_record.py',),exact_parents={'story-source':1,'story-reading':1,'plan-2':1,'data':1})
+    if not chapter:r('typed-scene-department-roster','planning','department-work-roster',direct=('typed-story-scene-join','department-work-profile'),mode='diagnostic',optional=True,workers=('studio/department_work_roster_record.py',),exact_parents={'typed-story-scene-join':1,'data':1})
     if not chapter:r('typed-story-scene-jobs','planning','typed-story-scene-jobs',direct=('typed-story-scene-assembly',),mode='diagnostic',optional=True,workers=('plan/story_scene_jobs_record.py',),exact_parents={'typed-story-scene-assembly':1})
     if not chapter:r('typed-story-scene-join','planning','typed-story-scene-join',direct=('typed-story-scene-jobs',),mode='diagnostic',optional=True,workers=('plan/story_scene_join_record.py',),exact_parents={'typed-story-scene-jobs':1})
     if not chapter:r('typed-story-scene-assembly','planning','typed-story-scene-assembly',direct=('source-normalized','reading-comparison'),mode='diagnostic',optional=True,workers=('plan/story_scene_record.py',),exact_parents={'story-source':1,'story-reading':1})
@@ -585,6 +588,7 @@ GATE_FLOOR={
  'ordinary-prop-actor-frame-semantics':{'actor-frame-semantics'},'ordinary-prop-actor-sequence-semantics':{'actor-sequence-semantics'},
  'actor-perception-envelope':{'perception-envelope'},
  'historical-environment-source-proof':{'historical-environment','historical-env-prior-owner','historical-env-prior-reviewer'},'historical-environment-candidate':{'historical-environment','historical-env-current-owner','historical-env-current-reviewer'},'historical-environment-readoption':{'historical-environment'},
+ 'department-work-roster':{'department-roster'},
  'grounded-turn-proof':{'grounded-turn'},
  'typed-story-scene-jobs':{'typed-story-scene-jobs'},'typed-story-scene-join':{'typed-story-scene-join','typed-scene-editorial-review'},'terminal-route-proposal':{'terminal-proposal'},'terminal-route-proof':{'terminal-proof'},'finite-fracture-candidate':{'finite-fracture'},
  'world-geometry-role-candidate':{'geometry-role'},
@@ -774,6 +778,7 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
         if role in NEC.MODES:return NEC.MODES[role]
         if role=='native-environment-surface-package':return role
         if role in ('background-requests','background-observation'):return 'native-'+role
+    if role in ('department-work-roster','typed-scene-department-roster'):return 'department-work-roster'
     if role in ('typed-story-scene-assembly','typed-story-scene-jobs','typed-story-scene-join','finite-fracture-candidate'):return role
     if role=='source-normalized':return 'normalize-source'
     if role=='reader-work-orders':return 'reader-work-orders'

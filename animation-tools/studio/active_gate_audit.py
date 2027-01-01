@@ -17,6 +17,7 @@ import policy as PL
 # evidence of ownership. Scope the specific declared rule to the exact
 # routed callback and declared source closure; no positive receipt invented.
 LOCALIZED={
+    'department-work-roster/department-roster':('studio/department_work_roster_record.py',('DWR-01','DWR-02')),
     'ordinary-prop-playback-jobs/playback-jobs':('film/ordinary_prop_playback.py','OPAV-01'),
     'ordinary-prop-playback-review/playback-review':('film/ordinary_prop_playback.py','OPAV-02'),
     'ordinary-prop-owner-review-work-order/owner-review-preparation':('film/ordinary_prop_playback.py','OPAV-03'),
