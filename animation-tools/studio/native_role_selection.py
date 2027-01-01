@@ -96,8 +96,12 @@ def select(m,project,files,*,witness=None,inputs=None,construction=None):
     try:
         D=declarations(project);plan_decls={i:p for i,p in D.items() if p[1]['kind']=='plan-2' and tuple(p[0].get('run',[])) in PLAN_WORKERS and not p[0].get('diagnostic')}
         noi_decls={i:p for i,p in D.items() if p[1]['kind']=='native-obligation-intent' and tuple(p[0].get('run',[]))==NOI_WORKER and not p[0].get('diagnostic')}
-        if not plan_decls and not noi_decls:return out
+        declared_plans={i for i,p in D.items() if p[1]['kind'] in ('plan','plan-2') and not p[0].get('diagnostic')}
+        declared_noi={i for i,p in D.items() if p[1]['kind']=='native-obligation-intent' and not p[0].get('diagnostic')}
+        intended=bool(declared_noi or project.get('render_mode') in ('bloodshot','optical','ordinary-prop') and any(D[i][1]['kind']=='plan-2' for i in declared_plans))
+        if not plan_decls and not noi_decls and not intended:return out
         out['applicable']=True
+        need(declared_plans==set(plan_decls) and declared_noi==set(noi_decls),'foreign/mixed canonical plan or expected-intent declaration')
         need(m.source_ok(),'current exact owner source permission required for canonical projection')
         rates=PC.rates_of(project);profile=project.get('render_mode','bloodshot');need(profile in ('bloodshot','optical','ordinary-prop'),'unsupported explicit render profile')
         out['rates']={str(r):dict(expected_frames=None,film=None,video=None) for r in rates}

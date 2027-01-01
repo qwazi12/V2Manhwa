@@ -128,6 +128,11 @@ class Tests(unittest.TestCase):
         for change in (dict(state=O.REVIEW),dict(state=O.FAILED),dict(rule=None),dict(rule='UNKNOWN'),dict(rule='COV-01'),dict(gaps=['NO CHECKER']),dict(artifact='another-plan'),dict(role='asset'),dict(kind='beat'),dict(unit='sample')):
             self.assertFalse(O.pre_retime_missing_timing(dict(row,**change),pre),change)
         self.assertFalse(O.pre_retime_missing_timing(row,None))
+    def test_foreign_declarations_never_restore_generic_projection(self):
+        m,p,live,select=self.fixture('bloodshot',False,48)
+        bad=copy.deepcopy(p);bad['stages'].append(dict(id='foreign',run=['untrusted'],makes=[dict(id='other-plan',kind='plan-2',path='other.json')],diagnostic=False))
+        q=select(bad);self.assertTrue(q['applicable']);self.assertNotIn('plan',q['roles']);self.assertTrue(q['problems'])
+        bad=copy.deepcopy(p);bad['stages']=[x for x in bad['stages'] if x['id']=='worker-final-plan'];bad['stages'][0]['run']=['untrusted'];q=select(bad);self.assertTrue(q['applicable']);self.assertNotIn('plan',q['roles'])
     def test_current_actual_witness_required_not_mocked_by_default(self):
         m,p,live,_=self.fixture('bloodshot',False,24);q=S.select(m,p,O.files_now(m));self.assertNotIn('plan',q['roles']);self.assertNotIn('film',q['roles'])
 if __name__=='__main__':unittest.main(verbosity=2)
