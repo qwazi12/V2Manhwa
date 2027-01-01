@@ -20,6 +20,8 @@ from world import precipitation_coordinator as TREE
 WORKER='film/scene_global_mux.py';VERSION='scene-global-mux-module-2'
 ADMISSION='approved-scene-global-mux-admission';OUTPUT='approved-scene-global-mux-output';DECODED='approved-scene-global-mux-decoded';MODES=(ADMISSION,OUTPUT,DECODED)
 V_ADMISSION='approved-scene-global-visual-admission';V_MASTER='approved-scene-global-visual-master';V_CLIP='scene-global-visual-clip';V_REVIEW='approved-scene-global-visual-review';STATE='approved-scene-global-state-admission'
+CHAPTER_STATE='approved-chapter-global-state-admission'
+CHAPTER_KEYS=('origin','normalized','chapter_record','metric_work','chapter_scope_sha256','canonical_panels','credit_only_panels')
 PROFILE='MOV_COPY_VERIFIED_RGB_H264_PCM16_48K_STEREO'
 QUALIFIED=MappingProxyType({})
 need=PC.need
@@ -30,7 +32,8 @@ def declaration(mode,i,rate):
     need(mode in MODES and PC.AD.ident(i) and type(rate) is int and rate in (24,48,60),'invalid exact whole-source mux mode/rate identity')
     return dict(id=i,kind=mode,path=RO.scoped(i,mode+('-'+str(rate))+('.mov' if mode==OUTPUT else '.json')),fps=rate)
 def roles(mode,kinds):
-    C=Counter(BASE.values())
+    kinds=list(kinds);C=Counter(BASE.values())
+    if CHAPTER_STATE in kinds:C[STATE]-=1;C[CHAPTER_STATE]+=1
     if mode in (OUTPUT,DECODED):C[ADMISSION]=1
     if mode==DECODED:C[OUTPUT]=1
     return mode in MODES and Counter(kinds)==C
@@ -62,24 +65,38 @@ def state_review_scope(state,source_review):
     PC.wait(type(source_review) is dict and set(source_review)=={'event','by','key_id','evidence_sha256'} and all(type(source_review[k]) is str and source_review[k] for k in ('event','by','key_id')) and W.ishex(source_review['evidence_sha256']),'current independently signed source recurrence review absent')
     return dict(source_review=source_review,work_sha256=dsha(w),authority='INDEPENDENT_REVIEWED_SOURCE_ELAPSED_HARD_CUT_IDENTITY_ONLY_NO_PHYSICAL_TRANSFER')
 
+def chapter_state_review_scope(state,source_review=None):
+    from world import chapter_global_state_admission as CS
+    need(state['format']==CS.RULES and state['origin']=='canonical-chapter-panels' and state['authority']=='EXACT_CURRENT_CHAPTER_LOCAL_NUMERICAL_AND_EDITORIAL_SOURCE_STATE_ONLY','foreign exact chapter state scope')
+    PC.wait(state['source_panel_coverage_verified'] is True and not state['holds'] and not state['source_identity_transitions'] and not state['recurring_location_transitions'] and all(not r['local_review_debts'] for r in state['scenes']),'unresolved chapter local physical or recurring source debt; no mux')
+    need(state['status']=='CURRENT_LOCAL_PHYSICAL_AND_CHAPTER_EDITORIAL_SCOPE_ONLY' and source_review is None and state['physical_verified'] is False and state['visual_verified'] is False,'foreign chapter state standing or invented transfer')
+    return None
+
 def scope(rate,refs,v,vm,vr,state,a,am,source_review=None):
     """Pure current metadata cross-contract; no media access/approval."""
     need(type(rate) is int and rate in (24,48,60) and set(refs)==set(BASE),'wrong exact whole-source selected visual/audio roles')
-    for k,t in BASE.items():G.pin_shape(refs[k],t)
+    chapter=refs['state_admission']['kind']==CHAPTER_STATE
+    for k,t in BASE.items():G.pin_shape(refs[k],CHAPTER_STATE if chapter and k=='state_admission' else t)
     need(len({p['id'] for p in refs.values()})==len(refs),'aliased whole-source visual/audio roles')
     from film import scene_global_visual_admission as V
     from plan import scene_metric_work as MW
-    # This typed-story producer cannot admit merely same-duration canonical
-    # chapter visual output. Chapter audio/state source approval and exact
-    # measured source clock must have a separately proven route before mux.
-    chapter_keys={'origin','normalized','chapter_record','metric_work','chapter_scope_sha256','canonical_panels','credit_only_panels'}
-    need(not any(chapter_keys&set(d) for d in (v,vm,vr,a,am)) and not ((chapter_keys-{'metric_work'})&set(state)) and v['source_work']['kind']==MW.KIND and v['source']['kind']=='story-source' and v['reading']['kind']=='story-reading','foreign chapter/typed origin mix; no chapter mux admission')
+    from studio import chapter_global_source_scope as CG
+    chapter_keys=set(CHAPTER_KEYS)
+    if chapter:
+        need(all(d.get('origin')=='canonical-chapter-panels' and all(d[k]==v[k] for k in CHAPTER_KEYS) for d in (vm,vr,a,am)) and v['origin']=='canonical-chapter-panels' and v['source_work']['kind']==CG.KIND and a['source_work']==am['source_work']==v['source_work'] and v['assembly_sha256']==v['join_sha256']==v['chapter_scope_sha256']==a['assembly_sha256']==am['assembly_sha256'],'foreign chapter visual/audio source cohort')
+    else:
+        need(not any(chapter_keys&set(d) for d in (v,vm,vr,a,am)) and not ((chapter_keys-{'metric_work'})&set(state)) and v['source_work']['kind']==MW.KIND and v['source']['kind']=='story-source' and v['reading']['kind']=='story-reading','foreign chapter/typed origin mix; no chapter mux admission')
     need(v['format']==V.RULES and v['authority']=='EXACT_CURRENT_LOCAL_VISUAL_SOURCE_ASSEMBLY_ADMISSION_ONLY' and v['actual_video_written'] is False and v['whole_video_decoded'] is False and v['whole_visual_reviewed'] is False and v['audio_verified'] is False and v['production_release'] is False,'foreign visual admission or falsely relabelled source-only visual')
     need(a['format']==A.RULES and a['authority']=='CURRENT_APPROVED_WHOLE_SOURCE_EXACT_LOCAL_EFFECTS_AND_ORIGINAL_NARRATOR_ADMISSION_ONLY' and a['actual_mix_verified'] is False and a['actual_listening_verified'] is False and a['production_release'] is False,'foreign audio admission or previously draft source work')
     common=('source','reading','source_event','join_sha256','global_native_range','global_samples')
     need(all(v[k]==a[k] for k in common),'visual and audio belong to different approved original source/reader/scene/clock')
-    need(state['format']==STATE+'-2' and state['metric_work']==v['source_work'] and all(state[k]==v[k] for k in ('source','reading','source_event','assembly_sha256','global_native_range')) and state['production_release'] is False and state['global_physical_world'] is None and state['actual_global_transport_verified'] is False and state['actual_diegetic_elapsed_verified'] is False,'foreign exact independently checked source-global physical/world admission')
-    reviewed_state=state_review_scope(state,source_review)
+    if chapter:
+        need(state['source_work']==v['source_work'] and state['chapter_metric_work']==v['metric_work'] and all(state[k]==v[k] for k in ('source','normalized','reading','chapter_record','source_event','join_sha256','canonical_panels','global_native_range')) and state['production_release'] is False and state['global_physical_world'] is None and state['actual_global_transport_verified'] is False and state['actual_diegetic_elapsed_verified'] is False,'foreign exact current chapter state cohort')
+        reviewed_state=chapter_state_review_scope(state,source_review)
+    else:
+        need(state['format']==STATE+'-2' and state['metric_work']==v['source_work'] and all(state[k]==v[k] for k in ('source','reading','source_event','assembly_sha256','global_native_range')) and state['production_release'] is False and state['global_physical_world'] is None and state['actual_global_transport_verified'] is False and state['actual_diegetic_elapsed_verified'] is False,'foreign exact independently checked source-global physical/world admission')
+        reviewed_state=state_review_scope(state,source_review)
+
 
     n=a['global_native_range'][1];N=a['global_samples'][1];size=v['canvas']
     need(a['global_native_range']==[0,n] and a['global_samples']==[0,N]==[0,n*200] and type(n) is int and type(N) is int and 0<N<=512*1024*1024//4 and a['sample_rate']==48000 and a['channels']==2 and a['rates']==[24,48,60] and type(size) is list and len(size)==2 and all(type(x) is int and 16<=x<=3840 for x in size) and size[0]*9==size[1]*16,'unsupported whole-source native video/audio exact clock/canvas')
@@ -88,9 +105,12 @@ def scope(rate,refs,v,vm,vr,state,a,am,source_review=None):
     for vs,as_,st in zip(v['scenes'],a['scenes'],state['scenes']):
         names=('scene','location','source_units','source_events','global_native_range','global_samples')
         need(all(vs[k]==as_[k] for k in names) and vs['roles']['plan']==as_['ordinary_plan'] and vs['roles']['motion']==as_['native_motion'],'foreign same-duration local plan, motion or source scene identity')
-        need(all(st[k]==vs[k] for k in ('scene','location','source_units','source_events')) and st['global_editorial_i']==vs['global_native_range'] and all(st['roles'][k]==vs['roles'][k] for k in ('plan','motion','camera')) and st['local_review_debts']==[] and st['production_release'] is False and st['global_physical_world'] is None and st['global_transport_verified'] is False,'foreign exact source-local physical/state join or unresolved local debt')
+        if chapter:
+            need(st['canonical_location']==vs['location'] and all(st[k]==vs[k] for k in ('scene','source_units','source_events','source_panels')) and vs['source_panels']==as_['source_panels'] and st['global_editorial_i']==vs['global_native_range'] and all(st['roles'][k]==vs['roles'][k] for k in ('plan','motion','camera')) and not st['local_review_debts'] and st['production_release'] is False and st['actual_physical_transfer_verified'] is False,'foreign exact chapter source-local state proof')
+        else:
+            need(all(st[k]==vs[k] for k in ('scene','location','source_units','source_events')) and st['global_editorial_i']==vs['global_native_range'] and all(st['roles'][k]==vs['roles'][k] for k in ('plan','motion','camera')) and st['local_review_debts']==[] and st['production_release'] is False and st['global_physical_world'] is None and st['global_transport_verified'] is False,'foreign exact source-local physical/state join or unresolved local debt')
         lo,hi=vs['global_native_range'];need(lo==cursor<hi<=n and vs['global_samples']==[lo*200,hi*200],'exact editorial source scene timeline gap or overlap');cursor=hi
-        scenes.append({k:vs[k] for k in names}|dict(ordinary_plan=vs['roles']['plan'],native_motion=vs['roles']['motion'],visual=vs['roles']['rendered'],state_join=st['join'],local_effects_master=as_['local_effects_master'],source_frames=vs['rates'][str(rate)]['source_frames'],destination_frames=vs['rates'][str(rate)]['destination_frames']))
+        scenes.append({k:vs[k] for k in names}|({'source_panels':vs['source_panels']} if chapter else {})|dict(ordinary_plan=vs['roles']['plan'],native_motion=vs['roles']['motion'],visual=vs['roles']['rendered'],state_join=st['join'],local_effects_master=as_['local_effects_master'],source_frames=vs['rates'][str(rate)]['source_frames'],destination_frames=vs['rates'][str(rate)]['destination_frames']))
     need(cursor==n and len({s['scene'] for s in scenes})==len(scenes),'canonical visual/audio source scenes incomplete')
     pix=expected_pixels(v,rate);count=len(pix);seconds=Fraction(count,rate);need(seconds==Fraction(N,48000)==Fraction(n,240),'global AV exact duration mismatch')
     # Distinct actual visual master proof, not visual admission or raw file alone.
@@ -98,7 +118,7 @@ def scope(rate,refs,v,vm,vr,state,a,am,source_review=None):
     # The independently decoded visual record must bind the actual selected clip
     # and expected ordered pixels, not just output count/duration.
     meas=vm['measurement'];need(meas['clip_identity']['sha256']==refs['visual_clip']['sha256'] and type(meas['clip_identity']['bytes']) is int and meas['clip_identity']['bytes']>0 and meas['ordered_decoded_bgr_sha256']==dsha(pix) and meas['pts_roster_sha256']==dsha([[i*24000//rate,24000//rate] for i in range(count)]) and meas['streams']==1 and meas['pixel_format']=='decoded-bgr24' and meas['time_base']==[1,24000] and W.ishex(meas['codec_tools_sha256']),'actual global visual master pixel/clip identity differs')
-    units=sum((s['rates'][str(rate)]['frame_count']+2*rate-1)//(2*rate) for s in v['scenes'])+len(v['cut_review'])
+    units=sum((s['rates'][str(rate)]['frame_count']+2*rate-1)//(2*rate) for s in v['scenes'])+len(v['cut_review'])+(len(V.chapter_semantic_roster(v,rate)) if chapter else 0)
     need(vr['format']==V_REVIEW+'-1' and vr['authority']=='CURRENT_INDEPENDENT_SOURCE_GLOBAL_VISUAL_REVIEW_ONLY' and vr['admission']==refs['visual_admission'] and vr['clip']==refs['visual_clip'] and vr['visual_master']==refs['visual_master'] and all(vr[k]==v[k] for k in common+('source_work',)) and vr['size']==size and vr['cut_review_sha256']==dsha(v['cut_review']) and vr['source_scope_sha256']==a['source_scope_sha256'] and vr['rate']==[rate,1] and vr['frames_n']==count and vr['frames_sha256']==vm['frames_sha256'] and type(vr['reviewed_units']) is int and vr['reviewed_units']==units and all(W.ishex(vr[k]) for k in ('request_sha256','review_sha256','unit_roster_sha256')) and all(type(vr[k]) is str and vr[k] for k in ('review_event','reviewer','reviewer_key_id')) and vr['actual_global_visual_reviewed'] is True and vr['audio_verified'] is False and vr['production_release'] is False,'missing exact independently signed global visual continuity review')
     need(am['format']==AM.rules(AM.MASTER) and am['authority']=='CURRENT_APPROVED_GLOBAL_SCENE_PCM_AND_INDEPENDENT_LISTENING_ONLY_NO_MUX_OR_RELEASE' and am['admission']==refs['audio_admission'] and am['pcm']==refs['audio_pcm'] and all(am[k]==a[k] for k in common) and am['source_scope_sha256']==a['source_scope_sha256'] and am['sample_rate']==48000 and am['channels']==2 and am['rates']==[24,48,60] and am['actual_mix_verified'] is True and am['production_release'] is False and am['original_narrator']==a['original_narrator'],'missing exact distinct independently listened global audio master scope')
     want=[dict(scene=x['scene'],global_native_range=x['global_native_range'],global_samples=x['global_samples'],effects_master=x['local_effects_master']) for x in a['scenes']]
@@ -109,10 +129,14 @@ def scope(rate,refs,v,vm,vr,state,a,am,source_review=None):
     cuts=[];visual_cuts=[x for x in v['cut_review'] if x['kind']=='source-cut'];need(len(visual_cuts)==len(a['cuts'])==len(state['editorial_cuts'])==len(scenes)-1,'missing aggregate actual source-cut obligations')
     for x,y,stc in zip(visual_cuts,a['cuts'],state['editorial_cuts']):
         z=x['source'];need(z['id']==y['cut'] and z['from_scene']==y['from_scene'] and z['to_scene']==y['to_scene'] and z['native_tick']*200==y['global_sample'] and dsha(z)==y['source_cut_sha256'] and x['actual_cross_cut_reviewed'] is False and y['method']=='NO_IMPLICIT_CARRY_EXACT_HARD_BOUNDARY_ONLY','foreign exact source crossing/transition identity')
-        need(stc['from_scene']==z['from_scene'] and stc['to_scene']==z['to_scene'] and stc['global_editorial_tick']==z['native_tick'] and stc['physical_elapsed'] is None and stc['physical_transport'] is None and stc['shared_metric_world'] is None and stc['authority']=='EXACT_EDITORIAL_ORDER_ONLY','foreign exact independently checked state editorial cut or inferred physical transport')
+        if chapter:
+            raw=stc['source_cut'];canonical=dict(raw,origin='canonical-chapter-panels',id='chapter-cut:'+raw['from_scene']+':'+raw['to_scene'],native_tick=raw['global_native_i'])
+            need(canonical==z and stc['global_editorial_i']==z['native_tick'] and all(stc[k] is None for k in ('physical_elapsed','physical_transport','shared_metric_world')) and stc['actual_transition_verified'] is False,'foreign chapter state cut or invented transfer')
+        else:
+            need(stc['from_scene']==z['from_scene'] and stc['to_scene']==z['to_scene'] and stc['global_editorial_tick']==z['native_tick'] and stc['physical_elapsed'] is None and stc['physical_transport'] is None and stc['shared_metric_world'] is None and stc['authority']=='EXACT_EDITORIAL_ORDER_ONLY','foreign exact independently checked state editorial cut or inferred physical transport')
         cuts.append(dict(visual=x,audio=y,state=stc))
     recurrence=[x for x in v['cut_review'] if x['kind']=='source-recurrence'];need(len(visual_cuts)+len(recurrence)==len(v['cut_review']) and all(x['actual_cross_cut_reviewed'] is False for x in recurrence),'wrong original source recurrence review roster')
-    return dict(format=rules(ADMISSION),authority='EXACT_CURRENT_APPROVED_WHOLE_SOURCE_AV_MUX_ADMISSION_ONLY',profile=PROFILE,roles=refs,**{k:v[k] for k in common},source_scope_sha256=a['source_scope_sha256'],rate=[rate,1],size=size,frames_n=count,frames_sha256=v['rates'][str(rate)]['ordered_frame_roster_sha256'],ordered_bgr_sha256=dsha(pix),seconds_exact=[seconds.numerator,seconds.denominator],samples_per_channel=N,pcm_sha256=p['pcm_sha256'],scenes=scenes,cut_review=cuts,source_recurrence_review=recurrence,state_admission=refs['state_admission'],state_recurrence_review=reviewed_state,visual_independent_review=refs['visual_review'],audio_transition_review=am['transition_review'],audio_independent_listening=am['independent_listening'],original_narrator=am['original_narrator'],actual_mux_written=False,actual_final_decoded=False,actual_aggregate_playback_review=False,production_release=False)
+    return dict(**({k:v[k] for k in CHAPTER_KEYS+('source_work','assembly_sha256')} if chapter else {}),format=rules(ADMISSION),authority='EXACT_CURRENT_APPROVED_WHOLE_SOURCE_AV_MUX_ADMISSION_ONLY',profile=PROFILE,roles=refs,**{k:v[k] for k in common},source_scope_sha256=a['source_scope_sha256'],rate=[rate,1],size=size,frames_n=count,frames_sha256=v['rates'][str(rate)]['ordered_frame_roster_sha256'],ordered_bgr_sha256=dsha(pix),seconds_exact=[seconds.numerator,seconds.denominator],samples_per_channel=N,pcm_sha256=p['pcm_sha256'],scenes=scenes,cut_review=cuts,source_recurrence_review=recurrence,state_admission=refs['state_admission'],state_recurrence_review=reviewed_state,visual_independent_review=refs['visual_review'],audio_transition_review=am['transition_review'],audio_independent_listening=am['independent_listening'],original_narrator=am['original_narrator'],actual_mux_written=False,actual_final_decoded=False,actual_aggregate_playback_review=False,production_release=False)
 def command(intent,clip,mix,out,exe):
     need(intent['format']==rules(ADMISSION) and intent['profile']==PROFILE and intent['actual_mux_written'] is False and Path(out).suffix=='.mov','wrong exact whole-source lossless mux command intent')
     return [str(exe),'-nostdin','-v','error','-n','-protocol_whitelist','file,pipe','-i',str(clip),'-i',str(mix),'-map','0:v:0','-map','1:a:0','-sn','-dn','-map_metadata','-1','-map_chapters','-1','-c:v','copy','-video_track_timescale','24000','-c:a','pcm_s16le','-f','mov',str(out)]
@@ -153,11 +177,11 @@ def actual_review_scope(d,dp,mp,measurement):
     G.pin_shape(dp,DECODED);G.pin_shape(mp,OUTPUT)
     need(d['format']==rules(ADMISSION) and d['production_release'] is False and measurement['exact_av_sync'] is True and measurement['frames_n']==d['frames_n'] and measurement['samples_per_channel']==d['samples_per_channel'],'foreign actual global decoded aggregate review scope')
     scenes=[dict(scene=s['scene'],location=s['location'],source_units=s['source_units'],source_events=s['source_events'],ordinary_plan=s['ordinary_plan'],native_motion=s['native_motion'],global_native_range=s['global_native_range'],global_samples=s['global_samples'],destination_frames=s['destination_frames'],visual=s['visual'],local_effects_master=s['local_effects_master'],required='ACTUAL_COMPLETE_SOURCE_SCENE_MIXED_AUDIENCE_PLAYBACK_AND_CAUSAL_SEMANTICS') for s in d['scenes']]
-    return dict(format='global-av-final-review-scope-2',decoded=dp,mixed_output=mp,source=d['source'],reading=d['reading'],source_event=d['source_event'],source_scope_sha256=d['source_scope_sha256'],join_sha256=d['join_sha256'],rate=d['rate'],global_samples=d['global_samples'],global_native_range=d['global_native_range'],frames_n=d['frames_n'],scenes=scenes,cuts=d['cut_review'],source_recurrences=d['source_recurrence_review'],original_narrator=d['original_narrator'],state_admission=d['state_admission'],state_recurrence_review=d['state_recurrence_review'],visual_review=d['visual_independent_review'],audio_transition_review=d['audio_transition_review'],audio_listening=d['audio_independent_listening'],measurement_sha256=dsha(measurement),actual_full_mixed_playback_reviewed=False,production_release=False)
+    return dict(**({k:d[k] for k in CHAPTER_KEYS+('source_work','assembly_sha256')} if d.get('origin')=='canonical-chapter-panels' else {}),format='global-av-final-review-scope-2',decoded=dp,mixed_output=mp,source=d['source'],reading=d['reading'],source_event=d['source_event'],source_scope_sha256=d['source_scope_sha256'],join_sha256=d['join_sha256'],rate=d['rate'],global_samples=d['global_samples'],global_native_range=d['global_native_range'],frames_n=d['frames_n'],scenes=scenes,cuts=d['cut_review'],source_recurrences=d['source_recurrence_review'],original_narrator=d['original_narrator'],state_admission=d['state_admission'],state_recurrence_review=d['state_recurrence_review'],visual_review=d['visual_independent_review'],audio_transition_review=d['audio_transition_review'],audio_listening=d['audio_independent_listening'],measurement_sha256=dsha(measurement),actual_full_mixed_playback_reviewed=False,production_release=False)
 def prepare(m,c,rec,s,g,mode,o):
     MA.active(mode);MA.require(m,c.project,mode,o);declared_scope(c.project,mode,o,s,g,rec)
     ids=[i for i in s if rec[i][1]['kind']!='code'];need(m.source_ok() and all(not a['draft'] for _,a in rec.values()),'current independently approved whole-source AV roles only')
-    by={rec[i][1]['kind']:i for i in ids};g0={k:by[v] for k,v in BASE.items()}
+    by={rec[i][1]['kind']:i for i in ids};g0={k:by[CHAPTER_STATE if CHAPTER_STATE in by and k=='state_admission' else v] for k,v in BASE.items()}
     if mode!=ADMISSION:g0['intent']=by[ADMISSION]
     if mode==DECODED:g0['output']=by[OUTPUT]
     pin=lambda i:RT.pin(rec,i);read=lambda i:RT.read(rec,i)
@@ -177,8 +201,12 @@ def prepare(m,c,rec,s,g,mode,o):
     replay(V,'visual_admission',V.MODE,V.declaration(g0['visual_admission']),[('TSGVA-01','PASS')])
     replay(VM,'visual_master',VM.MASTER,VM.declaration(VM.MASTER,g0['visual_master'],o['fps']),[('TSGVM-01','PASS')])
     replay(VR,'visual_review',VR.MODE,VR.declaration(g0['visual_review'],o['fps']),[('TSGVR-01','PASS')])
-    state_rows=replay(GS,'state_admission',GS.MODE,GS.declaration(g0['state_admission']),[('SGSA-01','PASS'),('SGSA-02','PASS')])
-    d=scope(o['fps'],refs,v,vm,vr,state,a,am,state_rows[1]['evidence'].get('source_review'))
+    if CHAPTER_STATE in by:
+        from world import chapter_global_state_admission as CS
+        replay(CS,'state_admission',CS.MODE,CS.declaration(g0['state_admission']),[('CGSA-01','PASS'),('CGSA-02','PASS')]);source_review=None
+    else:
+        state_rows=replay(GS,'state_admission',GS.MODE,GS.declaration(g0['state_admission']),[('SGSA-01','PASS'),('SGSA-02','PASS')]);source_review=state_rows[1]['evidence'].get('source_review')
+    d=scope(o['fps'],refs,v,vm,vr,state,a,am,source_review)
     replay(AM,'audio_master',AM.MASTER,AM.declaration(AM.MASTER,g0['audio_master']),[('GAM-02','PASS')])
     if mode!=ADMISSION:
         i=g0['intent'];need(read(i)==d and set(k for k in PC.selected(rec[i][1]) if rec[k][1]['kind']!='code')==set(x['id'] for x in refs.values()),'foreign exact signed whole-source AV admission')
@@ -239,7 +267,7 @@ def stage(m,root,project,selected,guards,output,declared,*,mode,approved_media=F
         with tempfile.TemporaryDirectory(prefix='global-av-decode-') as tmp:
             private=Path(tmp).resolve();movie=private/'master.mov';identity=OP.copy_exact(rec[g['output']][0],movie,mp)
             f=decode(live,rec,g,d,v,movie,private,tools,deadline,mode);need(f['identity']==identity,'actual decoded global AV output identity differs')
-        d=dict(format=rules(DECODED),authority='ACTUAL_INDEPENDENT_GLOBAL_AV_DECODE_TECHNICAL_ONLY',admission=RT.pin(rec,g['intent']),mixed_output=mp,source=d['source'],reading=d['reading'],source_event=d['source_event'],source_scope_sha256=d['source_scope_sha256'],join_sha256=d['join_sha256'],rate=d['rate'],global_samples=d['global_samples'],global_native_range=d['global_native_range'],measurement=f,aggregate_review_scope=dict(scenes=d['scenes'],cuts=d['cut_review'],source_recurrences=d['source_recurrence_review'],original_narrator=d['original_narrator'],state_admission=d['state_admission'],state_recurrence_review=d['state_recurrence_review'],visual_review=d['visual_independent_review'],audio_transition_review=d['audio_transition_review'],audio_listening=d['audio_independent_listening'],actual_full_mixed_playback_reviewed=False),actual_final_aggregate_review=False,production_release=False)
+        d=dict(**({k:d[k] for k in CHAPTER_KEYS+('source_work','assembly_sha256')} if d.get('origin')=='canonical-chapter-panels' else {}),format=rules(DECODED),authority='ACTUAL_INDEPENDENT_GLOBAL_AV_DECODE_TECHNICAL_ONLY',admission=RT.pin(rec,g['intent']),mixed_output=mp,source=d['source'],reading=d['reading'],source_event=d['source_event'],source_scope_sha256=d['source_scope_sha256'],join_sha256=d['join_sha256'],rate=d['rate'],global_samples=d['global_samples'],global_native_range=d['global_native_range'],measurement=f,aggregate_review_scope=dict(scenes=d['scenes'],cuts=d['cut_review'],source_recurrences=d['source_recurrence_review'],original_narrator=d['original_narrator'],state_admission=d['state_admission'],state_recurrence_review=d['state_recurrence_review'],visual_review=d['visual_independent_review'],audio_transition_review=d['audio_transition_review'],audio_listening=d['audio_independent_listening'],actual_full_mixed_playback_reviewed=False),actual_final_aggregate_review=False,production_release=False)
     fresh();raw=W.canon(d)+b'\n';W.atomic_output(p,{declared['path']:raw});fresh();need((p/declared['path']).read_bytes()==raw,'global AV metadata changed')
     return dict(format=rules(mode),mode=mode,authority='EXACT_GLOBAL_AV_SCOPE_NO_RELEASE',output={**declared,'sha256':W.sha(raw),'bytes':len(raw)},selected=MC.selected_pins(rec,selected),guards=MC.selected_pins(rec,guards),production_release=False)
 def gate(c):
@@ -261,7 +289,7 @@ def gate(c):
                 private=Path(tmp).resolve();movie=private/'master.mov';identity=OP.copy_exact(rec[i][0],movie,p)
                 f=decode(m,rec,gg,d,v,movie,private,tools,deadline,mode);need(f['identity']==identity,'actual global AV output bytes changed')
             if mode==DECODED:
-                expected=dict(format=rules(DECODED),authority='ACTUAL_INDEPENDENT_GLOBAL_AV_DECODE_TECHNICAL_ONLY',admission=RT.pin(rec,gg['intent']),mixed_output=p,source=d['source'],reading=d['reading'],source_event=d['source_event'],source_scope_sha256=d['source_scope_sha256'],join_sha256=d['join_sha256'],rate=d['rate'],global_samples=d['global_samples'],global_native_range=d['global_native_range'],measurement=f,aggregate_review_scope=dict(scenes=d['scenes'],cuts=d['cut_review'],source_recurrences=d['source_recurrence_review'],original_narrator=d['original_narrator'],state_admission=d['state_admission'],state_recurrence_review=d['state_recurrence_review'],visual_review=d['visual_independent_review'],audio_transition_review=d['audio_transition_review'],audio_listening=d['audio_independent_listening'],actual_full_mixed_playback_reviewed=False),actual_final_aggregate_review=False,production_release=False)
+                expected=dict(**({k:d[k] for k in CHAPTER_KEYS+('source_work','assembly_sha256')} if d.get('origin')=='canonical-chapter-panels' else {}),format=rules(DECODED),authority='ACTUAL_INDEPENDENT_GLOBAL_AV_DECODE_TECHNICAL_ONLY',admission=RT.pin(rec,gg['intent']),mixed_output=p,source=d['source'],reading=d['reading'],source_event=d['source_event'],source_scope_sha256=d['source_scope_sha256'],join_sha256=d['join_sha256'],rate=d['rate'],global_samples=d['global_samples'],global_native_range=d['global_native_range'],measurement=f,aggregate_review_scope=dict(scenes=d['scenes'],cuts=d['cut_review'],source_recurrences=d['source_recurrence_review'],original_narrator=d['original_narrator'],state_admission=d['state_admission'],state_recurrence_review=d['state_recurrence_review'],visual_review=d['visual_independent_review'],audio_transition_review=d['audio_transition_review'],audio_listening=d['audio_independent_listening'],actual_full_mixed_playback_reviewed=False),actual_final_aggregate_review=False,production_release=False)
                 need(c.file.read_bytes()==W.canon(expected)+b'\n','global decoded AV record differs from actual independent readback')
         need(PC.exact(Manifest(m.path,project=m.project,trust=m.trust),c,c.id)==rec,'whole-source AV source/review/byte ancestry changed')
         return [row('PASS','exact current source-global AV admission only' if mode==ADMISSION else 'exact actual independently decoded global source AV RGB/PTS/PCM; separate aggregate final playback review still owed')]
