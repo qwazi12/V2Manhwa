@@ -243,7 +243,7 @@ def run(inputs,plan_id,constraints_id,mapping,output,*,diagnostic):
     require(diagnostic,'generated metric placement is diagnostic until independent metric/source/design approval')
     snap,snap_sha,entries=W.snapshot(inputs)
     W.registered_code(entries,HERE/'layout.py',HERE/'worker.py',HERE/'stage.py',ROOT/'character'/'skeleton.py')
-    plan,raw=W.read_json(entries,plan_id,{'data','plan','plan-2'});contract,_=W.read_json(entries,constraints_id,{'data','metric-scene','world'})
+    plan,raw=W.read_json(entries,plan_id,{'data','plan','plan-2'});contract,_=W.read_json(entries,constraints_id,{'data','metric-scene','world','adaptive-constraints'})
     skeletons={}
     for k,aid in mapping.items():
         d,b=W.read_json(entries,aid,{'data','skeleton'});require(entries[aid]['kind']=='skeleton' or d.get('fixture') is True,'raw skeleton input only for explicit numeric diagnostic fixture');skeletons[k]=b

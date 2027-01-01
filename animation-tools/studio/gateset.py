@@ -104,7 +104,7 @@ from world import precipitation_record as PREC, state_gate as WG, background_gat
 from finish import sound_worker as SW, sound_master as SM
 import motion_camera as MCAM
 from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR, background_observation as BGO, background_projection_preflight as BPP, production_cels as PCR, art_execution as AEX
-from motion import blender_preview_worker as BP, preview_proof as PRV, camera_intent_worker as CAMI
+from motion import blender_preview_worker as BP, preview_proof as PRV, camera_intent_worker as CAMI, layout_author_record as LAR
 from studio import legacy_on_record as LEG,provider_source_record as PSR,provider_doc_record as PDR
 from render import worker as RW, proof_on_record as RPO, raster_provenance as RPV, native_raster_plan as NRP
 sys.path.insert(0,str(R/'film')); import final_on_record as FIN, mux_worker as MUX, semantic_on_record as SEM; sys.path.remove(str(R/'film'))
@@ -120,6 +120,7 @@ PRODUCTIONCEL=['finish/production_cels.py']+CELCODE+['finish/cel_visual_review.p
 BLOOD=['render/bloodshot_layers.py','render/bloodshot_scene.py','render/request.py','gates/rendered.py']
 PDRCODE=['studio/provider_doc_record.py','studio/provider_source_record.py','studio/provider_guard.py','studio/manifest.py','studio/signer.py','assets/pack_gate.py','finish/art_dispatch.py']
 ROUTES={
+ 'adaptive-constraints':{'author':(LAR.gate,['motion/layout_author_record.py','motion/layout_author.py','motion/layout.py','motion/worker.py','world/state_gate.py','world/record_worker.py','studio/manifest.py'])},
  'native-raster-plan':{'native-raster-plan':(NRP.gate,['render/native_raster_plan.py','render/raster_provenance.py','render/proof_on_record.py','finish/production_cels.py','finish/background_projection_preflight.py','render/request.py','gates/rendered.py'])},
  **{k:{'source-record':(PDR.source,PDRCODE)} for k in PDR.TOOL+PDR.EVIDENCE},
  **{k:{'document':(PDR.docs,PDRCODE)} for k in PDR.DOC},

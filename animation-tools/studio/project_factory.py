@@ -121,7 +121,7 @@ def adopt(inputs,source_id,sha256,kind,output,*,bound=(),source_mode=None,story_
 
 def create(spec_bytes,spec_sha256,home):
     s=pin(spec_bytes,spec_sha256);home=Path(home).resolve();need(home.is_dir(),'explicit project directory required')
-    fields={'format','name','source','plan','reader_pair','metric_constraints','metric_layout','skeletons','world_directives','wind_authoring','audio_intent','narration','width','height','sensor_width_mm','fps'}
+    fields={'format','name','source','plan','reader_pair','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','audio_intent','narration','width','height','sensor_width_mm','fps'}
     need(type(s) is dict and set(s)<=fields and s.get('format')==FORMAT and isinstance(s.get('name'),str) and ID.fullmatch(s['name']),'invalid factory spec/name')
     fps=s.get('fps');need(type(fps) is list and bool(fps) and len(set(fps))==len(fps) and all(type(x) is int and x in (24,48,60) for x in fps),'explicit export rates required')
     holds=[];stages=[];inputs={};raws={};ids={};st_ids=set()
@@ -185,9 +185,25 @@ def create(spec_bytes,spec_sha256,home):
         if not d['fixture']:
             ar=source_stage('articulation-'+key,v['articulation']);typed('articulation-'+key,'character-design','articulation',ar,extra=[rid,*extra]);rig_stages.append('articulation-'+key)
     metric=None;layout_doc=None;layout_path=None
-    need(not(s.get('metric_constraints') is not None and s.get('metric_layout') is not None),'choose constraints or exact layout, never both')
+    need(sum(s.get(k) is not None for k in ('metric_constraints','metric_layout','adaptive_layout'))<=1,'choose one metric authoring mode, never multiple')
     if common_plan and skels:
-        if s.get('metric_constraints') is not None:
+        if s.get('adaptive_layout') is not None:
+            from motion import layout_author as LA,layout_author_record as LAR
+            spec=s['adaptive_layout'];need(type(spec) is dict and set(spec)=={'kit','props','rig_bindings'},'exact adaptive kit/prop/role roster refs required')
+            refs={k:source_stage('adaptive-'+k,spec[k]) for k in sorted(spec)}
+            def take(k):return raws[refs[k]['id']]
+            pgeo=W.exact_json(take('props'),'prop geometry')
+            need(type(pgeo) is dict and set(pgeo)=={'format','props'} and pgeo['format']=='metric-prop-geometry-1','invalid pinned prop geometry roster')
+            binding=LAR.bindings(take('rig_bindings'),skbytes)
+            metric,layout_doc,_=LA.compile(raws[pr['id']],take('kit'),pins=dict(plan=pr['sha256'],kit=refs['kit']['sha256']),skeletons=skbytes,rig_bindings=binding,prop_assets=pgeo['props'])
+            args=['motion/layout_author.py','--inputs','{inputs}','--plan','plan','--kit',refs['kit']['id'],'--props',refs['props']['id'],'--output','{stage}/adaptive','--diagnostic']
+            for actor,key in sorted(binding.items()):args+=['--rig',actor+'='+key+'='+skels[key]]
+            stage('adaptive-constraints','layout',['plan',*rig_stages,*[v['stage'] for v in refs.values()]],args,[output('constraints','adaptive-constraints','adaptive/constraints.json'),output('adaptive-layout-proof','report','adaptive/layout.json'),output('adaptive-evidence','report','adaptive/receipt.json')])
+            args=['motion/layout.py','--inputs','{inputs}','--plan','plan','--constraints','constraints','--output','{stage}/layout','--diagnostic']
+            for k,i in sorted(skels.items()):args+=['--skeleton',k+'='+i]
+            stage('layout','layout',['plan','adaptive-constraints',*rig_stages],args,[output('metric-layout','metric-layout','layout/layout.json'),output('layout-evidence','report','layout/receipt.json')]);layout_path='{out}/layout/layout.json'
+            hold('adaptive-source','finite source-role placement is a numeric draft; independent geometry/source review required')
+        elif s.get('metric_constraints') is not None:
             mr=source_stage('constraints',s['metric_constraints']);metric=json_candidate('metric-constraints',raws[mr['id']]);need(metric['plan_sha256']==pr['sha256'] and metric['plan_semantic_sha256']==plan['plan_sha256'],'stale metric constraints; factory never rebinds')
             layout_doc=ML.generate(raws[pr['id']],metric,skbytes)
             cp=typed('constraints','layout','metric-constraints',mr,outkind='data')
