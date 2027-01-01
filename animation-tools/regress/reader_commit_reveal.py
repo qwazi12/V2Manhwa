@@ -56,6 +56,20 @@ class Tests(unittest.TestCase):
         self.data('legacy-reg-copy',reg);self.authorize();old=[i for i in ids if i not in ('revealed','register','comparison')]+['legacy-reg-copy'];self.assertRaisesRegex(ValueError,'must be directly selected',SN._reading_proof,self.c,self.m,SN._rows(self.m,old),diagnostic=False)
         self.assertRaises(ValueError,RA.verify,self.m,att,'source','register',readers,'review',ledger={},work_order='order',protocol=dict(binding,pair_sha256='0'*64),ctx=self.c)
         self.assertRaisesRegex(ValueError,'must be directly selected',SN._reading_proof,self.c,self.m,SN._rows(self.m,[i for i in ids if i!='comparison']),diagnostic=False)
+    def test_native_gate_rejects_entirely_omitted_protocol(self):
+        # Actual registered source, raw responses and legacy register, no
+        # phase1/2 objects whatsoever. Source owner uses disposable fixture.
+        reg=RD.new_register(self.text);readers=[]
+        for i,j in enumerate(self.d['jobs']):
+            raw=self.response(j);RD.register(reg,raw,self.text,RC.now());name='legacy-reader-'+str(i);self.data(name,raw);readers.append(name)
+        self.data('legacy-register',reg);self.authorize()
+        ids=['source','normalized','order',*readers,'legacy-register']
+        self.assertFalse(RC.protocol_required(self.m,'order',self.P))
+        self.P['stages']=[dict(run=['{py}','motion/approved_native.py','approved-native-stage'])]
+        self.assertTrue(RC.protocol_required(self.m,'order',self.P));self.assertTrue(RC.protocol_required(self.m,None,self.P))
+        with self.assertRaisesRegex(ValueError,'must be directly selected'):SN._reading_proof(self.c,self.m,SN._rows(self.m,ids),diagnostic=False)
+        self.write('forged-reading',SN.READING,{},ids)
+        self.assertTrue(any(x['verdict']=='FAIL' and 'must be directly selected' in str(x.get('observed','')) for x in SN.reading_gate(self.ctx('forged-reading'))))
     def test_phase_faults(self):
         self.phase1();self.phase2(early=True);reads=[]
         with self.assertRaisesRegex(ValueError,'early reveal|clock'):self.accept(lambda i:reads.append(i))

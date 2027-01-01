@@ -425,11 +425,12 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('ordinary-prop-backend','render','ordinary-prop-backend',direct=('render-request','prop-raster-request-set','ordinary-prop-ledger','ordinary-prop-scene','renderer-executable','renderer-runtime-observation'),optional=True,workers=('render/ordinary_prop_runtime.py',))
         r('ordinary-prop-render-candidate','render','ordinary-prop-render-candidate',direct=('render-request','prop-raster-request-set','ordinary-prop-ledger','ordinary-prop-scene','ordinary-prop-backend'),optional=True,workers=('render/ordinary_prop_runtime.py',))
         r('ordinary-prop-render-readback','visual-qc','ordinary-prop-render-readback',direct=('render-request','prop-raster-request-set','ordinary-prop-ledger','ordinary-prop-scene','ordinary-prop-render-candidate','native-observer-capability'),optional=True,workers=('render/ordinary_prop_proof.py',))
+        r('native-prop-contact-force-proof','world','native-prop-contact-force-proof',direct=('plan','stage','motion','actor-tracks','prop-continuity-production'),optional=True,workers=('world/native_prop_contact_force.py',),exact_parents={'plan-2':1,'stage':1,'motion':1,'actor-state-tracks':1,'prop-continuity-production':1})
         r('ordinary-prop-amodal-capability','visual-qc','ordinary-prop-amodal-capability',mode='supplied',optional=True)
         r('ordinary-prop-amodal-job','visual-qc','ordinary-prop-amodal-job',direct=('render-request','prop-raster-request-set','ordinary-prop-render-candidate','ordinary-prop-render-readback'),any_=('environment-props',*(('chapter-panels',) if chapter else ())),many=True,optional=True,workers=('render/ordinary_prop_amodal.py',))
         r('ordinary-prop-amodal-acquisition','visual-qc','ordinary-prop-amodal-acquisition',direct=('ordinary-prop-amodal-capability',),any_=('ordinary-prop-amodal-job',),many=True,optional=True,workers=('render/ordinary_prop_amodal.py',),exact_parents={'ordinary-prop-amodal-job':1,'ordinary-prop-amodal-capability':1})
         r('ordinary-prop-amodal-proof','visual-qc','ordinary-prop-amodal-proof',any_=('ordinary-prop-amodal-job','ordinary-prop-amodal-acquisition'),many=True,optional=True,workers=('render/ordinary_prop_amodal.py',),exact_parents={'ordinary-prop-amodal-job':1,'ordinary-prop-amodal-acquisition':1})
-        r('ordinary-prop-amodal-complete','visual-qc','ordinary-prop-amodal-complete',direct=('ordinary-prop-render-candidate','prop-raster-request-set','ordinary-prop-amodal-proof'),optional=True,workers=('render/ordinary_prop_amodal.py',))
+        r('ordinary-prop-amodal-complete','visual-qc','ordinary-prop-amodal-complete',direct=('ordinary-prop-render-candidate','prop-raster-request-set','ordinary-prop-amodal-proof','native-prop-contact-force-proof'),optional=True,workers=('render/ordinary_prop_amodal.py',))
     r('layer-ledger','compositing','bloodshotlayers',direct=('render-request','actor-raster','background-raster','transparent-raster','effect-raster'),workers=('render/native_raster_worker.py',))
     # Backend contract carries exact signed independent isolation and owner
     # permission, not arbitrary executable path or provider tool. The backend
@@ -510,6 +511,7 @@ GATE_FLOOR={
  **{k:{'source-record',k+'-review'} for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')},
  **{k:{'document'} for k in ('provider-budget','provider-preflight','provider-readiness','provider-ledger')},
  'approved-native-state-join':{'native-state-join'},
+ 'native-prop-contact-force-proof':{'contact-force'},
  'ordinary-prop-amodal-capability':{'prop-amodal','ordinary-prop-amodal-capability-review'},'ordinary-prop-amodal-acquisition':{'prop-amodal','ordinary-prop-amodal-review'},**{k:{'prop-amodal'} for k in ('ordinary-prop-amodal-job','ordinary-prop-amodal-proof','ordinary-prop-amodal-complete')},
  'ordinary-prop-scene':{'prop-scene'},'ordinary-prop-backend':{'prop-backend','prop-isolation-review','prop-render-owner'},'ordinary-prop-render-candidate':{'prop-candidate'},'ordinary-prop-render-readback':{'prop-independent-readback'},
  'prop-layer-rgba':{'prop-raster-source'},'ordinary-prop-ledger':{'prop-layer-ledger'},
@@ -663,7 +665,7 @@ def project_structure(p,policy,root,home):
 def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',character_mode='supplied',source_mode='typed-text',render_mode='bloodshot'):
     if role=='renderer-backend':return 'bloodshot-backend'
     if role=='render-request':return 'approved-render-request'
-    if role in ('ordinary-prop-amodal-job','ordinary-prop-amodal-acquisition','ordinary-prop-amodal-proof','ordinary-prop-amodal-complete','ordinary-prop-scene','ordinary-prop-backend','ordinary-prop-render-candidate','ordinary-prop-render-readback','ordinary-prop-raster','ordinary-prop-ledger','prop-render-work','prop-layer-scope','prop-raster-request-set'):return role
+    if role in ('native-prop-contact-force-proof','ordinary-prop-amodal-job','ordinary-prop-amodal-acquisition','ordinary-prop-amodal-proof','ordinary-prop-amodal-complete','ordinary-prop-scene','ordinary-prop-backend','ordinary-prop-render-candidate','ordinary-prop-render-readback','ordinary-prop-raster','ordinary-prop-ledger','prop-render-work','prop-layer-scope','prop-raster-request-set'):return role
     if character_mode!='supplied' and role in ('stage','motion','camera'):return 'approved-native-'+role
     if character_mode!='supplied' and role in ('world-source-evidence','world-directive-evidence','wind-transition-evidence'):return 'world-source-evidence-adopt'
     if character_mode!='supplied' and role=='world-directives':return 'approved-world-directives'
@@ -739,6 +741,15 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if role.startswith('film@'):return 'master'
     return None
 
+ORDINARY_PROP_CHAIN=('ordinary-prop-raster','ordinary-prop-ledger','ordinary-prop-scene','ordinary-prop-backend','ordinary-prop-render-candidate','ordinary-prop-render-readback','ordinary-prop-amodal-capability','ordinary-prop-amodal-job','ordinary-prop-amodal-acquisition','ordinary-prop-amodal-proof','ordinary-prop-amodal-complete','native-prop-contact-force-proof')
+def ordinary_prop_chain_missing(bound):
+    """A prop-aware production branch is optional only as a whole. Once
+    selected it cannot erase its dependent independent evidence by omitting
+    an optional role. The legacy ordinary base ledger separately refuses
+    actual prop art, and no media is admitted by this structure check."""
+    present={k for k in ORDINARY_PROP_CHAIN if bound.get(k)}
+    return [] if not present else [k for k in ORDINARY_PROP_CHAIN if k not in present]
+
 def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None):
     """Pure static assertion. Actual project loader should also validate path
     rules/command lineage before running. Returns candidate preflight contract
@@ -767,6 +778,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
             mapped[i]=role;bound[role].append(i)
     for role in req:
         if not bound.get(role) and not req[role].optional:issue('MISSING_ROLE',role,'canonical required role has no actual stage')
+    for role in ordinary_prop_chain_missing(bound):issue('MISSING_REQUIRED_PROP_EVIDENCE',role,'prop-aware production branch declared; full independent amodal/contact/force chain must exist')
     auxiliary=set(s['auxiliary'])
     for i in auxiliary:
         if i not in by:issue('UNKNOWN_AUXILIARY','auxiliary','declared auxiliary stage missing',i)

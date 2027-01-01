@@ -206,11 +206,16 @@ def protocol_required(m,order_id,project=None):
     protocol mandatory for this addressed work order, not a selectable waiver.
     Old unrelated work-order versions cannot force/prove current protocol.
     """
-    if order_id is None:return False
+    # Native canonical runner stages themselves require the sealed protocol.
+    # Omitting the entire declaration and supplying a legacy raw register must
+    # not turn a native read into the supplied legacy profile at gate level.
+    stages=(project or {}).get('stages',[])
+    native=any(st.get('run') in (['{py}','motion/approved_native.py','approved-native-stage'],['{py}','motion/approved_native.py','approved-native-motion'],['{py}','motion/approved_native.py','approved-native-camera']) and not st.get('diagnostic') for st in stages)
+    if order_id is None:return native
     A=m.d['artifacts'];a=A[order_id];want=dict(id=order_id,version=a['version'],fp=a['fp'],sha256=a['sha256'])
     actual=[i for i,x in A.items() if x['kind']==COMMIT_SET and want in x['parents']]
     declared=[s for s in (project or {}).get('stages',[]) if s.get('run')==['{py}','studio/reader_commit_reveal.py',COMMIT_SET] and order_id in s.get('inputs',[])]
-    need(len(actual)<=1 and len(declared)<=1,'ambiguous first commitment protocol scope for current addressed order');return bool(actual or declared)
+    need(len(actual)<=1 and len(declared)<=1,'ambiguous first commitment protocol scope for current addressed order');return bool(native or actual or declared)
 def binding(c,m,order_id,reveal_id,register_id,comparison_id,response_ids):
     """Exact separate typed outputs, no arbitrary root register or raw-copy
     adoption. This is independently replayed by normalization/accountability.

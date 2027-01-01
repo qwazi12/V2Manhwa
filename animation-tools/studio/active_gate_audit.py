@@ -17,6 +17,7 @@ import policy as PL
 # evidence of ownership. Scope the specific declared rule to the exact
 # routed callback and declared source closure; no positive receipt invented.
 LOCALIZED={
+    'native-prop-contact-force-proof/contact-force':('world/native_prop_contact_force.py',('NPCF-01','NPCF-02')),
     'aperture-joint-bridge-candidate/aperture-joint-bridge':('motion/aperture_joint_bridge.py',('APERTURE-JOINT-BRIDGE-01','APERTURE-JOINT-BRIDGE-02')),
     'aperture-ready-arm-candidate/aperture-ready-arm':('motion/aperture_ready_arm.py',('APERTURE-READY-ARM-01','APERTURE-READY-ARM-02')),
     'ordinary-prop-amodal-capability/prop-amodal':('render/ordinary_prop_amodal.py','OPA-00'),

@@ -108,6 +108,10 @@ SINGLE={
  'sound-procurement':(RUN.SOUND_WORKER,'sound','sound-procurement-draft','sound-procurement.json'),
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 def declaration(mode,sid,params):
+    if mode==RUN.NATIVE_PROP_FORCE_MODE:
+        from world import native_prop_contact_force as NF
+        need(set(params)=={'output_id'},'exact private native prop force output ID')
+        return RUN.NATIVE_PROP_FORCE_WORKER,'world',[NF.declaration(params['output_id'])]
     if mode in RUN.ORDINARY_PROP_AMODAL_MODES:
         from render import ordinary_prop_amodal as PA
         need(set(params)==({'output_id'} if mode==PA.ALL else {'output_id','clock','logical'}),'exact private prop amodal stage declaration')
@@ -528,6 +532,10 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             forbidden=OPT.NONOPTICAL if profile=='optical' else OPT.OPTICAL
             need(not ((prior|added)&forbidden) and (mode!='master' if profile=='optical' else mode!='optical-master'),'mixed ordinary and optical production finishing profiles')
 
+        if mode==RUN.NATIVE_PROP_FORCE_MODE:
+            from collections import Counter
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            need(Counter(kinds[i] for i in selected)==Counter({'plan-2':1,'stage':1,'motion':1,'actor-state-tracks':1,'prop-continuity-production':1}) and set(selected)==available,'exact independent current native prop force ancestry')
         if mode in RUN.ORDINARY_PROP_AMODAL_MODES:
             from render import ordinary_prop_amodal as PA
             from collections import Counter
@@ -536,7 +544,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             if mode==PA.JOB:ok=c['panel']>0 and c==base+Counter({'panel':c['panel']})
             elif mode==PA.ACQ:ok=c==Counter({PA.JOB:1,PA.CAP:1})
             elif mode==PA.PROOF:ok=c==Counter({PA.JOB:1,PA.ACQ:1})
-            else:ok=c[PA.PROOF]>0 and c==Counter({PA.PROOF:c[PA.PROOF],'ordinary-prop-render-candidate':1,'prop-raster-request-set':1})
+            else:ok=c[PA.PROOF]>0 and c==Counter({PA.PROOF:c[PA.PROOF],'ordinary-prop-render-candidate':1,'prop-raster-request-set':1,'native-prop-contact-force-proof':1})
             need(ok and set(selected)==available,'exact independently authorized prop amodal and source input roster')
             rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates]
             if mode!=PA.ALL:need(makes[0]['fps'] in rates,'native prop evidence rate not in project')

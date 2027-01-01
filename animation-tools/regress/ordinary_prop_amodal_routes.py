@@ -9,7 +9,7 @@ from render import ordinary_prop_amodal as PA
 
 class Tests(unittest.TestCase):
     def test_exact_private_modes(self):
-        for mode,n in [(PA.JOB,6),(PA.ACQ,2),(PA.PROOF,2),(PA.ALL,3)]:
+        for mode,n in [(PA.JOB,6),(PA.ACQ,2),(PA.PROOF,2),(PA.ALL,4)]:
             values=dict(output_id='test') if mode==PA.ALL else dict(output_id='test',clock=dict(rate='24',n=1,i=10,shot='S'),logical='prop.example')
             w,dept,outputs=DG.declaration(mode,'test',values)
             self.assertEqual((w,dept),(PA.WORKER,'visual-qc'))
@@ -21,12 +21,29 @@ class Tests(unittest.TestCase):
                 with self.assertRaises(ValueError):RUN.coordinator_mode(dict(st,**{key:value}))
             with self.assertRaises((ValueError,KeyError)):RUN.coordinator_mode(dict(st,makes=[dict(outputs[0],path='foreign.json')]))
             self.assertIn('prop-amodal',GS.ROUTES[mode]);self.assertEqual(PL.POLICY['gates'][mode]['prop-amodal'],PA.RULES)
+    def test_prop_chain_cannot_disappear_by_omission(self):
+        self.assertEqual(PC.ordinary_prop_chain_missing({}),[])
+        full={k:[k] for k in PC.ORDINARY_PROP_CHAIN}
+        self.assertEqual(PC.ordinary_prop_chain_missing(full),[])
+        for k in full:
+            fewer={a:v for a,v in full.items() if a!=k}
+            self.assertEqual(PC.ordinary_prop_chain_missing(fewer),[k])
+        for kind in ('ordinary-prop-render-candidate','ordinary-prop-render-readback'):
+            missing=PC.ordinary_prop_chain_missing({kind:[kind]})
+            self.assertIn('ordinary-prop-amodal-complete',missing);self.assertIn('native-prop-contact-force-proof',missing)
+    def test_ordinary_project_preflight_rejects_candidate_without_proof(self):
+        from render import ordinary_prop_proof as PP,ordinary_prop_runtime as RT
+        p=dict(name='qc6-negative',fps=[24,48,60],stages=[dict(id='prop',department='render',run=['{py}',RT.WORKER,RT.MODE],needs=[],inputs=[],makes=[PP.declaration(RT.MODE,'prop-out')])]);b=PC.canon(p)
+        scope=dict(format=PC.FORMAT,project=p['name'],project_sha256=PC.sha(b),source_mode='chapter-package',source_sha256='a'*64,audio_mode='wordless',cast=['guard'],rates=[24,48,60],bindings={'ordinary-prop-render-candidate':['prop']},auxiliary=[],character_mode='native-generated');raw=PC.canon(scope)
+        d=PC.examine(b,raw,PC.sha(raw),policy=PL.POLICY,routes=GS.ROUTES)
+        self.assertFalse(d['shape_complete']);self.assertFalse(d['production_ready'])
+        self.assertEqual({x['role'] for x in d['structural_faults'] if x['code']=='MISSING_REQUIRED_PROP_EVIDENCE'},set(PC.ORDINARY_PROP_CHAIN)-{'ordinary-prop-render-candidate'})
     def test_scope_and_profile(self):
         r=PC.requirements('chapter-package','wordless',['guard'],[24,48,60],character_mode='native-generated',render_mode='bloodshot')
         self.assertIn('chapter-panels',r[PA.JOB].any_direct)
         self.assertIn('environment-props',r[PA.JOB].any_direct)
         self.assertEqual(dict(r[PA.PROOF].exact_parent_kinds),{PA.JOB:1,PA.ACQ:1})
-        self.assertIn('ordinary-prop-amodal-proof',r[PA.ALL].direct)
+        self.assertIn('ordinary-prop-amodal-proof',r[PA.ALL].direct);self.assertIn('native-prop-contact-force-proof',r[PA.ALL].direct)
         self.assertIn(PA.REVIEW,PL.POLICY['gates'][PA.ACQ]);self.assertIn(PA.CAP_REVIEW,PL.POLICY['gates'][PA.CAP])
         self.assertEqual(PL.POLICY['human'][PA.REVIEW],'reviewer');self.assertEqual(PL.POLICY['human'][PA.CAP_REVIEW],'reviewer')
         with self.assertRaises(ValueError):PA.declaration(PA.JOB,'test',dict(rate='48',n=2,i=9,shot='S'),'prop.example')
