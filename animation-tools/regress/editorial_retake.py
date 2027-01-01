@@ -59,4 +59,12 @@ class Tests(unittest.TestCase):
             current=m.verdict('retimed','plan')
             if current:self.assertEqual(current['version'],m1['artifacts']['retimed']['version'])
             self.assertTrue(second['release']['blocked'])
+            from studio import retake_report as RET
+            report=RET.delta(m0,m1,first,second)
+            by={x['stage']:x for x in report['stages']}
+            self.assertEqual(by['source-identity']['classification'],'REUSED_CURRENT_RECEIPT')
+            self.assertEqual(by['retime']['classification'],'RECOMPUTED')
+            self.assertEqual(by['layout-stage']['classification'],'RECOMPUTED')
+            self.assertTrue(any(x['artifact']=='retimed' for x in report['stale_prior_reviews']))
+            self.assertFalse(report['release_authorized'])
 if __name__=='__main__':unittest.main()
