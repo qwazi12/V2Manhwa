@@ -33,7 +33,7 @@ class Tests(unittest.TestCase):
             for i,seconds in enumerate((300,7200)):
                 h=Path(t)/str(i);h.mkdir();text,s,r=source(i);self.assertFalse(r['unresolved'],r['unresolved'])
                 asm=SA.compile(s,r);jobs=SJ.compile(s,r,asm);join=JOIN.compile(s,r,asm,jobs)
-                timed=[x for x in join['cross_scene_source_order'] if x['kind']=='explicit-source-order'];self.assertEqual(len(timed),1);self.assertEqual(timed[0]['source_event_elapsed_seconds'],[seconds,1]);self.assertEqual(timed[0]['authority'],'EXACT_SOURCE_EVENT_ELAPSED_ONLY_NOT_PHYSICAL_CUT_DURATION');self.assertIsNone(timed[0]['diegetic_elapsed']);self.assertIsNone(timed[0]['transport'])
+                timed=[x for x in join['cross_scene_source_order'] if x['kind']=='explicit-source-order'];self.assertEqual(len(timed),1);self.assertFalse(EL.chapter_hold(timed[0]['source'],None));self.assertTrue(EL.chapter_hold(timed[0]['source'],{'fixture':'inert chapter discriminator only'}));self.assertEqual(timed[0]['source_event_elapsed_seconds'],[seconds,1]);self.assertEqual(timed[0]['authority'],'EXACT_SOURCE_EVENT_ELAPSED_ONLY_NOT_PHYSICAL_CUT_DURATION');self.assertIsNone(timed[0]['diegetic_elapsed']);self.assertIsNone(timed[0]['transport'])
                 bad=copy.deepcopy(r);q=timed[0]['source'];bad['account']=[x for x in bad['account'] if not(x['unit']==q['unit'] and x['span'][0]==q['span'][0] and x['how']=='join')]
                 self.assertRaises(ValueError,JOIN.source_cross_scene_order,s,bad,asm,jobs)
                 a=fixture(h,text,s,r);d=G.scope(*a);w=d['transition_work'];self.assertEqual(len(w['rows']),1);q=w['rows'][0]

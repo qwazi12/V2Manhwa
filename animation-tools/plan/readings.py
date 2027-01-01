@@ -434,6 +434,8 @@ def ground(records, text,chapter_request=None):
             if t.l in X.VERB_FORMS and not inside(t, u, held(*(k for k in FIELDS))): word(u, t, 'event', 'the reading passes over a word that can be an action')
     corroborations=set()
     if chapter_request is not None:
+        for r in records:
+            if EL.chapter_hold(r,chapter_request):bad(r,'elapsed source order','chapter panel/scene elapsed timing needs exact canonical chapter scope; typed-story elapsed is not chapter approval')
         try:from . import chapter_intent as CI
         except ImportError:import chapter_intent as CI
         CI.verify_corroborations(records,chapter_request,text);corroborations={r['id'] for r in records if r['type']=='corroboration'}

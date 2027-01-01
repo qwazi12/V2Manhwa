@@ -21,3 +21,8 @@ def valid(record,units,events,relations):
     a=[e for e in events if e['unit']==us[at-1]];b=[e for e in events if e['unit']==u]
     if len(a)!=1 or len(b)!=1 or record.get('first')!=a[0]['id'] or record.get('second')!=b[0]['id']:return False
     return len([q for q in relations if q.get('type')=='order' and q.get('unit')==u and (duration(q.get('quote')) is not None or q.get('second')==b[0]['id'])])==1
+
+def chapter_hold(record,chapter_request):
+    # Chapter chronology has its own canonical panel/scene source scope;
+    # typed-story elapsed approval cannot silently authorize it.
+    return chapter_request is not None and record.get('type')=='order' and duration(record.get('quote')) is not None
