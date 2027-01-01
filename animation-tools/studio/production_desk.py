@@ -8,8 +8,12 @@ a reservation for bounded code/data-only work, never command execution.
 import argparse,json,os,sys,time
 from pathlib import Path
 HERE=Path(__file__).resolve().parent
-if str(HERE) not in sys.path:sys.path.insert(0,str(HERE))
+sys.path[:]=[str(HERE),str(HERE.parent),*[x for x in sys.path if x not in (str(HERE),str(HERE.parent))]]
 import manager as MG,dag_scheduler as D,run as RUN,policy as PL,gateset as GS
+# The manager must be the real studio implementation, not a same-named
+# regression/helper module encountered via a caller's path order.
+if Path(MG.__file__).resolve()!=HERE/'manager.py':
+    from studio import manager as MG
 import production_contract as PC
 FORMAT='production-desk-1';REPORT='production-desk-status-1'
 # Metadata-only scope is deliberately narrower than all runner output types.
@@ -212,6 +216,50 @@ class Desk:
         out['episode_assignment']=r;return out
     def _retake_code_only(self):
         return {sid for sid,z in self.stages.items() if sid in self.meta and self.meta[sid]['work_mode']=='CODE_ONLY' and self.meta[sid]['quote_micro']==0 and self.meta[sid]['credits_units']==0 and not RUN.media_stage(z) and all(safe_metadata(o) for o in z['makes']) and not self.static_issues.get(sid)}
+    def next_work_status(self,artifact=None):
+        """Read-only source-derived department recommendations.
+
+        No graph mutation, lease, re-witness, worker execution, cost approval
+        or media. The proposed declarations are never added to the Manager.
+        A fresh CLI process does not inherit an earlier machine witness.
+        """
+        from studio import department_work_roster_record as DR,department_resolver as RES,source_normalization as SN
+        q,m=self._record();managed={o.id for st,_ in q['jobs'].values() for o in st.outputs}
+        declared=[o['id'] for st in self.P['stages'] if st.get('run')==['{py}',DR.WORKER,DR.MODE] and st.get('diagnostic') is True for o in st.get('makes',[]) if o['kind']==DR.KIND]
+        need(len(declared)==len(set(declared)) and set(declared)<=managed,'exact managed department roster declarations required')
+        if artifact is not None:need(artifact in declared,'foreign or unmanaged department roster')
+        else:
+            need(len(declared)<=1,'multiple current department roster declarations; select exact artifact')
+            artifact=declared[0] if declared else None
+        base=dict(format='production-desk-next-work-1',head=q['head'],project_sha256=sha(self.project_raw),scope_sha256=self.scope_sha,config_sha256=self.config_sha,
+                  production_blocking=True,execution_authorized=False,lease_created=False,release=False,authority='READ_ONLY_NEXT_WORK_RECOMMENDATIONS_NO_PROJECT_OR_MANAGER_MUTATION')
+        if artifact is None or artifact not in m.d['artifacts']:
+            out=dict(**base,state='MISSING_REGISTERED_DEPARTMENT_ROSTER',artifact=artifact,recommendations=[],scenes=[],holds=['exact current source-derived registered draft department work roster required'])
+        else:
+            a=m.d['artifacts'][artifact];need(a['kind']==DR.KIND and a['draft'] is True,'exact current draft department roster required')
+            # Resolver verifies the registered worker/gate before exposing any
+            # work recommendation. Independent desk scope must agree with that
+            # exact source/profile and cast; no invented profile or role binding.
+            z=RES.resolve(GS.Ctx(RUN.R,self.P,m.file(artifact),m=m,id=artifact),self.home)
+            record=PC.strict(m.file(artifact).read_bytes());roster=record['roster'];profile=roster['profile'];scope=PC.strict(self.scope_raw)
+            for k,default in [('source_mode',None),('audio_mode',None),('character_mode','supplied'),('render_mode','bloodshot'),('sound_mode','procedural'),('rates',None)]:
+                need(profile[k]==scope.get(k,default),'department roster differs from independently pinned desk '+k)
+            cast={i for s in roster['scenes'] for i in s['actors']};need(cast==set(scope['cast']),'department roster differs from independent desk cast scope')
+            norm=roster['known_context']['source-normalized']['id'];raw=[i for i in SN._direct(m,norm) if m.d['artifacts'][i]['kind']=='data']
+            need(len(raw)==1 and m.d['artifacts'][raw[0]]['sha256']==scope['source_sha256'],'department roster differs from independent desk source bytes')
+            # Keep declared graph unchanged. Show exact candidate stage(s)
+            # and request metadata; caller must explicitly adopt a new project
+            # with separately pinned scope/config, code closure and approval.
+            added=z['project']['stages'][len(self.P['stages']):]
+            need(z['project']['stages'][:len(self.P['stages'])]==self.P['stages'] and len(added)==len(z['proposed']),'resolver changed prior declared graph')
+            rec=[dict(r,stage=st,requires_new_project_scope_config=True,execution_authorized=False) for r,st in zip(z['proposed'],added)]
+            # Proposed records already carry execution_authorized: False; avoid
+            # duplicate keyword expansion in Python and never upgrade authority.
+            out=dict(**base,state='RECOMMENDATIONS_ONLY' if rec else 'CURRENT_INPUTS_HELD_OR_MISSING',artifact=artifact,roster=z['roster'],scenes=z['scenes'],recommendations=rec,
+                     candidate_project_sha256=PC.sha(PC.canon(z['project'])) if rec else None,holds=z['holds'])
+        q2,m2=self._record();need(q2['head']==q['head'] and m2.d==m.d,'department recommendation source or Manager changed; refresh')
+        return out
+
     def acoustic_review_status(self,artifact,*,binding=None):
         """Read exact managed acoustic work orders, not a new claim queue."""
         from types import SimpleNamespace
@@ -362,12 +410,13 @@ class Desk:
 
 def main(argv=None):
     a=argparse.ArgumentParser(description=__doc__);a.add_argument('--project',required=True);a.add_argument('--out',required=True);a.add_argument('--scope',required=True);a.add_argument('--scope-sha256',required=True);a.add_argument('--config',required=True);a.add_argument('--config-sha256',required=True);a.add_argument('--journal');a.add_argument('--head')
-    sub=a.add_subparsers(dest='cmd',required=True);sub.add_parser('init');sub.add_parser('status');sub.add_parser('schedule');rr=sub.add_parser('review-retakes');rr.add_argument('--artifact');rr.add_argument('--verify-current',action='store_true');rr.add_argument('--diagnoses');rr.add_argument('--diagnoses-sha256');ar=sub.add_parser('acoustic-review');ar.add_argument('artifact');ar.add_argument('--binding');z=sub.add_parser('claim-scheduled');z.add_argument('assignment_id');z.add_argument('--expected-head',required=True);c=sub.add_parser('claim');c.add_argument('worker');c.add_argument('--lease-ns',type=int,required=True);c.add_argument('--expected-head',required=True);c.add_argument('--stage');c.add_argument('--retry-claim');c.add_argument('--repair-reason');r=sub.add_parser('reconcile-review');r.add_argument('stage');r.add_argument('--expected-head',required=True);r.add_argument('--claim-stage');r.add_argument('--worker');r.add_argument('--lease-ns',type=int);h=sub.add_parser('handoff');h.add_argument('claim_id');h.add_argument('worker');t=sub.add_parser('retakes');t.add_argument('--artifact');t.add_argument('--stage');t=sub.add_parser('recheck');t.add_argument('artifact');t.add_argument('task_id');t.add_argument('--expected-head',required=True);t=sub.add_parser('claim-retake');t.add_argument('artifact');t.add_argument('task_id');t.add_argument('worker');t.add_argument('--lease-ns',type=int,required=True);t.add_argument('--expected-head',required=True);e=sub.add_parser('claim-execution-retake');e.add_argument('stage');e.add_argument('task_id');e.add_argument('worker');e.add_argument('--lease-ns',type=int,required=True);e.add_argument('--expected-head',required=True);v=sub.add_parser('reassign');v.add_argument('--handoff',required=True);v.add_argument('--handoff-sha256',required=True);v.add_argument('--worker',required=True);v.add_argument('--expected-head',required=True);v.add_argument('--reason',required=True);b=sub.add_parser('bind-handoffs');b.add_argument('--handoffs',required=True);b.add_argument('--handoffs-sha256',required=True);ns=a.parse_args(argv)
+    sub=a.add_subparsers(dest='cmd',required=True);sub.add_parser('init');sub.add_parser('status');sub.add_parser('schedule');nw=sub.add_parser('next-work');nw.add_argument('--artifact');rr=sub.add_parser('review-retakes');rr.add_argument('--artifact');rr.add_argument('--verify-current',action='store_true');rr.add_argument('--diagnoses');rr.add_argument('--diagnoses-sha256');ar=sub.add_parser('acoustic-review');ar.add_argument('artifact');ar.add_argument('--binding');z=sub.add_parser('claim-scheduled');z.add_argument('assignment_id');z.add_argument('--expected-head',required=True);c=sub.add_parser('claim');c.add_argument('worker');c.add_argument('--lease-ns',type=int,required=True);c.add_argument('--expected-head',required=True);c.add_argument('--stage');c.add_argument('--retry-claim');c.add_argument('--repair-reason');r=sub.add_parser('reconcile-review');r.add_argument('stage');r.add_argument('--expected-head',required=True);r.add_argument('--claim-stage');r.add_argument('--worker');r.add_argument('--lease-ns',type=int);h=sub.add_parser('handoff');h.add_argument('claim_id');h.add_argument('worker');t=sub.add_parser('retakes');t.add_argument('--artifact');t.add_argument('--stage');t=sub.add_parser('recheck');t.add_argument('artifact');t.add_argument('task_id');t.add_argument('--expected-head',required=True);t=sub.add_parser('claim-retake');t.add_argument('artifact');t.add_argument('task_id');t.add_argument('worker');t.add_argument('--lease-ns',type=int,required=True);t.add_argument('--expected-head',required=True);e=sub.add_parser('claim-execution-retake');e.add_argument('stage');e.add_argument('task_id');e.add_argument('worker');e.add_argument('--lease-ns',type=int,required=True);e.add_argument('--expected-head',required=True);v=sub.add_parser('reassign');v.add_argument('--handoff',required=True);v.add_argument('--handoff-sha256',required=True);v.add_argument('--worker',required=True);v.add_argument('--expected-head',required=True);v.add_argument('--reason',required=True);b=sub.add_parser('bind-handoffs');b.add_argument('--handoffs',required=True);b.add_argument('--handoffs-sha256',required=True);ns=a.parse_args(argv)
     try:
         d=Desk(ns.project,ns.out,ns.scope,ns.scope_sha256,ns.config,ns.config_sha256,journal=ns.journal,head=ns.head)
         if ns.cmd=='init':r=d.initialize()
         elif ns.cmd=='status':r=d.status()
         elif ns.cmd=='schedule':r=d.episode_schedule()
+        elif ns.cmd=='next-work':r=d.next_work_status(ns.artifact)
         elif ns.cmd=='acoustic-review':r=d.acoustic_review_status(ns.artifact,binding=ns.binding)
         elif ns.cmd=='claim-scheduled':r=d.claim_scheduled(ns.assignment_id,head=ns.expected_head)
         elif ns.cmd=='claim':r=d.claim(ns.worker,ns.lease_ns,head=ns.expected_head,stage=ns.stage,retry_claim=ns.retry_claim,repair_reason=ns.repair_reason)
