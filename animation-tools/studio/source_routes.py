@@ -23,6 +23,9 @@ NAV_RULE='navigation-proposal-record-1'
 AWO_RULE='articulation-work-orders-1'
 AAJ_RULE='articulation-assembly-jobs-1'
 APE_RULE='articulation-pose-evidence-2'
+AOX_RULE='articulation-observer-acquisition-1'
+AOX_MASK_RULE='articulation-visible-acquisition-1'
+AOX_RESPONSE_RULE='articulation-response-acquisition-1'
 AOJ_RULE='articulation-observer-job-1'
 AOR_RULE='articulation-observer-return-1'
 AAP_RULE='articulation-amodal-proof-1'
@@ -197,3 +200,9 @@ def native_character_reuse_gate(c):
     from assets import native_character_reuse as NCR
     need(NCR.RULES==NCR_RULE,'native character reuse rule drift')
     return NCR.gate(c)
+
+
+def articulation_acquisition_gate(c):
+    from assets import articulation_acquisition as ACQ
+    need(ACQ.FORMAT==AOX_RULE and ACQ.MASK_RULE==AOX_MASK_RULE and ACQ.RESPONSE_RULE==AOX_RESPONSE_RULE,'independent pose acquisition rule drift')
+    return ACQ.gate(c)

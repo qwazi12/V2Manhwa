@@ -39,6 +39,14 @@ def declaration(mode,id,job,unit=None):
     if mode==AO.VISIBLE:path=mask_path(job,unit)
     return dict(id=id,kind=mode,path=path)
 
+def validate_declaration(mode,o):
+    import re
+    need(type(o) is dict and set(o)=={'id','kind','path'} and DA.plain(o['id']) and o['kind']==mode and mode in MODES and type(o['path']) is str,'invalid exact signed acquisition declaration')
+    prefix={ACQUIRE:'observer-acquisition-',AO.VISIBLE:'visible-',AO.RETURN_SOURCE:'observer-response-'}[mode]
+    suffix=r'[a-f0-9]{64}\.json' if mode!=AO.VISIBLE else r'[a-f0-9]{64}-[a-f0-9]{64}\.png'
+    need(re.fullmatch(prefix+suffix,o['path']) is not None,'noncanonical acquisition output path')
+    return o
+
 def enrolled(job):
     identity=AO.observer_identity()
     if identity is None or job.get('observer')!=identity or job.get('status')!='CURRENT_ENROLLED_OBSERVER_JOB':raise Hold('no unique exact enrolled independent observer')

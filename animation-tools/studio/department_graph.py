@@ -73,6 +73,10 @@ def declaration(mode,sid,params):
         need(set(params)=={'output_id','shot','i','fps'},'exact actor shadow rate and native tick required')
         o=dict(id=params['output_id'],kind=ASG.KIND,path=ASG.path_for(params['output_id'],str(params['fps']),params['i']),shot=params['shot'],frames=[params['i'],params['i']],fps=params['fps'])
         ASG.declaration(o);return RUN.ACTOR_SHADOW_WORKER,'lighting',[o]
+    if mode in RUN.POSE_ACQUISITION_MODES:
+        from assets import articulation_acquisition as ACQ
+        need(set(params)==({'output_id','job','unit'} if mode==ACQ.AO.VISIBLE else {'output_id','job'}),'exact signed pose acquisition job/unit required')
+        return RUN.POSE_ACQUISITION_WORKER,'character-design',[ACQ.declaration(mode,params['output_id'],params['job'],params.get('unit'))]
     if mode in RUN.POSE_OBSERVER_MODES:
         from assets import articulation_observer as AO
         need(set(params)=={'output_id','job'},'exact independent observer pose/group job required')
