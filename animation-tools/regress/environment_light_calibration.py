@@ -28,6 +28,34 @@ def fixture(blocked):
     row=dict(location=L.loc,state='day',geometry_sha256=h,light=light,materials=mat,receivers={'receiver':receiver})
     packet=dict(format=C.RULES,capability='fixture-text-not-enrollment',samples=[row],instrument_receipt={})
     return L,states,packet,layout
+def dynamic_fixture(k):
+    """Two distinct finite native source worlds, each with an actual
+    authored moving opaque set surface and exact change of lighting state.
+    Source metadata and numbers only, never art or instrument measurement.
+    """
+    from world import background_plan as B
+    from grey3d.motion3_clock import MotionClock
+    loc,receiver,caster,rm,cm=('library','reading-wall','shutter','plaster','wood') if k==0 else ('market','clay-floor','canopy','clay','canvas')
+    U=np.array([1.,0.,0.]) if k==0 else np.array([0.,0.,1.]);V=np.array([0.,1.,0.]) if k==0 else np.array([1.,0.,0.]);N=np.cross(U,V)
+    scale=1. if k==0 else 1.7;T=21
+    def shape(centre,s):return [(centre+s*(a*U+b*V)).tolist() for a,b in ((-1,-1),(1,-1),(1,1),(-1,1))]
+    def transform(p):return dict(p=p.tolist(),q=[1.,0.,0.,0.])
+    def is_blocked(i):return i>=10 if k==0 else i<10
+    M=dict(format='motion-3',basis='rh-yup-m',hz=240,samples_n=T,skeletons={},samples=[dict(i=i,actors={}) for i in range(T)],objects=[dict(id=receiver,static=True,transforms=[transform(np.zeros(3))]),dict(id=caster,static=False,transforms=[transform((np.zeros(3) if is_blocked(i) else 8.*scale*U)) for i in range(T)])],surfaces=[dict(id=receiver+'-surface',object=receiver,material=rm,local=shape(np.zeros(3),scale)),dict(id=caster+'-surface',object=caster,material=cm,local=shape(2.*scale*N,scale*.7))])
+    P=dict(format='picture-plan-2',size=[32,20],fps=[24,48,60],shots=[dict(id='shot',i=[0,T-1])]);camera=dict(format='camera-1',samples={'shot':[dict(i=i,matrix=[[20.,0.,16.,0.],[0.,20.,10.,0.],[0.,0.,1.,0.]]) for i in range(T-1)]})
+    materials={r['id']:r['material'] for r in M['surfaces']};layout=dict(format=B.LAYOUT,scene=loc,parents={},locations=[dict(id=loc,palette={rm:[110,100,90],cm:[70,80,90]},sky=None,states=[dict(i=i,id='morning' if i<10 else 'later',weather='declared-clear' if i<10 else 'declared-haze',lighting='day' if i<10 else 'later-light') for i in range(T)])],objects=[dict(id=receiver,location=loc,role='set-static'),dict(id=caster,location=loc,role='set-dynamic')],surface_materials=materials,anchors=[],shots=[dict(id='shot',location=loc)])
+    L=B.Layout(M,layout,P,camera,MotionClock.from_motion(M),B.export_rate(24),32,20)
+    pin=dict(id='layout-'+loc,kind='background-layout',version=1,fp=B.digest({'layout':layout,'motion':M,'camera':camera}),sha256=B.digest(layout))
+    rid=receiver+'-surface';states={};rows=[]
+    for i in (0,10):
+        name=layout['locations'][0]['states'][i]['id'];g=L.geometry(loc,i);h=C.geometry_pin(g);A,D=(10.,100.) if i==0 else (14.,120.);rho=.4 if k==0 else .6
+        state=dict(receivers=[rid],toward_world=N.tolist(),casters={s:dict(material=v,opacity='opaque') for s,v in materials.items()});states[(loc,name)]=state
+        light=dict(basis='rh-yup-m',model='uniform-single-directional-hard-lambertian',irradiance_unit='W/m2',direction=N.tolist(),direction_error=.0001,ambient=A,ambient_error=.1,direct=D,direct_error=.1,probes=[dict(normal=(np.eye(3)[j]*sign).astype(int).tolist(),irradiance=A+D*max(0.,float((np.eye(3)[j]*sign)@N)),error=.1) for j in range(3) for sign in (-1,1)])
+        mat={sid:dict(material=v,source=dict(material=v,surface=sid,layout=copy.deepcopy(pin),geometry_sha256=h),reflectance=rho,reflectance_error=.001,transmission=0.,transmission_error=0.,model='opaque-lambertian') for sid,v in materials.items()}
+        e=A if is_blocked(i) else A+D;r=dict(world_m=[0.,0.,0.],irradiance=e,irradiance_error=.1,radiance=e*rho/np.pi,radiance_error=.01,shadow='BLOCKED' if is_blocked(i) else 'CLEAR')
+        rows.append(dict(location=loc,state=name,geometry_sha256=h,light=light,materials=mat,receivers={rid:r}))
+    return L,states,dict(format=C.RULES,capability='fixture-no-enrollment',samples=rows,instrument_receipt={}),pin
+
 class Test(unittest.TestCase):
     def test_two_numerical_source_worlds(self):
         for b in (True,False):
@@ -35,6 +63,35 @@ class Test(unittest.TestCase):
             # Repeated identical geometry at native ticks is deduplicated,
             # not a pretend 3 independent instrument measurements.
             self.assertEqual(len(C.expected_scope(L,s)),1)
+    def test_two_dynamic_source_fields_reject_marginal_only(self):
+        for k in (0,1):
+            L,s,p,l=dynamic_fixture(k);self.assertEqual(C.replay(L,s,p,l)['samples'],2)
+            self.assertEqual(len(C.expected_scope(L,s)),2)
+            self.assertNotEqual(p['samples'][0]['geometry_sha256'],p['samples'][1]['geometry_sha256'])
+            for tick in (0,1):
+                # Deliberately show each scalar passes the previous marginal
+                # O.assess checker before the new joint source check refuses.
+                for fault in ('opposed-ambient','same-receiver-reflectance','shared-receiver-field'):
+                    q=copy.deepcopy(p);row=q['samples'][tick];light=row['light'];light['ambient_error']=4.;light['direct_error']=4.
+                    rid=next(iter(row['receivers']));r=row['receivers'][rid];rho=row['materials'][rid]['reflectance'];A,D=light['ambient'],light['direct'];blocked=r['shadow']=='BLOCKED';E=A if blocked else A+D
+                    if fault=='opposed-ambient':
+                        z=[v for v in light['probes'] if np.dot(v['normal'],light['direction'])<=0];z[0]['irradiance']=A-3.8;z[1]['irradiance']=A+3.8
+                    elif fault=='same-receiver-reflectance':
+                        for v in light['probes']:v['error']=4.
+                        r['irradiance']=E-(3.6 if blocked else 7.);r['radiance']=(E+(3.2 if blocked else 6.))*rho/np.pi
+                    else:
+                        r['irradiance']=E+(3. if blocked else 5.);r['radiance']=r['irradiance']*rho/np.pi
+                    state=s[(row['location'],row['state'])];g=L.geometry(row['location'],10*tick)
+                    src={sid:dict(material=L.mat[sid],surface=sid,layout=l,geometry_sha256=row['geometry_sha256']) for sid in g}
+                    self.assertTrue(C.O.assess(light,row['materials'],row['receivers'],g,{},state['receivers'],src,state['toward_world']),fault)
+                    with self.assertRaisesRegex(PC.Invalid,'no common ambient/direct|incompatible with same calibrated reflectance',msg=fault):C.replay(L,s,q,l)
+            # A prior state's exact sample cannot fill the new world pose.
+            bad=copy.deepcopy(p);bad['samples'][1]['geometry_sha256']=bad['samples'][0]['geometry_sha256']
+            with self.assertRaisesRegex(PC.Invalid,'foreign or duplicate'):C.replay(L,s,bad,l)
+            # No actual calibration authority even for internally consistent
+            # numeric source data, and no positive instrument mock.
+            summary=C.replay(L,s,p,l)
+            with self.assertRaisesRegex(PC.Hold,'not enrolled'):C.verify_instrument(SimpleNamespace(project='fixture'),dict(physical=p,layout=l,sources=[],owner={},reviewer={}),summary)
     def test_missing_and_duplicate_geometry(self):
         L,s,p,l=fixture(False)
         q=copy.deepcopy(p);q['samples']*=2

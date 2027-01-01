@@ -310,7 +310,7 @@ GATES[CA.DELIVERY]['calibrated-view-delivery-owner']='owner-1';OWNERS.add('calib
 GATES[L.KIND]={"independent-physical-light":L.RULES}
 GATES[L.INTENT]={"physical-light-input":L.RULES}
 GATES[L.E.INTENT]={"light-intent":L.E.RULES}
-GATES[L.E.LIGHT]={"light-design":L.E.RULES,"physical-light":"environment-source-physical-light-1"}
+GATES[L.E.LIGHT]={"light-design":L.E.RULES,"physical-light":"environment-source-physical-light-2"}
 
 GATES[SSV.KIND]={"independent-shadow-visibility":SSV.RULES}
 GATES[SSV.INTENT]={"source-shadow-input":SSV.RULES}

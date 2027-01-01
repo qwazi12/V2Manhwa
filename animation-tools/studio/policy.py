@@ -178,7 +178,7 @@ POLICY=dict(
   'design-art-raw':{'raw-provenance':CSR.DAR_RULE},
   'design-art-candidate-pack':{'design-candidate-pack':CSR.DCP_RULE,'design-measurement-intake':'design-measurement-intake-1'},
   EFP.INTENT:{'light-intent':EFP.RULES},
-  EFP.LIGHT:{'light-design':EFP.RULES,'physical-light':'environment-source-physical-light-1'},
+  EFP.LIGHT:{'light-design':EFP.RULES,'physical-light':'environment-source-physical-light-2'},
   NEG.INTENT:{'effect-style-intent':NEG.RULES},
   NEG.STYLE:{'effect-style':NEG.RULES,'actual-material':'not-built'},
   OSP.INTENT:{'optical-pixel-review-intent':OSP.RULES},

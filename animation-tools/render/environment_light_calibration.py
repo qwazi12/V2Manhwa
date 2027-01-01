@@ -11,7 +11,7 @@ from types import MappingProxyType
 from finish import production_cels as PC
 from world import background_gate as G,background_plan as B
 from render import environment_frame_plan as E,optical_physical_light as O,raster_provenance as RPV
-RULES='environment-source-physical-light-1'
+RULES='environment-source-physical-light-2'
 RULE='ELC-01'
 WORKER='render/environment_light_calibration.py'
 # Deliberately empty: existing subscriptions are not radiometric instruments.
@@ -58,8 +58,64 @@ def expected_scope(L,states):
     need(set(states)=={k[:2] for k in out},'foreign authored lighting state')
     return out
 
+def _clip(poly,c,bound):
+    """Clip (ambient,direct) against A+cD<=bound. Scale-aware outward
+    tolerance preserves a conservative feasible superset, never invents a
+    field from independent marginal interval intersections."""
+    if not poly:return []
+    tol=1e-8*max(1.,abs(bound),max(abs(x)+abs(c*y) for x,y in poly))
+    def val(p):return p[0]+c*p[1]-bound-tol
+    out=[]
+    for a,b in zip(poly,poly[1:]+poly[:1]):
+        u,v=val(a),val(b)
+        if u<=0:out.append(a)
+        if (u<=0)!=(v<=0):
+            t=u/(u-v);out.append((a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])))
+    return out
+
+def joint_irradiance(row,state,g,assessed):
+    """Conservative *necessary*, not sufficient, joint model feasibility.
+
+    The same ambient A and direct D must explain every opposed incident
+    probe and receiver in this exact source state/geometry. Direction and
+    per-face transmission are relaxed to each measured coefficient range;
+    this does not claim a solved field, calibrated instrument, full-frame
+    lighting or shared physical material values across different states.
+    Couple measured irradiance/radiance via the same calibrated receiver
+    reflectance rather than independently intersecting their marginals.
+    """
+    import math
+    u,du,a,d=O.illumination(row['light'],state['toward_world'])
+    poly=[(a[0],d[0]),(a[1],d[0]),(a[1],d[1]),(a[0],d[1])]
+    constraints=[]
+    def coeff(n,blocked=False):
+        c=float(O.unit(n)@u);lo=max(0.,c-du);hi=min(1.,max(0.,c+du))
+        return (0.,hi*.001) if blocked else (lo,hi)
+    def add(source,meas,n,blocked=False):
+        lo,hi=coeff(n,blocked);constraints.append((source,lo,hi,*meas))
+    for p in row['light']['probes']:
+        add('incident',O.interval(p['irradiance'],p['error']),p['normal'])
+    for sid,r in row['receivers'].items():
+        measured=O.interval(r['irradiance'],r['irradiance_error']);radiance=O.interval(r['radiance'],r['radiance_error'])
+        rho=O.interval(row['materials'][sid]['reflectance'],row['materials'][sid]['reflectance_error'],0.,1.)
+        # Necessary E*rho/pi overlap using the same E at this receiver.
+        if rho[1]==0:
+            need(radiance[0]<=O.EPS,'receiver irradiance/radiance incompatible with calibrated zero reflectance')
+            lo=measured[0]
+        else:lo=max(measured[0],radiance[0]*math.pi/rho[1])
+        hi=min(measured[1],radiance[1]*math.pi/rho[0]) if rho[0]>0 else measured[1]
+        need(lo<=hi+O.EPS,'receiver irradiance/radiance incompatible with same calibrated reflectance')
+        add(sid,(lo,hi),g[sid]['normal'],assessed[sid]['shadow']=='BLOCKED')
+    for source,lo,hi,mlo,mhi in constraints:
+        poly=_clip(poly,lo,mhi)
+        # Lower measurement bound: -(A+hi*D)<=-mlo. Reflect both
+        # coordinates so the same outward-tolerant clipping routine applies.
+        poly=[(-x,-y) for x,y in _clip([(-x,-y) for x,y in poly],hi,-mlo)]
+        need(poly,'no common ambient/direct irradiance field for current independent probes and receiver measurements')
+    return dict(constraints=len(constraints),ambient=[min(x for x,y in poly),max(x for x,y in poly)],direct=[min(y for x,y in poly),max(y for x,y in poly)],authority='NECESSARY_FIELD_FEASIBILITY_ONLY')
+
 def replay(L,states,packet,source_pin):
-    p=packet_shape(packet);want=expected_scope(L,states);seen={}
+    p=packet_shape(packet);want=expected_scope(L,states);seen={};joint={}
     for row in p['samples']:
         k=(row['location'],row['state'],row['geometry_sha256'])
         need(k in want and k not in seen,'foreign or duplicate physical source geometry sample')
@@ -68,8 +124,9 @@ def replay(L,states,packet,source_pin):
         # named color or RGB. OPL also checks energy/transmission bounds.
         src={sid:dict(material=L.mat[sid],surface=sid,layout=source_pin,geometry_sha256=k[2]) for sid in g}
         seen[k]=O.assess(row['light'],row['materials'],row['receivers'],g,{},state['receivers'],src,state['toward_world'])
+        joint[k]=joint_irradiance(row,state,g,seen[k])
     wait(set(seen)==set(want),'independent calibration missing source light state/geometry sample')
-    return dict(samples=len(seen),receiver_samples=sum(len(v) for v in seen.values()),scope_sha256=B.digest([list(k) for k in sorted(seen)]))
+    return dict(samples=len(seen),receiver_samples=sum(len(v) for v in seen.values()),scope_sha256=B.digest([list(k) for k in sorted(seen)]),joint_scope_sha256=B.digest([dict(scope=list(k),necessary_feasibility=joint[k]) for k in sorted(joint)]))
 
 def verify_instrument(m,d,summary):
     p=d['physical'];enrolled=ENROLLED.get(p['capability'])
@@ -101,4 +158,4 @@ def gate(c):
         return finding(c,'PASS',f"{summary['samples']} independent source state/geometry calibrations, {summary['receiver_samples']} receiver probes; actor/full frame separate")
     except (PC.Hold,RPV.Hold) as e:return finding(c,'NEEDS REVIEW',str(e)[:300])
     except (Exception,SystemExit) as e:return finding(c,'FAIL',str(e)[:300])
-REGISTRY=[dict(id=RULE,token='RULE',family='world',department='lighting',purpose='independent source-stage calibrated directional light, receiver and material evidence',applies_to=['studio','environment'],checker=WORKER+':finding',inputs=[E.LIGHT,'background-layout','world-source-evidence'],unit='item',tolerance='exact native source scope; six opposed calibrated probes; opaque material energy and finite receiver irradiance/radiance bounds',tolerance_source='independently enrolled instrument and finite source geometry; no renderer measurements',severity='blocking',controls=['environment_light_calibration:test_two_numerical_source_worlds'],no_control_reason='actual independently enrolled source light instrument and calibrated permitted material absent',faults=['environment_light_calibration:test_missing_and_duplicate_geometry','environment_light_calibration:test_false_probe_and_material','environment_light_calibration:test_no_instrument_or_author_only'])]
+REGISTRY=[dict(id=RULE,token='RULE',family='world',department='lighting',purpose='independent source-stage calibrated directional light, receiver and material evidence',applies_to=['studio','environment'],checker=WORKER+':finding',inputs=[E.LIGHT,'background-layout','world-source-evidence'],unit='item',tolerance='exact native source scope; six opposed calibrated probes; opaque material energy, finite receiver irradiance/radiance and shared incident-field necessary feasibility',tolerance_source='independently enrolled instrument and finite source geometry; no renderer measurements',severity='blocking',controls=['environment_light_calibration:test_two_numerical_source_worlds'],no_control_reason='actual independently enrolled source light instrument and calibrated permitted material absent',faults=['environment_light_calibration:test_missing_and_duplicate_geometry','environment_light_calibration:test_false_probe_and_material','environment_light_calibration:test_no_instrument_or_author_only','environment_light_calibration:test_two_dynamic_source_fields_reject_marginal_only'])]
