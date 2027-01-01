@@ -24,7 +24,7 @@ def voice_inputs(p,who,verb):
     # Exact original two scene beat cohorts, two spoken words per beat.
     text=f"{who} {verb}. {who} {verb}.";tokens=AL.lexical(text)
     assert len(tokens)==2*len(p['beats'])==4
-    b=dict(text=text.encode(),audio=b'INERT-ORIGINAL-CHAPTER-PCM-NOT-AUDIO')
+    b=dict(text=text.encode(),audio=('INERT-ORIGINAL-CHAPTER-PCM-NOT-AUDIO:'+who+':'+verb).encode())
     rows=[];beats=[];ranges=[];t=Fraction(0)
     for i,(beat,shot) in enumerate(zip(p['beats'],p['shots'])):
         assert shot['beats']==[beat['id']] and shot['units']==beat['units']
@@ -114,7 +114,7 @@ class Tests(unittest.TestCase):
                 k=x['id'];review['source_dispositions'].append(dict(task_id=k,decision='NARRATED' if k in used else 'VISUAL_CARRY_REQUIRED',word_range=used.get(k),shot_id=None if k in used else owner[x['unit']],observed='Disposable source context disposition fixture'))
             m.record('nset',SR.GATE,'PASS',[SR.row(m,*args2,review)],rule_version=SR.RULES,by=f.people['reviewer'])
             report,_=RUN.run(p,out,quiet=True)
-            Path('/tmp/native-chapter-reviewed-phase3-report.json').write_bytes(W.canon(report))
+            Path('/tmp/native-chapter-reviewed-phase3-'+args[0]+'.json').write_bytes(W.canon(report))
         m=Manifest(out/'manifest.json',project=P['name'],trust=f.trust);states={s['stage']:s for s in report['stages']}
         for i,k,g in [('original-plan','plan-2','plan'),(A.KIND,A.KIND,A.KIND),('reviewed-narration-timing',SR.KIND,'reviewed-timing'),('plan','plan-2','plan'),(CR.SOURCE_REQUIREMENTS,CR.SOURCE_REQUIREMENTS,'source-obligations'),(CR.APPROVED_LEDGER,CR.APPROVED_LEDGER,CR.APPROVED_LEDGER)]:
             self.assertIn(states[i]['state'],('RAN','CURRENT'),states[i]);self.assertFalse(m.d['artifacts'][i]['draft'])
@@ -129,7 +129,13 @@ class Tests(unittest.TestCase):
         actual=GS.witness(m)
         def unwitnessed_own(j,*rest):return None if j==A.KIND else actual(j,*rest)
         with patch.object(MF.SG,'TRUST',Path(f.trust)),patch.object(AL,'wav_duration',return_value=duration),patch.object(voice.AL,'wav_duration',return_value=duration),patch.object(SR,'pcm_proof',return_value=pcm):
-            pack=O.pack_from_run(m,P,ROOT,direct_inputs=ins,direct_guards=guards,construction=A.KIND)
+            actual_rows=GS.witness_rows
+            def hidden_own_rows(man,j,*rest):return None if j==A.KIND else actual_rows(man,j,*rest)
+            # Exact independent old own witness temporarily absent only in
+            # selector, retaining strict normal immutable lineage checks.
+            with patch.object(GS,'witness_rows',side_effect=hidden_own_rows):
+                pack=O.pack_from_run(m,P,ROOT,direct_inputs=ins,direct_guards=guards,construction=A.KIND)
+            self.assertTrue(pack['native_role_selection']['pre_chapter'],pack['native_role_selection'])
             raw=O.findings_from_run(m,POLICY,unwitnessed_own);reg=REG.Registry()
             q=N.project(m,P,ROOT,POLICY,pack,raw,reg,inputs=ins,construction=A.KIND,witness=unwitnessed_own,direct_inputs=ins,direct_guards=guards)
             own=[r for r in q['future_policy_rows'] if r['authority']=='CURRENT_PRIOR_OWN_CHAPTER_CONSTRUCTOR_REPLAY_NOT_LIVE_WITNESS']
@@ -154,4 +160,6 @@ class Tests(unittest.TestCase):
         self.assertTrue(report['release']['blocked']);self.assertFalse(any(a['kind'] in ('motion','rendered','video','film','soundtrack') for a in m.d['artifacts'].values()))
     def test_actual_inert_narrated_chapter(self):
         self.run_chapter(('cedar','Mira','walks',['garden','garden'],['cup','crate']))
+    def test_actual_unrelated_inert_narrated_chapter(self):
+        self.run_chapter(('elm','Niko','runs',['orchard','orchard'],['basket','lamp']))
 if __name__=='__main__':unittest.main(verbosity=2)
