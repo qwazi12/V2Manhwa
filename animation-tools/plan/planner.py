@@ -157,6 +157,7 @@ def opening(reading, people, props, places,ownership=None,issues=None,source=Non
         if first and first['target'] in E and (first['already'] or first['verb'] == 'wait') and (approach.proximity(first) or first['verb'] in ('hold','grip','carry')):
             P[p['id']]['near'] = first['target']
     T = {t['id']: X.thing(t['owner'][0] if t['owner'] and t['kind'] == 'worn' else ground) for t in props}
+    for prop,support in approach.source_supports(reading,source,props).items():T[prop]['at']=support
     claims,explicit,hold=initial_holding(reading,people,props,source)
     if issues is not None:issues.extend(hold)
     ownership=ownership if ownership is not None else []
@@ -193,7 +194,7 @@ class Builder:
         self.reading=reading;self.ev = reading['events']; self.explicit_causes={};self.current=None;self.held_units=set()
         for r in reading.get('relations',[]):
             if r['type']=='cause':self.explicit_causes.setdefault(r['effect'],[]).append(r['cause'])
-        self.names = {e['id']: e['name'] for e in reading['entities']}; self.sim = X.Sim(start)
+        self.names = {e['id']: e['name'] for e in reading['entities']}; self.sim = X.Sim(start,approach.placement_release_pairs(self.ev))
         self.A = []                # the actions
         self.joins = []            # [action, id of the one before it, why]: connecting moments
         self.own = {}              # event id -> its action
@@ -241,7 +242,12 @@ class Builder:
                     self.hold_path('no established source approach');return False
                 if c['balance'] == 'off': self.between('recover', who, f'nobody can go to {n} before they have their balance', depth=depth)
                 self.between('walk', who, f"continues the source approach {proof['source_action']} toward {n} on source support {proof['support']}; metric route and reach remain unproven", depth=depth, source_refs=(proof['source_action'],proof['support']), target=t, arrives=True)
-            elif fix == 'grip_or_lift' and t: self.between('lift' if t in self.sim.things else 'grip', who, f'nobody can {verb} {n} before holding it', depth=depth, target=t)
+            elif fix == 'grip_or_lift' and t:
+                if t in self.sim.things and self.sim.holds(who,t):
+                    self.hold_path('source specifies a different hand from the established grip; no invisible hand switch');return False
+                if verb=='release' and t in self.sim.things:
+                    self.hold_path('source release has no established current grip; never invent a pickup merely to release the prop');return False
+                self.between('lift' if t in self.sim.things else 'grip', who, f'nobody can {verb} {n} before holding it', depth=depth, target=t)
             elif fix == 'release':
                 held = next((x for x in c['hands'].values() if x and x != t), None)
                 if held: self.between('put_down' if held in self.sim.things else 'release', who, f'a hand has to be free to {verb}', depth=depth, target=held)
@@ -289,6 +295,8 @@ class Builder:
     def join(self, e):
         """the told relation to an earlier event, or simply after it"""
         to = self.own.get(e['join']['to'])
+        if not e['already'] and to is None and self.prev and self.prev['actor']==e['actor'] and self.prev['target']==e['target'] and (self.prev['verb'],e['verb']) in (('lift','carry'),('carry','put_down')):
+            return [dict(type='after',to=self.prev['id'])]
         return [] if e['already'] else self.follow(e['actor'], e['verb']) if to is None else [dict(type=e['join']['type'], to=to['id'])]
     def lead_in(self, verb, who, t, hand=None):
         """a hand travels before it closes"""
@@ -322,12 +330,13 @@ class Builder:
 # ------------------------------------------------------------------ times
 def ends(p, a):
     """does action a, later in the list, put an end to the same body's p"""
+    if p['actor']==a['actor'] and p['target']==a['target'] and p['verb']=='carry' and a['verb'] in ('put_down','release'):return True
     P = ACTIONS[p['verb']]; stops = P['ends_with'] if X.is_elastic(p) else []
     return p['actor'] == a['actor'] != 'world' and ACTIONS[a['verb']]['channel'] in {P['channel'], *stops}
 def solve(A, k, starts=None):
     """the earliest whole-frame times that keep every relation, with lengths k times natural -> (starts, lengths, last frame of content)"""
     low = {a['id']: (starts or {}).get(a['id'], 0) for a in A}; size = {a['id']: X.natural(a, k) for a in A}; by = {a['id']: a for a in A}; prior = {a['id']: [p for p in A[:n] if ends(p, a)] for n, a in enumerate(A)}; s = {}
-    def least_end(a): return s[a['id']] + (X.least(a) if X.is_elastic(a) else size[a['id']])
+    def least_end(a): return s[a['id']] + (X.least(a) if X.is_elastic(a) and a['verb']!='carry' else size[a['id']])
     def effect(a): return s[a['id']] + X.effect_offset(a, size[a['id']])
     for _ in range(40 + 8 * len(A)):
         s.clear(); again = False

@@ -65,7 +65,8 @@ def thing(at): return dict(held_by=None, at=at, by=None, motion='still', conditi
 
 class Sim:
     """People, things and the weather, changed only by actions. The planner builds with it and the gate replays with it."""
-    def __init__(self, opening):
+    def __init__(self, opening, placement_events=()):
+        self.placement_events = set(placement_events)
         s = copy.deepcopy(opening)
         self.people, self.things, self.world = s['people'], s['things'], s['world']
 
@@ -94,7 +95,11 @@ class Sim:
         if p == 'ground_under': return c['support'] is not None and c['support'] not in self.people
         if p == 'hand_free': return self.free_hand(who) is not None or self.holds(who, t)
         if p == 'held_by_target': return t in c['held_by']
-        if p == 'holds_target': return self.holds(who, t)
+        if p == 'holds_target':
+            h=a.get('hand') or {'left':'Lhand','right':'Rhand','both':'both'}.get(a.get('own_hand'))
+            if h in HANDS:return c['hands'][h]==t
+            if h=='both':return all(c['hands'][side]==t for side in HANDS)
+            return self.holds(who,t)
         if p == 'near_target':
             if other is not None: return c['near'] == t or other['near'] == who or self.holds(who, t) or t in c['held_by']
             if obj is not None: return c['near'] == t or self.holds(who, t) or who in (obj['at'], obj['by']) or c['near'] is not None and c['near'] in (obj['at'], obj['held_by'], obj['by'])
@@ -126,7 +131,12 @@ class Sim:
             for h in HANDS:
                 if c['hands'][h] is None and (h==first or both):c['hands'][h]=what
         c['near'] = what
-        if what in self.things: self.things[what].update(held_by=who, at=who, motion='still')
+        if what in self.things:
+            prior=self.things[what]['at']
+            # Grip a supported named prop without claiming it was lifted.
+            # Lift/take explicitly move it into hand ownership.
+            keep_support=a['verb']=='grip' and prior in self.things and prior!=what
+            self.things[what].update(held_by=who,at=prior if keep_support else who,motion='still')
         elif what in self.people:
             o = self.people[what]; part = a.get('target_part') or ACTIONS[a['verb']].get('default_part', 'chest'); o['near'] = who
             o['held_by'].setdefault(who, 'R' + part if part in SIDED else part)          # which side the words do not say: the right, and the movement stage may mirror it
@@ -173,10 +183,18 @@ class Sim:
     def _do_unbalance_target(self, a, c, t):
         if t in self.things: self.things[t]['motion'] = 'moved'
     def _do_let_go(self, a, c, t):
+        # A supported prop can retain its hand contact after placement.
+        # Release must preserve that known support; never teleport it to the
+        # ground because the hand opens.
+        at=self.things[t]['at'] if t in self.things else None
         self._let_go(a['actor'], t)
-        if t in self.things: self.things[t]['at'] = self.ground
+        if t in self.things:self.things[t]['at']=at if at in self.things or at in self.world['surfaces'] else self.ground
     def _do_set_down(self, a, c, t):
-        self._let_go(a['actor'], t)
+        # Retain contact only for an exact distinct source placement→release
+        # pair. Physical support is not proven by this symbolic state.
+        retain=(a['verb']=='put_down' and a.get('event') in self.placement_events and t in self.things and self.holds(a['actor'],t) and
+                (a.get('recipient') in self.things or a.get('recipient') in self.world['surfaces']))
+        if not retain:self._let_go(a['actor'], t)
         if t in self.things: self.things[t].update(at=a.get('recipient') or self.ground, by=a['actor'], motion='still')
     _do_drop_target = _do_throw_target = _do_set_down
     def _do_listen_to(self,a,c,t):
@@ -382,7 +400,9 @@ class View:
     def replay(self):
         """the state before and after each action, in the order effects land. What an action needs must be true when it starts and still true when its effect lands"""
         n = {a['id']: k for k, a in enumerate(self.P['actions'])}; self.order = sorted(self.A, key=lambda i: (self.T[i]['effect'], n[i]))
-        sim = Sim(self.P['opening']); self.before, self.after, self.lacks = {}, {}, {}; self.contradictions = [('opening', f) for f in sim.faults()]
+        try:from .approach import placement_release_pairs
+        except ImportError:from approach import placement_release_pairs
+        sim = Sim(self.P['opening'],placement_release_pairs(self.P['reader']['events'])); self.before, self.after, self.lacks = {}, {}, {}; self.contradictions = [('opening', f) for f in sim.faults()]
         ends = [(b['id'], self.P['timing']['beats'][b['id']][1]) for b in self.P['beats']]; self.beat_state = {}
         for i in self.order:
             while ends and self.T[i]['effect'] >= ends[0][1]: self.beat_state[ends.pop(0)[0]] = sim.snapshot()
