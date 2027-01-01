@@ -10,7 +10,7 @@ from film import mux_coordinator as MC
 from render import native_layer_provenance as NL,native_render_assets as NA,proof_on_record as RPO
 from studio import media_authority as MA,semantic_witness as SW
 import rendered as RD
-MODE='observed-render';KIND='native-render-frame-observation';RULES='observed-render-1'
+MODE='observed-render';KIND='native-render-frame-observation';RULES='observed-render-2'
 def need(ok,msg):
     if not ok:raise ValueError(msg)
 def declaration(o):
@@ -22,7 +22,7 @@ def group(rec,ids):
     need(required<=set(D)<=required|set(NA.KINDS),'exact observed render selected scope')
     need(all(len(D[k])==1 for k in required-{'video',KIND}),'duplicate selected role')
     return D
-def assemble(candidate,plan,motion,camera,frames,videos,candidate_folder):
+def assemble(candidate,plan,motion,camera,frames,videos,candidate_folder,native=None):
     P=RD.Plan(plan,motion,camera);rate_keys={str(RD.rate_of(r)) for r in plan['fps']}
     need(set(candidate['rates'])==rate_keys==set(videos),'incomplete/foreign visual clips')
     out={r:dict(frames=[],video=videos[r]) for r in rate_keys}
@@ -38,6 +38,10 @@ def assemble(candidate,plan,motion,camera,frames,videos,candidate_folder):
             image=dict(path=(candidate_folder/r/f'f{n}.png').as_posix(),sha256=z['image_sha256'],width=z['width'],height=z['height'])
             need(f['image']==image and f['observed'].get('source')=='observer','observation is not independently bound to actual candidate frame')
             owed=[u for u in P.parts if P.actor[u]=='set' or not P.absent(P.actor[u],i)]
+            if native is not None:
+                scope=native[(r,n)];need(not scope.get('nonactor_holds'),'source nonactor coverage remains unresolved')
+                owed=list(dict.fromkeys([*owed,*scope.get('nonactors',{})]))
+            elif f.get('nonactor_scope_sha256') is not None:raise PC.Hold('independent native nonactor roster not supplied')
             bound=f['bound_to'];clock=dict(shot=shot,frame=n,i=i,fps=[int(r),1])
             ok,why=SW.current_trust(f['observed'],dict(picture_sha256=image['sha256'],pixels_sha256=z['decoded_bgr_sha256']),clock,bound,owed)
             if not ok:raise PC.Hold('actual independent native observation missing: '+why)
@@ -51,7 +55,9 @@ def derive(c,m,rec,ids,guards):
     for i in g['video']:
         a=rec[i][1];ds=[o for s in c.project['stages'] for o in s['makes'] if o['id']==i];need(len(ds)==1,'missing clip declaration');r=str(ds[0]['fps']);need(r not in videos and ci in PC.selected(a),'foreign/duplicate visual clip')
         videos[r]=dict(path=rec[i][0].relative_to(m.root).as_posix(),sha256=a['sha256'])
-    return assemble(C,read(g['picture-plan'][0]),read(g['motion'][0]),read(g['camera'][0]),[read(i) for i in g[KIND]],videos,rec[ci][0].parent.relative_to(m.root))
+    pi,mi,ca,li=[g[k][0] for k in ('picture-plan','motion','camera','bloodshotlayers')]
+    native=NL.live_scope(c,m,rec,[ci,mi,ca,pi,li],rec[pi][0],rec[mi][0],rec[ca][0])
+    return assemble(C,read(pi),read(mi),read(ca),[read(i) for i in g[KIND]],videos,rec[ci][0].parent.relative_to(m.root),native)
 def stage(m,root,project,selected,guards,output,declared,*,approved_media=False):
     MA.active(MODE);need(approved_media is True,'code-only hold')
     d=declaration(declared);p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)

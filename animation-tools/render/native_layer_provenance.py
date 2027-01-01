@@ -10,7 +10,7 @@ from fractions import Fraction
 from manifest import Manifest
 from render import proof_on_record as P,raster_provenance as RPV,request as RQ,bloodshot_layers as BL
 from finish import production_cels as PC,cel_visual_review as CVR,cel_on_record as CEL
-RULES='native-layer-provenance-3'
+RULES='native-layer-provenance-4'
 
 class Hold(ValueError):pass
 def need(ok,msg):
@@ -123,6 +123,9 @@ def live_scope(c,m,rec,direct,plan_path,motion_path,camera_path):
             raw=P.safe_bytes(f,P.MAX_PNG);need(len(raw)==x['bytes'] and P.sha(raw)==x['image_sha256'],'candidate actual frame bytes changed')
             seen.add(key);readback[f]=x['image_sha256'];e['candidate_image']=dict(path=f.relative_to(m.root).as_posix(),sha256=x['image_sha256'],width=x['width'],height=x['height']);e['candidate']=pin(ca);e['ledger_id']=lid
     need(seen==set(out),'candidate image identity coverage incomplete')
+    from render import native_nonactor_observation as NNO
+    for e in out.values():
+        if not any(x.get('unproven_role') for x in e['logical'].values()):e['nonactors'],e['nonactor_holds']=NNO.aliases(e,rec)
     if any(x.get('unproven_role') for e in out.values() for x in e['logical'].values()):raise Hold('native shadow/set/effects typed source provenance not built; no complete observed frame mapping')
     need(all(P.sha(P.safe_bytes(f,P.MAX_PNG))==h for f,h in readback.items()),'native candidate bytes changed while scoping')
     return out
@@ -140,8 +143,9 @@ def binding(scope,frame):
     observed=(frame.get('observed') or {}).get('parts') or [];ids=[x.get('id') for x in observed]
     need(len(ids)==len(set(ids)),'duplicate observed part identity')
     for x in observed:
-        lid=x.get('id');info=scope['logical'].get(lid)
-        if info is None or info['kind']!='part':continue
+        lid=x.get('id');info=scope.get('nonactors',{}).get(lid) or scope['logical'].get(lid)
+        if info is None:continue # ordinary/optical exact observed roster gates decide extras independently
+        if info['kind']!='part' and lid not in scope.get('nonactors',{}):continue
         # A blind enrolled observer cannot know renderer artifact IDs.
         # Independent native scope supplies that association outside its raw
         # signed receipt. Any actual label it does supply must be exact.

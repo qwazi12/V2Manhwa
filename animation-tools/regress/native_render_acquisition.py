@@ -6,7 +6,7 @@ import run as RUN
 from render import native_render_acquisition as N
 class Tests(unittest.TestCase):
     def fixture(self):
-        region=dict(id='anonymous-1',part='hand',side='L',runs=[[0,8]],landmarks={'wrist':dict(state='visible',pixel=[0,0]),'finger':dict(state='visible',pixel=[1,0])},samples=[dict(pixel=[0,0],rgb=[1,2,3])])
+        region=dict(id='anonymous-1',part='hand',side='L',material='unknown',runs=[[0,8]],landmarks={'wrist':dict(state='visible',pixel=[0,0]),'finger':dict(state='visible',pixel=[1,0])},samples=[dict(pixel=[0,0],rgb=[1,2,3])])
         ans=dict(format=N.ANSWER,canvas=[8,8],regions=[region],unknown=[],relations=[])
         g=dict(part='hand',side='L',state='visible',runs=[[0,8]],unknown=None,colours=[[3,2,1]],joints={'wrist':[0,0],'finger':[1,0]})
         return ans,{'actor-one:L:hand':g}

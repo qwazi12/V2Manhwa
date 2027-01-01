@@ -53,7 +53,7 @@ from exposure import CADENCE
 import observer as OB
 if Path(OB.__file__).resolve()!=ROOT/'studio'/'observer.py': raise ImportError('another module called observer was loaded first (qa/observer.py has the same name): trust in observers cannot be judged')
 
-VERSION=RULES='rnd-2.4'
+VERSION=RULES='rnd-2.5'
 TOL=dict(
  min_px=12,                   # pixels: a part (or what is left of it) smaller than this cannot be judged
  background=8,                # levels: a pixel this near the empty plate shows the background
@@ -308,20 +308,24 @@ class Judge:
     def frame(s,f,prev,still):
         """judge one frame. Returns what the next one is compared with."""
         P=s.P; f.say=lambda rule,v,fault,ent,text,kind='measured':s.say(rule,v,fault,f.r,ent,f.shot,f.n,text,kind); f.tick=lambda rule,ent,judged=True:s.tick(rule,f.r,ent,f.n,judged); f.M=P.camera(f.q,f.i)
+        f.ordinary=(s.native_assets or {}).get('nonactors',{}).get((f.r,f.n),{}) if s.native_layers is not None and not s.optical else {}
         o=f.d.get('observed') or {}; f.seen,f.why=OB.trusted(o,f.d['image']['sha256'],dict(fps=[rate_of(f.r).numerator,rate_of(f.r).denominator],frame=f.n,i=f.i,shot=f.shot),f.d.get('bound_to'),s.owed(f))
         s.bindings(f); s.masks(f); s.expect(f); now={}; f.lit=defaultdict(list)
         for i,g in f.G.items():
+            if i in f.ordinary:continue # exact independently measured nonactor path below
             p=s.present(f,i,g)
             if p is None: s.skip(f,i,'unknown'); continue
             if not p.area and (f.obs.get(i) or {}).get('landmarks') and not g.get('out'): f.tick('RND-09',i); f.say('RND-09','FAIL','invented-landmark',i,'landmarks are given for a part of which nothing is seen: they cannot have been observed')
             if p.area<TOL['min_px']: s.skip(f,i,'out' if p.gone else 'sliver' if p.area else 'hidden' if f.behind.get(i,0)>=TOL['hidden_claim'] else 'not-drawn'); continue
             s.pixels(f,p); s.placed(f,p); s.remember(f,p); now[i]=p
             if i in prev: s.pair(f,prev[i],p)
-        s.order(f); s.joined(f,now); s.light(f); s.repeats(f,now,still); s.unclaimed(f); s.confirmed(f)
+        s.ordinary_nonactors(f); s.order(f); s.joined(f,now); s.light(f); s.repeats(f,now,still); s.unclaimed(f); s.confirmed(f)
         return now
     def owed(s,f):
         """the parts that are due in this frame by plan and movement, whatever the record lists"""
         parts=[i for i in s.P.parts if s.P.actor[i]=='set' or not s.P.absent(s.P.actor[i],f.i)]
+        if s.native_layers is not None and not s.optical:
+            return list(dict.fromkeys([*parts,*s.native_layers[(f.r,f.n)].get('nonactors',{})]))
         return parts+([i for i,x in s.P.effects.items() if inside(x,f.i)] if s.optical else [])
     def skip(s,f,i,why):
         """the rules that need to see a part have nothing to look at: said, with a typed reason (absent, out, hidden, sliver, not-drawn, unknown), never left out"""
@@ -330,7 +334,7 @@ class Judge:
     def layer_id(s,f,logical):
         if s.native_layers is None:return logical
         scope=s.native_layers.get((f.r,f.n)) or {}
-        return ((scope.get('logical') or {}).get(logical) or {}).get('raster',{}).get('id')
+        return ((scope.get('nonactors') or {}).get(logical) or (scope.get('logical') or {}).get(logical) or {}).get('raster',{}).get('id')
     def bindings(s,f):
         d=f.d; B=d.get('bound_to') or {}; e,o=d.get('expected') or {},d.get('observed') or {}; bad=[]; f.tick('RND-13','film')
         for k,want in s.bound.items():
@@ -448,7 +452,7 @@ class Judge:
         P=s.P; O=defaultdict(list); f.vis={}; f.whole={}; f.own=np.full((P.h,P.w),-1,np.int16); f.ix={}; taken=np.zeros((P.h,P.w),bool)
         for o in (f.d.get('observed') or {}).get('parts',[]): O[o.get('id')].append(o)
         for i,rows in O.items():
-            if i not in P.parts and i not in P.effects: f.say('RND-03','FAIL','extra-part',str(i),'it is observed, and the plan has no such part')
+            if i not in P.parts and i not in P.effects and i not in f.ordinary: f.say('RND-03','FAIL','extra-part',str(i),'it is observed, and the plan has no such part')
             if len(rows)>1: f.say('RND-03','FAIL','extra-part',str(i),f'it is observed {len(rows)} times')
             for k,store in (('visible',f.vis),('amodal',f.whole)):
                 try:
@@ -478,6 +482,23 @@ class Judge:
                 J[a]=((P.S[f.drawn[a]]['actors'].get(a) or {}).get('joints'))
             f.G[i]=P.geometry(i,f.M,J.get(a))
             if not f.G[i].get('out') and not f.G[i].get('unknown'): f.F[i]=stamp(f.own.shape,f.G[i])
+        if f.ordinary:
+            from render.native_nonactor_observation import bits
+            for i,z in f.ordinary.items():
+                e=z['expected'];source=e['source']
+                if e['state']=='out':continue
+                if source['kind'] in ('set','prop') and i in f.G:
+                    # Independently derived full finite ray support, not actual
+                    # renderer labels. Actor depth comparison still uses the
+                    # physical finite source polygon.
+                    f.F[i]=bits(e['amodal'],P.w*P.h).reshape(P.h,P.w)
+                elif source['kind']=='dust':
+                    # The ordinary auxiliary proof already establishes full
+                    # conservative foreground separation for this finite sphere.
+                    f.G[i]=dict(poly=np.zeros((3,2)),z=e['depth_m'])
+                    f.F[i]=bits(e['amodal'],P.w*P.h).reshape(P.h,P.w)
+            # Shadow lies on the independent receiver under the actors,
+            # so it never supplies an actor occlusion silhouette.
         box={i:cv2.boundingRect(m.astype(np.uint8)) for i,m in f.F.items()}; f.meet=[]
         I=list(f.F); hid={i:np.zeros_like(f.F[i]) for i in I}
         for k,i in enumerate(I):
@@ -492,7 +513,7 @@ class Judge:
         for i in I: f.behind[i]=hid[i].sum()/max(1,f.F[i].sum())
         f.claim={}
         for e in (f.d.get('expected') or {}).get('parts',[]):
-            if e.get('id') in f.claim or e.get('id') not in P.parts: f.say('RND-03','FAIL','extra-claim',str(e.get('id')),'the expected list has it twice' if e.get('id') in f.claim else 'the expected list has it and the plan does not')
+            if e.get('id') in f.claim or (e.get('id') not in P.parts and e.get('id') not in f.ordinary): f.say('RND-03','FAIL','extra-claim',str(e.get('id')),'the expected list has it twice' if e.get('id') in f.claim else 'the expected list has it and the plan does not')
             f.claim[e.get('id')]=e
     # ---- RND-03
     def present(s,f,i,g):
@@ -509,7 +530,7 @@ class Judge:
         elif state=='visible' and max(f.behind[i],1-inside_/full)>TOL['visible_claim']: say('FAIL','claim',f'it is expected to be wholly visible, but by plan and camera {f.behind[i]:.0%} of it is behind something and {max(0,1-inside_/full):.0%} is out of the frame')
         elif state=='partial' and inside_>=.97*full and not any(i in e_ for e_ in f.meet): say('FAIL','claim','it is expected to be partly hidden, but by plan and camera nothing covers it and all of it is in the frame')
         elif state=='partial' and f.behind[i]>TOL['seen_claim']: say('FAIL','claim','it is expected to be seen, but by plan and camera something nearer covers all of it')
-        p.gone=gone; named=[b for b in (e or {}).get('occluded_by') or [] if b!=i]; ghost=[b for b in named if b not in s.P.parts]
+        p.gone=gone; named=[b for b in (e or {}).get('occluded_by') or [] if b!=i]; ghost=[b for b in named if b not in s.P.parts and b not in f.ordinary]
         if ghost: say('FAIL','claim',f"it is said to be behind {', '.join(map(str,ghost))}, which the plan does not have")
         if gone: return p
         if full<TOL['min_px']: say('NEEDS REVIEW','too-small',f'it is only {full:.0f} pixels in this framing: too small to tell'); return p
@@ -608,6 +629,7 @@ class Judge:
     def order(s,f):
         P=s.P
         for i,j in f.meet:
+            if i in f.ordinary or j in f.ordinary:continue # exact source ray/visible masks measured separately
             if i not in f.ix or j not in f.ix or i not in f.whole or j not in f.whole: continue
             if P.actor[i]==P.actor[j] and set(P.parts[i].get('bone',[1]))&set(P.parts[j].get('bone',[2])): continue       # joined at a joint: they meet there at the same depth
             O=f.whole[i]&f.whole[j]&((f.own==f.ix[i])|(f.own==f.ix[j])); e=f'{i}|{j}'
@@ -664,6 +686,30 @@ class Judge:
             if u is None or u.box!=v.box or np.abs(u.pix.astype(np.int16)-v.pix).mean()>TOL['same']: still[i]=v; continue
             gone=max(float(np.linalg.norm(x-y)) for x,y in zip(u.g['p'],v.g['p']))
             if gone>=TOL['moved']: f.say('RND-10','FAIL','repeat',i,f'the same picture as frame {u.n}, while the movement takes it {gone:.1f} pixels on; no hold or longer drawing is declared')
+    def ordinary_nonactors(s,f):
+        """Native independent source-derived shape and actual visible color.
+        These are current NA.live measurements, not producer self-labels."""
+        if s.native_layers is None or s.optical:return
+        source=s.native_layers[(f.r,f.n)].get('nonactors',{})
+        if set(source)!=set(f.ordinary):
+            f.say('RND-03','NEEDS REVIEW','nonactor-source','film','missing independently replayed current native nonactor scope','declared');return
+        for i,z in f.ordinary.items():
+            e=z['expected'];state=e['state']
+            f.tick('RND-03',i,z['verdict']=='PASS' and f.seen)
+            if not f.seen:
+                f.say('RND-03','NEEDS REVIEW','observer','film','nonactor mask is not independently witnessed','declared');continue
+            if z['verdict']!='PASS' or source[i]!=z['source'] or f.claim.get(i,{}).get('state')!=state or f.claim.get(i,{}).get('occluded_by')!=e['occluded_by']:
+                f.say('RND-03','FAIL','nonactor-binding',i,'nonactor state/source differs from current independent source projection');continue
+            v=f.vis.get(i);a=f.whole.get(i)
+            if (int(v.sum()) if v is not None else 0)!=z['visible_pixels'] or (int(a.sum()) if a is not None else 0)!=z['amodal_pixels']:
+                f.say('RND-03','FAIL','nonactor-mask',i,'independent visible/amodal pixel roster differs');continue
+            if state=='out':continue
+            f.tick('RND-09',i)
+            if z['visible_pixels']:
+                f.tick('RND-02',i,z['measured_colour']);f.tick('RND-07',i,z['measured_colour'])
+                if not z['measured_colour']:f.say('RND-07','NEEDS REVIEW','nonactor-colour',i,'no independent exact source-material color measurement','declared')
+            for front in e['occluded_by']:
+                f.tick('RND-06',i+'|'+front)
     # ---- RND-11, and effects of RND-03
     def unclaimed(s,f):
         f.tick('RND-11','film',f.plate is not None)
@@ -683,6 +729,7 @@ class Judge:
             f.tick('RND-14',ent,seen)
             if not seen: f.say('RND-14','NEEDS REVIEW','renderer-only',ent,f'{text} only by evidence that does not count ({f.why}): a trusted observer or a reviewer has to look','proxy')
         for i in f.F:
+            if i in f.ordinary:continue
             if any(FINGER.match(j) for j in P.parts[i].get('bone',[])) and i in f.vis: verdict(i,'this finger is confirmed')
         for c in P.m.get('contacts',[]):
             a,b=c['i']['hold']

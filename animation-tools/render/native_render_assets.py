@@ -13,7 +13,7 @@ SCOPE='registered-project-root'
 VISIBLE='native-render-visible-mask';AMODAL='native-render-amodal-mask';PLATE='native-render-empty-plate'
 KINDS=(VISIBLE,AMODAL,PLATE)
 ROLE={VISIBLE:'visible',AMODAL:'amodal',PLATE:'empty-plate'}
-RULES='native-render-assets-1'
+RULES='native-render-assets-2'
 def need(ok,msg):
     if not ok:raise ValueError(msg)
 def digest(scope,kind,logical):
@@ -21,7 +21,7 @@ def digest(scope,kind,logical):
 def expected_draws(scope,kind,logical):
     if kind==PLATE:actor,side,part='set','C','empty-plate'
     else:
-        l=scope['logical'].get(logical);need(l is not None,'unknown native logical part')
+        l=scope.get('nonactors',{}).get(logical) or scope['logical'].get(logical);need(l is not None,'unknown native logical part')
         actor=l.get('actor') or 'set';side=l.get('side') or 'C';part=l.get('part') or logical
     return dict(actor=actor,side=side,part=part,item=digest(scope,kind,logical))
 
@@ -114,6 +114,30 @@ def live(c,bundle,scopes):
             need(sha(records[i][0])==a['sha256'],'actual native visual clip changed')
         else:RPV.stable(records,i,P.MAX_PNG)
     ans=registered_assets(m.root,bundle,scopes,records,direct,verify_bytes=bytes_of)
+    from render import native_nonactor_observation as NNO
+    from finish import production_cels as PC
+    def one(kind):
+        hits=[i for i in direct if A[i]['kind']==kind];need(len(hits)==1,'exact selected native nonactor role '+kind);return hits[0]
+    pi,mi,ci=[one(k) for k in ('picture-plan','motion','camera')]
+    Pdoc,Mdoc,Cdoc=[RPV.jd(records,i) for i in (pi,mi,ci)]
+    ans['nonactors']={}
+    for r,D in bundle['rates'].items():
+        for f in D['frames']:
+            k=(str(r),f['frame']);sc=scopes[k]
+            try:geo,sources,holds=NNO.geometry(sc,records,Pdoc,Mdoc,Cdoc)
+            except PC.Hold as ex:raise N.Hold(str(ex)) from ex
+            if not geo and f.get('nonactor_scope_sha256') is None:
+                # Old actor-only files cannot authorize a new native frame
+                # successor; exact independent frame gate remains mandatory.
+                raise N.Hold('current exact native nonactor source scope digest missing')
+            if holds:raise N.Hold('native source coverage unresolved: '+str(holds)[:300])
+            need(f.get('nonactor_scope_sha256')==NNO.digest(geo),'native frame nonactor scope differs from independent replay')
+            visible={x['id']:x['visible'] for x in f['observed']['parts'] if x.get('visible')}
+            amodal={x['id']:x['amodal'] for x in f['observed']['parts'] if x.get('amodal')}
+            path=path_ref(m.root,f['image']['path'],f['image']['sha256']);raw=P.safe_bytes(path,P.MAX_PNG);need(P.sha(raw)==f['image']['sha256'],'current observed image changed')
+            pixels=P.decode_png(raw,Pdoc['size'],'frame')
+            try:ans['nonactors'][k]=NNO.check_masks(m.root,Pdoc['size'],geo,visible,amodal,sources,pixels)
+            except PC.Hold as ex:raise N.Hold(str(ex)) from ex
     from render.native_render_media_worker import plate_reference
     for key,(i,z) in ans['plates'].items():
         try:expected=plate_reference(c,m,records,i,scopes[key],None)

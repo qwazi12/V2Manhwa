@@ -11,15 +11,15 @@ import numpy as np
 from finish import production_cels as PC,production_cel_worker as CW,cel_independent_observer as CIO
 from film import mux_coordinator as MC
 from motion import preview_visual as PV,worker as W
-from render import native_layer_provenance as NL,native_render_assets as NA,proof_on_record as RP,raster_provenance as RPV
+from render import native_nonactor_observation as NNO,native_layer_provenance as NL,native_render_assets as NA,proof_on_record as RP,raster_provenance as RPV
 from studio import media_authority as MA,role_output as RO,semantic_witness as SW
 import observer as OB
 import rendered as RD
 ROOT=Path(__file__).resolve().parents[1];WORKER='render/native_render_acquisition.py'
 CAP='native-render-observer-capability';ACQ='native-render-visible-acquisition';FRAME='native-render-frame-observation';MODES=(ACQ,FRAME)
-CAP_RULE=CAP+'-1';ACQ_RULE=ACQ+'-1';FRAME_RULE=FRAME+'-1'
-REVIEW='native-render-capability-review';REVIEW_RULE=REVIEW+'-1'
-ANSWER='native-render-blind-answer-1';CAPS=('visible-region','part-class','side','landmark','palette-sample','occlusion-order');ENROLLED=MappingProxyType({})
+CAP_RULE=CAP+'-2';ACQ_RULE=ACQ+'-2';FRAME_RULE=FRAME+'-2'
+REVIEW='native-render-capability-review';REVIEW_RULE=REVIEW+'-2'
+ANSWER='native-render-blind-answer-2';CAPS=('visible-region','part-class','side','landmark','palette-sample','occlusion-order','nonactor-class','nonactor-source-colour','nonactor-occlusion','nonactor-material');ENROLLED=MappingProxyType({})
 # Internal provenance token (not serialized). Never accept supplied detached process identity.
 LIVE={};FRAME_LIVE=set()
 LIMIT=32*1024*1024
@@ -37,7 +37,8 @@ def answer_scope(a,canvas):
     need(type(a) is dict and set(a)=={'format','canvas','regions','unknown','relations'} and a['format']==ANSWER,'wrong independent native rendered answer')
     # Reuse strict bounded part/color/RLE validation, but protocol and capability
     # enrollment here are wholly distinct.
-    CIO.answer_scope(dict(format=CIO.ANSWER,canvas=a['canvas'],regions=a['regions'],unknown=a['unknown']),canvas)
+    need(type(a['regions']) is list and all(type(x) is dict and type(x.get('material')) is str and bool(re.fullmatch('[A-Za-z0-9._:-]{1,128}',x['material'])) for x in a['regions']),'independent native region material classifier required')
+    CIO.answer_scope(dict(format=CIO.ANSWER,canvas=a['canvas'],regions=[{k:v for k,v in x.items() if k!='material'} for x in a['regions']],unknown=a['unknown']),canvas)
     ids={x['id'] for x in a['regions']};seen=set()
     need(type(a['relations']) is list and len(a['relations'])<=len(ids)**2,'invalid blind pair roster')
     for x in a['relations']:
@@ -83,22 +84,42 @@ def scope(c,m,rec,ids,d):
     expected=plan['expected'][str(r)][n];need((expected['n'],expected['i'],expected['shot'])==(n,i,q['id']),'source projection clock differs')
     by={x['id']:x for x in expected['parts']};owed=[x for x in P.parts if P.actor[x]=='set' or not P.absent(P.actor[x],i)]
     M=P.camera(q,i);geoms={};rows=[]
+    ng,sources,source_holds=NNO.geometry(f,rec,plan,motion,camera)
+    dusts={k:v for k,v in ng.items() if v['source']['kind']=='dust' and not v.get('unknown')}
+    dust_arrays={k:NNO.bits(v['visible'],P.w*P.h).reshape(P.h,P.w) for k,v in dusts.items()}
     for x in owed:
         a=P.actor[x];p=P.parts[x];j=None if a=='set' else P.S[f['drawn'][a]]['actors'][a]['joints'];g=P.geometry(x,M,j)
         if a=='set':
-            # Native layerplan does not currently supply static set state;
-            # preserve explicit unsupported state rather than invent one.
-            raise Hold('set/prop projection obligation missing independent native state')
-        w=by[x];rows.append(dict(id=x,actor=a,side=p.get('side','C'),name=p.get('name',x),state=w['state'],occluded_by=[v['id'] for v in w.get('occluded_by',[])]))
+            need(x in ng,'static set missing independently approved exact source geometry');continue
+        w=by[x];state=w['state'];front=[v['id'] for v in w.get('occluded_by',[])]
+        if not g.get('out') and not g.get('unknown') and dust_arrays:
+            mask=RD.stamp((P.h,P.w),g);inside=int(mask.sum())
+            fx={k:v for k,v in dust_arrays.items() if np.any(mask&v)}
+            if fx and inside:
+                if state not in ('visible','out'):source_holds.append('mixed-actor-effect-occlusion:'+x)
+                else:
+                    cov=float(np.count_nonzero(mask&np.logical_or.reduce(list(fx.values()))))/inside
+                    if cov>=RD.TOL['hidden_claim']:state='occluded'
+                    elif cov>RD.TOL['visible_claim']:state='partial'
+                    front+=list(fx)
+        rows.append(dict(id=x,actor=a,side=p.get('side','C'),name=p.get('name',x),state=state,occluded_by=sorted(set(front))))
         joints={}
         if 'p' in g and p.get('bone') and len(p['bone'])==2:joints={k:[float(z) for z in v] for k,v in zip(p['bone'],g['p'])}
-        geoms[x]=dict(joints=joints,part=p.get('name',x),side=p.get('side','C'),state=w['state'],occluded_by=[v['id'] for v in w.get('occluded_by',[])],runs=[] if g.get('out') or g.get('unknown') else PV.mask_runs(RD.stamp((P.h,P.w),g)),unknown=g.get('unknown'),colours=P.colours(x,i) or [])
+        covered_joints=[]
+        for k,point in joints.items():
+            u,v=map(round,point)
+            if 0<=u<P.w and 0<=v<P.h and any(m[v,u] for m in dust_arrays.values()):covered_joints.append(k)
+        geoms[x]=dict(joints=joints,occluded_landmarks=covered_joints,part=p.get('name',x),side=p.get('side','C'),state=state,occluded_by=sorted(set(front)),runs=[] if g.get('out') or g.get('unknown') else PV.mask_runs(RD.stamp((P.h,P.w),g)),unknown=g.get('unknown'),colours=P.colours(x,i) or [])
+    for k,g in ng.items():
+        if k not in owed:owed.append(k)
+        rows.append(dict(id=k,actor='set',side='C',name=k,state=g['state'],occluded_by=g['occluded_by']))
+        geoms[k]=g
     bound=dict(motion=rec[mi][1]['sha256'],camera=rec[cam][1]['sha256'],plan=rec[pi][1]['sha256'],skeleton={a:x['sha256'] for a,x in motion['skeletons'].items()},layers=f['layers'])
-    return dict(clock=dict(shot=q['id'],frame=n,i=i,fps=[r,1]),canvas=[P.w,P.h],image=image,pixels_sha256=z['decoded_bgr_sha256'],bound_to=bound,expected=dict(source='plan+projection',parts=rows),projection=dict(matrix=M.tolist()),scope=f,geometry=geoms,owed=owed)
-def associate(ans,geo,caps):
+    return dict(clock=dict(shot=q['id'],frame=n,i=i,fps=[r,1]),canvas=[P.w,P.h],image=image,pixels_sha256=z['decoded_bgr_sha256'],bound_to=bound,expected=dict(source='plan+projection',parts=rows),projection=dict(matrix=M.tolist()),scope=f,geometry=geoms,owed=owed,nonactor_geometry=ng,source_pixels=sources,source_holds=source_holds)
+def associate(ans,geo,caps,*,source_pixels=None,source_holds=()):
     """Unique geometry + independently reported class/side; never choose a
     closest label when another actor/part is plausibly interchangeable."""
-    answer_scope(ans,ans['canvas']);associated={};unknown=set(ans['unknown']);faults=set();used=set()
+    answer_scope(ans,ans['canvas']);associated={};unknown=set(ans['unknown'])|set(source_holds);faults=set();used=set();source_pixels=source_pixels or {}
     for r in ans['regions']:
         if 'part-class' not in caps or 'side' not in caps or r['part']=='unknown' or r['side']=='unknown':
             unknown.add('unclassified-region:'+r['id']);continue
@@ -113,7 +134,13 @@ def associate(ans,geo,caps):
         _,lid=matches[0];g=geo[lid]
         if lid in associated:unknown.add('duplicate-association:'+lid);continue
         if g['state'] in ('occluded','out'):unknown.add('visible-when-expected-hidden:'+lid)
-        associated[lid]=dict(region=r['id'],runs=r['runs'],landmarks=r['landmarks'],samples=r['samples']);used.add(r['id'])
+        associated[lid]=dict(region=r['id'],runs=r['runs'],landmarks=r['landmarks'],samples=r['samples'],material=r['material']);used.add(r['id'])
+        if g.get('source'):
+            if not {'nonactor-class','nonactor-source-colour','nonactor-occlusion','nonactor-material'}<=set(caps):unknown.add('nonactor-capability:'+lid)
+            if r['material']=='unknown' or r['material'].casefold()!=g.get('material'):unknown.add('nonactor-material:'+lid)
+            if 'palette-sample' not in caps or not NNO.colour_samples(g,r['samples'],source_pixels.get(lid),ans['canvas'][0]):unknown.add('source-colour:'+lid)
+            if PV.iou(g['visible'],r['runs'])<.95:unknown.add('nonactor-visible-coverage:'+lid)
+            continue
         if not g['colours'] or not r['samples'] or 'palette-sample' not in caps:unknown.add('palette:'+lid)
         else:
             # Palette values in RD are BGR. A measured difference is not
@@ -125,6 +152,9 @@ def associate(ans,geo,caps):
         else:
             for k,point in g.get('joints',{}).items():
                 z=r['landmarks'].get(k)
+                if k in g.get('occluded_landmarks',[]):
+                    if z is None or z['state']!='occluded':unknown.add('landmark-foreground-occlusion:'+lid+':'+k)
+                    continue
                 if z is None or z['state']!='visible':unknown.add('landmark-not-visible:'+lid+':'+k)
                 elif math.dist(z['pixel'],point)>RD.landmark_limit(k,ans['canvas'][1]):unknown.add('landmark-projection:'+lid+':'+k)
         if g['state']=='visible' and PV.area(PV.intersect(g['runs'],r['runs']))<.65*PV.area(g['runs']):unknown.add('low-visible-coverage:'+lid)
@@ -210,8 +240,8 @@ def derive_acq(c,m,rec,selected,guards,d,*,record=None,execute=False):
         ok,why=SW.current_trust(obs,dict(picture_sha256=j['image']['sha256'],pixels_sha256=j['pixels_sha256']),j['clock'],j['bound_to'],j['owed']);wait(ok,why)
     ans=answer_scope(obs['parts'][0]['answer'],j['canvas'])
     raw=RP.safe_bytes(p,RP.MAX_PNG);px=RP.decode_png(raw,j['canvas'],'frame');need(RP.sha(raw)==j['image']['sha256'] and RP.sha(px.tobytes())==j['pixels_sha256'],'candidate source frame changed');actual_samples(ans,px)
-    a=associate(ans,j['geometry'],cap['capabilities'])
-    doc=dict(format=ACQ_RULE,clock=j['clock'],canvas=j['canvas'],image=j['image'],pixels_sha256=j['pixels_sha256'],bound_to=j['bound_to'],expected=j['expected'],projection=j['projection'],owed=j['owed'],observed=obs,**a,authority='ACTUAL_BLIND_OBSERVATION_NOT_SEMANTIC_APPROVAL',production_release=False)
+    a=associate(ans,j['geometry'],cap['capabilities'],source_pixels=j['source_pixels'],source_holds=j['source_holds'])
+    doc=dict(format=ACQ_RULE,clock=j['clock'],canvas=j['canvas'],image=j['image'],pixels_sha256=j['pixels_sha256'],bound_to=j['bound_to'],expected=j['expected'],projection=j['projection'],owed=j['owed'],nonactor_scope_sha256=NNO.digest(j['nonactor_geometry']),observed=obs,**a,authority='ACTUAL_BLIND_OBSERVATION_NOT_SEMANTIC_APPROVAL',production_release=False)
     if not execute:need(RP.exact(record,doc),'stored native acquisition differs from current replay')
     return doc
 def read_current(c,m,rec,id):
@@ -236,6 +266,7 @@ def derive_frame(c,m,rec,selected,guards,d,*,record=None,execute=False):
     wait(not acq['unknown'],'independent observer left unresolved coverage, geometry, identity/semantic/color or occlusion: '+','.join(acq['unknown'])[:200])
     vi=by_mask(c,m,rec,j,j['scope'],ids.get(NA.VISIBLE,[]),NA.VISIBLE);am=by_mask(c,m,rec,j,j['scope'],ids.get(NA.AMODAL,[]),NA.AMODAL)
     need(set(vi)==set(acq['associated']),'missing/extra actual associated visible mask')
+    need(acq['nonactor_scope_sha256']==NNO.digest(j['nonactor_geometry']),'nonactor source geometry changed after acquisition')
     asks={x['id'] for x in j['expected']['parts'] if x['state']!='out'}
     wait(set(am)==asks,'complete independent amodal proof required for every in-frame part')
     # Empty plate independently rederived by the separate plate route. No
@@ -252,6 +283,7 @@ def derive_frame(c,m,rec,selected,guards,d,*,record=None,execute=False):
             if z['state']=='visible':lm[k]=z['pixel']
         parts.append(dict(id=lid,amodal=am.get(lid),visible=vi.get(lid),landmarks=lm))
     p=NA.path_ref(m.root,j['image']['path'],j['image']['sha256']);raw=RP.safe_bytes(p,RP.MAX_PNG);px=RP.decode_png(raw,j['canvas'],'frame');need(RP.sha(raw)==j['image']['sha256'] and RP.sha(px.tobytes())==j['pixels_sha256'],'exact observed source changed')
+    NNO.check_masks(m.root,j['canvas'],j['nonactor_geometry'],vi,am,j['source_pixels'],px)
     base=acq['observed'];ident,pid,exit=LIVE[digest(base)]
     if execute:
         # The original actual isolated process and blind output remain pinned in
@@ -264,7 +296,7 @@ def derive_frame(c,m,rec,selected,guards,d,*,record=None,execute=False):
         obs=record['observed'];need(obs['parts']==parts and obs['observer']==base['observer'],'derived frame observation changed')
         wait((digest(base),digest(obs)) in FRAME_LIVE,'missing current actual independent mapped observation witness')
         ok,why=SW.current_trust(obs,dict(picture_sha256=j['image']['sha256'],pixels_sha256=j['pixels_sha256']),j['clock'],j['bound_to'],j['owed']);wait(ok,why)
-    doc=dict(format='parts-2',**j['clock'],image=j['image'],bound_to=j['bound_to'],expected=j['expected'],projection=j['projection'],observed=obs,plate=plate)
+    doc=dict(format='parts-2',**j['clock'],image=j['image'],bound_to=j['bound_to'],expected=j['expected'],projection=j['projection'],observed=obs,plate=plate,nonactor_scope_sha256=acq['nonactor_scope_sha256'])
     if not execute:need(RP.exact(doc,record),'stored parts-2 differs from independently mapped current native observation')
     return doc
 def row(c,rule,v,msg,rv,kind='measured'):
@@ -282,7 +314,9 @@ def gate(c):
         if mode==ACQ:read_current(c,c.m,rec,c.id)
         else:derive_frame(c,c.m,rec,[i for i in PC.selected(a) if rec[i][1]['kind']!='code'],PC.guarded(a),d,record=RPV.jd(rec,c.id))
         need(PC.exact(c.m,c,c.id)==rec,'registered native observation source changed')
-        return [row(c,rule,'PASS','current independently witnessed acquisition and exact source replay' if mode==ACQ else 'current complete independently reconciled frame observation; RND/BND and final semantic review still mandatory',rv)]
+        F=[row(c,rule,'PASS','current independently witnessed acquisition and exact source replay' if mode==ACQ else 'current complete independently reconciled frame observation; RND/BND and final semantic review still mandatory',rv)]
+        if mode==FRAME:F.append(row(c,'NNO-01','PASS','exact current independently reconciled native nonactor source roster and full visible/amodal and source-material/color proof (including exact empty scope)',rv))
+        return F
     except (Hold,PC.Hold,NL.Hold) as e:return [row(c,rule,'NEEDS REVIEW',e,rv,'declared')]
     except Exception as e:return [row(c,rule,'NEEDS REVIEW' if 'authorized' in str(e) else 'FAIL',e,rv,'declared' if 'authorized' in str(e) else 'measured')]
 def stage(m,root,project,selected,guards,output,declared,*,mode,approved_media=False):
@@ -294,4 +328,5 @@ def stage(m,root,project,selected,guards,output,declared,*,mode,approved_media=F
     MC.assert_only(p,q)
     return dict(format=ACQ_RULE if mode==ACQ else FRAME_RULE,mode=mode,release=False,provider_authorized=False,selected=MC.selected_pins(rec,selected),guards=MC.selected_pins(rec,guards),output=dict(d,sha256=RP.sha(raw),bytes=len(raw)))
 REGISTRY=[dict(id=id,family='native-render-acquisition',purpose=purpose,applies_to=['studio'],inputs=['registered native rendered candidate and independent evaluator'],unit='record',tolerance='exact source, scope, receipt and independent observer mapping',tolerance_source='native plan/clock and observed specific image',department='visual-qc',severity='blocking',checker=WORKER+':'+checker,controls=[] if id!='NRA-02' else ['native_render_acquisition:test_unique_association'],no_control_reason='no actual authorized media or production independent enrolment',faults=['native_render_acquisition:test_ambiguity_and_missing_never_clear','native_render_acquisition:test_no_authority']) for id,purpose,checker in [('NRA-01','independent capability and runtime','capability_gate'),('NRA-02','exact blind current source and reconciled acquisition','gate'),('NRA-03','complete typed independent frame observation','gate')]]
+REGISTRY.append(dict(id='NNO-01',family='native-nonactor-observation',purpose='exact source-bound independent set/prop/effect/shadow frame measurement',applies_to=['studio'],inputs=['current native independent source-approved nonactor geometry and masks'],unit='record',tolerance='exact source identity/geometry, visible and amodal coverage and approved opaque RGB',tolerance_source='independent blind current observation and exact finite source',department='visual-qc',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='no actual independently enrolled visual observer or authorized media',faults=['native_nonactor_observation:test_masks_unknown','native_nonactor_observation:test_ambiguous_and_material']))
 if __name__=='__main__':raise SystemExit('trusted signed ordinary runner only')
