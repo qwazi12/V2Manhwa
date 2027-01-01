@@ -14,7 +14,7 @@ from world import background_plan as B
 from motion import worker as MW
 from studio import media_authority as MA,signer as SG
 
-INTENT='optical-metric-observation-intent';RULES='optical-metric-writer-1';WORKER='render/optical_metric_worker.py'
+INTENT='optical-metric-observation-intent';REQUEST='optical-metric-observation-request';RULES='optical-metric-writer-1';WORKER='render/optical_metric_worker.py'
 MODES=(ER.KIND,EV.RAW_KIND,EV.OBS_KIND,EV.KIND,N.COVER,N.DEPTH,N.KIND)
 IMPORTS=(ER.KIND,EV.OBS_KIND,N.COVER,N.DEPTH)
 need=PC.need
@@ -30,6 +30,9 @@ def declaration(mode,o):
     return o
 
 def roles(mode,kinds):
+    if REQUEST in kinds:
+        need(mode in (EV.OBS_KIND,N.COVER,N.DEPTH) and kinds.count(REQUEST)==1 and INTENT not in kinds and kinds[-1]==REQUEST,'exact derived native metric request last, no legacy intent mixing')
+        kinds=[INTENT if x==REQUEST else x for x in kinds]
     c=Counter(kinds)
     if mode==ER.KIND:
         need(kinds[:3]==['renderrequest','background-layout','background-plate-catalog'] and kinds[-1:]==[INTENT] and set(kinds[3:-1])<={'panel','data',ER.PROP_KIND} and c['panel']+c['data']>0,'exact selected environment package source and independent intent')
@@ -143,7 +146,15 @@ def derive(m,c,rec,ids,guards,o):
     mode=o['kind'];MA.active(mode);roles(mode,[rec[i][1]['kind'] for i in ids]);need(all(rec[i][1]['kind']=='code' for i in guards),'only code guards')
     PC.approved(c,m,[*ids,*guards]);qi=one(rec,ids,'renderrequest');q,F=Q.D.verified_request(m,c,rec,qi);qref=pin(rec,qi)
     if mode in IMPORTS:
-        ii=one(rec,ids,INTENT);payload=json(rec,ii);doc=intent_shape(payload,mode,o,[pin(rec,i) for i in ids if i!=ii]);OP.signatures(m,payload,facts)
+        from render import native_environment_package as NEP
+        pi0=None if mode==ER.KIND else one(rec,ids,ER.KIND)
+        native=pi0 is not None and NEP.source_scope(m,c,pi0)
+        if native:
+            from render import optical_metric_request as MR
+            need(ids[-1]==one(rec,ids,REQUEST),'native metric import requires late derived exact request, not new raw source root')
+            doc=MR.response(m,c,rec,ids,o)
+        else:
+            ii=one(rec,ids,INTENT);payload=json(rec,ii);doc=intent_shape(payload,mode,o,[pin(rec,i) for i in ids if i!=ii]);OP.signatures(m,payload,facts)
         if mode==ER.KIND:
             expected={k:pin(rec,one(rec,ids,k)) for k in ('renderrequest','background-layout','background-plate-catalog')}
             PC.keys(doc,'format inputs observations authority','environment source package')

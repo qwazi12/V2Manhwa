@@ -126,6 +126,13 @@ def require_source_scope(c):
         HA.require_read_scope(c.m,c.project,c.id,OMW.WORKER,KIND)
     except (MA.Refused,HA.Hold) as e:raise PC.Hold('independently signed current optical source-layer observation read scope required') from e
 
+def metric_source_kind(m,c,rec,pkg,intent):
+    from render import native_environment_package as NEP,optical_metric_worker as OMW
+    native=NEP.source_scope(m,c,pkg)
+    if native:need(len(intent)==1 and rec[next(iter(intent))][1]['kind']==OMW.REQUEST,'current native environment measurement requires exact derived request')
+    else:need(all(rec[j][1]['kind']==OMW.INTENT for j in intent),'foreign native request on legacy environment measurement')
+    return native
+
 def inspect(c):
     require_source_scope(c)
     from gateset import Ctx
@@ -151,11 +158,12 @@ def inspect(c):
         seen_raw.add(ri);seen_meas.add(mi)
         ra,ma=rec[ri][1],rec[mi][1]
         for b in (ra,ma):need(b.get('shot')==d['shot'] and b.get('frames')==a.get('frames'),'layer evidence wrong native scope')
-        mp=set(PC.noncode(ma,rec));mi_intent={j for j in mp if rec[j][1]['kind']=='optical-metric-observation-intent'}
+        mp=set(PC.noncode(ma,rec));mi_intent={j for j in mp if rec[j][1]['kind'] in ('optical-metric-observation-intent','optical-metric-observation-request')}
         raw_roles=set(PC.noncode(ra,rec));pr={j for j in raw_roles if rec[j][1]['kind']=='prop-raster-request-set'}
         need(raw_roles-pr=={pkg,req} and mp-mi_intent-pr=={pkg,req,ri} and pr<=mp and len(mi_intent)<=1 and len(pr)<=1,'measurement lacks exact raw layer and authorized source ancestry')
         from render import native_environment_package as NEP,prop_raster_requests as PR,optical_metric_worker as OMW
-        if NEP.source_scope(m,c,pkg) and sid!=BACKGROUND:
+        native=metric_source_kind(m,c,rec,pkg,mi_intent)
+        if native and sid!=BACKGROUND:
             PC.wait(len(pr)==1,'native prop face missing exact current raster request evidence')
             j=next(iter(pr));PC.approved(c,m,[j]);document=RPV.jd(rec,j)
             for outid,mode in ((ri,RAW_KIND),(mi,OBS_KIND)):

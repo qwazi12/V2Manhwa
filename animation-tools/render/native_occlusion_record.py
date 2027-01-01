@@ -80,8 +80,8 @@ def require_source_scope(c,kind):
         need(all(kinds.count(k)==1 for k in core) and len({kinds.count(k) for k in parts})==1 and kinds.count('prop-layer-scope')<=1 and set(kinds)<=set(core+parts+('prop-layer-scope',)),'exact selected request/environment evidence/actor observations required')
     else:
         core=('renderrequest','bloodshot-raster','picture-plan' if kind==COVER else COVER)
-        optional=('optical-metric-observation-intent',ER.KIND,'optical-actor-metric-surface-reference')
-        need(kind in (COVER,DEPTH) and all(kinds.count(k)==1 for k in core) and all(kinds.count(k)<=1 for k in optional) and set(kinds)<=set(core+optional),'exact selected actor measurement parents required')
+        optional=('optical-metric-observation-intent','optical-metric-observation-request',ER.KIND,'optical-actor-metric-surface-reference')
+        need(kind in (COVER,DEPTH) and all(kinds.count(k)==1 for k in core) and all(kinds.count(k)<=1 for k in optional) and kinds.count(optional[0])+kinds.count(optional[1])<=1 and set(kinds)<=set(core+optional),'exact selected actor measurement parents required')
     from studio import media_authority as MA
     from assets import historical_character_archive as HA
     from render import optical_metric_worker as OMW
@@ -89,6 +89,13 @@ def require_source_scope(c,kind):
         MA.active(kind,KIND,'production-optical-source-proof')
         HA.require_read_scope(c.m,c.project,c.id,OMW.WORKER,kind)
     except (MA.Refused,HA.Hold) as e:raise PC.Hold('independently signed current native optical actor/occlusion source read scope required') from e
+
+def metric_input_kind(m,c,rec,pkg,intent):
+    """Native exact derived request vs legacy supplied intent, no role mix."""
+    from render import native_environment_package as NEP,optical_metric_worker as OMW
+    if pkg and NEP.source_scope(m,c,next(iter(pkg))):
+        need(len(intent)==1 and rec[next(iter(intent))][1]['kind']==OMW.REQUEST,'current native actor metric requires exact derived request')
+    else:need(all(rec[j][1]['kind']==OMW.INTENT for j in intent),'foreign native metric request on legacy actor source')
 
 def inputs(c):
     """Real current manifest input closure; role scopes use selected parents,
@@ -138,7 +145,7 @@ def inputs(c):
         actual=actual[:,:,[2,1,0,3]].copy()
         plan_id=q['inputs']['layerplan']['id']
         def base(a):
-            p=set(PC.noncode(a,rec));intent={j for j in p if rec[j][1]['kind']=='optical-metric-observation-intent'};pkg={j for j in p if rec[j][1]['kind']==ER.KIND};physical={j for j in p if rec[j][1]['kind']=='optical-actor-metric-surface-reference'};need(len(intent)<=1 and len(physical)<=1 and (not intent and not pkg and not physical or len(intent)==1 and pkg=={pid}),'duplicate/foreign metric intent receiver');return p-intent-pkg-physical
+            p=set(PC.noncode(a,rec));intent={j for j in p if rec[j][1]['kind'] in ('optical-metric-observation-intent','optical-metric-observation-request')};pkg={j for j in p if rec[j][1]['kind']==ER.KIND};physical={j for j in p if rec[j][1]['kind']=='optical-actor-metric-surface-reference'};need(len(intent)<=1 and len(physical)<=1 and (not intent and not pkg and not physical or len(intent)==1 and pkg=={pid}),'duplicate/foreign metric intent receiver');metric_input_kind(m,c,rec,pkg,intent);return p-intent-pkg-physical
         need(base(ca)=={qid,ri,plan_id} and base(da)=={qid,ri,ci},'actor observation lacks exact selected native scope and separate coverage')
         need(all(b.get('shot')==d['shot'] and b.get('frames')==a['frames'] for b in (ca,da)),'actor evidence artifact scope differs')
         common=dict(request=d['request'],raster=row['raster'],cel=source,rate=d['rate'],shot=d['shot'],i=d['i'],layer=k,scope_sha256=B.digest(scope))
@@ -272,7 +279,8 @@ def support_gate(c,rule,expected_kind):
         require_source_scope(c,expected_kind)
         m=G.Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=G.closure(m,c.id,G.declared_paths(c));p,a=rec[c.id];kind=a['kind']
         need(kind==expected_kind and kind in (COVER,DEPTH) and p==Path(c.file).resolve() and all(c.m.d['artifacts'].get(i)==b for i,(_,b) in rec.items()),'wrong/stale actor observation')
-        selected=PC.noncode(a,rec);intent=[i for i in selected if rec[i][1]['kind']=='optical-metric-observation-intent'];pkg=[i for i in selected if rec[i][1]['kind']==ER.KIND];physical=[i for i in selected if rec[i][1]['kind']=='optical-actor-metric-surface-reference'];need(len(selected)==len(PC.selected(a)) and len(intent)==len(pkg)<=1 and len(physical)<=len(intent) and len(selected)-len(intent)-len(pkg)-len(physical)==3,'exact selected actor measurement parents required')
+        selected=PC.noncode(a,rec);intent=[i for i in selected if rec[i][1]['kind'] in ('optical-metric-observation-intent','optical-metric-observation-request')];pkg=[i for i in selected if rec[i][1]['kind']==ER.KIND];physical=[i for i in selected if rec[i][1]['kind']=='optical-actor-metric-surface-reference'];need(len(selected)==len(PC.selected(a)) and len(intent)==len(pkg)<=1 and len(physical)<=len(intent) and len(selected)-len(intent)-len(pkg)-len(physical)==3,'exact selected actor measurement parents required')
+        metric_input_kind(m,c,rec,pkg,intent)
         by={rec[i][1]['kind']:i for i in selected if i not in intent+pkg+physical}
         need(set(by)=={'renderrequest','bloodshot-raster','picture-plan' if kind==COVER else COVER},'foreign selected actor measurement role')
         qid,ri=by['renderrequest'],by['bloodshot-raster'];ra=rec[ri][1]
