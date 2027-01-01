@@ -148,7 +148,7 @@ ROUTES={
  NOC.DEPTH:{'depth-observation':(NOC.support_gate,NOCCODE)},
  SED.KIND:{'editorial':(SED.gate,['finish/sound_editorial.py','finish/soundplan.py','finish/sound_worker.py','world/wind_adapter.py','studio/source_normalization.py','grey3d/motion3_clock.py','studio/manifest.py'])},
  SAS.KIND:{'bindings':(SAS.gate,['finish/sound_assets.py','finish/sound_editorial.py','studio/manifest.py','grey3d/motion3_clock.py'])},
- 'local-sfx-source':{'source':(SAS.source_gate,['finish/sound_assets.py','studio/manifest.py','world/state_gate.py'])},
+ 'local-sfx-source':{'source':(SAS.source_gate,['finish/sound_assets.py','studio/manifest.py','world/state_gate.py']),'rights-listening':(SAS.source_review_gate,['finish/sound_assets.py','studio/manifest.py','studio/signer.py','world/state_gate.py'])},
  PERFREC.EXPOSURE:{'performance-exposure':(PERFREC.exposure,PERFCODE)},
  PERFREC.WORK:{'performance-work-orders':(PERFREC.work,PERFCODE)},
  SN.SOURCE:{'normalize-source':(SN.source_gate,SNCODE)},
