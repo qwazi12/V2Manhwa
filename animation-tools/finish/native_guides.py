@@ -18,7 +18,7 @@ import motion_camera as MC,layerplan as LP,xsheet as XS,rendered as RD
 from assets import pack_gate as PG
 from grey3d.motion3_clock import MotionClock
 
-RULES='native-guides-8'
+RULES='native-guides-9'
 FORMAT='native-guide-scene-1'
 KIND='native-guides'
 NUMERICAL_KIND='native-guide-numerical-record'
@@ -226,11 +226,16 @@ def derive(c,m,rec,a,documents=None):
         need(c is None and documents is not None and not any(x[1]['kind'] in ('metric-layout',AAG.CONSTRAINT,AAG.REVIEW,'asset-pack') for x in rec.values()),'canonical actor mapping needs actual live registered witness')
         identity={}
     else:identity=CEL.actor_scope(c,m,rec,ids['motion'],M)
+    local=None
+    if m is not None:
+        from finish import scene_ordinary_visual_scope as OVS
+        local=OVS.verify(c,m,rec,ids['motion'],ids['camera'],ids['xsheet'],ids['plan'],M,identity)
     skels={};skids={}
     for j in CEL.direct(a,rec,'skeleton'):
         d=read_input(j);matches=[w for w,x in M['skeletons'].items() if x['sha256']==rec[j][1]['sha256']]
         need(len(matches)==1 and matches[0] not in skels,'foreign/duplicate skeleton')
         w=matches[0];need(d.get('format')=='skeleton-1' and d.get('basis')=='rh-yup-m' and d.get('species')=='human' and d.get('character')==CEL.asset_actor(w,identity),'unsupported/wrong skeleton')
+        if local is not None:need(identity[w]['rig']==CEL.pin(rec[j][1]),'guide selected foreign same-byte local actor rig')
         skels[w]=d;skids[w]=j
     need(set(skels)==set(people),'missing exact skeleton')
     CEL.require_parent(rec[ids['motion']][1],skids.values(),'motion skeleton')
@@ -342,6 +347,7 @@ def derive(c,m,rec,a,documents=None):
                                    and max(float((v-cam['eye'])@cam['d']) for v in (a,b))+r>=NEAR])
         size_budget+=len(CEL.canonical(row));need(size_budget<=MAX_BYTES,'guide output byte budget exceeded; supply smaller exact scope')
     return dict(format=FORMAT,version=RULES,inputs={k:CEL.pin(rec[i][1]) for k,i in ids.items()},
+                **({'ordinary_scene_scope':local} if local is not None else {}),
                 skeletons={w:CEL.pin(rec[j][1]) for w,j in skids.items()},packs={w:CEL.pin(rec[v[0]][1]) for w,v in packs.items()},
                 code_inputs=[CEL.pin(rec[j][1]) for j in sorted(codeids)],worker_receipts={mode:CEL.pin(rec[j][1]) for mode,j in sorted(reports.items())},
                 scope=dict(input=CEL.pin(rec[scope_ids[0]][1]) if scope else None,ranges=scope['ranges'] if scope else [dict(shot=k,i=v) for k,v in shots.items()],full_export_union=not bool(scope)),

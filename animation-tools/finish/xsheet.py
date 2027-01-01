@@ -355,12 +355,15 @@ def gate(c):
     try:
         A=c.m.d['artifacts'];direct=[p['id'] for p in A[c.id]['parents']];plans=[i for i in direct if A[i]['kind']=='plan-2']
         mids=[i for i in direct if A[i]['kind']=='motion'];native_plans=[p['id'] for i in mids for p in A[i]['parents'] if A[p['id']]['kind']=='plan-2']
+        from finish import scene_ordinary_visual_scope as OVS
+        records={i:(None,a) for i,a in A.items()}
+        if len(mids)==1:OVS.exposure_scope(records,mids[0],c.id)
         if (plans or any('character' in r for r in M['skeletons'].values())) and (len(native_plans)!=1 or plans!=native_plans):raise Bad('native exposure lacks exact selected current motion source plan')
         if plans:
             if len(plans)!=1:raise Bad('ambiguous source plan')
             _,plan=parent(c,'plan-2')
         else:plan=None
-    except Bad as x:return [_finding('XS-08','FAIL',str(x),WHAT['XS-08'],entity='film',units=['sheet'],unit='sheet',artifact=me,checker=('finish/xsheet.py',VERSION),fault='source-plan',at='input')]
+    except (ValueError,KeyError,TypeError,AttributeError) as x:return [_finding('XS-08','FAIL',str(x),WHAT['XS-08'],entity='film',units=['sheet'],unit='sheet',artifact=me,checker=('finish/xsheet.py',VERSION),fault='source-plan',at='input')]
     return check(json.loads(Path(c.file).read_text()),M,S,sha(mp),me,source_plan=plan)
 
 def _r(id,purpose,tol,unit,controls,faults): return dict(id=id,family='exposure',purpose=purpose,applies_to=['exposure','frame','character'],inputs=['xsheet-2','motion-3','shots-1']+(['plan-2'] if id=='XS-08' else []),unit=unit,tolerance=tol,tolerance_source='finish/xsheet.py POLICY: engineering choices, to be reviewed by the owner',department='exposure',severity='blocking',controls=[(x if ':' in x else 'f8:'+x) for x in controls],faults=[(x if ':' in x else 'f8:'+x) for x in faults],checker='finish/xsheet.py')

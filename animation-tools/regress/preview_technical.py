@@ -93,7 +93,7 @@ class Controls(unittest.TestCase):
         self.assertEqual(q['guides'].kinds,((G.NUMERICAL_KIND,1),));self.assertEqual(len(q['cel-jobs'].guard_direct),6)
         self.assertTrue(all(x.startswith('preview-acceptance@') for x in q['cel-jobs'].guard_direct));self.assertIn('motion/preview_execution.py',q['preview-render-execution@24:physical'].workers)
         self.assertEqual(PL.POLICY['gates'][G.KIND]['renderer'],__import__('motion.preview_proof',fromlist=['RULES']).RULES)
-        self.assertEqual(PL.POLICY['gates'][T.RENDER]['actual-renderer-execution'],T.RENDER+'-1');self.assertNotIn('renderer',PL.POLICY['gates'][G.NUMERICAL_KIND])
+        self.assertEqual(PL.POLICY['gates'][T.RENDER]['actual-renderer-execution'],__import__('motion.preview_execution',fromlist=['RULES']).RULES);self.assertNotIn('renderer',PL.POLICY['gates'][G.NUMERICAL_KIND])
         self.assertTrue(RUN.media_stage(dict(makes=[dict(kind=T.LABEL,path='labels.npy')])));st=project['stages'][-1];self.assertEqual(RUN.coordinator_mode(st),T.MODE);self.assertTrue(APP.verify_data_graph(dict(stages=[st])))
         with self.assertRaises(ValueError):T.acceptance(c,m,rec,dict(parents=[]))
         self.assertIn(T.ALIGN,RUN.MEDIA_MODES);self.assertNotIn(T.MODE,RUN.MEDIA_MODES)

@@ -16,7 +16,7 @@ sys.path[:0]=[str(ROOT),str(ROOT/'studio'),str(ROOT/'finish')]
 from manifest import Manifest,dependency_refs,guard,Blocked
 from assets import pack_gate as PG
 from finish import cel_on_record as CEL,cel_visual_review as CVR,cel_join_qc as CJ,art_dispatch as AD
-RULES='production-cels-11'
+RULES='production-cels-12'
 JOB_KIND='production-cel-job-set';JOB_FORMAT='production-cel-jobs-1'
 DELIVERY_KIND='production-cel-delivery';DELIVERY_FORMAT='production-cel-delivery-1'
 RAW_KIND='production-art-raw';CEL_KIND='production-cel';RETURN_KIND='production-cel-return-set';RETURN_FORMAT='production-cel-returns-1'

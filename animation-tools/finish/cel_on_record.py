@@ -15,7 +15,7 @@ from manifest import Manifest
 from assets import pack_gate as PG,pack as PK
 import xsheet as XS,layerplan as LP,rendered as RD
 
-RULES='cel-record-6'
+RULES='cel-record-7'
 JOBS='native-cel-jobs-1'
 RETURNS='native-cel-returns-1'
 MODEL='painter-model-1'
@@ -186,6 +186,8 @@ def derive(c,m,rec,a):
     require_parent(rec[ids['xsheet']][1],[ids['motion'],sid],'xsheet')
     require_parent(rec[ids['plan']][1],[ids[k] for k in ('motion','camera','xsheet')],'layer plan')
     identity=actor_scope(c,m,rec,ids["motion"],M)
+    from finish import scene_ordinary_visual_scope as OVS
+    local=OVS.verify(c,m,rec,ids["motion"],ids["camera"],ids["xsheet"],ids["plan"],M,identity)
     packs=available_packs(c,m,a,rec,M,identity)
     semantic=None;source_pin=None;source_plan=None;semantic_rigs={};camera_rows={}
     if identity:
@@ -236,6 +238,7 @@ def derive(c,m,rec,a):
                     state=state,expected=q,geometry=geo,camera=cam.tolist(),canvas=[W,H],
                     design=pin(rec[packs[actor][0]][1]),part_art=pb['art'],material=pb['material'],source_views_sha256=digest(packs[actor][1]['source_views']),
                     painter_model=pin(rec[mid][1]),disposition='TRANSPARENT_ONLY' if state in ('absent','out') else 'PAINT_CANDIDATE')
+                if local is not None:job_body['ordinary_scene_scope']=local
                 if identity and job_body['disposition']!='TRANSPARENT_ONLY':
                     job_body['source_appearance']=appearance[actor][part]
                 if semantic is not None and CB.roles(part) is not None and job_body['disposition']!='TRANSPARENT_ONLY':

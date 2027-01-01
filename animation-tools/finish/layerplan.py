@@ -193,6 +193,13 @@ def gate(c):
     me=on_record(c.m,c.id,c.file)
     try:
         (mp,M),(cp,C),(xp,X)=(parent(c,k) for k in('motion-3','camera-1','xsheet-2')); A=c.m.d['artifacts']; SK={}; sh={}
+        from finish import scene_ordinary_visual_scope as OVS
+        rec={i:(None,a) for i,a in A.items()};own=A[c.id]
+        md=[r['id'] for r in own['parents'] if A[r['id']]['kind']=='motion']
+        if len(md)==1 and OVS.is_local(rec,md[0]):
+            ids={k:[r['id'] for r in own['parents'] if A[r['id']]['kind']==k] for k in ('camera','xsheet')}
+            if any(len(v)!=1 for v in ids.values()):raise Bad('ordinary local picture requires exact typed camera and exposure')
+            OVS.geometry_scope(rec,md[0],ids['camera'][0],ids['xsheet'][0],c.id)
         for p in A[c.id]['parents']:
             q=c.m.file(p['id'])
             try: d=json.loads(q.read_text()) if q.suffix=='.json' else None
@@ -200,7 +207,7 @@ def gate(c):
             if isinstance(d,dict) and d.get('format')=='skeleton-1':
                 for a,s in M.get('skeletons',{}).items():
                     if s.get('sha256')==sha(q): SK[a]=d; sh[a]=sha(q)
-    except Bad as x: return [_finding('LP-01','FAIL',str(x),WHAT['LP-01'],entity='film',units=['plan'],unit='plan',artifact=me,checker=('finish/layerplan.py',VERSION),fault='input',at='input')]
+    except (ValueError,KeyError,TypeError,AttributeError) as x: return [_finding('LP-01','FAIL',str(x),WHAT['LP-01'],entity='film',units=['plan'],unit='plan',artifact=me,checker=('finish/layerplan.py',VERSION),fault='input',at='input')]
     return check(json.loads(Path(c.file).read_text()),M,C,X,SK,dict(motion=sha(mp),camera=sha(cp),xsheet=sha(xp),skeletons=sh),me)
 
 def _r(id,unit,controls,faults): return dict(id=id,family='picture',purpose=WHAT[id],applies_to=['body-part','frame','layer'],inputs=['picture-plan-2','motion-3','camera-1','xsheet-2','skeleton-1'],unit=unit,tolerance=TOL,tolerance_source='finish/layerplan.py TOL, the shares of gates/rendered.py',department='layout',severity='blocking',controls=['f8:'+x for x in controls],faults=['f8:'+x for x in faults],checker='finish/layerplan.py')

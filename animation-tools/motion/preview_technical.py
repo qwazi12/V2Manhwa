@@ -249,11 +249,17 @@ def require_drawing_guard(c,m,rec,a):
     native=any(any(m.d['artifacts'][j]['kind']=='c2-unsigned-package' for j in m._all_upstream(i)) for i in packs)
     candidates=[i for i in guards if rec[i][1]['kind']==ACCEPT]
     numerical=[i for i in rec if rec[i][1]['kind']==NG.NUMERICAL_KIND]
-    if not (native or candidates or numerical):return
+    from finish import scene_ordinary_visual_scope as OVS
+    mids=NG.CEL.direct(a,rec,'motion');local=len(mids)==1 and OVS.is_local(rec,mids[0])
+    if not (native or candidates or numerical or local):return
     need(len(numerical)==1 and candidates,'native production cel jobs require exact current numerical guide and independent preview acceptance guards')
     gid=numerical[0];g=NG.CEL.read(rec[gid][0]);need(g.get('scope',{}).get('full_export_union') is True,'scoped guide cannot authorize full production drawing without independent segment-union proof')
     roles={k:NG.CEL.one(a,rec,k) for k in ('motion','camera','xsheet','picture-plan')}
     for k,i in roles.items():need(g['inputs']['plan' if k=='picture-plan' else k]==PC.pin(rec[i][1]),'preview guide refers to foreign selected motion/shot/drawing geometry')
+    if local:
+        q=OVS.geometry_scope(rec,roles['motion'],roles['camera'],roles['xsheet'],roles['picture-plan'])
+        expected_scope=dict(actor_binding=PC.pin(rec[q['binding']][1]),plan=PC.pin(rec[q['plan']][1]),stage=PC.pin(rec[q['stage']][1]),shots=PC.pin(rec[q['shots']][1]),motion=PC.pin(rec[roles['motion']][1]),camera=PC.pin(rec[roles['camera']][1]),xsheet=PC.pin(rec[roles['xsheet']][1]),picture_plan=PC.pin(rec[roles['picture-plan']][1]))
+        need(g.get('ordinary_scene_scope')==expected_scope,'local preview guide missing exact current approved source actor/scene scope')
     X=NG.CEL.read(rec[roles['xsheet']][0]);rates=c.project.get('fps',24);rates=rates if isinstance(rates,list) else [rates];need(rates and len(rates)==len(set(rates)) and all(type(r)is int and str(r) in X['rates'] for r in rates),'preview project rate roster differs from exposure');expected={(rate,pose) for rate in rates for pose in ('physical','drawing')};got=set()
     for i in candidates:
         d=NG.CEL.read(rec[i][0]);k=(d.get('rate'),d.get('pose'))

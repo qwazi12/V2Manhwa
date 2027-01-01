@@ -876,6 +876,9 @@ for _kind,_gate in [('motion','bound'),('camera','camera'),('motion','swept-body
 for _routes in ROUTES.values():
     for _name,(_fn,_files) in list(_routes.items()):
         if 'finish/cel_on_record.py' in _files and TSOA.WORKER not in _files:_routes[_name]=(_fn,list(dict.fromkeys(_files+_tsoa_code)))
+for _routes in ROUTES.values():
+    for _name,(_fn,_files) in list(_routes.items()):
+        if any(p in _files for p in ('finish/cel_on_record.py','finish/native_guides.py','motion/preview_technical.py','finish/xsheet.py','finish/layerplan.py')) and 'finish/scene_ordinary_visual_scope.py' not in _files:_routes[_name]=(_fn,[*_files,'finish/scene_ordinary_visual_scope.py'])
 def routed(kind,gate): return ROUTES.get(kind,{}).get(gate)
 def run_gates(m,i,policy,ctx):
     """answer every routed gate the policy requires of this file. Every gate is run every time: a verdict already on record is never taken
