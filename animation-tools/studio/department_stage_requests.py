@@ -383,7 +383,9 @@ def _scene(project, home, scene, profile, graph, bound, fixed, shared, *, local)
         else:
             try:
                 q = _offer(project,home,scene,row,rule,deps,bound,graph,
-                           fixed.get(k) if _mode(row) in NM.FIXED else None)
+                           fixed.get(k) if _mode(row) in NM.FIXED or
+                           (k=='character-source-context' and profile['source_mode']=='typed-text'
+                            and profile['character_mode']=='native-generated') else None)
                 record.update(status='DECLARATION_READY_NOT_APPROVED',proposal=q)
                 requests.append(q)
             except (ValueError,TypeError,KeyError,RUN.Invalid) as e:
