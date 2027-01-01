@@ -182,7 +182,7 @@ class Tests(unittest.TestCase):
             o=h/'continuation.json'
             with patch.object(Path,'read_bytes',guarded),patch.object(RUN,'_run',side_effect=AssertionError('worker executed')):
                 with contextlib.redirect_stdout(io.StringIO()) as log:
-                    code=X.main(['--project',str(f),'--project-sha256',fp,'--request',str(r),'--request-sha256',rp,'--output',str(o)])
+                    code=APP.main(['continue-scene','--project',str(f),'--project-sha256',fp,'--request',str(r),'--request-sha256',rp,'--output',str(o)])
                 self.assertEqual(code,0,log.getvalue());v=W.exact_json(log.getvalue().encode(),'CLI output');self.assertEqual(v['requests'],32);self.assertFalse(v['media_authorized'])
                 self.assertEqual(W.sha(o.read_bytes()),v['project_sha256']);self.assertEqual(RUN.load(o,None)[0],W.exact_json(o.read_bytes(),'new immutable graph'))
                 before=o.read_bytes()

@@ -14,13 +14,18 @@ Exit code | Meaning
 1 | a stage failed or was blocked by its inputs
 2 | the project file is not valid; nothing was run or written
 
+## Prepare and continue a source project (metadata only)
+    python3 studio/studio_app.py prepare --entry-spec INPUT.json --entry-sha256 HASH
+    python3 studio/studio_app.py continue-scene --project BASE.json --project-sha256 HASH --request CURRENT_METADATA.json --request-sha256 HASH --output NEXT.json
+The continuation requests current scene-local work through the actual department graph, including motion, camera, world, actors, sound, physical work and each scene's numerical finishing preparation. It requires exact current metadata pins and source identity, creates a fresh same-folder project, and never starts a private worker or claims production authority. It is not a release or a finished studio: actual signed source, approved rig/art, independent physical, picture and sound checks, and the remaining ordinary production stages still have to pass.
+
 ## Stop, pause, resume
 Stop the runner at any time (Ctrl-C or kill). Nothing half-made is published: each attempt writes into its own folder under `OUT/.staging/` and files appear in `OUT/` only when the whole stage succeeded. Run the same command again to resume: finished stages are kept (CURRENT), unfinished ones run. Staging folders left by a killed runner are removed by the next run.
 
 If a run dies or fails while publishing: the record still names a complete, intact version of every file (the earlier one, or the new one for all of a stage's files together, never a mix). Run the same command again. It clears what the dead run left in `.staging/` and `.store/`, puts the links right and carries on. A stage that could not publish is a FAILED row in the report with the reason.
 
 ## Re-run
-Run the same command. A stage runs again only if something it depends on changed: its command, an input file, a script it runs or imports, the Python version, or the policy. To force everything, delete the output folder. Gates are run again on every run whatever is on record.
+Run the same command. A stage runs again only if something it depends on changed: its command, an input file, a script it runs or imports, the Python version, or the policy. To force an independent rebuild, choose a fresh output folder rather than deleting evidence. Gates are run again on every run whatever is on record.
 
 ## Logs
 - `OUT/logs/run.jsonl`: one JSON line per event with `timestamp` (UTC), `level`, `service`, `runId`, `project`, `stage`, `state`.
@@ -37,10 +42,10 @@ Problem codes in the report: UNREGISTERED, MISSING FILE, CHANGED, RECORD CHANGED
 
 ## Release
     python3 studio/run.py projects/NAME.json --release FILE_ID DEST
-The only way a file leaves a project. The run must end clear in that same run (gates run again, owner's signatures verified). Otherwise nothing is copied. Undo: delete DEST; the release is listed under `releases` in the manifest.
+This explicit runner command is the only release entrypoint; `studio_app.py` never releases automatically or with a data-only invocation. The run must end clear in that same run (gates run again, owner's signatures verified). Otherwise nothing is copied. Undo: delete DEST; the release is listed under `releases` in the manifest.
 
 What can be released is only a file a stage of the project made or confirmed in that same run. The release step never reads a machine verdict from the record: it accepts only the checks that run performed itself, on exactly that version (problem codes UNVERIFIED, RECORD DIFFERS). A tool that calls `manifest.guard(..., 'release')` or `manifest.promote` the old way, as `film/comp.py` and `film/chapter.py` do, releases nothing.
-Nothing can be released today: nobody is enrolled as owner, so no source carries release permission, and the film checks `sequence` and `shot`, the plate check and the sound check are not built.
+Nothing can be released today: production authorization and current independent source, artwork, picture and sound evidence are absent. Finished-picture continuity and independent audiovisual approval are explicitly not built and the release guard refuses. Keep release separate from studio development and code/data-only checks.
 
 ## Model sheets
 Give a project its model sheet data as a file stage of kind `design`, make the contract with `gates/rigcontract.py extract` in a stage that needs it, and let the bake stage need that stage. The owner approves a sheet by signing its `design` gate; nobody is enrolled, so no real sheet can be approved today. For grey development mark the sheet `"fixture": true` and the stages that use it `"diagnostic": true`: they run, everything they make is a draft, nothing of it can be released. Change a sheet and its signature no longer covers it; the contract and everything made from it show as stale.
