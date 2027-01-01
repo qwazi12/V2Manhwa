@@ -154,12 +154,14 @@ CEL_WORKER='finish/production_cel_worker.py'
 DESIGN_JOB_WORKER='assets/design_job_worker.py'
 DESIGN_ART_WORKER='assets/design_dispatch.py'
 DESIGN_RETURN_WORKER='assets/design_returns.py'
+DESIGN_ADOPTION_WORKER='assets/design_adoption.py'
 CANDIDATE_WORKER='render/candidate_coordinator.py'
 MUX_WORKER='film/mux_coordinator.py'
 SOUND_WORKER='finish/sound_coordinator.py'
 DESIGN_MEDIA=('design-art-return-bytes','design-art-raw')
 DESIGN_METADATA=('design-candidate-batch','design-candidate-pack')
-CODE_GUARD_MODES=DESIGN_MEDIA+DESIGN_METADATA+('sound-stems','sound-master','design-jobs','design-art-jobs','raster','ledger','candidate','intent','master')
+DESIGN_ADOPTION=('character-sheet-recipe','candidate-design-adoption')
+CODE_GUARD_MODES=DESIGN_MEDIA+DESIGN_METADATA+DESIGN_ADOPTION+('sound-stems','sound-master','design-jobs','design-art-jobs','raster','ledger','candidate','intent','master')
 MEDIA_MODES=DESIGN_MEDIA+('sound-stems','raster','ledger','candidate','master')
 def design_draws(d):
     role=lambda x:isinstance(x,str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}',x) is not None
@@ -167,7 +169,7 @@ def design_draws(d):
 
 def coordinator_mode(st):
     """Closed in-process workers; no arbitrary Python callback."""
-    cmd=st.get('run');workers={DESIGN_RETURN_WORKER:DESIGN_MEDIA+DESIGN_METADATA,SOUND_WORKER:('sound-stems','sound-master'),DESIGN_ART_WORKER:('design-art-jobs',),DESIGN_JOB_WORKER:('design-jobs',),CEL_WORKER:('jobs','returns'),RASTER_WORKER:('raster','ledger'),CANDIDATE_WORKER:('candidate',),MUX_WORKER:('intent','master')}
+    cmd=st.get('run');workers={DESIGN_ADOPTION_WORKER:DESIGN_ADOPTION,DESIGN_RETURN_WORKER:DESIGN_MEDIA+DESIGN_METADATA,SOUND_WORKER:('sound-stems','sound-master'),DESIGN_ART_WORKER:('design-art-jobs',),DESIGN_JOB_WORKER:('design-jobs',),CEL_WORKER:('jobs','returns'),RASTER_WORKER:('raster','ledger'),CANDIDATE_WORKER:('candidate',),MUX_WORKER:('intent','master')}
     if not isinstance(cmd,list) or len(cmd)<2 or not isinstance(cmd[1],str) or cmd[1] not in workers:return None
     path=cmd[1];modes=workers[path]
     if len(cmd)!=3 or cmd[0]!='{py}' or cmd[2] not in modes:raise ValueError('invalid trusted coordinator mode')
@@ -191,6 +193,7 @@ def coordinator_mode(st):
         if mode in DESIGN_METADATA:
             pair=('design-art-candidate-set','design-candidate-batch.json') if mode=='design-candidate-batch' else ('design-art-candidate-pack','design-candidate-pack.json')
             if (kind,name)!=pair or set(o)!={'id','kind','path'}:raise ValueError('wrong exact design candidate metadata declaration')
+        if mode in DESIGN_ADOPTION and ((kind,name)!=(mode,mode+'.json') or set(o)!={'id','kind','path'}):raise ValueError('wrong exact design adoption metadata declaration')
         if mode=='design-jobs' and ((kind,name)!=('design-job-set','design-jobs.json') or set(o)!={'id','kind','path'}):raise ValueError('wrong exact design-work-order declaration')
         if mode=='design-art-jobs' and ((kind,name)!=('design-art-job-set','design-art-jobs.json') or set(o)!={'id','kind','path'}):raise ValueError('wrong exact design-art-work-order declaration')
         if mode=='raster' and (kind!='bloodshot-raster' or not isinstance(id,str) or re.fullmatch(r'native-raster-[a-f0-9]{64}',id) is None or name!='rasters/'+id+'.png'):raise ValueError('wrong exact native raster declaration')
@@ -220,6 +223,9 @@ def coordinator_call(mode,m,project,selected,guards,output,*,declared=None,appro
         from finish import production_cel_worker as worker
         return (worker.run_jobs if mode=='jobs' else worker.run_returns)(m,R,project,selected,guards,output,code_only=False)
     if mode in MEDIA_MODES and approved_media is not True:raise ValueError('code-only: real media worker execution not authorized')
+    if mode in DESIGN_ADOPTION:
+        from assets import design_adoption as worker
+        return worker.stage_metadata(m,R,project,selected,guards,output,declared,mode=mode,code_only=False)
     if mode in DESIGN_MEDIA+DESIGN_METADATA:
         from assets import design_returns as worker
         if mode=='design-art-return-bytes':return worker.stage_original(m,R,project,selected,guards,output,declared,approved_media=True)

@@ -11,10 +11,11 @@ class Tests(unittest.TestCase):
         if mode in R.DESIGN_MEDIA:
             o=dict(id='candidate',kind=mode,path=('design-return-' if mode=='design-art-return-bytes' else 'design-raw-')+j+'.png',draws=dict(actor='actor:source',side='L',part='hand:L:open',item=j))
         elif mode=='design-candidate-batch':o=dict(id='batch',kind='design-art-candidate-set',path='design-candidate-batch.json')
-        else:o=dict(id='pack',kind='design-art-candidate-pack',path='design-candidate-pack.json')
-        return dict(id='return',run=['{py}',R.DESIGN_RETURN_WORKER,mode],inputs=['one'],makes=[o])
+        elif mode=='design-candidate-pack':o=dict(id='pack',kind='design-art-candidate-pack',path='design-candidate-pack.json')
+        else:o=dict(id='adopt',kind=mode,path=mode+'.json')
+        return dict(id='return',run=['{py}',R.DESIGN_ADOPTION_WORKER if mode in R.DESIGN_ADOPTION else R.DESIGN_RETURN_WORKER,mode],inputs=['one'],makes=[o])
     def test_fixed_modes_and_no_extra_scope(self):
-        for mode in R.DESIGN_MEDIA+R.DESIGN_METADATA:
+        for mode in R.DESIGN_MEDIA+R.DESIGN_METADATA+R.DESIGN_ADOPTION:
             s=self.stage(mode);self.assertEqual(R.coordinator_mode(s),mode)
             for alteration in ('kind','path','extra','implicit'):
                 p=copy.deepcopy(s)
