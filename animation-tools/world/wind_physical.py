@@ -14,7 +14,8 @@ def gate(c):
     def row(v,msg,kind='measured'):
         return finding('WIND-CROSS',v,msg,'exact registered native source, same full field used by AIR and actual model replay',entity=c.id,units=[c.id] if v=='PASS' else [],required=[c.id],unit='artifact',kind=kind,source='independent registered cross-system replay',checker=('world/wind_physical.py',RULES),artifact=on_record(c.m,c.id,c.file),fault='input' if v=='FAIL' else '')
     try:
-        mi,_,M=N.one(c,'motion-3');wi,wp,_=N.one(c,'wind-1');_,_,pin=N.one(c,'wind-adapter-pin-1');_,_,contract=N.one(c,W.CONTRACT)
+        from world import source_proof as SP
+        SP.require_local_scope(c.m,c.project,[c.id]);mi,_,M=N.one(c,'motion-3');wi,wp,_=N.one(c,'wind-1');_,_,pin=N.one(c,'wind-adapter-pin-1');_,_,contract=N.one(c,W.CONTRACT)
         actual=json.loads(c.file.read_text());p=pin['pin'];a=c.m.d['artifacts'][wi]
         # Source's internal self-label must be independently matched to the
         # actual registered artifact (not only repeated in pin and contract).

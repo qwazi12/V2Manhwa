@@ -240,7 +240,7 @@ def wind(c):
     if c.m.d['artifacts'][c.id].get('draft') is False and AW.field_source_present(c,c.m.d['artifacts'][c.id]):
         from finish import production_cels as PC
         try:
-            m,rec,a,p=SP.assert_live(c);AW.field_replay(c,m,rec,a,p);SP.unchanged(c,m,rec)
+            SP.require_local_scope(c.m,c.project,[c.id]);m,rec,a,p=SP.assert_live(c);AW.field_replay(c,m,rec,a,p);SP.unchanged(c,m,rec)
             return [row(c,'NAT-WIND','PASS','exact current source model and native numeric AIR replay; independent physical-wind review remains required')]
         except (PC.Hold,SP.Hold) as e:return [row(c,'NAT-WIND','NEEDS REVIEW',str(e),kind='declared')]
         except (Exception,SystemExit) as e:return [row(c,'NAT-WIND','FAIL',str(e))]

@@ -703,7 +703,7 @@ ROUTES={
  'wind-source':{'wind-source':(WW.gate,WINDCODE)},
  'wind-contract':{'wind-contract':(WW.gate,WINDCODE)},
  'wind-pin':{'wind-pin':(WW.gate,WINDCODE)},
- 'wind-field':{'wind':(NG.wind,NATIVE+['world/air_model_qualification.py','world/approved_wind.py','world/approved_world_compile.py','world/source_proof.py','world/wind_adapter.py','world/motion3_air.py','grey3d/motion3_clock.py']),'physical-wind':(WPH.gate,['world/air_model_qualification.py','world/approved_wind.py','world/wind_physical.py','world/wind_adapter.py','world/motion3_air.py','studio/native_gates.py','grey3d/motion3_clock.py']),'source-proof':(WSP.gate,WSPCODE)},
+ 'wind-field':{'wind':(NG.wind,NATIVE+['world/air_model_qualification.py','world/approved_wind.py','world/approved_world_compile.py','world/source_proof.py','world/wind_adapter.py','world/motion3_air.py','grey3d/motion3_clock.py']+LOCAL_ENV_SOURCE_CODE),'physical-wind':(WPH.gate,['world/air_model_qualification.py','world/approved_wind.py','world/wind_physical.py','world/wind_adapter.py','world/motion3_air.py','studio/native_gates.py','grey3d/motion3_clock.py','world/source_proof.py']+LOCAL_ENV_SOURCE_CODE),'source-proof':(WSP.gate,WSPCODE)},
  'actor-state-plan':{'plan':(NG.world_compile,WORLDPLAN),'source-proof':(WSP.gate,WSPCODE)},
  'air-spec':{'spec':(NG.world_compile,WORLDPLAN),'material-proof':(WSP.gate,WSPCODE)},
  'air-roster':{'roster':(NG.world_compile,WORLDPLAN),'material-proof':(WSP.gate,WSPCODE)},
