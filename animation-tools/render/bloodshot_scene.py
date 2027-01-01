@@ -21,12 +21,17 @@ def exact(a,b): return json.dumps(a,sort_keys=True,separators=(',',':'),allow_na
 def require(ok,reason):
     if not ok: raise RQ.Refused([reason])
 
-def plan(q,F,ledger,read):
+def plan(q,F,ledger,read,*,prop_requests=None):
     """Pure scene compilation. `read` resolves exact registered raster refs.
     No authority at this boundary; production callers must use export().
     Layers are already camera-projected, including holds and pixel-level mattes.
     This adapter never shifts art to a joint or guesses hidden paint.
     """
+    if ledger.get('format')=='bloodshot-prop-layer-assets-1':
+        require(prop_requests is not None,'exact distinct current ordinary prop request context required')
+        from render import ordinary_prop_ledger as OPL
+        return OPL.compile_scene(q,F,ledger,prop_requests,read)
+    require(prop_requests is None,'foreign prop request on legacy ordinary ledger')
     W,H=q['size']; require(type(W) is int and type(H) is int and W*9==H*16 and 16<=W<=3840,'only bounded exact 16:9 hybrid2 canvas supported')
     require(ledger.get('format')==FORMAT and ledger.get('request')==q['id'] and exact(ledger.get('inputs'),q['inputs']),'stale/other request or input lineage')
     require(ledger.get('mode')=='FULL_CANVAS_PREMATTED','independently approved full canvas prematted layers required')

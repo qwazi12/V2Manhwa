@@ -21,7 +21,7 @@ DESIGN_RULE=DESIGN+'-1';RECIPE_RULE=RECIPE+'-2';PAINT_RULE=PAINT+'-3'
 OWNER='ordinary-auxiliary-authority';OWNER_RULE=OWNER+'-1';REVIEW='ordinary-auxiliary-design-review';REVIEW_RULE=REVIEW+'-1'
 ART='ordinary-auxiliary-art-review';ART_RULE=ART+'-1'
 WORKER='render/ordinary_auxiliary.py';EPS=1e-6
-READ_MODES=(RECIPE,PAINT,'raster','ledger','candidate','observed-render','visual-video','native-render-visible-acquisition','native-render-frame-observation','native-render-visible-mask','native-render-amodal-job','native-render-amodal-mask','native-render-empty-plate')
+READ_MODES=(RECIPE,PAINT,'raster','ledger','candidate','ordinary-prop-ledger','observed-render','visual-video','native-render-visible-acquisition','native-render-frame-observation','native-render-visible-mask','native-render-amodal-job','native-render-amodal-mask','native-render-empty-plate')
 PIXEL_MODES=tuple(x for x in READ_MODES if x!=RECIPE)
 COMMON=('renderrequest','plan-2','stage','world-directives','air-roster','air-spec','air-tracks','wind-field',DESIGN)
 class Hold(PC.Hold):pass

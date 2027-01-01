@@ -17,7 +17,7 @@ need=PC.need
 
 def scope(m,project,i,mode):
     from assets import historical_character_archive as HA
-    MA.active('raster','ledger','candidate')
+    MA.active('raster','ledger','candidate','ordinary-prop-ledger')
     out=HA.require_read_scope(m,project,i,WORKER,mode)
     rows=[s for s in project["stages"] if s.get("makes")==[out] and s.get("run")==["{py}",WORKER,mode]]
     a=m.d["artifacts"][i]

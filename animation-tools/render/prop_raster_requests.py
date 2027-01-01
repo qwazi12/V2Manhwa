@@ -14,7 +14,7 @@ from studio import media_authority as MA
 from assets import historical_character_archive as HA
 from motion import worker as W
 KIND=MODE='prop-raster-request-set'
-RULES='prop-raster-requests-1'
+RULES='prop-raster-requests-2'
 WORKER='render/prop_raster_requests.py'
 ORDINARY_RAW='prop-layer-rgba'
 ASSEMBLED_PROOF_REQUEST='prop-rendered-region-proof-request'
@@ -99,8 +99,9 @@ def plan(work,scope,q,F,refs,profile):
             e=dict(rate=rate,**e0);f=indexed.get((rate,e['n'],e['shot'],e['i']));need(f is not None,'missing current prop-layer scope frame');key=(rate,e['n'])
             need(key not in used,'duplicate prop raster request frame');used.add(key)
             order=base_order(q,F,e);combined,holds=topo(order,f['units']);rows=[]
+            deferred=[]
             if f['units'] and any(v['kind'] in ('shadow','effects') for v in F['layerplan']['layers']):
-                holds=sorted(set(holds+['actual auxiliary effect/shadow/prop regional ordering not independently supplied']));combined=None
+                deferred=['actual auxiliary effect/shadow/prop regional ordering not independently supplied; only independently approved exact zero layers permit ordinary composition'];combined=None
             for u in f['units']:
                 clock={k:e[k] for k in ('rate','n','i','shot')}
                 bind=observation_scope(u,clock,refs['request'],refs['work'],refs['layer_scope'],cameras[e['shot'],e['i']],q['size'])
@@ -120,7 +121,7 @@ def plan(work,scope,q,F,refs,profile):
                 proof=job_output(ASSEMBLED_PROOF_REQUEST,h,clock,u['logical_id'])
                 row=dict(logical=u['logical_id'],scope=bind,scope_sha256=h,ordinary=dict(declaration=ordinary,
                    insertion_index=combined.index(u['logical_id']) if combined is not None else None,operation='COPY_EXACT_CURRENT_SOURCE_NO_WARP',
-                   actual_raster_role_available=False,holds=sorted(set(holds+u['holds']))),
+                   actual_raster_role_available=False,constraints=u['ordinary'],deferred_auxiliary=deferred,holds=sorted(set(holds+u['holds']))),
                    optical=dict(faces=faces,independently_owed_full_face_roster=u['faces']),
                    assembled_region=dict(declaration=proof,measure=['actual-source-color-and-alpha','independently-captured-visible-and-amodal-region','metric-near-far-per-region','actual-owner-hand-prop-contact-or-rest-support'],
                       expected_observer_enrolled=False,approval=False),holds=u['holds'])
@@ -129,7 +130,7 @@ def plan(work,scope,q,F,refs,profile):
                     need(o['id'] not in decls,'duplicate future declared prop raster/observation output');decls[o['id']]=o
                     wait(len(decls)<=MAX_DECLARATIONS,'exact prop request roster exceeds bounded size; partition, no silent partial work')
                 rows.append(row)
-            frames.append(dict(clock={k:e[k] for k in ('rate','n','i','shot')},base_order=order,ordinary_numeric_order=combined,ordinary_holds=holds,props=rows))
+            frames.append(dict(clock={k:e[k] for k in ('rate','n','i','shot')},base_order=order,ordinary_numeric_order=combined,ordinary_holds=holds,ordinary_deferred_auxiliary=deferred,props=rows))
     need(len(used)==len(scope['frames']),'omitted/foreign native prop layer scope frame')
     return dict(format=RULES,inputs=refs,profile=profile,frames=frames,declarations=sorted(decls.values(),key=lambda x:x['id']),
         authority='PROP_RASTER_REQUESTS_ONLY_NO_MEDIA_RENDER_OR_READBACK_APPROVAL',production_release=False,provider_authorized=False)
