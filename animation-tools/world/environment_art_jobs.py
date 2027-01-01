@@ -11,7 +11,7 @@ from finish import production_cels as PC,production_cel_worker as CW,cel_on_reco
 from motion import worker as W
 from studio import role_output as RO
 from manifest import Manifest
-LAYOUT_MODE='background-layout-adopt';KIND='environment-art-work-orders';FORMAT=KIND+'-2';RULES=FORMAT
+LAYOUT_MODE='background-layout-adopt';KIND='environment-art-work-orders';FORMAT=KIND+'-2';RULES='environment-art-work-orders-3'
 WORKER='world/environment_art_jobs.py';MODES=(LAYOUT_MODE,KIND);MAX_JOBS=20000;MAX_USES=150000
 class Hold(ValueError):pass
 def need(ok,msg):
@@ -49,22 +49,59 @@ def layout_adopt(m,c,rec,selected,guards):
     return rec[ri][0].read_bytes()
 def surface_row(L,sid,g):
     return dict(id=sid,object=g['object'],role=g['role'],world_m=g['world'].tolist(),normal=g['normal'].tolist(),material=L.mat[sid],rgb=L.locations[L.roles[g['object']]['location']]['palette'][L.mat[sid]])
-def source_claims(proof,layout,loc,objects,i):
-    # Exact ledger claims already independently verified by WSP. Scope each
-    # location/object/material/shot to this native use; no future source refs.
-    lix=next((n for n,r in enumerate(layout['locations']) if r['id']==loc),None);need(lix is not None,'foreign location')
-    obidx={n for n,r in enumerate(layout['objects']) if r['id'] in objects}
-    # surface_materials field keys are escaped in JSON pointer paths.
-    claims=[];refs={}
-    for k,v in proof['claims'].items():
-        bits=k.split('/')
-        relevant=(len(bits)>2 and bits[1]=='locations' and bits[2]==str(lix)) or (len(bits)>2 and bits[1]=='objects' and bits[2].isdigit() and int(bits[2]) in obidx) or (len(bits)>1 and bits[1] in ('surface_materials','anchors','shots'))
-        if not relevant or not v['scope'][0]<=i<=v['scope'][1]:continue
-        r=v['evidence']['artifact'];refs[r['id']]=r;unit=v['evidence']['unit']
-        for z in proof.get('art_source_units',{}).get(unit,[]):refs[z['id']]=z
-        claims.append(dict(path=k,value_sha256=v['value_sha256'],relation=v['relation'],source=r,unit=unit))
-    wait(claims and refs,'exact current independently sourced environment/prop art fields missing')
-    return sorted(refs.values(),key=lambda x:x['id']),W.sha(W.canon(sorted(claims,key=lambda x:x['path'])))
+class SourceClaims:
+    """Exact reviewed fields needed by this location, shot, surface and state.
+    Partition once, so unrelated panel references cannot leak into art packets.
+    """
+    def __init__(self,layout,proof,end,shots):
+        from world import native_layout_authoring as NLA
+        from bisect import bisect_right
+        self.bisect=bisect_right
+        if proof.get('ledger',{}).get('format')==NLA.RESULT+'-2':
+            expected,_=NLA.expected(layout,end,shots)
+        else:
+            expected,missing=SP.slots(layout,end,shots)
+            wait(not missing,'incomplete exact layout sourced fields')
+        self.proof=proof;self.expected=expected
+        need(set(proof['claims'])<=set(expected),'foreign exact environment source claim')
+        self.fixed={};self.states={};self.state_ranges={}
+        for path,w in expected.items():
+            bits=path.split('/');head=bits[1]
+            if head=='locations' and len(bits)>4 and bits[3]=='states':
+                self.states.setdefault(int(bits[2]),{}).setdefault(tuple(w['scope']),[]).append(path)
+            else:
+                key=(head,bits[2]) if len(bits)>2 else (head,None)
+                self.fixed.setdefault(key,[]).append(path)
+        for n,d in self.states.items():
+            ranges=sorted(d);need(ranges and ranges[0][0]==0 and ranges[-1][1]==end and all(x[1]+1==y[0] for x,y in zip(ranges,ranges[1:])),'incomplete state source interval coverage')
+            self.state_ranges[n]=ranges
+        self.loc={r['id']:n for n,r in enumerate(layout['locations'])}
+        self.obj={r['id']:n for n,r in enumerate(layout['objects'])}
+        self.shot={r['id']:n for n,r in enumerate(layout['shots'])}
+        self.anchor_surfaces={}
+        for n,r in enumerate(layout['anchors']):self.anchor_surfaces.setdefault(r['surface'],[]).append(n)
+    def select(self,loc,objects,surfaces,shot,i):
+        n=self.loc[loc];keys=[('scene',None),('locations',str(n)),('shots',str(self.shot[shot]))]
+        keys.extend(('objects',str(self.obj[o])) for o in sorted(objects))
+        keys.extend(('surface_materials',SP.esc(s)) for s in sorted(surfaces))
+        keys.extend(('anchors',str(a)) for s in sorted(surfaces) for a in self.anchor_surfaces.get(s,[]))
+        paths=[]
+        for k in keys:
+            wait(k in self.fixed,'exact current independently sourced environment field absent '+str(k))
+            paths.extend(self.fixed[k])
+        ranges=self.state_ranges.get(n,[]);at=self.bisect(ranges,(i,float('inf')))-1
+        wait(at>=0 and ranges[at][0]<=i<=ranges[at][1],'current exact independently sourced environment state absent')
+        paths.extend(self.states[n][ranges[at]])
+        claims=[];refs={}
+        for k in sorted(set(paths)):
+            v=self.proof['claims'].get(k);w=self.expected[k]
+            wait(v is not None,'exact current independently sourced environment field missing '+k)
+            need(v['scope']==w['scope'] and w['scope'][0]<=i<=w['scope'][1] and v['value_sha256']==w['value_sha256'],'stale or out-of-scope environment source field '+k)
+            r=v['evidence']['artifact'];unit=v['evidence']['unit']
+            for z in [r,*self.proof.get('art_source_units',{}).get(unit,[])]:
+                need(refs.setdefault(z['id'],z)==z,'contradictory exact environment source artifact version')
+            claims.append(dict(path=k,value_sha256=v['value_sha256'],relation=v['relation'],source=r,unit=unit))
+        return sorted(refs.values(),key=lambda x:x['id']),W.sha(W.canon(claims))
 def prop_data(stage,tracks,oid,i,geometry):
     wait(stage is not None and tracks is not None,'current approved prop ownership/attachment/metric source tracks absent')
     q=[r for r in stage['things'] if r['id']==oid];t=[r for r in tracks['props'] if r['id']==oid]
@@ -77,6 +114,7 @@ def recipe(M,C,P,L,proof,pins,*,stage=None,tracks=None):
     clock=B.MotionClock.from_motion(M);w,h=B.size(P['size'],'environment canvas');rates=sorted(P['fps'],key=int)
     need(len(set(rates))==len(rates) and rates,'exact requested rates')
     groups={};uses_n=0
+    source_index=SourceClaims(L,proof,clock.terminal_i,{s["id"]:[s["i"][0],s["i"][1] if s["i"][1]==clock.terminal_i else s["i"][1]-1] for s in P["shots"]})
     for rate in rates:
         R=B.Layout(M,L,P,C,clock,B.export_rate(rate),w,h);step=clock.export_step(B.export_rate(rate))
         for shot in R.shots.values():
@@ -95,7 +133,7 @@ def recipe(M,C,P,L,proof,pins,*,stage=None,tracks=None):
                     faces=[surface_row(R,k,v) for k,v in sorted(geo.items()) if v['object']==oid]
                     prop=prop_data(stage,tracks,oid,i,faces);items.append(('prop',oid,faces,prop,[oid],None))
                 for kind,identity,faces,prop,objects,sky in items:
-                    refs,claim_digest=source_claims(proof,L,loc,set(objects),i)
+                    refs,claim_digest=source_index.select(loc,set(objects),{f["id"] for f in faces},sid,i)
                     anchors=SLC.expected(R,L,proof,sid,i,objects,role=kind)
                     scope=dict(landmark_checks=anchors,role=kind,identity=identity,scene=R.scene,location=loc,state={k:state[k] for k in ('id','weather','lighting')},camera=cam,canvas=[w,h],surfaces=faces,sky=sky,palette=R.locations[loc]['palette'],prop=prop,source_refs=refs,actor_placeholders=False,transparent_outside_prop=kind=='prop')
                     # Camera/tick/shot identity remains in uses. Reuse only
@@ -179,4 +217,4 @@ def gate(c):
     except (Exception,SystemExit) as e:return row('FAIL',str(e)[:250])
 
 # Only actual data-level controls named here. No actual live/visual positive receipt exists yet.
-REGISTRY=[{'id': 'EAJ-01', 'family': 'world', 'department': 'background', 'purpose': 'exact scoped background/prop work jobs', 'applies_to': ['studio'], 'checker': 'world/environment_art_jobs.py:gate', 'inputs': ['background-layout', 'environment-art-work-orders', 'environment-art-observation', 'plate'], 'unit': 'artifact', 'tolerance': 'exact current registered source/geometry and independent scope; unresolved evidence blocks', 'tolerance_source': 'native background source contract', 'severity': 'blocking', 'controls': ['f_environment_art_jobs:test_work_exact_reuse'], 'faults': ['f_environment_art_jobs:test_missing_source','set_landmark_continuity:test_wrong_or_missing_source']}]
+REGISTRY=[{'id': 'EAJ-01', 'family': 'world', 'department': 'background', 'purpose': 'exact scoped background/prop work jobs', 'applies_to': ['studio'], 'checker': 'world/environment_art_jobs.py:gate', 'inputs': ['background-layout', 'environment-art-work-orders', 'environment-art-observation', 'plate'], 'unit': 'artifact', 'tolerance': 'exact current registered source/geometry and independent scope; unresolved evidence blocks', 'tolerance_source': 'native background source contract', 'severity': 'blocking', 'controls': ['f_environment_art_jobs:test_work_exact_reuse','f_environment_art_jobs:test_exact_source_disclosure','f_environment_art_jobs:test_exact_state_interval_scope'], 'faults': ['f_environment_art_jobs:test_missing_source','f_environment_art_jobs:test_missing_current_surface_or_state_fields','f_environment_art_jobs:test_stale_and_foreign_field','set_landmark_continuity:test_wrong_or_missing_source']}]

@@ -10,12 +10,56 @@ H='a'*64
 class Tests(unittest.TestCase):
     def setUp(self):
         self.f=Fixtures('/tmp',None);self.ref=dict(id='source',version=1,sha256=H,fingerprint=H)
-        self.proof={'claims':{'/locations/0/id':{'scope':[0,40],'value_sha256':H,'relation':'source-quote','evidence':{'artifact':self.ref,'unit':'u'}}}}
-        for n,a in enumerate(self.f.l['anchors']):
-            for k in ('id','surface','local'):
-                self.proof['claims'][f'/anchors/{n}/{k}']=dict(scope=[0,40],value_sha256=J.SP.digest(a[k]),relation='engineering-assumption',evidence={'artifact':self.ref,'unit':'u'})
+        self.proof=self.complete_proof()
         self.stage={'things':[{'id':'cart','material':'wood','shape':{'width_m':.4}}]}
         self.tracks={'props':[{'id':'cart','samples':[{'i':i,'state':{'mode':'free','owner':None,'attachment':None,'source':'story'}} for i in range(41)]}]}
+    def complete_proof(self,compressed=False):
+        from world import native_layout_authoring as NLA
+        bounds={'first':[0,19],'second':[20,40]}
+        fields=(NLA.expected(self.f.l,40,bounds) if compressed else J.SP.slots(self.f.l,40,bounds))[0]
+        return dict(ledger={'format':NLA.RESULT+'-2'} if compressed else {},claims={k:dict(v,relation='engineering-assumption',evidence={'artifact':self.ref,'unit':'u'}) for k,v in fields.items()})
+    def test_exact_source_disclosure(self):
+        # Distinct independent source refs on unrelated geometry and a
+        # different location must not escape into this background scope.
+        other=copy.deepcopy(self.f.l['locations'][0]);other['id']='other';self.f.l['locations'].append(other)
+        self.proof=self.complete_proof(compressed=True)
+        c=self.proof['claims']
+        for path,v in c.items():
+            if path.startswith('/locations/1/') or path.startswith('/objects/2/') or path=='/surface_materials/cartface':
+                v['evidence']={'artifact':dict(self.ref,id='foreign-prop-or-location'),'unit':'other'}
+            if path.startswith('/shots/1/'):v['evidence']={'artifact':dict(self.ref,id='later-shot'),'unit':'later'}
+        w=self.work()
+        for j in w['jobs']:
+            ids={r['id'] for r in j['scope']['source_refs']}
+            if j['scope']['role']=='background':self.assertNotIn('foreign-prop-or-location',ids)
+            else:self.assertIn('foreign-prop-or-location',ids)
+            self.assertEqual('later-shot' in ids,j['uses'][0]['shot']=='second')
+        selected=next(j for j in w['jobs'] if j['scope']['role']=='background' and j['uses'][0]['shot']=='first')
+        intent=dict(format=D.INTENT,model=dict(provider='provider',model='model',version='one',adapter='adapter',tool='tool',executable_sha256=H),work_jobs=[selected['id']])
+        self.assertEqual(D.recipe(w,self.ref,intent,self.ref,[self.ref])['references'],[self.ref])
+        with self.assertRaisesRegex(ValueError,'source ref'):D.recipe(w,self.ref,intent,self.ref,[self.ref,dict(self.ref,id='later-shot')])
+        old=copy.deepcopy(w);old['version']=J.FORMAT;old['jobs_sha256']=J.W.sha(J.W.canon({k:v for k,v in old.items() if k!='jobs_sha256'}))
+        with self.assertRaisesRegex(ValueError,'edited'):D.recipe(old,self.ref,intent,self.ref,[self.ref])
+    def test_exact_state_interval_scope(self):
+        for q in self.f.l['locations'][0]['states'][20:]:q.update(id='rain',weather='rain',lighting='dim')
+        self.proof=self.complete_proof(compressed=True)
+        path='/locations/0/states/20:40'
+        self.proof['claims'][path]['evidence']={'artifact':dict(self.ref,id='new-weather'),'unit':'later'}
+        w=self.work()
+        for j in w['jobs']:
+            self.assertEqual(any(r['id']=='new-weather' for r in j['scope']['source_refs']),j['scope']['state']['id']=='rain')
+        self.proof['claims'].pop(path)
+        with self.assertRaisesRegex(ValueError,'field missing'):self.work()
+    def test_missing_current_surface_or_state_fields(self):
+        for path in ('/surface_materials/wallface','/locations/0/states/4/lighting','/shots/1/location'):
+            self.proof=self.complete_proof();self.proof['claims'].pop(path)
+            with self.assertRaisesRegex(ValueError,'field missing'):self.work()
+    def test_stale_and_foreign_field(self):
+        path='/surface_materials/wallface'
+        self.proof['claims'][path]['value_sha256']=H
+        with self.assertRaisesRegex(ValueError,'stale'):self.work()
+        self.proof=self.complete_proof();self.proof['claims']['/objects/999/role']=self.proof['claims'][path]
+        with self.assertRaisesRegex(ValueError,'foreign'):self.work()
     def work(self):
         f=self.f;return J.recipe(f.m,f.c,f.p,f.l,self.proof,{},stage=self.stage,tracks=self.tracks)
     def test_work_exact_reuse(self):

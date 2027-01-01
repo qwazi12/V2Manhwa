@@ -204,7 +204,7 @@ POLICY=dict(
   'background-layout-authoring-result':{'layout-authoring-result':'native-layout-authoring-2'},
   'environment-art-intent-request':{'environment-intent-request':'native-environment-intent-1','environment-intent-owner':'environment-intent-owner-1','environment-intent-review':'environment-intent-review-1'},
   'environment-art-dispatch-intent':{'environment-intent-result':'native-environment-intent-1'},
-  'environment-art-work-orders':{'environment-art-jobs':'environment-art-work-orders-2'},
+  'environment-art-work-orders':{'environment-art-jobs':'environment-art-work-orders-3'},
   'environment-art-observation':{'environment-art-observation':'environment-art-return-2'},
   RC.PROVIDER:{'rank-provider':RC.RULES,'ranked-runtime':'not-built'},
   RC.CANDIDATE:{'rank-candidate-pixels':RC.RULES,'ranked-runtime':'not-built','production-visual':'not-built'},
