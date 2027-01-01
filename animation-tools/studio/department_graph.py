@@ -87,6 +87,10 @@ def declaration(mode,sid,params):
         need(set(params)=={'output_id','shot','i','fps'},'exact actor shadow rate and native tick required')
         o=dict(id=params['output_id'],kind=ASG.KIND,path=ASG.path_for(params['output_id'],str(params['fps']),params['i']),shot=params['shot'],frames=[params['i'],params['i']],fps=params['fps'])
         ASG.declaration(o);return RUN.ACTOR_SHADOW_WORKER,'lighting',[o]
+    if mode==RUN.HISTORICAL_READOPT_MODE:
+        from assets import historical_character_readoption as HCR
+        need(set(params)=={'output_id'},'exact historical re-adoption output role required')
+        return RUN.HISTORICAL_READOPT_WORKER,'character-design',[HCR.declaration(params['output_id'])]
     if mode in RUN.HISTORICAL_CHAR_MODES:
         from assets import historical_character_archive as HCA
         need(set(params)==({'output_id','item'} if mode==HCA.CANDIDATE else {'output_id'}),'exact historical archive or candidate item declaration required')

@@ -228,6 +228,8 @@ ARTICULATION_WORKER='assets/articulation_pipeline.py'
 ARTICULATION_MODES=('articulation-assembly-jobs','articulation-pose-evidence','articulation-adopt')
 NATIVE_GUIDE_WORKER='finish/native_guide_worker.py'
 NATIVE_GUIDE_MODE='native-guide-record'
+HISTORICAL_READOPT_WORKER='assets/historical_character_readoption.py'
+HISTORICAL_READOPT_MODE='historical-character-readoption-jobs'
 HISTORICAL_CHAR_WORKER='assets/historical_character_archive.py'
 HISTORICAL_CHAR_MODES=('historical-character-archive','historical-character-asset-candidate')
 CHAR_REUSE_WORKER='assets/native_character_reuse.py'
@@ -244,19 +246,25 @@ PERFORMANCE_MODES=('performance-exposure','performance-work-orders','speech-perf
 DESIGN_MEDIA=('design-art-return-bytes','design-art-raw')
 DESIGN_METADATA=('design-candidate-batch','design-candidate-pack')
 DESIGN_ADOPTION=('character-sheet-recipe','candidate-design-adoption')
-CODE_GUARD_MODES=HISTORICAL_CHAR_MODES+(NATIVE_GUIDE_MODE,NARRATOR_BODY_MODE)+AMODAL_INTAKE_MODES+POSE_ACQUISITION_MODES+(CHAR_REUSE_MODE,)+NARRATION_MODES+POSE_OBSERVER_MODES+POSE_RASTER_MODES+ARTICULATION_MODES+RIG_SUCCESSOR_MODES+C2_METADATA_MODES+DESIGN_MEDIA+DESIGN_METADATA+DESIGN_ADOPTION+PERFORMANCE_MODES+CONTINUITY_MODES+COMPONENT_META+RANK_MODES+(RANK_PROVIDER_MODE,)+ENVIRONMENT_MODES+(ENV_RANK_MODE,ACTOR_SHADOW_MODE,EFFECT_WORK_MODE)+EFFECT_GEOMETRY_MODES+PRIVATE_SOURCE_READ_MODES+('c2-unsigned-package',)+('component-materialized','design-view-materialized')+('local-stems','local-master')+('original-source','local-sfx-plan','reviewed-sfx-binding','sound-stems','sound-master','design-jobs','design-art-jobs','raster','ledger','candidate','intent','master')
-MEDIA_MODES=HISTORICAL_CHAR_MODES+AMODAL_INTAKE_MODES+POSE_ACQUISITION_MODES+PRIVATE_SOURCE_READ_MODES+POSE_RASTER_MEDIA+DESIGN_MEDIA+('depth-rank-raster',)+('design-view-materialized','component-materialized','local-stems','sound-stems','raster','ledger','candidate','master')
+CODE_GUARD_MODES=(HISTORICAL_READOPT_MODE,)+HISTORICAL_CHAR_MODES+(NATIVE_GUIDE_MODE,NARRATOR_BODY_MODE)+AMODAL_INTAKE_MODES+POSE_ACQUISITION_MODES+(CHAR_REUSE_MODE,)+NARRATION_MODES+POSE_OBSERVER_MODES+POSE_RASTER_MODES+ARTICULATION_MODES+RIG_SUCCESSOR_MODES+C2_METADATA_MODES+DESIGN_MEDIA+DESIGN_METADATA+DESIGN_ADOPTION+PERFORMANCE_MODES+CONTINUITY_MODES+COMPONENT_META+RANK_MODES+(RANK_PROVIDER_MODE,)+ENVIRONMENT_MODES+(ENV_RANK_MODE,ACTOR_SHADOW_MODE,EFFECT_WORK_MODE)+EFFECT_GEOMETRY_MODES+PRIVATE_SOURCE_READ_MODES+('c2-unsigned-package',)+('component-materialized','design-view-materialized')+('local-stems','local-master')+('original-source','local-sfx-plan','reviewed-sfx-binding','sound-stems','sound-master','design-jobs','design-art-jobs','raster','ledger','candidate','intent','master')
+MEDIA_MODES=(HISTORICAL_READOPT_MODE,)+HISTORICAL_CHAR_MODES+AMODAL_INTAKE_MODES+POSE_ACQUISITION_MODES+PRIVATE_SOURCE_READ_MODES+POSE_RASTER_MEDIA+DESIGN_MEDIA+('depth-rank-raster',)+('design-view-materialized','component-materialized','local-stems','sound-stems','raster','ledger','candidate','master')
 def design_draws(d):
     role=lambda x:isinstance(x,str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}',x) is not None
     return isinstance(d,dict) and set(d)=={'actor','side','part','item'} and role(d['actor']) and role(d['part']) and d['side'] in ('L','R','C') and isinstance(d['item'],str) and re.fullmatch(r'[a-f0-9]{64}',d['item']) is not None
 
 def coordinator_mode(st):
     """Closed in-process workers; no arbitrary Python callback."""
-    cmd=st.get('run');workers={HISTORICAL_CHAR_WORKER:HISTORICAL_CHAR_MODES,OPTICAL_RECIPE_WORKER:(OPTICAL_RECIPE_MODE,),NARRATOR_BODY_WORKER:('build',),NATIVE_GUIDE_WORKER:(NATIVE_GUIDE_MODE,),AMODAL_INTAKE_WORKER:AMODAL_INTAKE_MODES,EFFECT_GEOMETRY_WORKER:EFFECT_GEOMETRY_MODES,POSE_ACQUISITION_WORKER:POSE_ACQUISITION_MODES,CHAR_REUSE_WORKER:(CHAR_REUSE_MODE,),EFFECT_WORKER:(EFFECT_WORK_MODE,),POSE_OBSERVER_WORKER:POSE_OBSERVER_MODES,ACTOR_SHADOW_WORKER:(ACTOR_SHADOW_MODE,),ENV_RANK_CONSUMER:ENV_RANK_MEDIA,POSE_RASTER_WORKER:POSE_RASTER_MODES,ENV_RANK_WORKER:(ENV_RANK_MODE,),ENVIRONMENT_WORKER:ENVIRONMENT_MODES,ARTICULATION_WORKER:ARTICULATION_MODES,NARRATION_WORKER:NARRATION_MODES,RIG_SUCCESSOR_WORKER:RIG_SUCCESSOR_MODES,C2_METADATA_WORKER:C2_METADATA_MODES,DEPTH_RANK_WORKER:RANK_MODES,C2_PACKAGE_WORKER:('c2-unsigned-package',),DESIGN_VIEW_WORKER:('design-view-materialized',),CONTINUITY_WORKER:CONTINUITY_MODES,REVIEWED_SOUND_WORKER:('build',),COMPONENT_WORKER:COMPONENT_META+('component-materialized',),PERFORMANCE_WORKER:PERFORMANCE_MODES,LOCAL_PACKAGE_WORKER:('local-stems','local-master'),LOCAL_SFX_WORKER:('plan',),ORIGINAL_SOURCE_WORKER:('original-source',),DESIGN_ADOPTION_WORKER:DESIGN_ADOPTION,DESIGN_RETURN_WORKER:DESIGN_MEDIA+DESIGN_METADATA,SOUND_WORKER:('sound-stems','sound-master'),DESIGN_ART_WORKER:('design-art-jobs',),DESIGN_JOB_WORKER:('design-jobs',),CEL_WORKER:('jobs','returns'),RASTER_WORKER:('raster','ledger'),CANDIDATE_WORKER:('candidate',RANK_PROVIDER_MODE),MUX_WORKER:('intent','master')}
+    cmd=st.get('run');workers={HISTORICAL_READOPT_WORKER:(HISTORICAL_READOPT_MODE,),HISTORICAL_CHAR_WORKER:HISTORICAL_CHAR_MODES,OPTICAL_RECIPE_WORKER:(OPTICAL_RECIPE_MODE,),NARRATOR_BODY_WORKER:('build',),NATIVE_GUIDE_WORKER:(NATIVE_GUIDE_MODE,),AMODAL_INTAKE_WORKER:AMODAL_INTAKE_MODES,EFFECT_GEOMETRY_WORKER:EFFECT_GEOMETRY_MODES,POSE_ACQUISITION_WORKER:POSE_ACQUISITION_MODES,CHAR_REUSE_WORKER:(CHAR_REUSE_MODE,),EFFECT_WORKER:(EFFECT_WORK_MODE,),POSE_OBSERVER_WORKER:POSE_OBSERVER_MODES,ACTOR_SHADOW_WORKER:(ACTOR_SHADOW_MODE,),ENV_RANK_CONSUMER:ENV_RANK_MEDIA,POSE_RASTER_WORKER:POSE_RASTER_MODES,ENV_RANK_WORKER:(ENV_RANK_MODE,),ENVIRONMENT_WORKER:ENVIRONMENT_MODES,ARTICULATION_WORKER:ARTICULATION_MODES,NARRATION_WORKER:NARRATION_MODES,RIG_SUCCESSOR_WORKER:RIG_SUCCESSOR_MODES,C2_METADATA_WORKER:C2_METADATA_MODES,DEPTH_RANK_WORKER:RANK_MODES,C2_PACKAGE_WORKER:('c2-unsigned-package',),DESIGN_VIEW_WORKER:('design-view-materialized',),CONTINUITY_WORKER:CONTINUITY_MODES,REVIEWED_SOUND_WORKER:('build',),COMPONENT_WORKER:COMPONENT_META+('component-materialized',),PERFORMANCE_WORKER:PERFORMANCE_MODES,LOCAL_PACKAGE_WORKER:('local-stems','local-master'),LOCAL_SFX_WORKER:('plan',),ORIGINAL_SOURCE_WORKER:('original-source',),DESIGN_ADOPTION_WORKER:DESIGN_ADOPTION,DESIGN_RETURN_WORKER:DESIGN_MEDIA+DESIGN_METADATA,SOUND_WORKER:('sound-stems','sound-master'),DESIGN_ART_WORKER:('design-art-jobs',),DESIGN_JOB_WORKER:('design-jobs',),CEL_WORKER:('jobs','returns'),RASTER_WORKER:('raster','ledger'),CANDIDATE_WORKER:('candidate',RANK_PROVIDER_MODE),MUX_WORKER:('intent','master')}
     if not isinstance(cmd,list) or len(cmd)<2 or not isinstance(cmd[1],str) or cmd[1] not in workers:return None
     path=cmd[1];modes=workers[path]
     if len(cmd)!=3 or cmd[0]!='{py}' or cmd[2] not in modes:raise ValueError('invalid trusted coordinator mode')
     mode='local-sfx-plan' if path==LOCAL_SFX_WORKER else 'reviewed-sfx-binding' if path==REVIEWED_SOUND_WORKER else NARRATOR_BODY_MODE if path==NARRATOR_BODY_WORKER else cmd[2];makes=st.get('makes')
+    if mode==HISTORICAL_READOPT_MODE:
+        from assets import historical_character_readoption as HCR
+        from studio import role_output as RO
+        ins=st.get('inputs')
+        if st.get('diagnostic') or st.get('cwd','.')!='.' or not isinstance(ins,list) or not all(type(i) is str and i for i in ins) or len(set(ins))!=len(ins) or len(ins)<4 or not isinstance(makes,list) or len(makes)!=1 or not isinstance(makes[0],dict) or not HCR.DA.plain(makes[0].get('id')) or not RO.matches(makes[0],dict(id=makes[0]['id'],kind=mode,path='historical-character-readoption-jobs.json')):raise ValueError('exact current historical re-adoption roles and signed metadata output required')
+        return mode
     if mode in HISTORICAL_CHAR_MODES:
         from assets import historical_character_archive as HCA
         from studio import role_output as RO
@@ -426,13 +434,13 @@ def coordinator_mode(st):
     return mode
 
 NATIVE_RENDER_MEDIA=('native-render-visible-mask','native-render-amodal-mask','native-render-empty-plate')
-MATERIAL_MEDIA_KINDS={*NATIVE_RENDER_MEDIA,*HISTORICAL_CHAR_MODES,*POSE_ACQUISITION_MODES,*AMODAL_INTAKE_MODES,AMODAL_PACKET,'film','video','bloodshot-raster','native-preview-frame','production-art-raw','production-cel','cel-candidate','cel','plate','sound-worker-pcm','narration-source-audio','local-sfx-source','local-sfx-stem-pcm','depth-ranked-raster','depth-ranked-render-candidate','environment-depth-ranked-raster','environment-depth-ranked-ledger','native-optical-recipe','component-materialized','design-view-materialized','environment-prop-rgba','environment-layer-rgba','articulation-pose-layer','articulation-pose-picture','articulation-pose-mask','articulation-pose-visible-mask','articulation-pose-amodal-mask','articulation-renderer-mask',*DESIGN_MEDIA}
+MATERIAL_MEDIA_KINDS={*NATIVE_RENDER_MEDIA,*HISTORICAL_CHAR_MODES,HISTORICAL_READOPT_MODE,*POSE_ACQUISITION_MODES,*AMODAL_INTAKE_MODES,AMODAL_PACKET,'film','video','bloodshot-raster','native-preview-frame','production-art-raw','production-cel','cel-candidate','cel','plate','sound-worker-pcm','narration-source-audio','local-sfx-source','local-sfx-stem-pcm','depth-ranked-raster','depth-ranked-render-candidate','environment-depth-ranked-raster','environment-depth-ranked-ledger','native-optical-recipe','component-materialized','design-view-materialized','environment-prop-rgba','environment-layer-rgba','articulation-pose-layer','articulation-pose-picture','articulation-pose-mask','articulation-pose-visible-mask','articulation-pose-amodal-mask','articulation-renderer-mask',*DESIGN_MEDIA}
 def media_stage(st):
     """Any declared media materialization, even a legacy/direct command."""
     return coordinator_mode(st) in MEDIA_MODES or any(o.get('kind') in MATERIAL_MEDIA_KINDS or Path(o['path']).suffix.lower() in MEDIA for o in st.get('makes',[]))
 
 def coordinator_execution(mode):
-    if mode in HISTORICAL_CHAR_MODES:return 'in-process-private-historical-source'
+    if mode in HISTORICAL_CHAR_MODES or mode==HISTORICAL_READOPT_MODE:return 'in-process-private-historical-source'
     if mode in POSE_ACQUISITION_MODES+AMODAL_INTAKE_MODES:return 'in-process-private-observer-media'
     return {'native-optical-recipe':'in-process-environment-metadata','native-effect-style':'in-process-environment-metadata','native-effect-geometry':'in-process-environment-metadata','native-effect-work':'in-process-environment-metadata','actor-shadow-geometry':'in-process-environment-metadata','environment-rank-raster':'in-process-depth-rank','environment-rank-ledger':'in-process-depth-rank','environment-rank-layer-plan':'in-process-environment-metadata','environment-frame-plan':'in-process-environment-metadata','environment-light-design':'in-process-environment-metadata','rank-provider':'in-process-depth-rank','depth-rank-raster':'in-process-depth-rank','depth-rank-ledger':'in-process-depth-rank','design-view-materialized':'in-process-design-view','component-materialized':'in-process-component-materialization','local-stems':'in-process-sound','local-master':'in-process-sound','design-art-return-bytes':'in-process-design-return','design-art-raw':'in-process-design-return','sound-stems':'in-process-sound','sound-master':'in-process-sound','raster':'in-process-raster','ledger':'in-process-raster','candidate':'in-process-render','master':'in-process-mux'}.get(mode,'in-process-metadata' if mode else 'subprocess')
 
@@ -494,6 +502,9 @@ def _coordinator_call(mode,m,project,selected,guards,output,*,declared=None,appr
         from render import depth_rank_worker as worker
         if mode=='depth-rank-raster':return worker.stage_raster(m,R,project,selected,guards,output,declared,approved_media=True)
         return worker.stage_ledger(m,R,project,selected,guards,output,declared,code_only=False)
+    if mode==HISTORICAL_READOPT_MODE:
+        from assets import historical_character_readoption as worker
+        return worker.stage(m,R,project,selected,guards,output,declared,approved_media=approved_media)
     if mode in HISTORICAL_CHAR_MODES:
         from assets import historical_character_archive as worker
         return worker.stage(m,R,project,selected,guards,output,declared,mode=mode,approved_media=approved_media,code_only=False)

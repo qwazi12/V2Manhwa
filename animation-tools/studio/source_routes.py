@@ -19,6 +19,7 @@ CDR_RULE='character-sheet-recipe-2'
 CDA_RULE='candidate-design-adoption-4'
 C2P_RULE='c2-unsigned-package-1'
 NCR_RULE='native-character-reuse-1'
+HCR_RULE='historical-character-readoption-jobs-1'
 HCA_RULE='historical-character-archive-1'
 HCC_RULE='historical-character-asset-candidate-1'
 NAV_RULE='navigation-proposal-record-1'
@@ -224,3 +225,9 @@ def historical_character_archive_gate(c):
     from assets import historical_character_archive as HCA
     need(HCA.RULES==HCA_RULE and HCA.CANDIDATE_RULE==HCC_RULE,'historical character archive rule drift')
     return HCA.gate(c)
+
+
+def historical_character_readoption_gate(c):
+    from assets import historical_character_readoption as HCR
+    need(HCR.RULES==HCR_RULE,'historical re-adoption job rule drift')
+    return HCR.gate(c)
