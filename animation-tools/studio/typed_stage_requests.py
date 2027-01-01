@@ -256,12 +256,9 @@ def enrich(project, scope, home, rows, requirements, *, manifest=None):
         row = dict(role=role, department=rule.department, missing=missing, proposal=None,
                    execution_authorized=False, media_authorized=False, provider_authorized=False,
                    production_release=False)
-        if local or missing:
-            need(role not in bound, 'whole plan or source context cannot bypass local or missing inputs')
-            if local and role!=performance:
-                row.update(status='WAIT_LOCAL_PLAN', detail='Separate physical scenes require current local plans.')
-            else:
-                row.update(status='WAIT_DEPENDENCIES', detail='Exact typed source and reading inputs required.')
+        if missing:
+            need(role not in bound, 'whole plan or source context cannot bypass missing inputs')
+            row.update(status='WAIT_DEPENDENCIES', detail='Exact typed source and reading inputs required.')
             updates[role] = row
             continue
         request = _request(rule, mode, bound, graph)
@@ -284,7 +281,7 @@ def enrich(project, scope, home, rows, requirements, *, manifest=None):
         if role==performance:verify_performance(project,stage)
         row.update(status=READY, proposal=request, detail='Current source, reader and plan approvals remain required.')
         updates[role] = row
-    if base=='plan' and not local:
+    if base=='plan':
         request=metric_request(project,home,requirements,bound,graph)
         if request is not None:updates[request['role']]=request
     if CONTEXT in bound and not requirements['original-design-intent'].workers:
