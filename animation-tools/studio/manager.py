@@ -398,6 +398,9 @@ class Manager:
         if c and c['status']=='CLAIMED':
             if digest(self.policy)!=q['plan']['policy_sha256']:return 'RECOVERY_REQUIRED',['policy changed while claimed; stop/reconcile before new work']
             if now>=c['expires_ns']:return 'RECOVERY_REQUIRED',['lease expired; actual worker must be stopped/reconciled, budget reservation retained']
+            # BEGIN fixes a consuming attempt deadline independent of its
+            # reservation lease; renewal cannot resurrect an expired run.
+            if 'begin' in c and now>=c['begin']['deadline_ns']:return 'RECOVERY_REQUIRED',['execution deadline expired; actual worker must be stopped/reconciled, budget reservation retained']
             try:
                 require_retry_history(m,q,c['stage'],before_ordinal=c['ordinal'])
                 if self.stage_snapshot(m,q,sid,extra_refs=[x['id'] for x in c['snapshot']['refs']],sound_cache=sound_cache)!=D.Snapshot(tuple(D.Ref.from_dict(x) for x in c['snapshot']['refs']),c['snapshot']['policy_key']):return 'RECOVERY_REQUIRED',['claimed snapshot changed; stop/reconcile worker before reassignment']
