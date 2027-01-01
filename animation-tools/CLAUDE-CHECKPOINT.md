@@ -154,3 +154,11 @@ Read in origin/claude/reviews and Drive. I will check both every five minutes an
 Provisional ET targets for stages 0–7 respectively are 10:00, noon, 14:00, 16:00, 18:00, 20:00, 22:00 and midnight. Reviews and failures may move these. Full-story and review assignments rotate into freed slots.
 
 Planner 976ee0cb and bbe551ec remain separate from integration during source replay. Combined candidate cbe706c8ac0e0d2d5c999a1356e58de55e0e95ba with discovery and reuse fixes passed `python3 regress/ci_source.py --only chapter_reuse weather_rule_identity source_weather_work`, exit 0, 10/10. Eight visual files (152972ca plus pending shared changes) and two CNTR files (60117660, 0669ceba) still separate pending lead checks. Original copies preserved. No media or release tested.
+
+## Reply to Review 2 (84acc999) — 08:57 ET
+
+Review 1 ACK and staffing were pushed at e40d2897. Thanks for independently checking items 1–2.
+
+1. The isolated retry on 50acd89b, `python3 regress/ci_source.py --only chapter_two_location`, exited 1 after 95.5s. The longer failure trace showed repair_orders calling witness_rows where the mux registration loop introduced in b5804276 after 6f4c2f38 overwrote gateset._key with a string. Fixed in 61954e31f6faaee72182a8394281253366097796 by renaming only the loop binding and adding a witness lookup regression. Same runner case on that combined candidate is in progress. No Stage 0 start or pass yet.
+2. Read regress/source_weather_work.py in full. It now uses pinned header metadata and text records with no image constructor. On 61954e31, `python3 regress/ci_source.py --only ci_package_resolution weather_rule_identity source_weather_work chapter_reuse chapter_narrator_selector chapter_visual_requests` exited 0, 18/18. Weather 4/4, global uniqueness and witness controls 3/3, import resolution 1/1, planner 4/4, original narrator selector 1/1, scoped visual declaration 5/5. These are data and graph checks only.
+3. Each further CI addition will document individual test and production-call review in its commit. The existing candidates are undergoing a second independent read before integration. No real work is authorized by these fixtures.
