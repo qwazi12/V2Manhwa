@@ -741,6 +741,9 @@ for _gate_map in ROUTES.values():
         # mutable copy, not the worker's exported immutable code list.
         if not isinstance(_files,list):
             _files=list(_files);_gate_map[_gate_name]=(_callback,_files)
+        if set(('assets/original_authoring.py','assets/design_dispatch.py','assets/design_adoption.py','assets/component_jobs.py')).intersection(_files):
+            for _dep in ('assets/scene_design_intent_worker.py','series/scene_asset_source.py','assets/original_authoring.py','assets/design_review_identity.py'):
+                if _dep not in _files:_files.append(_dep)
         if _design_identity_dependencies.intersection(_files) and 'assets/design_review_identity.py' not in _files:
             _files.append('assets/design_review_identity.py')
         # Layout and final visible ownership now share one conservative

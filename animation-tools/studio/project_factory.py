@@ -127,7 +127,7 @@ def adopt(inputs,source_id,sha256,kind,output,*,bound=(),source_mode=None,story_
 
 def create(spec_bytes,spec_sha256,home):
     s=pin(spec_bytes,spec_sha256);home=Path(home).resolve();need(home.is_dir(),'explicit project directory required')
-    fields={'format','name','source','plan','derive_plan','scene_plan','scene_native_plan','scene_native_metrics','scene_native_world','scene_native_transition','typed_scene_assets','typed_scene_source_authority','chapter_coverage','reader_pair','reading_review','reader_attestations','reader_roster','chapter_source','source_integrity_only','prior_chapter','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
+    fields={'format','name','source','plan','derive_plan','scene_plan','scene_native_plan','scene_native_metrics','scene_native_world','scene_native_transition','typed_scene_assets','typed_scene_source_authority','typed_scene_design_choices','typed_scene_design_dispatch','chapter_coverage','reader_pair','reading_review','reader_attestations','reader_roster','chapter_source','source_integrity_only','prior_chapter','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
     need(type(s) is dict and set(s)<=fields and s.get('format')==FORMAT and isinstance(s.get('name'),str) and ID.fullmatch(s['name']),'invalid factory spec/name')
     fps=s.get('fps');need(type(fps) is list and bool(fps) and len(set(fps))==len(fps) and all(type(x) is int and x in (24,48,60) for x in fps),'explicit export rates required')
     holds=[];stages=[];inputs={};raws={};ids={};st_ids=set()
@@ -275,7 +275,18 @@ def create(spec_bytes,spec_sha256,home):
                 stages[-1]['diagnostic']=False;stages[-1]['inputs']=[sr['id'],'story-source','story-reading']
                 stage(SAS.WORK,'planning',[SAS.SOURCE],[SAS.WORKER,SAS.WORK],[SAS.declaration(SAS.WORK,SAS.WORK)])
                 stages[-1]['diagnostic']=False;stages[-1]['inputs']=[SAS.SOURCE]
+                if s.get('typed_scene_design_choices') is not None:
+                    from assets import scene_design_intent_worker as SI,design_dispatch as DD
+                    from studio import role_output as RO
+                    ch=source_stage('scene-design-choices',s['typed_scene_design_choices']);raw=W.exact_json(raws[ch['id']],'explicit source-first owner creative choices');need(raw.get('format')==SI.CHOICES and raw.get('source_sha256')==sr['sha256'],'foreign source-first creative choices')
+                    stage(SI.MODE,'character-design',[SAS.SOURCE,SAS.WORK,sr['stage'],ch['stage']],[SI.WORKER,SI.MODE],[SI.declaration(SI.MODE)])
+                    stages[-1]['diagnostic']=False;stages[-1]['inputs']=[SAS.SOURCE,SAS.WORK,sr['id'],ch['id']]
+                    if s.get('typed_scene_design_dispatch') is not None:
+                        di=source_stage('scene-design-dispatch',s['typed_scene_design_dispatch']);DD.validate_intent(W.exact_json(raws[di['id']],'exact source-first candidate dispatch intent'))
+                        stage('scene-design-art-jobs','character-design',[SAS.WORK,SI.MODE,sr['stage'],di['stage']],['assets/design_dispatch.py','design-art-jobs'],[dict(id='scene-design-art-jobs',kind=DD.JOB_KIND,path=RO.scoped('scene-design-art-jobs','design-art-jobs.json'))]);stages[-1]['diagnostic']=False;stages[-1]['inputs']=[SAS.WORK,SI.MODE,sr['id'],di['id']]
+                else:need(s.get('typed_scene_design_dispatch') is None,'source-first candidate work requires exact authored choices')
                 hold(SAS.WORK,'source authority only after actual owner-signed original typed source grant and current independent reader evidence; actual owner creative intent, design/rig and prop material calibration required')
+            else:need(s.get('typed_scene_design_choices') is None and s.get('typed_scene_design_dispatch') is None,'source-first design choices require actual approved source authority stage')
             scene_prediction=None
             if complete:
                 try:scene_prediction=SA.compile(STORY.text_source(text,'typed story'),R)
@@ -313,7 +324,7 @@ def create(spec_bytes,spec_sha256,home):
             for lane,why in [('scene-metrics','independent exact per-location source metric regions, rig and asset calibration'),('scene-native','local source-matched native stage/action/physics/camera/world inputs'),('scene-continuity','exact cross-cut elapsed, transport, lifecycle and actor/prop state evidence'),('scene-narration','independent measured words, silence and source meaning on shared editorial clock; no global retime'),('design','approved source-based character/prop/background art and animation assets'),('visual-qc','actual independently observed animation/film frames'),('render','authorized exact layers and renderer'),('audio-master','authorized audio and listening review'),('final','all actual film, source, owner review and release obligations')]:hold(lane,why)
             project=dict(name=s['name'],fps=fps,source=dict(origin=OS.ORIGIN if source_authority else 'caller-pinned factory source '+sr['sha256'],note='typed separate-source-scenes; source design authority only if exact original source signed, no release permission granted'),stages=stages)
             return dict(format='project-factory-report-1',spec_sha256=spec_sha256,production_blocking=True,status='DIAGNOSTIC_GRAPH_ONLY',project=project,capability=dict(authority='TYPED_SEPARATE_SCENE_SOURCE_PLANNING_ONLY',production_eligible=False,scene_count=len(scene_prediction['scenes']) if scene_prediction else None,all_rate_editorial_clock=scene_prediction['clock'] if scene_prediction else None,source_asset_requirements=asset_requirements,source_asset_binding_stage=AB.KIND if given_assets is not None else None,source_design_work_stage=SAS.WORK if source_authority else None),holds=holds,inputs=inputs,unapplied_inputs=unapplied,stage_ids=[r['id'] for r in stages])
-    need(s.get('typed_scene_source_authority') is None or s.get('typed_scene_source_authority') is False,'typed scene source authority only for multiple-location original story')
+    need((s.get('typed_scene_source_authority') is None or s.get('typed_scene_source_authority') is False) and s.get('typed_scene_design_choices') is None and s.get('typed_scene_design_dispatch') is None,'typed scene source authority only for multiple-location original story')
     need(s.get('typed_scene_assets') is None,'typed scene assets only supported for independently compared multiple-location original story')
     plan=None;pr=None;plan_path=None
     if s.get('scene_plan') is not None:

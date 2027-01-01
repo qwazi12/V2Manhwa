@@ -33,10 +33,15 @@ def derive(m,c,rec,selected,guards):
     choices=W.exact_json(rec[ch][0].read_bytes(),'explicit authored original creative choices')
     return compile_choices(work,a,DJ.pin(m,s)[0],DJ.pin(m,w)[0],DJ.pin(m,r)[0],DJ.pin(m,ch)[0],choices)
 
+def declared_scope(project,o,rec,selected,guards):
+    hits=[st for st in project.get('stages',[]) if st.get('makes')==[o] and st.get('run')==['{py}',WORKER,MODE]]
+    need(len(hits)==1 and not hits[0].get('diagnostic') and set(hits[0]['inputs'])=={i for i in selected if rec[i][1]['kind']!='code'} and not hits[0].get('guard_inputs') and not [i for i in guards if rec[i][1]['kind']!='code'],'exact ordinary source-first owner choices producer scope required')
+    return hits[0]
+
 def stage_metadata(m,root,project,selected,guards,output,declared,*,code_only=True):
     need(type(code_only) is bool,'explicit metadata-only execution flag');need(RO.matches(declared,declaration(declared['id'])),'foreign original source-first design intent declaration')
     if code_only:need(output is None,'code-only cannot stage');return dict(mode=MODE,authority='CODE_ONLY_NO_OWNER_AUTHORITY')
-    p=CW.attempt_folder(m,output);live,c,rec=TREE.selected_tree(m,root,project,selected,guards);d=derive(live,c,rec,selected,guards);raw=W.canon(d)+b'\n';W.atomic_output(p,{declared['path']:raw});f=p/declared['path']
+    p=CW.attempt_folder(m,output);live,c,rec=TREE.selected_tree(m,root,project,selected,guards);declared_scope(project,declared,rec,selected,guards);d=derive(live,c,rec,selected,guards);raw=W.canon(d)+b'\n';W.atomic_output(p,{declared['path']:raw});f=p/declared['path']
     try:CW.snapshot_same(live,c,rec,selected,guards);need(f.read_bytes()==raw,'owner choices metadata changed')
     except Exception:
         if f.is_file() and not f.is_symlink() and f.read_bytes()==raw:f.unlink()
