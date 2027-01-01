@@ -374,7 +374,7 @@ def run_one(name, timeout, keep):
     if state is None: state = 'BLOCKED-MEDIA' if reached else 'PASSED' if rc == 0 else 'FAILED'
     if state == 'PASSED' and (not isinstance(total,int) or total<=0): state='UNVERIFIED'
     if state == 'PASSED' and ok!=total: state='FAILED'      # exit 0 with failing cases printed is not a pass
-    return dict(suite=name, state=state, exit=rc, seconds=secs, passed=ok, total=total, reached=reached, tail=[l[:200] for l in text.strip().splitlines()[-3:]])
+    return dict(suite=name, state=state, exit=rc, seconds=secs, passed=ok, total=total, reached=reached, tail=[l[:200] for l in text.strip().splitlines()[-(20 if state == 'FAILED' else 3):]])
 
 
 def main(argv):
