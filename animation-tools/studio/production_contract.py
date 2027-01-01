@@ -188,6 +188,16 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('grounded-jump-force-source','motion','data',mode='source',many=True,optional=True)
         r('grounded-jump-force-calibration-review','motion','grounded-jump-force-calibration-review',direct=('grounded-jump-force-work-order','grounded-jump-force-source'),optional=True,workers=('motion/grounded_jump_force.py',))
         r('grounded-turn-proof','motion','grounded-turn-proof',direct=('plan','layout','stage','motion','native-segment-model',*rigs),mode='diagnostic',optional=True,workers=('motion/grounded_turn_record.py',),exact_parents={'plan-2':1,'metric-layout':1,'stage':1,'motion':1,'data':1,'skeleton':len(rigs)})
+        # The current seat bearing cycle is a draft numerical lane only.
+        # Separate stage/motion avoid any production artifact inheriting a
+        # diagnostic source proof. Single exact scene rig required by solver.
+        seat_roles=('plan','layout','seat-diagnostic-stage','seat-diagnostic-motion','native-segment-model',*rigs)
+        r('seat-diagnostic-stage','layout',{'stage':1,'report':1},direct=('plan','layout'),mode='diagnostic',optional=True,workers=('motion/worker.py',),exact_parents={'plan-2':1,'metric-layout':1})
+        r('seat-diagnostic-motion','motion',{'motion':1,'report':1},direct=('plan','layout','seat-diagnostic-stage','native-segment-model',*rigs),mode='diagnostic',optional=True,workers=('motion/worker.py',),exact_parents={'plan-2':1,'metric-layout':1,'stage':1,'data':1,'skeleton':1})
+        seat_counts={'plan-2':1,'metric-layout':1,'stage':1,'motion':1,'data':1,'skeleton':1}
+        r('seat-cycle-proof','motion','seat-cycle-proof',direct=seat_roles,mode='diagnostic',optional=True,workers=('motion/seat_cycle_record.py',),exact_parents=seat_counts)
+        r('seat-cycle-force-work-order','motion','seat-cycle-force-work-order',direct=(*seat_roles,'seat-cycle-proof'),mode='diagnostic',optional=True,workers=('motion/seat_cycle_force_work.py',),exact_parents={**seat_counts,'seat-cycle-proof':1})
+
         # A calibrated turn is conditional on an actual selected native turn,
         # never a prerequisite of the stage or motion producer itself.
         from motion import grounded_turn_force_authority as GTRF
@@ -603,6 +613,7 @@ GATE_FLOOR={
  'renderer-profile-recommendation':{'renderer-advice'},
  'department-work-roster':{'department-roster'},
  'grounded-turn-proof':{'grounded-turn'},
+ 'seat-cycle-proof':{'seat-cycle','source-authority'},'seat-cycle-force-work-order':{'seat-cycle-force-work'},
  'grounded-turn-force-work-order':{'grounded-turn-force-work'},
  'grounded-turn-force-source-review':{'grounded-turn-force-review','grounded-turn-force-reviewer','grounded-turn-force-owner'},
  'grounded-turn-force-authority':{'grounded-turn-force-authority'},
@@ -680,8 +691,8 @@ def finishing_gate_versions():
     import final_on_record as FIN
     import bodies,rendered,timeline
     from render import backend_qualification as BQ,raster_source_evidence as NRS
-    from motion import grounded_turn_force_authority as TF
-    return {TF.WORK:{TF.WG:TF.WORK_RULES},TF.REVIEW:{TF.QG:TF.REVIEW_RULES,TF.RG:TF.RR,TF.OG:TF.OR},TF.KIND:{TF.SG:TF.RULES},TF.DIAG_WORK:{TF.DG:TF.DIAG_RULES},**{k:{g:PB.RULES,**({PB.HUMAN:PB.HUMAN_RULE} if k==PB.JOB else {})} for k,g in PB.GATES.items()},PM.INTENT:{PM.INTENT_GATE:PM.RULES,PM.OWNER:PM.OWNER_RULE},PM.MASTER:{PM.MASTER_GATE:PM.RULES},PM.DECODED:{PM.DECODE_GATE:PM.RULES},'bloodshot-runtime-observation':{'runtime-qualification':BQ.RULES},'bloodshot-executable':{'source-record':IB.RULES},
+    from motion import grounded_turn_force_authority as TF,seat_cycle_force_work as SF,seat_cycle_record as SR
+    return {SR.KIND:{'seat-cycle':SR.RULES,'source-authority':'not-built'},SF.KIND:{SF.GATE:SF.RULES},TF.WORK:{TF.WG:TF.WORK_RULES},TF.REVIEW:{TF.QG:TF.REVIEW_RULES,TF.RG:TF.RR,TF.OG:TF.OR},TF.KIND:{TF.SG:TF.RULES},TF.DIAG_WORK:{TF.DG:TF.DIAG_RULES},**{k:{g:PB.RULES,**({PB.HUMAN:PB.HUMAN_RULE} if k==PB.JOB else {})} for k,g in PB.GATES.items()},PM.INTENT:{PM.INTENT_GATE:PM.RULES,PM.OWNER:PM.OWNER_RULE},PM.MASTER:{PM.MASTER_GATE:PM.RULES},PM.DECODED:{PM.DECODE_GATE:PM.RULES},'bloodshot-runtime-observation':{'runtime-qualification':BQ.RULES},'bloodshot-executable':{'source-record':IB.RULES},
         'bloodshot-backend':{'backend':IB.RULES,IB.REVIEW:IB.REVIEW_RULE,IB.OWNER:IB.OWNER_RULE},
         'bloodshot-raster':{'bloodshot-raster':BL.RASTER_RULES,'raster-source-evidence':NRS.RULES},
         'bloodshotlayers':{'bloodshot-pixels':BL.RULES,'raster-provenance':RPV.RULES,'bloodshot-art':'owner-art-1'},
@@ -768,6 +779,37 @@ def project_structure(p,policy,root,home):
         guards[i]={x:v for x,v in available.items() if x not in selected[i]}
     return by,out,edges,closure(by,edges),selected,guards
 
+SEAT_DIAGNOSTIC_ROLES=('seat-diagnostic-stage','seat-diagnostic-motion','seat-cycle-proof','seat-cycle-force-work-order')
+def seat_diagnostic_shape(role,st,selected):
+    """Exact closed DG legacy declaration match, no actual execution.
+    The report sibling is distinctly typed and cannot fill a source role."""
+    try:
+        if role not in SEAT_DIAGNOSTIC_ROLES:return False
+        from studio import department_graph as DG
+        from motion import seat_cycle_force_work as SF
+        kind={'seat-diagnostic-stage':'stage','seat-diagnostic-motion':'motion'}.get(role,role)
+        makes=st['makes'];main=[o for o in makes if o['kind']==kind];need(len(main)==1,'exact seat role primary output');i=main[0]['id'];params={'output_id':i};cmd=st['run']
+        rows=[o for _,o in selected.values()];kinds=Counter(o['kind'] for o in rows if o['kind']!='code')
+        one=lambda k:next(o['id'] for o in rows if o['kind']==k)
+        if role in ('seat-diagnostic-stage','seat-diagnostic-motion'):
+            wanted=Counter({'plan-2':1,'metric-layout':1})
+            if role=='seat-diagnostic-motion':wanted+=Counter({'stage':1,'skeleton':1,'data':1})
+            need(kinds==wanted,'exact diagnostic stage/motion source roles')
+            expected=['{py}','motion/worker.py','--inputs','{inputs}','--mode',kind,'--plan',one('plan-2'),'--layout',one('metric-layout'),'--output','{stage}/'+i,'--diagnostic']
+            if role=='seat-diagnostic-motion':
+                need(len(cmd)==len(expected)+6 and cmd[-2]=='--skeleton' and '=' in cmd[-1],'exact explicit skeleton clause')
+                key,rig=cmd[-1].split('=',1);need(rig==one('skeleton'),'wrong selected rig');params['rig_bindings']={key:rig}
+                expected+=['--stage',one('stage'),'--model',one('data'),'--skeleton',key+'='+rig]
+        elif role=='seat-cycle-proof':
+            need(kinds==Counter({'plan-2':1,'metric-layout':1,'stage':1,'motion':1,'data':1,'skeleton':1}),'exact selected seat proof roles')
+            expected=['{py}','motion/seat_cycle_record.py','--inputs','{inputs}','--output','{stage}/'+i,'--diagnostic']
+        else:
+            need(kinds==Counter({'plan-2':1,'metric-layout':1,'stage':1,'motion':1,'data':1,'skeleton':1,'seat-cycle-proof':1}),'exact selected seat work roles')
+            expected=['{py}',SF.WORKER,SF.KIND]
+        worker,dept,out=DG.declaration(role,st['id'],params)
+        return st.get('diagnostic') is True and st.get('department')==dept and makes==out and cmd==expected
+    except (ValueError,TypeError,KeyError,IndexError,StopIteration,AttributeError):return False
+
 def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',character_mode='supplied',source_mode='typed-text',render_mode='bloodshot'):
     if role=='renderer-backend':return 'bloodshot-backend'
     if role=='render-request':return 'approved-render-request'
@@ -798,6 +840,7 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
         if role=='native-environment-surface-package':return role
         if role in ('background-requests','background-observation'):return 'native-'+role
     if role in ('grounded-turn-force-work-order','grounded-turn-force-source-review','grounded-turn-force-authority','grounded-turn-force-diagnostic-work-order'):return role
+    if role=='seat-cycle-force-work-order':return role
     if role=='renderer-profile-recommendation':return role
     if role in ('department-work-roster','typed-scene-department-roster'):return 'department-work-roster'
     if role in ('typed-story-scene-assembly','typed-story-scene-jobs','typed-story-scene-join','finite-fracture-candidate'):return role
@@ -1002,6 +1045,12 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                 for j in ids(pred)&edges[i]:
                     have=Counter(o['kind'] for dep,o in selected[i].values() if dep==j)
                     needk=dict(req[pred].kinds)
+                    if role in SEAT_DIAGNOSTIC_ROLES and pred in ('seat-diagnostic-stage','seat-diagnostic-motion'):
+                        # Exact primary semantic role; exact receipt is the
+                        # immutable nonsemantic sibling guard, never selected.
+                        needk={k:n for k,n in needk.items() if k!='report'}
+                        extra=[o for dep,o in guards[i].values() if dep==j and o['kind']=='report']
+                        if len(extra)!=1 or have['report']:issue('SEAT_EXACT_RECEIPT_GUARD',role,'exact same-stage diagnostic receipt must remain a guard only',i)
                     if pred=='sound-worker' and v.exact_parent_kinds is not None:needk={pcm_kind:1,report_kind:1}
                     for k,n in needk.items():
                         if have[k]<n:issue('REQUIRED_ARTIFACT_SELECTION',role,f'{j}: selected {have[k]} {k}, requires {n}',i)
@@ -1016,6 +1065,19 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                         if have[k]!=n or wrong:issue('EXACT_GUARD_ROLE_REQUIRED',role,f'{j}: exact independently approved {k} must be guard-only; cannot omit or select as source',i)
             if role=='render-candidate' and len([o for _,o in guards[i].values() if o['kind']=='bloodshot-backend'])!=1:
                 issue('EXACT_GUARD_ROLE_REQUIRED',role,'exactly one selected-scope isolated backend guard required',i)
+            if role in SEAT_DIAGNOSTIC_ROLES:
+                if len(s['cast'])!=1:issue('SEAT_SCOPE_UNSUPPORTED',role,'current finite seating solver supports exactly one source actor; no guessed coupled posture',i,hold=True)
+                if not seat_diagnostic_shape(role,st,selected[i]):issue('SEAT_EXACT_DIAGNOSTIC_SCOPE',role,'exact draft seat diagnostic declaration, verified selected role IDs and recipe required',i)
+                # Optional predecessor roles are optional only when the
+                # whole lane is absent. A declared proof/work cannot swap in
+                # a production stage or arbitrary same-kind input instead.
+                for pred in (p for p in v.direct if p in SEAT_DIAGNOSTIC_ROLES):
+                    primary={'seat-diagnostic-stage':'stage','seat-diagnostic-motion':'motion'}.get(pred,pred)
+                    found=[o for dep,o in selected[i].values() if dep in ids(pred) and o['kind']==primary]
+                    if len(found)!=1 or len(ids(pred))!=1:issue('SEAT_MISSING_EXACT_DIAGNOSTIC_PREDECESSOR',role,'exact distinct canonical draft '+pred+' predecessor required',i)
+                allowed_siblings={j for q in ('seat-diagnostic-stage','seat-diagnostic-motion') for j in ids(q)}
+                if any(o['kind']!='code' and (o['kind']!='report' or dep not in allowed_siblings) for dep,o in guards[i].values()):
+                    issue('SEAT_FOREIGN_GUARD',role,'only exact selected diagnostic worker receipt siblings may guard this route',i)
             # Qualification is not a new body/source input role. It is an
             # independent, exact scoped non-semantic guard; only frontier
             # consumers declare it directly. Farther descendants inherit its

@@ -100,6 +100,8 @@ def resolve(c,home):
             if q['mode'] in ('production','diagnostic') and 'run' not in st:return False
             if q['mode']=='diagnostic' and st.get('diagnostic') is not True:return False
             if q['workers'] and st.get('run',[None,None])[1] not in q['workers']:return False
+            if role in DW.SEAT_ROLES and not PC.seat_diagnostic_shape(role,st,selected[i]):return False
+            if role=='terminal-diagnostic-stage' and PC.seat_diagnostic_shape('seat-diagnostic-stage',st,selected[i]):return False
             if r['coordinator']:
                 try:
                     if RUN.coordinator_mode(st)!=r['coordinator']:return False
@@ -204,7 +206,33 @@ def resolve(c,home):
             declared=[o['id'] for oo in outs.values() for o in oo if o['kind']==DW.TURN_AUTHORITY]
             if declared and not DW.turn_owed(turn):
                 turn['status']=DW.TURN_FOREIGN;turn['declared_authority']=declared
-        def applicable(role):return role not in DW.TURN_ROLES or DW.turn_owed(turn)
+        seat=copy.deepcopy(scene['seat_force_scope'])
+        if DW.SEAT_ROLES&set(rolemap) and len(plan_ids)==1:
+            pi=plan_ids[0];P=W.exact_json(m.file(pi).read_bytes(),'current source seat plan')
+            seat=DW.seat_force_scope(P);candidates=[]
+            for si in by:
+                if not (shape('stage',si) or shape('seat-diagnostic-stage',si)) or check_registered(si):continue
+                for o in outs[si]:
+                    k=o['id']
+                    if A[k]['kind']!='stage' or pi not in direct(m,k):continue
+                    try:
+                        # Draft numeric stage may contain independently
+                        # measured replay PASS with material/source review
+                        # outstanding. Classify only; never clear that hold.
+                        closure={k}|m._all_upstream(k)
+                        if any(A[j]['kind']!='code' and m.file(j).suffix.lower() not in ('.json','.txt','.md','.csv') for j in closure):continue
+                        from motion import native_turn_authority as N
+                        N.ancestry(m,k);rv=PL.POLICY['gates']['stage']['stage'];a=A[k]
+                        rows=GS.witness_rows(m,k,a['version'],a['fp'],'stage',rv)
+                        if not rows or not any(x['verdict']=='PASS' for x in rows) or any(x['verdict'] not in ('PASS','NEEDS REVIEW') for x in rows):continue
+                        S=W.exact_json(m.file(k).read_bytes(),'current exact native seat stage')
+                        candidates.append((k,DW.seat_force_scope(P,S)))
+                    except (ValueError,KeyError,TypeError,OSError,StopIteration,AttributeError):continue
+            if len(candidates)==1:
+                k,seat=candidates[0];seat['native_stage']=pin(m,k)
+            declared=[o['id'] for si,oo in outs.items() for o in oo if o['kind'] in ('seat-cycle-proof','seat-cycle-force-work-order') or (o['kind'] in ('stage','motion') and any(PC.seat_diagnostic_shape(r,by[si],selected[si]) for r in ('seat-diagnostic-stage','seat-diagnostic-motion')))]
+            if declared and not DW.seat_owed(seat):seat['status']=DW.SEAT_FOREIGN;seat['declared_diagnostic']=declared
+        def applicable(role):return (role not in DW.TURN_ROLES or DW.turn_owed(turn)) and (role not in DW.SEAT_ROLES or DW.seat_owed(seat))
         def effective_guards(q):return DW.active_guards(q,turn)
         def dependency_roles(q):return (*q['direct'],*effective_guards(q),*q['ancestors'])
         def aligned(role,i):
@@ -213,6 +241,12 @@ def resolve(c,home):
             d={j for k in q['direct'] for j in binding[k]};g={j for k in effective_guards(q) for j in binding[k]};a={j for k in q['ancestors'] for j in binding[k]}
             if not d|g<=edges[i] or not a<=anc[i]:return False
             if not (d<={v[0] for v in selected[i].values()} and g<={v[0] for v in guards[i].values()}):return False
+            if role in DW.SEAT_ROLES:
+                for dep in ('seat-diagnostic-stage','seat-diagnostic-motion'):
+                    if dep in q['direct']:
+                        for j in binding[dep]:
+                            got=[v[1]['kind'] for v in guards[i].values() if v[0]==j]
+                            if got!=['report']:return False
             if q['any_direct'] and not any(k in binding and set(binding[k])&{v[0] for v in selected[i].values()} for k in q['any_direct']):return False
             if q['any_ancestors'] and not any(k in binding and set(binding[k])&anc[i] for k in q['any_ancestors']):return False
             if q['exact_parent_kinds'] is not None:
@@ -236,7 +270,7 @@ def resolve(c,home):
         for role,r in rolemap.items():
             if role in res:continue
             if not applicable(role):
-                res[role]=dict(role=role,state=turn['status'],bindings=[],missing=[],blockers=[],request=None)
+                res[role]=dict(role=role,state=turn['status'] if role in DW.TURN_ROLES else seat['status'],bindings=[],missing=[],blockers=[],request=None)
                 continue
             q=r['contract'];missing=[k for k in dependency_roles(q) if k not in binding];b=binding.get(role,[])
             blockers=[];state=None
@@ -265,6 +299,10 @@ def resolve(c,home):
                     blockers.append(turn['status'])
                     if not b:state=turn['status']
                 elif not b:blockers.append('REQUIRED_CURRENT_GROUNDED_TARGET_TURN_FORCE_EVIDENCE')
+            if role in DW.SEAT_ROLES and DW.seat_owed(seat):
+                blockers.append(seat['status'])
+                if not b:state=seat['status']
+                elif state=='CURRENT_COMPATIBLE':state='BOUND_NEEDS_REVIEW'
             res[role]=dict(role=role,state=state,bindings=b,missing=missing,blockers=sorted(set(blockers)),request=None)
         # At most one ready metadata declaration per current role, all inputs
         # already registered + witnessed. Newly proposed outputs are never
@@ -282,7 +320,7 @@ def resolve(c,home):
                 need(not RUN.media_stage(st) and all(DESK.safe_metadata(o) for o in st['makes']),'actual declaration is not safe metadata')
             except (ValueError,KeyError,TypeError) as e:z['blockers'].append('fixed worker declaration still requires exact inputs/params: '+str(e)[:200]);continue
             graph=new;z['request']=request;z['state']='METADATA_DECLARATION_ONLY';proposed.append(dict(role=role,scene=local,request=request,execution_authorized=False))
-        scenes.append(dict(scene=local,turn_force_scope=turn,roles=list(res.values())))
+        scenes.append(dict(scene=local,turn_force_scope=turn,seat_force_scope=seat,roles=list(res.values())))
     need(Manifest(m.path,project=m.project,trust=m.trust).d==m.d and m.source_ok(),'current manifest changed during role resolution')
     return dict(format=FORMAT,roster=pin(m,c.id),source_event=m.d['source']['event'],project_sha256=W.sha(W.canon(project)),manifest_revision=m.d['rev'],scenes=scenes,proposed=proposed,project=graph,production_blocking=True,execution_authorized=False,
         authority='DECLARATIONS_ONLY_EXISTING_INPUT_WITNESSES_NO_LEASE_OR_WORKER_EXECUTION',

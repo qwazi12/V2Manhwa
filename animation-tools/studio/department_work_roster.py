@@ -50,6 +50,44 @@ def turn_owed(scope):
 def active_guards(contract,scope):
     return [k for k in contract['guard_direct'] if k!=TURN_AUTHORITY or turn_owed(scope)]
 
+SEAT_ROLES=set(PC.SEAT_DIAGNOSTIC_ROLES)
+SEAT_NO='NOT_APPLICABLE_SOURCE_NO_SEATING'
+SEAT_ALT='NOT_APPLICABLE_CURRENT_NONSEAT_RISE'
+SEAT_PENDING='HOLD_POSSIBLE_SEATING_NEEDS_EXACT_NATIVE_STAGE'
+SEAT_INCOMPLETE='HOLD_PARTIAL_SEATING_NOT_COMPLETE_NATIVE_CYCLE'
+SEAT_UNSUPPORTED='HOLD_UNSUPPORTED_MULTI_ACTOR_OR_PROP_SEATING'
+SEAT_CYCLE='HOLD_EXACT_NATIVE_SEAT_CYCLE_NEEDS_INDEPENDENT_CHAIR_AND_FORCE_CALIBRATION'
+SEAT_FOREIGN='HOLD_FOREIGN_OR_UNRESOLVED_DECLARED_SEAT_DIAGNOSTIC'
+
+def seat_force_scope(P,stage=None):
+    """Source-triggered diagnostic procurement only. No inferred chair,
+    contact, body dimensions, capacity, material or owner permission."""
+    need(P['plan_sha256']==X.sha({k:v for k,v in P.items() if k!='plan_sha256'}),'stale source seat plan')
+    acts=[a for a in P['actions'] if a.get('verb') in ('sit','rise')]
+    events=[e for e in P['reader']['events'] if e.get('verb') in ('sit','rise')]
+    opening=[a for a,v in P['opening']['people'].items() if v.get('posture') in ('sitting','seated')]
+    has_source=bool(acts or events or opening);explicit_sit=bool(opening or any(x['verb']=='sit' for x in acts+events))
+    native_mode=None;native_actor=None;native_chair=None
+    if stage is not None:
+        from motion import stage as ST,posture_stage as PS
+        need(stage.get('format')=='stage-1' and stage.get('source',{}).get('plan_sha256')==P['plan_sha256'] and not ST.problems(stage),'foreign or invalid exact native seat stage')
+        if 'supported_posture' in stage:
+            spec=PS.validate(stage);b=stage['supported_posture']['binding']
+            need(has_source and PS.from_plan(P,stage,b)==stage['supported_posture'],'foreign native seat binding or no owed source seat posture')
+            native_mode=spec['mode'];native_actor=spec['actor'];native_chair=b['chair']
+            status=SEAT_CYCLE if native_mode=='stand_sit_stand' else SEAT_INCOMPLETE
+        else:
+            need(not explicit_sit,'exact current source seat posture not represented by native stage')
+            need({x['id'] for x in acts}<={r['id'] for r in stage['requests']},'native stage omitted source rise')
+            status=SEAT_ALT if has_source else SEAT_NO
+    elif explicit_sit and (len(P['characters'])!=1 or len(P['props'])!=1):status=SEAT_UNSUPPORTED
+    elif has_source or P.get('unresolved'):status=SEAT_PENDING
+    else:status=SEAT_NO
+    return dict(status=status,source_plan_sha256=P['plan_sha256'],source_action_ids=[x['id'] for x in acts],source_event_ids=[x['id'] for x in events],opening_seated_actors=opening,native_mode=native_mode,native_actor=native_actor,native_chair=native_chair,measurement_authorized=False,production_eligible=False)
+
+def seat_owed(scope):
+    return scope['status'] not in (SEAT_NO,SEAT_ALT)
+
 def plain(v):return W.exact_json(W.canon(v),'canonical work order')
 def profile(v,source,reading,plan_scope):
     need(type(v) is dict and set(v)=={'format','source_sha256','reading_sha256','plan_scope_sha256','source_mode','audio_mode','character_mode','render_mode','sound_mode','rates'} and v['format']==PROFILE,'explicit independently supplied work profile required')
@@ -74,7 +112,7 @@ def local(P,pr,scope,known,*,offset=0,projected=False):
     cast=[x['id'] for x in P['characters']];props=[x['id'] for x in P['props']];places=[x['id'] for x in P['places']]
     need(len(cast)==len(set(cast)) and len(props)==len(set(props)) and len(places)==len(set(places)) and not(set(cast)&set(props) or set(cast+props)&set(places)),'source actor/prop/location identity collision')
     rates=pr['rates'];req=PC.requirements(pr['source_mode'],pr['audio_mode'],cast,rates,pr['sound_mode'],pr['character_mode'],pr['render_mode'])
-    shots=shot_scope(P,rates,offset);turn=turn_force_scope(P)
+    shots=shot_scope(P,rates,offset);turn=turn_force_scope(P);seat=seat_force_scope(P)
     known={k:v for k,v in known.items() if k in req};rows=[]
     for i,q in req.items():
         d=plain(dataclasses.asdict(q));mode=PC.expected_coordinator(i,pr['sound_mode'],pr['audio_mode'],pr['character_mode'],pr['source_mode'],pr['render_mode'])
@@ -83,7 +121,7 @@ def local(P,pr,scope,known,*,offset=0,projected=False):
         actor=[a for a in cast if '@' in i and (i.endswith('@'+a) or i.split('@',1)[1].startswith(a+':'))]
         need(len(actor)<=1,'ambiguous canonical actor role')
         fixed=DG.SINGLE.get(mode)
-        known_context=known.get(i);guards=active_guards(d,turn);applicable=i not in TURN_ROLES or turn_owed(turn);unknown=[r for r in (*q.direct,*guards,*q.ancestors) if r not in known] if applicable else []
+        known_context=known.get(i);guards=active_guards(d,turn);applicable=(i not in TURN_ROLES or turn_owed(turn)) and (i not in SEAT_ROLES or seat_owed(seat));inactive=turn['status'] if i in TURN_ROLES else seat['status'];unknown=[r for r in (*q.direct,*guards,*q.ancestors) if r not in known] if applicable else []
         candidate=bool(fixed and fixed[0] in q.workers and dict(q.kinds).get(fixed[2])==1)
         # Never fabricate output declarations, provider parameters or desk
         # quotes. A fixed coordinator is only metadata, even when all source
@@ -92,16 +130,17 @@ def local(P,pr,scope,known,*,offset=0,projected=False):
             known_prerequisites={r:known[r] for r in (*q.direct,*guards,*q.ancestors) if r in known} if applicable else {},unknown_prerequisites=sorted(set(unknown)),
             any_direct_choices=list(q.any_direct),any_ancestor_choices=list(q.any_ancestors),
             coordinator=mode,fixed_declaration_known=candidate,output=None,command=None,params=None,
-            next_action='NO_TURN_WORK_ORDER' if not applicable else 'VERIFY_EXISTING_SCOPE_AND_REUSE' if known_context else 'PROCURE_EXACT_SOURCE_OR_REVIEW' if q.mode in ('source','supplied') else 'AUTHOR_EXACT_DEPENDENCIES_AND_DEPARTMENT_PARAMETERS',
-            state=turn['status'] if not applicable else 'KNOWN_CONTEXT_NOT_ROLE_APPROVAL' if known_context else 'HELD_OPTIONAL_UNTIL_REQUIRED' if q.optional else 'HELD_REQUIRED_INPUTS',
+            next_action=('NO_TURN_WORK_ORDER' if i in TURN_ROLES else 'NO_SEAT_WORK_ORDER') if not applicable else ('REVIEW_SOURCE_SEATING_AND_DIAGNOSTIC_CAPABILITY_ONLY' if i in SEAT_ROLES else 'VERIFY_EXISTING_SCOPE_AND_REUSE' if known_context else 'PROCURE_EXACT_SOURCE_OR_REVIEW' if q.mode in ('source','supplied') else 'AUTHOR_EXACT_DEPENDENCIES_AND_DEPARTMENT_PARAMETERS'),
+            state=inactive if not applicable else seat['status'] if i in SEAT_ROLES else 'KNOWN_CONTEXT_NOT_ROLE_APPROVAL' if known_context else 'HELD_OPTIONAL_UNTIL_REQUIRED' if q.optional else 'HELD_REQUIRED_INPUTS',
             desk=dict(state='NOT_CLAIMABLE',stage_binding=None,quote_micro=None,credits_units=None,estimated_wall_ns=None,reason='Production Desk requires actual validated stage, exact typed input witnesses and explicit resources/budget/worker configuration'),
             production_blocking=applicable))
     need({row['role'] for row in rows}==set(req),'missing or duplicated canonical department role')
     holds=['EXACT_CURRENT_DESIGN_RIG_METRIC_AND_WORLD_AUTHORING','INDEPENDENT_ACTUAL_ART_VISUAL_AUDIO_AND_OWNER_REVIEW','ACTUAL_DEPARTMENT_STAGE_PARAMETERS_AND_DESK_BUDGET']
     if TURN_AUTHORITY in req and turn_owed(turn):holds.append(turn['status'])
+    if SEAT_ROLES&set(req) and seat_owed(seat):holds.append(seat['status'])
     if props and pr['render_mode']!='ordinary-prop':holds.append('SOURCE_PROPS_REQUIRE_EXPLICIT_PROP_AWARE_PROFILE_OR_INDEPENDENT_RENDER_SCOPE_REVIEW')
     if projected:holds+=['PROJECTED_SCENE_PLAN_IS_NOT_NEW_INDEPENDENT_SOURCE_APPROVAL','NO_CANONICAL_GLOBAL_MULTISCENE_MASTER']
-    return dict(scene=scope,source_plan_sha256=P['plan_sha256'],source_units=[u['id'] for u in P['source']['units']],turn_force_scope=turn,actors=cast,props=props,locations=places,source_actions=[dict(id=x['id'],event=x.get('event'),actor=x['actor'],target=x.get('target'),role=x['role'],verb=x['verb']) for x in P['actions']],shots=shots,clock=dict(native_samples=10*P['timing']['frames']+1,editorial_offset_native=offset*10,rates=rates),
+    return dict(scene=scope,source_plan_sha256=P['plan_sha256'],source_units=[u['id'] for u in P['source']['units']],turn_force_scope=turn,seat_force_scope=seat,actors=cast,props=props,locations=places,source_actions=[dict(id=x['id'],event=x.get('event'),actor=x['actor'],target=x.get('target'),role=x['role'],verb=x['verb']) for x in P['actions']],shots=shots,clock=dict(native_samples=10*P['timing']['frames']+1,editorial_offset_native=offset*10,rates=rates),
         roles=rows,departments=dict(sorted(Counter(x['contract']['department'] for x in rows).items())),holds=holds,production_blocking=True)
 
 def reference_candidates(research,history):
@@ -183,6 +222,8 @@ def extend_declared(project,home,scene,role_id,request,role_stages):
     Direct selected artifact IDs must be the existing exact role outputs."""
     items={x['role']:x for x in scene['roles']};need(len(items)==len(scene['roles']) and role_id in items,'exact canonical local department role required');work_order=items[role_id]
     role=work_order['contract'];mode=work_order['coordinator']
+    if role_id in SEAT_ROLES:
+        need(scene['seat_force_scope']['status']==SEAT_CYCLE,'seat diagnostic proof/work needs exact current complete native cycle first; no inferred support or authority')
     need(work_order['production_blocking'] and mode and request['mode']==mode,'fixed coordinator must match canonical role')
     allowed_guards=active_guards(role,scene['turn_force_scope'])
     need(set(role_stages)==set(role['direct'])|set(allowed_guards) and all(type(v) is list and v for v in role_stages.values()),'exact declared direct/guard role stage bindings required')

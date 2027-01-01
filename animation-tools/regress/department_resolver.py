@@ -63,6 +63,8 @@ class Tests(unittest.TestCase):
             self.assertEqual(rows[k]['state'],'CURRENT_COMPATIBLE',rows[k])
         self.assertEqual(rows['source-continuity-requirements']['state'],'METADATA_DECLARATION_ONLY',rows['source-continuity-requirements'])
         self.assertTrue(any(x['role']=='source-continuity-requirements' for x in z['proposed']));self.assertFalse(z['execution_authorized']);self.assertNotIn('source-continuity-requirements',m.d['artifacts'])
+        self.assertEqual(z['scenes'][0]['seat_force_scope']['status'],DW.SEAT_NO)
+        self.assertTrue(all(rows[k]['state']==DW.SEAT_NO and not rows[k]['missing'] and rows[k]['request'] is None for k in DW.SEAT_ROLES))
         self.assertEqual(z['scenes'][0]['turn_force_scope']['status'],DW.TURN_NO)
         self.assertTrue(all(rows[k]['state']==DW.TURN_NO and not rows[k]['missing'] and rows[k]['request'] is None for k in DW.TURN_ROLES))
         self.assertNotIn(DW.TURN_AUTHORITY,rows['camera']['missing'])
@@ -74,6 +76,13 @@ class Tests(unittest.TestCase):
         self.assertEqual(held['scenes'][0]['turn_force_scope']['status'],DW.TURN_FOREIGN)
         force=next(x for x in held['scenes'][0]['roles'] if x['role']==TF.KIND)
         self.assertEqual(force['state'],DW.TURN_FOREIGN);self.assertFalse(force['bindings']);self.assertIsNone(force['request'])
+        from motion import seat_cycle_force_work as SF
+        bad=copy.deepcopy(self.p);bad['stages'].append(dict(id='foreign-seat-work',department='motion',needs=[self.owner[p]],inputs=[p],run=['{py}',SF.WORKER,SF.KIND],makes=[SF.declaration('foreign-seat-work')],diagnostic=True))
+        held=D.resolve(Ctx(ROOT,bad,m.file(DR.KIND),m=m,id=DR.KIND),self.home)
+        self.assertEqual(held['scenes'][0]['seat_force_scope']['status'],DW.SEAT_FOREIGN)
+        seat=next(x for x in held['scenes'][0]['roles'] if x['role']==SF.KIND)
+        self.assertEqual(seat['state'],DW.SEAT_FOREIGN);self.assertFalse(seat['bindings']);self.assertIsNone(seat['request'])
+
         self.assertEqual(rows['adaptive-kit']['state'],'MISSING_SOURCE_INPUT');self.assertIsNone(rows['adaptive-kit']['request'])
         # A recorded PASS is not a fresh-process witness; no ready
         # declaration with an unwitnessed approval, even if bytes still match.
