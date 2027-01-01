@@ -7,7 +7,7 @@ from motion import worker as W
 from finish import production_cel_worker as CW
 from render import native_raster_worker as NW
 from studio import role_output as RO
-AUTH='precipitation-authoring';RULES='precipitation-authoring-record-2'
+AUTH='precipitation-authoring';RULES='precipitation-authoring-record-3'
 MODES=(AUTH,PR.SPEC,PR.TRACK,PPE.KIND)
 WORKER='world/precipitation_coordinator.py'
 BASE=['story-source','story-reading','plan-2','motion','wind-source','wind-contract','wind-pin','wind-field']
@@ -35,19 +35,7 @@ def author(source_raw,reading_raw,plan_raw,raw):
     need(type(q) is dict and set(q)=={'format','spec'} and q['format']=='precipitation-authoring-1','exact author wrapper required')
     s=q['spec'];keys={'format','authority','source_assumption','receiver_surface','receiver_model','receiver_material','emitter','drop','gravity_mps2','initial_receiver_kg','schedule','drain'}
     need(type(s) is dict and set(s)==keys and s['format']=='precipitation-spec-1' and s['authority']=='AUTHOR_INFERRED_CANDIDATE','exact separate inferred finite physical model, not source authority')
-    need(s['receiver_surface'] in {x['id'] for place in p['places'] for x in place['surfaces']},'foreign authored finite receiver')
-    events=[x for x in p['reader']['source_effects'] if x.get('field') in ('precipitation','residual_water')]
-    need(events and all(x['actor']=='world' and x['target'] is None and x['verb'] in ('rain','rain_stop','runoff') for x in events),'source weather not supported finite collector rain/cessation/runoff scope')
-    rows=s['schedule'];need(type(rows) is list and len(rows)==len(events),'exact source weather event schedule required')
-    actions={x['event']:x for x in p['actions'] if x['role']=='told'}
-    native_per=P.exact_index(P.rational([240,1],positive=True)/P.rational(p['timing']['hz'],positive=True),'exact source rain native clock')
-    prev=-1
-    for x,e in zip(rows,events):
-        need(type(x) is dict and set(x)=={'event','i','source','rate_kg_m2_s'} and x['event']==e['event'] and P.exact(x['source'],e['source']),'stale or foreign authored weather event/source')
-        lo,hi=p['timing']['actions'][actions[e['event']]['id']]['f']
-        need(type(x['i']) is int and prev<x['i'] and lo*native_per<=x['i']<hi*native_per,'weather author onset outside exact source action')
-        prev=x['i'];rate=P.number(x['rate_kg_m2_s'],'weather flux',0.,1.)
-        need((rate>0)==(e['verb']=='rain'),'cessation/runoff must not emit precipitation')
+    P.source_schedule(p,s,[240,1])
     # Full geometry/material, numeric model and onset dynamics independently
     # checked later at exact typed spec gate; raw author remains draft.
     return W.canon(q)+b'\n'
@@ -137,4 +125,4 @@ def author_gate(c):
         need(author_selected(E,sel)==Path(c.file).read_bytes() and WG.snapshot(c)[1]==S,'typed weather author differs from exact original source bytes')
         return [line('PPA-01','PASS','exact source span, weather-event schedule/clock and distinct author candidate verified'),line('PPA-02','NEEDS REVIEW','actual source physical material/geometry, water and visual authority absent','declared')]
     except (Exception,SystemExit) as e:return [line('PPA-01','FAIL',e)]
-REGISTRY=[dict(id=i,family='precipitation-authoring',purpose=p,applies_to=['studio'],inputs=[AUTH,'story-source','story-reading','plan-2'],unit='item',tolerance='exact current normalized source event/clock and inferred author scope',tolerance_source='source independent reading and explicit author wrapper',department='world',severity='blocking',checker='world/precipitation_coordinator.py:author_gate',controls=['precipitation_coordinator:test_actual_fixed_modes_and_factory','precipitation_coordinator:test_current_coordinator_receipts_two_sources'],faults=['precipitation_coordinator:test_foreign_author_and_guard_only']) for i,p in [('PPA-01','exact current independent source weather author'),('PPA-02','actual physical/source/material/visual authority remains separately held')]]
+REGISTRY=[dict(id=i,family='precipitation-authoring',purpose=p,applies_to=['studio'],inputs=[AUTH,'story-source','story-reading','plan-2'],unit='item',tolerance='exact current normalized source event/clock and inferred author scope',tolerance_source='source independent reading and explicit author wrapper',department='world',severity='blocking',checker='world/precipitation_coordinator.py:author_gate',controls=['precipitation_coordinator:test_actual_fixed_modes_and_factory','precipitation_coordinator:test_current_coordinator_receipts_two_sources'],faults=['precipitation_coordinator:test_foreign_author_and_guard_only','precipitation:test_exact_source_effect_clock_and_scene_local_collector']) for i,p in [('PPA-01','exact current independent source weather author'),('PPA-02','actual physical/source/material/visual authority remains separately held')]]

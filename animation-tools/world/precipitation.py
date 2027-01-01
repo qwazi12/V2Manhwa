@@ -38,6 +38,44 @@ def pinread(raw,pins):
         out[k]=WA.raw_json(raw[k]);ids.add(p['id'])
     return out
 
+def source_schedule(plan,spec,hz):
+    """Exact normalized source effect clock for one finite author-model collector.
+    Caller independently checks plan/source/reading. No actual weather timing,
+    spatial transfer, wetness, acoustic silence or physical approval is inferred.
+    """
+    need(len(plan['places'])==1,'finite single collector requires exact one scene-local world; no cross-place water transfer')
+    per=exact_index(rational(hz,positive=True)/rational(plan['timing']['hz'],positive=True),'native samples per source plan frame')
+    terminal=plan['timing']['frames']*per
+    effects=[x for x in plan['reader']['source_effects'] if x.get('field') in ('precipitation','residual_water')]
+    need(bool(effects),'no explicit source precipitation/residual-water event')
+    need(all(x['verb'] in ('rain','rain_stop','runoff') and x['actor']=='world' and x['target'] is None for x in effects),'snow/unknown weather or spatial target requires a different transport contract')
+    want={x['event']:x for x in effects};need(len(want)==len(effects),'duplicate source weather event')
+    by_event={x['event']:x for x in plan['actions'] if x['role']=='told'}
+    schedule=spec['schedule'];need(isinstance(schedule,list) and all(type(q) is dict for q in schedule) and len(schedule)==len(want),'missing or extra weather event schedule')
+    need([q.get('event') for q in schedule]==[e['event'] for e in effects],'scheduled order differs from exact source event sequence')
+    rows={};previous=-1;active=False;draining=False
+    for q in schedule:
+        need(set(q)=={'event','i','source','rate_kg_m2_s'} and q['event'] in want and q['event'] not in {r['event'] for r in rows.values()},'foreign/duplicate scheduled weather event')
+        e=want[q['event']];need(exact(q['source'],e['source']),'scheduled event source span differs')
+        a=by_event[q['event']];T=plan['timing']['actions'][a['id']];lo,hi=[v*per for v in T['f']];i=q['i']
+        need(type(T['effect']) is int and type(i) is int and i==T['effect']*per and i>previous and 0<=lo<=i<hi<=terminal,'event timing differs from exact authored source action effect tick or reversed')
+        previous=i
+        rate=number(q['rate_kg_m2_s'],'rain flux',0,1.)
+        if e['verb']=='rain':
+            need(not active and rate>0 and e['phase']!='initial/continuing','initial/already raining requires prehistory and existing airborne state; overlapping rain unsupported')
+            active=True
+        elif e['verb']=='rain_stop':
+            need(active and rate==0,'stop cannot generate rain or fabricate prehistory')
+            active=False
+        else:
+            need(not draining and rate==0 and spec['drain'] is not None,'runoff must use explicit retained-water outlet, not added rain')
+            draining=True
+        rows[i]=dict(q,verb=e['verb'],action=a['id'],source_frame_window=T['f'])
+    need({x['event'] for x in rows.values()}==set(want),'weather source coverage differs')
+    source_surfaces={s['id'] for p0 in plan['places'] for s in p0['surfaces']}
+    sid=spec['receiver_surface'];need(sid in source_surfaces,'receiver not an exact source-plan surface identity')
+    return rows,sid,draining
+
 def prepare(raw,pins):
     D=pinread(raw,pins);src,reading,plan,m=(D[k] for k in ('source','reading','plan','motion'))
     need(src.get('format')=='story-source-1' and exact(src,plan['source']) and src['sha256']==P.X.sha(src['units']),'exact current original source not bound')
@@ -54,34 +92,7 @@ def prepare(raw,pins):
     spec=D['spec'];keys={'format','authority','parents','source_assumption','receiver_surface','receiver_model','receiver_material','emitter','drop','gravity_mps2','initial_receiver_kg','schedule','drain'}
     need(set(spec)==keys and spec['format']=='precipitation-spec-1' and spec['authority']=='AUTHOR_INFERRED_CANDIDATE' and spec['receiver_model']=='finite-horizontal-open-column-collector','unsupported spec/model or authority')
     need(isinstance(spec['source_assumption'],str) and spec['source_assumption'].strip() and exact(spec['parents'],{k:pins[k] for k in KINDS if k!='spec'}),'missing explicit author inference or stale source binding')
-    effects=[x for x in plan['reader']['source_effects'] if x.get('field') in ('precipitation','residual_water')]
-    need(bool(effects),'no explicit source precipitation/residual-water event')
-    need(all(x['verb'] in ('rain','rain_stop','runoff') and x['actor']=='world' and x['target'] is None for x in effects),'snow/unknown weather or spatial target requires a different transport contract')
-    want={x['event']:x for x in effects};need(len(want)==len(effects),'duplicate source weather event')
-    by_event={x['event']:x for x in plan['actions'] if x['role']=='told'}
-    schedule=spec['schedule'];need(isinstance(schedule,list) and len(schedule)==len(want),'missing or extra weather event schedule')
-    need([q.get('event') for q in schedule]==[e['event'] for e in effects],'scheduled order differs from exact source event sequence')
-    rows={};previous=-1;active=False;draining=False
-    for q in schedule:
-        need(set(q)=={'event','i','source','rate_kg_m2_s'} and q['event'] in want and q['event'] not in {r['event'] for r in rows.values()},'foreign/duplicate scheduled weather event')
-        e=want[q['event']];need(exact(q['source'],e['source']),'scheduled event source span differs')
-        a=by_event[q['event']];T=plan['timing']['actions'][a['id']];lo,hi=[v*per for v in T['f']];i=q['i']
-        need(type(i) is int and i>previous and lo<=i<hi and i<clock.terminal_i,'event timing outside authored source action window or reversed')
-        previous=i
-        rate=number(q['rate_kg_m2_s'],'rain flux',0,1.)
-        if e['verb']=='rain':
-            need(not active and rate>0 and e['phase']!='initial/continuing','initial/already raining requires prehistory and existing airborne state; overlapping rain unsupported')
-            active=True
-        elif e['verb']=='rain_stop':
-            need(active and rate==0,'stop cannot generate rain or fabricate prehistory')
-            active=False
-        else:
-            need(not draining and rate==0 and spec['drain'] is not None,'runoff must use explicit retained-water outlet, not added rain')
-            draining=True
-        rows[i]=dict(q,verb=e['verb'],action=a['id'],source_frame_window=T['f'])
-    need({x['event'] for x in rows.values()}==set(want),'weather source coverage differs')
-    source_surfaces={s['id'] for p0 in plan['places'] for s in p0['surfaces']}
-    sid=spec['receiver_surface'];need(sid in source_surfaces,'receiver not an exact source-plan surface identity')
+    rows,sid,draining=source_schedule(plan,spec,clock.hz)
     material=spec['receiver_material'];need(set(material)=={'name','source','model'} and isinstance(material['name'],str) and material['name'].strip() and isinstance(material['source'],str) and material['source'].strip() and material['model']=='impermeable-retained-water-candidate','explicit authored receiver material/retention absent')
     native=[s for s in m['surfaces'] if s['id']==sid];need(len(native)==1,'receiver native surface missing/duplicated')
     known=native[0].get('material')

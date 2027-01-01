@@ -15,8 +15,12 @@ def source(k):
         entity('mason',1,'A mason','person','mason'),entity('terrace',1,'a terrace','place','terrace'),
         event('standing',1,'stands','wait','mason',places=[['on','terrace']]),
         event('shower',2,'Rain falls','rain','world'),event('end',3,'Rain stops','rain_stop','world'),event('drip',4,'Water drips','runoff','world')])
-def fixture(k=0):
-    reading,plan=make(*source(k));src=plan['source'];N=plan['timing']['frames']*10+1
+def fixture(k=0,second_place=False):
+    text,records=source(k)
+    if second_place:
+        text+=' A clerk waits in a room.'
+        records += [entity('clerk',5,'A clerk','person','clerk'),entity('room',5,'a room','place','room'),event('other',5,'waits','wait','clerk',places=[['in','room']])]
+    reading,plan=make(text,records);src=plan['source'];N=plan['timing']['frames']*10+1
     sid=plan['places'][0]['surfaces'][0]['id'];floor=1. if k else 0.
     m=dict(format='motion-3',basis='rh-yup-m',hz=240,samples_n=N,samples=[dict(i=i,actors={}) for i in range(N)],objects=[dict(id='collector',static=True,transforms=[dict(p=[0,floor,0],q=[1,0,0,0])])],surfaces=[dict(id=sid,object='collector',local=[[-2,0,-2],[-2,0,2],[2,0,2],[2,0,-2]])])
     ws=dict(format='wind-1',spans=[dict(id='authored-constant',i=[0,N-1],speed=1. if k else 0.,direction=[1,0,0])])
@@ -65,6 +69,23 @@ class Tests(unittest.TestCase):
             else:D['spec']['schedule'][0]['source']['quote']='invented'
             repin(D,p,'spec')
             with self.subTest(which=which),self.assertRaises(R.Refused):R.simulate(raw(D),p)
+    def test_exact_source_effect_clock_and_scene_local_collector(self):
+        from world import precipitation_coordinator as C
+        def author(D):
+            spec={k:v for k,v in D['spec'].items() if k!='parents'}
+            return C.author(enc(D['source']),enc(D['reading']),enc(D['plan']),enc(dict(format='precipitation-authoring-1',spec=spec)))
+        for k in (0,1):
+            D,p=fixture(k);self.assertTrue(author(D));self.assertFalse(R.simulate(raw(D),p)['release'])
+            for idx in range(3):
+                for shift in (-1,1):
+                    d,q=copy.deepcopy(D),copy.deepcopy(p);d['spec']['schedule'][idx]['i']+=shift;repin(d,q,'spec')
+                    with self.subTest(scene=k,event=idx,shift=shift):
+                        with self.assertRaisesRegex(R.Refused,'exact authored source action effect tick'):R.simulate(raw(d),q)
+                        with self.assertRaisesRegex(R.Refused,'exact authored source action effect tick'):author(d)
+            d,q=fixture(k,second_place=True);self.assertEqual(len(d['plan']['places']),2)
+            with self.assertRaisesRegex(R.Refused,'scene-local world'):R.simulate(raw(d),q)
+            with self.assertRaisesRegex(R.Refused,'scene-local world'):author(d)
+
     def test_stale_and_missing_material(self):
         D,p=fixture();D['motion']['surfaces'][0]['local'][0][0]=-3
         with self.assertRaises(R.Refused):R.simulate(raw(D),p)
