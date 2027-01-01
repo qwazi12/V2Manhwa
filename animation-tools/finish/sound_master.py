@@ -87,7 +87,9 @@ def report_scope(M,P,R,A):
     for rule in ('SND-01','SND-02','SND-07','SND-09'):
         for r in (24,48,60):need(any(f.get('rule')==rule and f.get('verdict')=='PASS' and f'[{r}]' in f.get('observed','') for f in F),'missing actual soundtrack technical evidence '+rule+' at '+str(r))
     need(any(f.get('rule')=='SND-03' and f.get('verdict')=='PASS' for f in F),'missing exact native cue evidence')
-    need(A['format']=='audio-intent-1' and A.get('source_speech')!='diegetic_dialogue' and A['narration'] in ('spoken','wordless') and A['effects'] is True and str(A.get('reason','')).strip(),'exact audio intent missing')
+    from finish import local_audio_scope as LA
+    try:has_voice=LA.voice_required(A,samples=N)
+    except ValueError as e:raise Refused(str(e)) from e
     from finish import mix_requirements as MIX
     req=MIX.declared(A.get('mix_requirements'),C)
     need(P.get('mix_requirements')==req,'sound master authored mix requirements differ from exact audio intent')
@@ -96,7 +98,7 @@ def report_scope(M,P,R,A):
     slots=[];end=0
     for s in P['slots']:
         a,b=(at(C.time(i)) for i in s['i']);need(0<=a<b<=N and a>=end and s['kind']=='narration','overlapping/foreign dialogue/voice slot');end=b;slots.append(dict(id=s['id'],kind=s['kind'],samples=[a,b]))
-    need(R['voice_slots']==slots and bool(slots)==(A['narration']=='spoken'),'report voice intent or exact slots differ')
+    need(R['voice_slots']==slots and bool(slots)==has_voice,'report voice intent or exact slots differ')
     cues=[];causes=set();ids=set();need(len(P['cues'])==len(R['cues']),'cue disposition incomplete')
     for c,z in zip(P['cues'],R['cues']):
         cause=c['cause'];k=(cause['type'],cause['id']);need(c['id'] not in ids and k not in causes,'duplicate cue/cause');ids.add(c['id']);causes.add(k)
@@ -180,7 +182,9 @@ def from_snapshot(snapshot,ids):
     snapshot_guard_refs(snapshot)
     refs={};D={};B={};paths={}
     for k,i in ids.items():
-        a=snapshot.get(i) or {};kind=(BASE|NARR)[k];need(kind is None or a.get('kind')==kind,'wrong typed role '+k);need(a.get('kind') is not None,'missing source role '+k)
+        a=snapshot.get(i) or {};kind=(BASE|NARR)[k]
+        from finish import local_audio_scope as LA
+        need(kind is None or a.get('kind')==kind or (k=='audio_intent' and a.get('kind')==LA.KIND and not a.get('draft')),'wrong typed role '+k);need(a.get('kind') is not None,'missing source role '+k)
         paths[k]=a['path'];refs[k]=pin(i,a);B[k]=read(a['path'],a['sha256']);
         if k not in ('effects','voice','mix','narration_text','narration_audio'):D[k]=json.loads(B[k])
     # Exact role and independently registered same-generation siblings. Code
@@ -198,6 +202,10 @@ def from_snapshot(snapshot,ids):
         for k in NARR:
             i=ids[k];need(i in parents and all(parents[i][x]==snapshot[i][y] for x,y in [('sha256','sha256'),('version','version'),('fp','fingerprint')]),'report narrator source stale '+k)
             if k!='narration':need(all(Q[i][x]==snapshot[i][y] for x,y in [('sha256','sha256'),('version','version'),('fp','fingerprint')]),'narrator archive parent stale '+k)
+    from finish import local_audio_scope as LA
+    if snapshot[ids['audio_intent']]['kind']==LA.KIND:
+        need(LA.local(D['audio_intent']) and 'narration' not in ids and D['shots'].get('local_audio_scope')==LA.marker(D['audio_intent']) and D['shots']['registered']['roles']['intent']==refs['audio_intent'],'exact local effects-only master source scope differs')
+    else:need(not LA.local(D['audio_intent']),'local audio scope cannot alias ordinary audio intent')
     return assemble(D,B,refs,paths)
 
 def _snap(m,i):
@@ -234,7 +242,8 @@ def _listening_ids(m,report_id):
             v=A[i];need(all(v[x]==p[x] for x in ('sha256','fp','version')),'stale report input')
             if m.file(i).suffix=='.json':
                 d=json.loads(read(m.file(i),v['sha256']));
-                if isinstance(d,dict) and d.get('format')==f:got.append(i)
+                from finish import local_audio_scope as LA
+                if isinstance(d,dict) and (d.get('format')==f or (k=='audio_intent' and v['kind']==LA.KIND and LA.local(d))):got.append(i)
         need(len(got)==1 or k=='narration' and not got,'missing/ambiguous report source '+k)
         if got:ids[k]=got[0]
     if 'narration' in ids:

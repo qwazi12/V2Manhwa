@@ -102,9 +102,10 @@ def build_ledger(source,plan,reading,stage,motion,shots,intent,sound,motion_sha,
     C=SP.XS.Motion(motion); N=SW.at(C.clock.duration); end=C.n-1
     need(shots.get('format')=='shots-1' and shots.get('parents')==dict(plan=SH.semantic_plan(plan),stage=W.sha(W.canon(stage)),motion=W.sha(W.canon(motion)),intent=W.sha(W.canon(intent))),'foreign shots/audio intent')
     need(shots['shots']==[dict(id=s['id'],i=s['i']) for s in stage['shots']],'native shot cuts differ')
-    need(intent.get('format')=='audio-intent-1' and intent.get('effects') is True and intent.get('narration') in ('spoken','wordless'),'explicit sound/narration intent required')
-    from finish import speech_performance as Speech
-    speech=Speech.treatment(plan,intent)
+    from finish import local_audio_scope as LA
+    local=LA.local(intent);has_voice=LA.voice_required(intent,samples=N)
+    need((shots.get('local_audio_scope')==LA.marker(intent)) if local else 'local_audio_scope' not in shots,'foreign scene-local audio scope in native shots')
+    speech=LA.speech(plan,intent,samples=N)
     need(speech['mode'] in ('narrator_only','no_source_speech') and shots.get('dialogue')==[] and (shots.get('source_speech')==speech if intent.get('source_speech') is not None else 'source_speech' not in shots),'unsupported/foreign source speech or dialogue: canonical narrator-only route cannot invent diegetic slots')
     from finish import mix_requirements as MIX
     req=MIX.declared(intent.get('mix_requirements'),SP.XS.Motion(motion).clock,shots['shots'],plan['shots'])
@@ -125,7 +126,7 @@ def build_ledger(source,plan,reading,stage,motion,shots,intent,sound,motion_sha,
         slots.append(dict(id=s['id'],kind=s['kind'],samples=[a,b],speaker=s.get('speaker'),status='SUPPLIED_SOURCE_VOICE_REQUIRED'))
     need(len({s['id'] for s in slots})==len(slots),'duplicate protected voice slot identity')
     ordered=sorted(slots,key=lambda s:s['samples']);need(all(x['samples'][1]<=y['samples'][0] for x,y in zip(ordered,ordered[1:])),'overlapping protected speech slots')
-    need(intent['narration']!='wordless' or not slots,'wordless intent with voice slots')
+    need(has_voice or not slots,'wordless intent with voice slots')
     slides=SWORLD.sliding_occurrences(plan,stage,motion,events,actions,skeletons)
     byslide={i:x for x in slides for i in x['related_contact_ids']}
     need(len(byslide)==sum(len(x['related_contact_ids']) for x in slides),'same slide contact belongs to multiple source occurrences')
@@ -269,7 +270,7 @@ def build_ledger(source,plan,reading,stage,motion,shots,intent,sound,motion_sha,
     # component cues. They reuse ordinary environment semantic work orders.
     from finish import sound_cause_completeness as CC
     env.extend(CC.holds(bound,plan,reading,motion,wind,slides,landings,slots,ambient))
-    return dict(format=FORMAT,version=RULES,source_binding=source_binding,authority='SOURCE_AND_NATIVE_EDITORIAL_WORK_ORDERS_ONLY',scope=[0,end],samples_per_channel=N,sample_rate=48000,rates=[24,48,60],source_events=srcrows,cues=cue_rows,unlinked_native_cues=[q['id'] for q in cue_rows if q['id'] not in linked],unheard=sound['unheard'],object_events=props,controlled_placements=controlled,grounded_landings=landings,relative_slides=slides,wind_timing=wind_timing,environment=env,voice_slots=slots,voice_status='HOLD_EXACT_SOURCE_VOICE_REQUIRED' if intent['narration']=='spoken' else 'DECLARED_WORDLESS_NO_VOICE',holds=holds,production_eligible=False,status='NEEDS REVIEW')
+    return dict(format=FORMAT,version=RULES,source_binding=source_binding,authority='SOURCE_AND_NATIVE_EDITORIAL_WORK_ORDERS_ONLY',scope=[0,end],samples_per_channel=N,sample_rate=48000,rates=[24,48,60],source_events=srcrows,cues=cue_rows,unlinked_native_cues=[q['id'] for q in cue_rows if q['id'] not in linked],unheard=sound['unheard'],object_events=props,controlled_placements=controlled,grounded_landings=landings,relative_slides=slides,wind_timing=wind_timing,environment=env,voice_slots=slots,voice_status='HOLD_EXACT_SOURCE_VOICE_REQUIRED' if has_voice else 'GLOBAL_ORIGINAL_NARRATOR_SEPARATE_LOCAL_EFFECTS_ONLY' if local else 'DECLARED_WORDLESS_NO_VOICE',holds=holds,production_eligible=False,status='NEEDS REVIEW')
 
 ROLES={'source':(('data','story-source'),('story-source-1',)),'reading':(('data','reading','story-reading'),('reading-1','readings-compared-1')),'plan':(('plan-2',),('plan-2',)),'stage':(('stage',),('stage-1',)),'motion':(('motion',),('motion-3',)),'shots':(('shot-plan',),('shots-1',)),'intent':(('audio-intent',),('audio-intent-1',)),'sound':(('sound-plan',),('sound-plan-2',)),'wind_source':(('wind-source',),('wind-1',)),'wind_contract':(('wind-contract',),(SP.WA.CONTRACT,)),'wind_pin':(('wind-pin',),('wind-adapter-pin-1',)),'wind_field':(('wind-field',),(None,))}
 WIND_ROLES=('wind_source','wind_contract','wind_pin','wind_field')

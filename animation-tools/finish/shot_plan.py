@@ -64,7 +64,8 @@ def derive(plan,stage,motion,intent,*,aligned=None):
     need(plan.get('format')=='plan-2' and stage.get('format')=='stage-1' and motion.get('format')=='motion-3','canonical typed plan, stage and motion required')
     need(plan.get('plan_sha256')==semantic_plan(plan)==stage.get('source',{}).get('plan_sha256'),'wrong canonical plan seal or stage source')
     need(motion.get('parents',{}).get('stage')==W.sha(canon(stage)),'movement is from other stage')
-    need(intent.get('format')=='audio-intent-1' and intent.get('narration') in ('spoken','wordless') and intent.get('effects') is True and isinstance(intent.get('reason'),str) and intent['reason'].strip(),'explicit independently registered spoken/wordless intent required')
+    from finish import local_audio_scope as LA
+    local=LA.local(intent);has_voice=LA.voice_required(intent)
     C=MotionClock.from_motion(motion);r=plan.get('fps');need(type(r) is list and len(r)==2 and all(type(x) is int for x in r) and r[0]>0 and r[1]>0,'plan fps must be exact rational');fps=Fraction(*r);need(fps in RATES,'plan fps must be supported')
     plan_shots=plan.get('shots');st_shots=stage.get('shots');need(type(plan_shots) is list and bool(plan_shots) and type(st_shots) is list and len(plan_shots)==len(st_shots),'plan/stage shot inventory differs')
     shots=[];clocks=[];seen=set()
@@ -78,24 +79,28 @@ def derive(plan,stage,motion,intent,*,aligned=None):
     # Dialogue requires separately sourced and aligned voices; the current
     # canonical supplied narrator format deliberately supports one narrator.
     from finish import speech_performance as SP
-    speech=SP.treatment(plan,intent)
+    speech=LA.speech(plan,intent,samples=int(C.duration*48000))
     need(speech['mode'] in ('narrator_only','no_source_speech') and (not speech['events'] or speech['mode']=='narrator_only'),'explicit diegetic/silent source speech requires separate verified source treatment; no actual dialogue slots supported')
     # Source speech event is not necessarily a diegetic soundtrack voice.
     # This metadata role is explicit; the independent gate below must replay
     # exact signed source-event and spoken-word review before production.
     narration=[]
-    if intent['narration']=='wordless':need(aligned is None,'wordless intent conflicts with narration source')
+    if not has_voice:need(aligned is None,'effects-only intent conflicts with local narration source')
     else:
         narration=aligned_slots(shots,aligned,C)
         need(all(q['source_ids']==p.get('units') for q,p in zip(aligned['shots'],plan_shots)),'narration source obligations differ: replan')
     from finish import mix_requirements as MIX
     mix=MIX.declared(intent.get('mix_requirements'),C,shots,plan_shots)
-    return dict(format=FORMAT,version=VERSION,shots=shots,narration=narration,dialogue=[],parents=dict(plan=semantic_plan(plan),stage=W.sha(canon(stage)),motion=W.sha(canon(motion)),intent=W.sha(canon(intent))),narration_timing_sha256=W.sha(canon(aligned)) if aligned else None,**({'source_speech':speech} if intent.get('source_speech') is not None else {}),**({'mix_requirements':mix} if mix is not None else {}))
+    return dict(format=FORMAT,version=VERSION,shots=shots,narration=narration,dialogue=[],parents=dict(plan=semantic_plan(plan),stage=W.sha(canon(stage)),motion=W.sha(canon(motion)),intent=W.sha(canon(intent))),narration_timing_sha256=W.sha(canon(aligned)) if aligned else None,**({'source_speech':speech} if intent.get('source_speech') is not None else {}),**({'local_audio_scope':LA.marker(intent)} if local else {}),**({'mix_requirements':mix} if mix is not None else {}))
 
 def compile_entries(E,ids,narration=None):
     docs={};refs={}
     for k,(kind,fmt) in ROLES.items():
-        i=ids[k];d,raw=W.read_json(E,i,{kind});need(d.get('format')==fmt,'wrong '+k+' format');docs[k]=d;refs[k]=dict(id=i,version=E[i]['version'],fingerprint=E[i]['fingerprint'],sha256=E[i]['sha256'])
+        i=ids[k]
+        if k=='intent':
+            from finish import local_audio_scope as LA
+            if E[i]['kind']==LA.KIND:kind,fmt=LA.KIND,LA.FORMAT
+        d,raw=W.read_json(E,i,{kind});need(d.get('format')==fmt,'wrong '+k+' format');docs[k]=d;refs[k]=dict(id=i,version=E[i]['version'],fingerprint=E[i]['fingerprint'],sha256=E[i]['sha256'])
     aligned=None;source=None
     if narration is not None:
         n,_=W.read_json(E,narration,{'narration'});need(n.get('format')=='narration-set-1','wrong registered narration format');keys=('text','audio','words','scope','plan');parents={x['id']:x for x in E[narration]['parents']};raws={};use={}
@@ -116,12 +121,27 @@ def registered(c):
 def picks(E):
     ids={}
     for name,(kind,_) in ROLES.items():
-        hit=[i for i,a in E.items() if a['kind']==kind];need(len(hit)==1,'exactly one direct '+kind+' required');ids[name]=hit[0]
+        kinds={kind}
+        if name=='intent':
+            from finish import local_audio_scope as LA
+            kinds.add(LA.KIND)
+        hit=[i for i,a in E.items() if a['kind'] in kinds];need(len(hit)==1,'exactly one direct '+kind+' required');ids[name]=hit[0]
     ns=[i for i,a in E.items() if a['kind']=='narration'];need(len(ns)<=1,'ambiguous registered narration')
     return ids,ns[0] if ns else None
 def gate(c):
     def row(v,msg,kind='measured'):return finding('NATIVE-SHOTS',v,msg,'exact registered plan/stage/motion, native cuts, explicit audio intent and narration source',entity=c.id,units=[c.id] if v=='PASS' else [],required=[c.id],unit='artifact',kind=kind,source='independent shot replay',checker=('finish/shot_plan.py',RULES),artifact=on_record(c.m,c.id,c.file),fault='input' if v=='FAIL' else '')
     try:
+        from finish import local_audio_scope as LA
+        parents=[q['id'] for q in c.m.d['artifacts'][c.id]['parents']];A=c.m.d['artifacts'];local=[i for i in parents if A[i]['kind']==LA.KIND]
+        if local:
+            from studio import media_authority as MA
+            from finish import production_cels as PC,scene_local_audio_intent as LI
+            from gateset import Ctx
+            pids=[i for i in parents if A[i]['kind']=='plan-2'];need(len(local)==len(pids)==1,'missing exact local source shot roles')
+            LA.registered_bind(c.m,c.project,pids[0],local[0])
+            with MA.stage_scope(c.m,c.project,LI.MODE,LI.declaration(local[0])):
+                PC.approved(c,c.m,[local[0],pids[0]])
+                rows=LI.gate(Ctx(c.root,c.project,c.m.file(local[0]),m=c.m,id=local[0]));need([(x['rule'],x['verdict']) for x in rows]==[('TSLAI-01','PASS')],'independently approved scene-local audio scope held')
         E=registered(c);ids,n=picks(E)
         from motion import grounded_turn_force_authority as GTRF
         a=c.m.d['artifacts'][c.id]

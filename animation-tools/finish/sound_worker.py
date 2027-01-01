@@ -68,16 +68,19 @@ def compute(plan,motion,shots,motion_sha,wind=None,skeletons=None,intent=None,vo
     need(enc(plan)==enc(expected),'sound plan is not exact current source/event rederivation')
     F=SP.check(plan,motion,shots,wind,skeletons or {},motion_sha);need(not any(f['verdict']!='PASS' for f in F),'sound plan unresolved or failed')
     M=SP.XS.Motion(motion);N=at(M.clock.duration);need(0<N<=MAX_SAMPLES and len(plan['cues'])<=MAX_CUES,'bounded worker duration/cue budget exceeded')
-    need(isinstance(intent,dict) and intent.get('format')=='audio-intent-1' and intent.get('source_speech')!='diegetic_dialogue' and intent.get('narration') in ('spoken','wordless') and intent.get('effects') is True and str(intent.get('reason','')).strip(),'explicit audio intent required')
+    from finish import local_audio_scope as LA
+    try:has_voice=LA.voice_required(intent,samples=N)
+    except ValueError as e:raise Refused(str(e)) from e
+    need(shots.get('local_audio_scope')==LA.marker(intent) if LA.local(intent) else 'local_audio_scope' not in shots,'wrong source local effects scope in shots')
     slots=[]; protected=np.zeros(N,bool)
     for s in plan['slots']:
         a,b=(at(M.clock.time(i)) for i in s['i']);need(0<=a<b<=N and not protected[a:b].any(),'invalid/overlapping speech slot');protected[a:b]=True;slots.append(dict(id=s['id'],kind=s['kind'],samples=[a,b]))
-    if intent['narration']=='wordless':need(not slots and voice is None,'wordless intent conflicts with supplied voice/slots')
+    if not has_voice:need(not slots and voice is None,'effects-only intent conflicts with supplied local voice/slots')
     else:need(bool(slots),'spoken intent has no exact speech slot')
     V=np.zeros((N,2),np.int16) if voice is None else np.asarray(voice,dtype=np.int16)
     need(V.shape==(N,2),'voice shape differs from exact sample clock')
     unresolved=[]
-    if intent['narration']=='spoken' and voice is None:unresolved.append(dict(id='voice',reason='exact source narration absent; no speech generated'))
+    if has_voice and voice is None:unresolved.append(dict(id='voice',reason='exact source narration absent; no speech generated'))
     if voice is not None and np.any(V[~protected]):unresolved.append(dict(id='voice-outside-slot',reason='supplied original samples outside plan speech slots; no automatic alteration'))
     if np.any(np.abs(V.astype(np.int32))>=32767):unresolved.append(dict(id='voice-peak',reason='source voice at full scale; no automatic normalization'))
     fx=np.zeros(N,np.int32);safe=np.zeros(N,np.int32);rows=[]
@@ -114,8 +117,10 @@ def from_inputs(snapshot,*,production=False):
             except ValueError:raise Refused('invalid JSON '+i)
     def pick(fmt,optional=False):
         ids=[i for i,v in D.items() if isinstance(v,dict) and v.get('format')==fmt];need(len(ids)==1 or optional and not ids,'expected one '+fmt);return ids[0] if ids else None
-    p,m,s,a=(pick(f) for f in ('sound-plan-2','motion-3','shots-1','audio-intent-1'))
-    need(snapshot[p]['kind'] in ('sound-plan','soundplan') and snapshot[m]['kind']=='motion' and snapshot[a]['kind']=='audio-intent','wrong input kinds')
+    from finish import local_audio_scope as LA
+    p,m,s=(pick(f) for f in ('sound-plan-2','motion-3','shots-1'));orig=pick('audio-intent-1',True);loc=pick(LA.FORMAT,True);need(bool(orig)!=bool(loc),'exact original OR scene-local audio intent required');a=orig or loc
+    need(snapshot[p]['kind'] in ('sound-plan','soundplan') and snapshot[m]['kind']=='motion' and snapshot[a]['kind']==(LA.KIND if loc else 'audio-intent'),'wrong input kinds')
+    if loc:need(not snapshot[a].get('draft') and D[s].get('local_audio_scope')==LA.marker(D[a]) and D[s]['registered']['roles']['intent']['id']==a and D[s]['registered']['roles']['intent']['sha256']==snapshot[a]['sha256'],'foreign local effects-only scope in native shots')
     by_parent={x['id']:x for x in snapshot[p]['parents']}
     for i in by_parent:
         need(i in snapshot and all(by_parent[i].get(k)==snapshot[i].get(z) for k,z in [('sha256','sha256'),('version','version'),('fp','fingerprint')]),'stale/missing direct sound plan parent '+i)
@@ -126,7 +131,7 @@ def from_inputs(snapshot,*,production=False):
     sk={a:D[i] for a,x in D[m].get('skeletons',{}).items() for i in by_parent if isinstance(D.get(i),dict) and D[i].get('format')=='skeleton-1' and snapshot[i]['sha256']==x.get('sha256')}
     N=at(SP.XS.Motion(D[m]).clock.duration);v=pick('narration-set-1',True);voice=None;voice_ref=None
     if v:
-        need(snapshot[s]['kind']=='shot-plan' and snapshot[v]['kind']=='narration' and not snapshot[v].get('draft') and D[a]['narration']=='spoken' and D[a].get('source_speech')!='diegetic_dialogue','foreign narration set/intent or unsupported actor dialogue');q=D[v];keys=NI.KEYS
+        need(snapshot[s]['kind']=='shot-plan' and snapshot[v]['kind']=='narration' and not snapshot[v].get('draft') and LA.voice_required(D[a]) and D[a].get('source_speech')!='diegetic_dialogue','foreign narration set/intent or unsupported actor dialogue');q=D[v];keys=NI.KEYS
         refs=NI.select(q,snapshot[v]['parents'],snapshot,snapshot,need=need)
         aligned=AL.align(*(B[refs[k]] for k in keys),{k:q[k] for k in keys},D[m]['hz'])
         need(aligned['duration']==D[p]['seconds_exact'],'narration clock differs from sound plan')
