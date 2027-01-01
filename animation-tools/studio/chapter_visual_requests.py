@@ -246,6 +246,8 @@ def extend_local_requests(add,scene,chapter_scope_id,local,evidence_ids,*,replay
     if not returns and job and e.get('cels') and e.get('cel_sequence'):
         returns=stage('cel_returns','cel-returns','returns',[job,*e['cels'],e['cel_sequence']])
     if not returns:hold('actual independently approved complete returned character drawings and sequence observations required')
+    # The dedicated prop planner validates the current geometry and independent art roster.
+    if local.get('render_mode')=='ordinary-prop':return result()
     # Current ordinary whole-source visual backend supports only approved
     # native no-moving-prop ledger; never infer no props from missing rasters.
     if type(local.get('prop_count')) is not int or local['prop_count']!=0:

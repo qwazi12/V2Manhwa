@@ -35,6 +35,7 @@ MEDIA_EXT = re.compile(r'(?i)\.(png|jpe?g|webp|gif|exr|tiff?|bmp|mp4|mov|mkv|web
 DATA_ONLY_REVIEWED = frozenset({
     'character_code_guards.py',
     'setup_shortfall.py',
+    'chapter_prop_requests.py',
     'design_work_inputs.py',
     'prop_frame_clock.py',
     'chapter_frame_requests.py',

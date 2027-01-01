@@ -161,6 +161,7 @@ def chapter_ordinary_delegate(pair,fn,files):
 SUITES = {
     'character_code_guards':'regress/character_code_guards.py',
     'setup_shortfall':'regress/setup_shortfall.py',
+    'chapter_prop_requests':'regress/chapter_prop_requests.py',
     'design_work_inputs':'regress/design_work_inputs.py',
     'prop_frame_clock':'regress/prop_frame_clock.py',
     'chapter_frame_requests':'regress/chapter_frame_requests.py',

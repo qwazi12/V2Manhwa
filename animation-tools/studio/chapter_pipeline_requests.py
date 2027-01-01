@@ -290,7 +290,7 @@ def continuation(project,home,inputs,current_pins,*,root=ROOT):
                     picture=current_pins[env_roles['picture-plan']]
                     need(supplied.get('picture',picture)==picture,'conflicting environment and visual picture plans')
                     supplied=dict(supplied,picture=picture)
-                visual=VR.continue_scene(add,cg,z,supplied,role,by,owners,selected,guards,current_pins)
+                visual=VR.continue_scene(add,cg,dict(z,render_mode=project.get('render_mode')),supplied,role,by,owners,selected,guards,current_pins)
                 z.update(visual['roles'])
                 z['current_visual']=visual['current_visual']
                 for msg in visual['holds']:hold(scene,msg)
@@ -307,6 +307,11 @@ def continuation(project,home,inputs,current_pins,*,root=ROOT):
                     z['background_observation']=role(supplied['background_observation'],CSCO.ROLES['background_observation'])
                 if 'preview_accepts' in supplied:
                     z['preview_accepts']=[role(p,CSCO.MANY['preview_accepts']) for p in supplied['preview_accepts']]
+                from studio import chapter_prop_requests as PRQ
+                prop=PRQ.extend_local_requests(add,z,cg,department_orders.get(scene),production,
+                                               project,by,owners,selected,guards,requests,supplied)
+                z.update(prop['roles'])
+                for msg in prop['holds']:hold(scene,msg)
                 completion=CSCO.extend_local_requests(add,z,owners,selected,guards)
                 z.update(completion['roles'])
                 for msg in completion['holds']:hold(scene,msg)
