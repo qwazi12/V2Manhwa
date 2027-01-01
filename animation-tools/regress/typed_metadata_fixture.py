@@ -51,7 +51,7 @@ def base(h,k,spoken=False,with_narrator=False,single=False,*,narrator_source=Non
         o=module.declaration(mode,i) if module in (SAS,X.LM,X.RT) else module.declaration(i)
         return command(o,['{py}',module.WORKER,mode],ids,diagnostic=diagnostic)
     def placeholder(p):
-        remember(p);i=p['id'];command(dict(id=i,kind=p['kind'],path=i+'/'+i+'.json'),['{py}','regress/scene_pipeline_requests.py'],[],department='character-design')
+        remember(p);i=p['id'];command(dict(id=i,kind=p['kind'],path=i+'/'+i+'.json'),['{py}','regress/typed_metadata_fixture.py'],[],department='character-design')
         # Inert non-draft role declaration; no selected untrusted worker
         # input and no actual approvals or producer execution.
         stages[-1].pop('inputs')

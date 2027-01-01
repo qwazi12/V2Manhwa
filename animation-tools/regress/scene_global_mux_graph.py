@@ -17,7 +17,7 @@ def build(h,k,single=False):
   if guards:st['guard_inputs']=list(guards)
   p['stages'].append(st);owner[i]=i;return i
  def stub(i,kind,ids=()):
-  return pre(dict(id=i,kind=kind,path=RO.scoped(i,'metadata.json')),'regress/scene_pipeline_requests.py','fixture-test-only',list(ids))
+  return pre(dict(id=i,kind=kind,path=RO.scoped(i,'metadata.json')),'regress/typed_metadata_fixture.py','fixture-test-only',list(ids))
  def request(i,mode,ids,r=None):
   q=dict(id=i,mode=mode,needs=list(dict.fromkeys(owner[x] for x in ids)),inputs=ids,params={'output_id':i}|({'fps':r} if r else {}))
   d=DG.extend(p,[q],h);p.update(d['project']);owner[i]=i;return i
