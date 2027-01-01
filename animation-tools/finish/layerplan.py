@@ -32,7 +32,7 @@ import numpy as np, cv2
 HERE=Path(__file__).resolve().parent; ROOT=HERE.parent
 for _d in('gates','grey3d','finish'):
     if str(ROOT/_d) not in sys.path: sys.path.insert(0,str(ROOT/_d))
-from rendered import finding as _finding,sha,Bad,stamp_all,parent,on_record,digest
+from rendered import finding as _finding,sha,Bad,stamp_all,parent,on_record,digest,proven_camera_outside
 from motion3_clock import ClockError
 import xsheet as XS
 
@@ -89,25 +89,6 @@ def _polygon(M,points,w,h,k):
     P=np.array([[q[0]*k,q[1]*k] for q in Q]); m=np.zeros((h,w),np.uint8); cv2.fillPoly(m,[np.round(P*16).astype(np.int32)],1,cv2.LINE_8,4); m=m>0
     c,*_=np.linalg.lstsq(np.column_stack([P,np.ones(len(P))]),np.array([1/q[2] for q in Q]),rcond=None); yy,xx=np.mgrid[0:h,0:w]+.5      # 1 / depth is a plane on the picture
     z=np.where(m,1/np.maximum(c[0]*xx+c[1]*yy+c[2],1e-6),np.inf); return m,z,float(cv2.contourArea(np.float32(P))),(min(q[2] for q in Q),max(q[2] for q in Q))
-def proven_camera_outside(M,a,b,width,W,H):
-    """Conservative continuous projected capsule bound, not a rounded share.
-    Bound every point in the finite segment swept by its metric radius via
-    independent numerator/depth intervals. If even this superset intersects
-    the canvas/near plane, a transparent cel cannot be inferred.
-    """
-    M=np.asarray(M,float);A=np.asarray(a,float);B=np.asarray(b,float);r=float(width)/2
-    if M.shape!=(3,4) or A.shape!=(3,) or B.shape!=(3,) or not np.isfinite(M).all() or not np.isfinite([*A,*B,r]).all() or r<=0:return None
-    q=np.stack([M@np.r_[A,1.],M@np.r_[B,1.]]);delta=r*np.linalg.norm(M[:,:3],axis=1)
-    lo=q.min(0)-delta;hi=q.max(0)+delta
-    if hi[2]<.05:return dict(method='finite-capsule-behind-near-plane-1',depth_m=[float(lo[2]),float(hi[2])],near_m=.05)
-    if lo[2]<=.05:return None
-    box=[]
-    for n in (0,1):
-        v=[float(x/z) for x in (lo[n],hi[n]) for z in (lo[2],hi[2])];box.append([min(v),max(v)])
-    if box[0][1]<0 or box[0][0]>W or box[1][1]<0 or box[1][0]>H:
-        return dict(method='finite-capsule-projection-bound-1',depth_m=[float(lo[2]),float(hi[2])],bounds_px=box,canvas=[W,H])
-    return None
-
 def frame_parts(P,M,cam,J,drawn,surf):
     """the expected parts of one frame. J: {actor: {joint: xyz}} of the people present, each at the sample their drawing was drawn for"""
     W,H=P['size']; k=min(1.,TOL['side']/max(W,H)); w,h=max(1,round(W*k)),max(1,round(H*k)); G={}; rows=[]

@@ -65,7 +65,7 @@ TOL=dict(
  joined=.9,                   # two bones of one body whose distance is under this share of their half widths together are joined, and drawn so
  hidden_claim=.70, seen_claim=.98,                  # covered share, worked out from bones, from which "occluded" may be claimed, and above which "partial" may not
  visible_claim=.25,           # share covered or outside the frame above which it is "partial", not "visible"
- out=.10,                     # share of a part that may still be in frame when it is said to be out of it
+ out=.10,                     # hidden-mask unclaimed pixel allowance only; never establishes out-of-frame visibility
  stray=.05,                   # share of a visible mask that may lie outside the whole-part mask, or be claimed by another part too
  jump=.06, jump_min=2.0,      # unexplained move between frames, as a share of the part's size, and never under this many pixels
  size_jump=.30,               # unexplained change of area between frames
@@ -160,6 +160,25 @@ def apart(p,q,a,b):
     return min(near(p,a,b),near(q,a,b),near(a,p,q),near(b,p,q))
 def inside(r,i): return r['i'][0]<=i<r['i'][1]
 
+def proven_camera_outside(M,a,b,width,W,H):
+    """Conservative continuous projected capsule bound, not a rounded share.
+    Bound every point in the finite segment swept by its metric radius via
+    independent numerator/depth intervals. If even this superset intersects
+    the canvas/near plane, a transparent cel cannot be inferred.
+    """
+    M=np.asarray(M,float);A=np.asarray(a,float);B=np.asarray(b,float);r=float(width)/2
+    if M.shape!=(3,4) or A.shape!=(3,) or B.shape!=(3,) or not np.isfinite(M).all() or not np.isfinite([*A,*B,r]).all() or r<=0:return None
+    q=np.stack([M@np.r_[A,1.],M@np.r_[B,1.]]);delta=r*np.linalg.norm(M[:,:3],axis=1)
+    lo=q.min(0)-delta;hi=q.max(0)+delta
+    if hi[2]<.05:return dict(method='finite-capsule-behind-near-plane-1',depth_m=[float(lo[2]),float(hi[2])],near_m=.05)
+    if lo[2]<=.05:return None
+    box=[]
+    for n in (0,1):
+        v=[float(x/z) for x in (lo[n],hi[n]) for z in (lo[2],hi[2])];box.append([min(v),max(v)])
+    if box[0][1]<0 or box[0][0]>W or box[1][1]<0 or box[1][0]>H:
+        return dict(method='finite-capsule-projection-bound-1',depth_m=[float(lo[2]),float(hi[2])],bounds_px=box,canvas=[W,H])
+    return None
+
 class Plan:
     """where everything must be at a native sample: worked out from plan, movement and camera only"""
     def __init__(s,plan,motion,camera):
@@ -198,13 +217,19 @@ class Plan:
         def see(p): q=M@np.append(np.array(p,float),1); return (q[:2]/q[2],q[2]) if q[2]>.05 else (None,q[2])
         P=s.parts[part]; f=float(np.sqrt(np.linalg.norm(np.cross(M[0,:3],M[2,:3]))*np.linalg.norm(np.cross(M[1,:3],M[2,:3]))))        # pixels a metre at one metre
         if 'points' in P:
-            Q=[see(p) for p in P['points']]; behind=[q[0] is None for q in Q]
-            if any(behind): return dict(out=True) if all(behind) else dict(unknown='a set piece passes through the camera')
-            return dict(poly=np.array([q[0] for q in Q]),z=(min(q[1] for q in Q),max(q[1] for q in Q)))
+            Q=[see(p) for p in P['points']]; behind=[q[0] is None for q in Q];depth=[q[1] for q in Q]
+            if any(behind): return dict(out=True,out_geometry={'method':'finite-polygon-behind-near-plane','depth_m':[min(depth),max(depth)]}) if max(depth)<.05 else dict(unknown='a set piece passes through the camera near plane')
+            poly=np.array([q[0] for q in Q]);lo=poly.min(0);hi=poly.max(0)
+            if hi[0]<0 or lo[0]>s.w or hi[1]<0 or lo[1]>s.h:return dict(out=True,out_geometry={'method':'finite-polygon-projection-bound','bounds_px':[lo.tolist(),hi.tolist()]})
+            return dict(poly=poly,z=(min(depth),max(depth)))
         lost=[j for j in P['bone'] if J is None or j not in J]
         if lost: return dict(unknown='the movement has no position for '+', '.join(lost))
-        (a,za),(b,zb)=(see(J[j]) for j in P['bone'])
-        if a is None or b is None: return dict(out=True) if a is None and b is None else dict(unknown='it passes through the camera')
+        ends=[J[j] for j in P['bone']]
+        outside=proven_camera_outside(M,*ends,P['width'],s.w,s.h)
+        if outside is not None:return dict(out=True,out_geometry=outside)
+        (a,za),(b,zb)=(see(j) for j in ends)
+        if a is None or b is None or min(za,zb)-P['width']*np.linalg.norm(M[2,:3])/2<=.05:
+            return dict(unknown='finite body-part volume intersects the camera near plane; projection and visibility unresolved')
         return dict(p=(a,b),w=P['width']*f*(1/za+1/zb)/2,z=(za,zb))
 def stamp(shape,g):
     """the outline a part should fill, drawn on the frame"""
@@ -316,6 +341,7 @@ class Judge:
             if i in f.ordinary:continue # exact independently measured nonactor path below
             p=s.present(f,i,g)
             if p is None: s.skip(f,i,'unknown'); continue
+            if p.gone: s.skip(f,i,'out'); continue # explicit zero-claim check already ran; no projected geometry downstream
             if not p.area and (f.obs.get(i) or {}).get('landmarks') and not g.get('out'): f.tick('RND-09',i); f.say('RND-09','FAIL','invented-landmark',i,'landmarks are given for a part of which nothing is seen: they cannot have been observed')
             if p.area<TOL['min_px']: s.skip(f,i,'out' if p.gone else 'sliver' if p.area else 'hidden' if f.behind.get(i,0)>=TOL['hidden_claim'] else 'not-drawn'); continue
             s.pixels(f,p); s.placed(f,p); s.remember(f,p); now[i]=p
@@ -465,10 +491,19 @@ class Judge:
                 try:
                     if rows[0].get(k): store[i]=s.picture(rows[0][k],f'the {k} mask of {i}',cv2.IMREAD_GRAYSCALE)>127
                 except (Bad,KeyError,TypeError) as x: f.say('RND-03','FAIL','mask',str(i),str(x))
+        # Independent visible masks are categorical (not amodal or
+        # antialias weights): one decoded pixel cannot belong to two parts,
+        # including two actors' tiny hands. The size/noise threshold used
+        # for geometric depth order cannot permit duplicate ownership.
+        names=[]
         for k,(i,m) in enumerate(f.vis.items()):
-            twice=int((m&taken).sum())
-            if twice>max(TOL['min_px'],TOL['stray']*m.sum()): f.say('RND-06','FAIL','claimed-twice',str(i),f'{twice} of its visible pixels are claimed by another part too: only one can be seen')
-            f.own[m&~taken]=k; taken|=m; f.ix[i]=k
+            shared=m&taken
+            if shared.any():
+                labels,counts=np.unique(f.own[shared],return_counts=True)
+                for prior,n in zip(labels,counts):
+                    other=names[int(prior)];pair='|'.join(sorted((str(i),str(other))))
+                    f.tick('RND-06',pair);f.say('RND-06','FAIL','claimed-twice',pair,f'{int(n)} of the same visible pixels claimed by {i} and {other}; exact binary visible ownership is exclusive')
+            f.own[m&~taken]=k; taken|=m; f.ix[i]=k;names.append(i)
         f.obs={i:rows[0] for i,rows in O.items()}
         s.empty(f)
     def expect(s,f):
@@ -528,20 +563,35 @@ class Judge:
         f.tick('RND-03',i); say=lambda v,fault,text,kind='measured':f.say('RND-03',v,fault,i,text,kind)
         if g.get('unknown'): say('FAIL','no-place',g['unknown']); return None
         none=np.zeros_like(f.own,bool); V=f.own==f.ix[i] if i in f.ix else none; A=f.whole.get(i); F=f.F.get(i); full=0. if g.get('out') else full_area(g); inside_=int(F.sum()) if F is not None else 0
-        p=Part(i=i,a=s.P.actor[i],g=g,V=V,A=A,F=F,full=full,area=int(V.sum()),gone=False); e=f.claim.get(i); state=e.get('state') if e else None; gone=g.get('out') or inside_<=TOL['out']*full
+        p=Part(i=i,a=s.P.actor[i],g=g,V=V,A=A,F=F,full=full,area=int(V.sum()),gone=False); e=f.claim.get(i); state=e.get('state') if e else None; gone=g.get('out') is True and bool(g.get('out_geometry'))
         if e is None: say('FAIL','claim','it is in the plan and not in the expected list of this frame')
         elif state not in('visible','partial','occluded','out'): say('FAIL','claim',f'it is expected to be {state!r}; that is not visible, partial, occluded or out')
-        elif state=='out' and not gone: say('FAIL','claim',f'it is expected out of the frame, but the camera has {inside_/full:.0%} of it in frame')
-        elif state!='out' and (g.get('out') or not inside_): say('FAIL','claim',f'it is expected to be {state}, but the camera has it out of the frame')
+        elif state=='out' and not gone:
+            say('FAIL' if inside_ else 'NEEDS REVIEW','claim',f'it is expected out of the frame, but exact continuous exclusion is not proved ({inside_} projected pixels)')
+        elif state!='out' and gone:say('FAIL','claim',f'it is expected to be {state}, but the finite volume is proved outside camera')
+        elif not gone and not inside_:
+            say('NEEDS REVIEW','subpixel-footprint','finite projected body-part coverage cannot be independently resolved; zero sampled pixels is not out-of-frame')
+
         elif state=='occluded' and f.behind[i]<TOL['hidden_claim']: say('FAIL','false-occlusion',f'it is expected to be hidden, but by plan and camera only {f.behind[i]:.0%} of it is behind anything')
         elif state=='visible' and max(f.behind[i],1-inside_/full)>TOL['visible_claim']: say('FAIL','claim',f'it is expected to be wholly visible, but by plan and camera {f.behind[i]:.0%} of it is behind something and {max(0,1-inside_/full):.0%} is out of the frame')
         elif state=='partial' and inside_>=.97*full and not any(i in e_ for e_ in f.meet): say('FAIL','claim','it is expected to be partly hidden, but by plan and camera nothing covers it and all of it is in the frame')
         elif state=='partial' and f.behind[i]>TOL['seen_claim']: say('FAIL','claim','it is expected to be seen, but by plan and camera something nearer covers all of it')
         p.gone=gone; named=[b for b in (e or {}).get('occluded_by') or [] if b!=i]; ghost=[b for b in named if b not in s.P.parts and b not in f.ordinary]
         if ghost: say('FAIL','claim',f"it is said to be behind {', '.join(map(str,ghost))}, which the plan does not have")
-        if gone: return p
-        if full<TOL['min_px']: say('NEEDS REVIEW','too-small',f'it is only {full:.0f} pixels in this framing: too small to tell'); return p
+        if gone:
+            raw=f.vis.get(i);visible=int(raw.sum()) if raw is not None else p.area
+            whole=int(A.sum()) if A is not None else 0;marks=(f.obs.get(i) or {}).get('landmarks')
+            if visible or whole or marks:say('FAIL','out-of-frame-ghost',f'finite source part is proved outside camera but has {visible} claimed visible, {whole} whole-mask pixels or invented observed landmarks')
+            return p
+        if not inside_ or full<=0:
+            # An uncertain subpixel intersection cannot certify either an
+            # out-of-view item or artwork identity from an arbitrary mask.
+            return None
+        # Missing paint must be checked even for a one-pixel visible sliver.
+        if not p.area and state in ('visible','partial'):
+            say('FAIL','missing-part',f'nothing of it is visibly drawn; {inside_} projected pixels of it are in frame and the plan expects it seen');return p
         if A is None and not p.area and state!='occluded': say('FAIL','missing-part',f'nothing of it is drawn; {inside_} pixels of it should be in the frame'); return p
+        if min(full,inside_)<TOL['min_px']: say('NEEDS REVIEW','too-small',f'only {inside_} projected pixels in this framing; visible anatomy/identity too small to tell'); return p
         if A is None: say('NEEDS REVIEW','no-amodal','its whole outline is not given, so what is hidden of it is not known','proxy'); A=p.A=V|(F&(f.own>=0))
         whole=int(A.sum()); stray=int((V&~A).sum()); hidden=A&~V; bare=int((hidden&(f.own<0)).sum())
         if stray>max(TOL['min_px'],TOL['stray']*p.area): say('FAIL','mask',f'{stray} of its visible pixels are outside its own whole outline')
@@ -878,10 +928,10 @@ _ok=['PIC-OK','PIC-OK-FAST']
 REGISTRY=[
  _r('RND-01','every frame of every delivered rate is there, unchanged and on a native sample, for everybody in the movement',[],'frames',_ok,['PIC-LOST-FRAME','PIC-NO-CAST','PIC-OFF-SAMPLE','PIC-TRUE-FRAME'],{'frame':_c('a frame was not written, or was changed after it was written'),'cast':_c('the picture plan leaves somebody out','planning'),'clock':_c('the rate does not divide the rate of the movement','planning')}),
  _r('RND-02','the pixels under a visible mask are that part',['background','background_fail','palette'],'part-frames',_ok+['PIC-OK-OBSERVED'],['PIC-BOOT-BG','PIC-HOLE'],{'background-under-mask':_c('the part was masked but its drawing was not composited')}),
- _r('RND-03','every expected part is seen, truly hidden, or out of frame',['min_px','present_fail','present_review','hidden','hidden_place','hidden_place_review','hidden_claim','seen_claim','out','stray'],'part-frames',_ok+['PIC-OK-HIDDEN'],['PIC-FINGER','PIC-FINGER-BOTH','PIC-ACTOR-1RATE','PIC-FALSE-HIDE','PIC-EXTRA','PIC-ABSENT-DRAWN','PIC-STATE','PIC-HIDDEN-ELSEWHERE','PIC-GHOST'],{'hidden-elsewhere':_c('the outline given for a hidden part is not its own'),'missing-part':_c('the layer of this part was not composited on these frames'),'false-occlusion':_c('the part was dropped and reported as hidden'),'extra-part':_c('a part outside the plan was composited')}),
+ _r('RND-03','every expected part is seen, truly hidden, or out of frame',['min_px','present_fail','present_review','hidden','hidden_place','hidden_place_review','hidden_claim','seen_claim','out','stray'],'part-frames',_ok+['PIC-OK-HIDDEN'],['PIC-FINGER','PIC-FINGER-BOTH','PIC-ACTOR-1RATE','PIC-FALSE-HIDE','PIC-EXTRA','PIC-ABSENT-DRAWN','PIC-STATE','PIC-HIDDEN-ELSEWHERE','PIC-GHOST'],{'hidden-elsewhere':_c('the outline given for a hidden part is not its own'),'missing-part':_c('the layer of this part was not composited on these frames'),'false-occlusion':_c('the part was dropped and reported as hidden'),'extra-part':_c('a part outside the plan was composited'),'out-of-frame-ghost':_c('a continuously excluded part still claims actual visible/amodal pixels or landmarks','drawing')}),
  _r('RND-04','no part jumps beyond what movement and camera explain',['jump','jump_min','size_jump','turn'],'part-frames',_ok+['PIC-OK-CUT'],['PIC-JUMP'],{}),
  _r('RND-05','no part turns into another drawing inside a shot',['shape_fail','shape_review','paint_fail','paint_review','turn'],'part-frames',_ok+['PIC-OK-CUT'],['PIC-SWAP'],{'swap':_c('two unrelated drawings follow each other with no drawing between them','drawing')}),
- _r('RND-06','the nearer part is in front',['order_px','depth'],'pair-frames',_ok,['PIC-ORDER','PIC-ORDER-PIXELS'],{'order':_c('the layer order does not follow depth')}),
+ _r('RND-06','the nearer part is in front',['order_px','depth'],'pair-frames',_ok,['PIC-ORDER','PIC-ORDER-PIXELS'],{'order':_c('the layer order does not follow depth'),'claimed-twice':_c('two part identities claim the same independently observed visible pixels; categorical ownership is exclusive','compositing')}),
  _r('RND-07','a part keeps the colours of its model sheet or of a declared restyle',['palette','chroma_fail','chroma_review','light_fail','light_review'],'part-frames',_ok+['PIC-OK-RESTYLE'],['PIC-IDENTITY','PIC-DRIFT'],{'identity':_c('the art of another character was used','drawing')}),
  _r('RND-08','bodies are lit from the side the scene light is on',['light_angle','light_wrong','light_min'],'actor-frames',_ok,['PIC-LIGHT'],{'wrong-side':_c('the shading was painted for another light direction','drawing')}),
  _r('RND-09','a part is where this movement puts it',['place','place_review','place_min'],'part-frames',_ok,['PIC-STALE','PIC-STALE-RELABELLED','PIC-INVENTED'],{'stale':_c('the frame was rendered from another version of the movement')}),
@@ -893,4 +943,8 @@ REGISTRY=[
  _r('RND-15','parts of a body that are joined are joined by paint in the picture',['joined','palette','background'],'pair-frames',_ok,['PIC-CUT-HAND','PIC-CUT-FOOT'],{'cut':_c('the drawing is broken at a joint, or something was painted over it','drawing'),'apart':_c('two parts were placed without meeting at their joint')}),
 ]
 REGISTRY.append(dict(id='RND-16',family='picture',purpose='actual local canonical shoulder/elbow/wrist/hip/knee/ankle, neck/torso/foot and grip seam paint support with consecutive independent residual continuity',applies_to=['body-part','frame','character'],inputs=['rendered-2','production-optical-part-observation-1','picture-plan-2','motion-3','camera-1','skeleton-1'],unit='pair-frames',tolerance='actual connected paint within max(1.5px,35% local socket radius), substantial independently observed visible component and no unresolved major fragments; actual connected amodal seam under observed occlusion; 2px minimum or 25% radius adjacent residual, 3px minimum or 50% accumulated residual engineering limits',tolerance_source='approved canonical source joints and actual independently observed final picture; engineering threshold requires actual art validation',department='compositing',severity='block',checker='gates/rendered.py',controls=[],no_control_reason='actual independent native/optical frame and local art observer not yet enrolled/acquired',faults=['f_body_topology:test_local_gap_and_wrong_site','f_body_topology:test_occlusion_and_temporal_residual','f_body_topology:test_exact_canonical_side_and_sequence','f_body_topology:test_no_current_independent_observer','f_body_topology:test_registered_skeleton_scope','f_body_topology:test_actual_unrelated_rig_symmetric_false_join_and_isolated_fragment','f_body_topology:test_hidden_actual_amodal_contact_not_dilated_cross_gap'],causes={'local-attachment':_c('actual adjacent paint or independent landmark/target patch differs from canonical socket','drawing'),'local-evidence':_c('local independent actual evidence unresolved'),'socket-residual-drift':_c('seam residual accumulates beyond source motion','drawing'),'socket-residual-jump':_c('seam moves discontinuously beyond source motion','drawing')}))
-for _i,_f in {'RND-03':['extra-part','extra-claim'],'RND-06':['claimed-twice']}.items(): next(r for r in REGISTRY if r['id']==_i)['vanish']=_f      # cured by being gone (studio/repair.py)
+for _i,_test,_tol in (('RND-03','f_rendered_visible_ownership:test_proven_out_no_ghost_and_no_landmark_on_unseen_part_two_rigs',{'out_of_frame':'continuous finite geometric exclusion + zero visible/amodal/landmark claims; any positive in-frame sliver is owed'}),
+                         ('RND-06','f_rendered_visible_ownership:test_distinct_actor_tiny_duplicate_visible_ownership',{'duplicate_visible_pixels':0})):
+    _entry=next(r for r in REGISTRY if r['id']==_i);_entry['faults'].append(_test);_entry['tolerance'].update(_tol)
+next(r for r in REGISTRY if r['id']=='RND-03')['faults'].extend(['f_rendered_visible_ownership:test_visible_sliver_not_gone_and_cannot_vanish_two_rigs','f_rendered_visible_ownership:test_zero_sample_without_finite_exclusion_held'])
+for _i,_f in {'RND-03':['extra-part','extra-claim','out-of-frame-ghost'],'RND-06':['claimed-twice']}.items(): next(r for r in REGISTRY if r['id']==_i)['vanish']=_f      # cured by being gone (studio/repair.py)
