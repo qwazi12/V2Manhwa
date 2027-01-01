@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'studio')]
-from studio import integration_audit as audit, finish_evidence as evidence
+from studio import integration_audit as audit, finish_evidence as evidence, finish_baseline as baseline
 from studio import scene_production_roles as scene
 from studio import chapter_visual_requests as visual
 from studio import chapter_pipeline_requests as chapter
@@ -180,7 +180,9 @@ def main():
     parser.add_argument('--write', action='store_true', help='replace the generated FINISH-LIST.json')
     args = parser.parse_args()
     data = build()
+    record = baseline.check(data["items"], audit._mods()["REG"].SUITES, args.write)
     if args.write:
+        baseline.BASE.write_text(serialize(record), encoding="utf-8")
         OUTPUT.write_text(serialize(data), encoding='utf-8')
         print(dict(collections.Counter(key.split('/')[0] for key in data['items'])))
     else:

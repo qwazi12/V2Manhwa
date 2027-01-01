@@ -2,6 +2,7 @@
   "format": "studio-finish-evidence-1",
   "items": {
     "milestone/inventory": {
+      "covers": "finish_list.FinishList.test_exact_rebuild_catches_every_omission: compares generated work items and states with source",
       "state": "verified",
       "commit": "0715dfb391e4e5fa889f07d922416ed03ee17a38",
       "test": "python3 regress/ci_source.py --only finish_list weather_rule_identity",

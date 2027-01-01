@@ -1,4 +1,5 @@
 """Read-only Git checks for studio work evidence. No tests or project stages run."""
+import ast
 import json
 import re
 import subprocess
@@ -78,7 +79,7 @@ def paths_for(key, row, proof, suites):
     paths = {'studio/' + module + '.py' for module in DEFINITIONS.get(category, ())}
     paths.update('regress/' + suite.removesuffix('.py') + '.py' for suite in suites)
     if key == 'milestone/inventory':
-        paths.update(('studio/finish_list.py', 'studio/finish_evidence.py', 'studio/integration_audit.py',
+        paths.update(('studio/finish_list.py', 'studio/finish_evidence.py', 'studio/finish_baseline.py', 'studio/integration_audit.py',
                       'studio/registry.py', 'studio/production_contract.py', 'studio/policy.py',
                       'studio/run.py', 'regress/finish_list.py'))
     if category == 'unregistered':
@@ -99,14 +100,51 @@ def paths_for(key, row, proof, suites):
     return sorted(paths)
 
 
+def review_section(history, review):
+    text = history.review(review['handoff'])
+    sections = [s for s in re.split(r'(?m)^## ', text) if s.startswith('Review %d:' % review['number'])]
+    need(len(sections) == 1, 'missing or ambiguous Claude review')
+    return sections[0]
+
+
+def check_test(history, proof):
+    sha, cmd, counts = proof['commit'], proof['test'], proof['result']
+    history.require_ancestor(sha)
+    need(type(cmd) is str and COMMAND.fullmatch(cmd), 'exact source suite command required')
+    suites = cmd.split()[3:]
+    names = {suite.removesuffix('.py') for suite in suites}
+    need(len(names) == len(suites) and type(counts) is dict
+         and set(counts) == {'exit', 'passed', 'total'}
+         and all(type(n) is int for n in counts.values())
+         and counts['exit'] == 0 and counts['passed'] == counts['total'] >= len(suites),
+         'complete passing suite result required')
+    note = proof['covers']
+    need(isinstance(note, str) and ':' in note, 'name a test case and what it covers')
+    case, why = note.split(':', 1)
+    parts = case.split('.')
+    need(len(parts) in (2, 3) and parts[0] in names and parts[-1].startswith('test_')
+         and why.strip(), 'case must be in a cited suite')
+    for name in names:
+        path = 'regress/' + name + '.py'
+        result = history.git('show', sha + ':animation-tools/' + path)
+        need(result.returncode == 0, 'test missing at exact evidence commit')
+        if name == parts[0]:
+            nodes = ast.parse(result.stdout, filename=path).body
+            if len(parts) == 3:
+                nodes = [method for cls in nodes if isinstance(cls, ast.ClassDef)
+                         and cls.name == parts[1] for method in cls.body]
+            need(any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == parts[-1]
+                     for n in nodes), 'test case absent from cited suite')
+    return suites
+
+
 def check_review(history, review, stage, commit):
     need(type(review) is dict and set(review) == {'number', 'commit', 'handoff'}
          and type(review['number']) is int and review['number'] > 0
          and review['commit'] == commit, 'exact independent review required')
-    text = history.review(review['handoff'])
-    sections = [s for s in re.split(r'(?m)^## ', text) if s.startswith('Review %d:' % review['number'])]
+    section = review_section(history, review)
     verdict = rf'(?im)^\**Verdict:\s*\**PASS for Stage {stage} at (?:exactly )?`?{commit}`?(?:\.|\s|\*|$)'
-    need(len(sections) == 1 and re.search(verdict, sections[0]), 'no matching Claude PASS')
+    need(re.search(verdict, section), 'no matching Claude PASS')
 
 
 def states(rows, evidence, history=None):
@@ -117,26 +155,16 @@ def states(rows, evidence, history=None):
         row = rows[key]
         need(type(proof) is dict and proof.get('state') in ('built', 'verified'), 'missing work evidence')
         verified = proof['state'] == 'verified'
-        fields = {'state', 'commit', 'test', 'result', 'files'}
+        fields = {'state', 'commit', 'test', 'result', 'files', 'covers'}
         need(set(proof) == (fields | {'review'} if verified else fields), 'incomplete or extra evidence')
-        sha, cmd, counts = proof['commit'], proof['test'], proof['result']
-        history.require_ancestor(sha)
-        need(type(cmd) is str and COMMAND.fullmatch(cmd), 'exact source suite command required')
-        suites = cmd.split()[3:]
-        need(len(set(suites)) == len(suites) and type(counts) is dict
-             and set(counts) == {'exit', 'passed', 'total'}
-             and all(type(n) is int for n in counts.values())
-             and counts['exit'] == 0 and counts['passed'] == counts['total'] >= len(suites),
-             'complete passing suite result required')
+        sha = proof['commit']
+        suites = check_test(history, proof)
         if verified:
             need(not key.startswith('held/'), 'policy still holds this check')
             check_review(history, proof['review'], row['stage'], sha)
         tests = {'regress/' + suite.removesuffix('.py') + '.py' for suite in suites}
         need(key != 'milestone/inventory' or 'regress/finish_list.py' in tests,
              'inventory evidence must include the inventory suite')
-        for test in tests:
-            need(history.git('cat-file', '-e', sha + ':animation-tools/' + test).returncode == 0,
-                 'test missing at exact evidence commit')
         paths = paths_for(key, row, proof, suites)
         result[key] = proof['state'] if history.current(sha, paths) else 'open'
     return result

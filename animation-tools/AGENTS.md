@@ -11,3 +11,7 @@ Ask the owner only about spending, rights, design approval, release or a change 
 ## Evidence after Review 6
 
 After each merge rebuild with `python3 -B studio/finish_list.py --write` and run `python3 regress/ci_source.py --only finish_list weather_rule_identity` with any additional individually inspected suites. Keep exact results and tested paths in FINISH-EVIDENCE.json. Only an exact Claude verdict on the fetched review branch supports verified work. A stale item reopens. Preserve the independent private chapter reading checkpoint after Stage 3 and before Stage 5 closes.
+
+## Review 7
+
+Keep FINISH-BASELINE.json with FINISH-LIST.json. New keys join on rebuild. Never remove a baseline key or a retirement. A retirement requires the exact commit, reason and live replacement key or passing suite evidence. For held, role and signoff items also reference Claude's review number and handoff commit with a separate line matching `Retire <key> at <40-character commit> for <replacement or covers>`. Commit registrations before rebuilding so existing test files can retire automatically. Every evidence record names a case as `suite.Class.test_method: what this proves` in covers. Rerun all cited suites on the exact submitted commit, and promote only the groups Claude explicitly accepts.
