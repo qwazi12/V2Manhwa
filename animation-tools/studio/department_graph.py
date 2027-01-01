@@ -1,0 +1,80 @@
+"""Generate actual fixed production worker declarations from typed artifact roles.
+
+No scene-specific source, arbitrary commands or authority. A stage is a request
+to the ordinary runner, never a signature or an assertion of successful work.
+"""
+import copy,re,sys
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT/'studio'),str(ROOT)]
+import run as RUN
+from studio import production_contract as PC
+from finish import sound_coordinator as SC
+RULES='department-graph-1'
+def need(ok,msg):
+    if not ok:raise ValueError(msg)
+def identifier(x):
+    return isinstance(x,str) and re.fullmatch('[A-Za-z0-9][A-Za-z0-9._ -]{0,63}',x) is not None
+# The declared inputs are artifact identities, not arbitrary files. Exact worker
+# role schemas, current receipts and owner permissions are independently replayed
+# at runtime by their actual coordinators.
+SINGLE={
+ 'design-jobs':(RUN.DESIGN_JOB_WORKER,'character-design','design-job-set','design-jobs.json'),
+ 'design-art-jobs':(RUN.DESIGN_ART_WORKER,'character-design','design-art-job-set','design-art-jobs.json'),
+ 'design-candidate-batch':(RUN.DESIGN_RETURN_WORKER,'character-design','design-art-candidate-set','design-candidate-batch.json'),
+ 'design-candidate-pack':(RUN.DESIGN_RETURN_WORKER,'character-design','design-art-candidate-pack','design-candidate-pack.json'),
+ 'character-sheet-recipe':(RUN.DESIGN_ADOPTION_WORKER,'character-design','character-sheet-recipe','character-sheet-recipe.json'),
+ 'candidate-design-adoption':(RUN.DESIGN_ADOPTION_WORKER,'character-design','candidate-design-adoption','candidate-design-adoption.json'),
+ 'jobs':(RUN.CEL_WORKER,'drawing','production-cel-job-set','production-cel-jobs.json'),
+ 'returns':(RUN.CEL_WORKER,'drawing','production-cel-return-set','production-cel-returns.json'),
+ 'ledger':(RUN.RASTER_WORKER,'compositing','bloodshotlayers','native-layer-ledger.json'),
+ 'candidate':(RUN.CANDIDATE_WORKER,'render','bloodshot-render-candidate','candidate/render-candidate.json'),
+ 'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
+def declaration(mode,sid,params):
+    if mode in SINGLE:
+        need(set(params)=={'output_id'},'exact metadata output identity required')
+        worker,dept,kind,path=SINGLE[mode]
+        return worker,dept,[dict(id=params['output_id'],kind=kind,path=path)]
+    if mode=='sound-stems':
+        need(set(params)=={'output_ids'} and type(params['output_ids']) is dict and set(params['output_ids'])==set(SC.STEMS),'exact individual sound output roster required')
+        return RUN.SOUND_WORKER,'sound',[dict(id=params['output_ids'][p],kind=k,path=p) for p,k in SC.STEMS.items()]
+    if mode in RUN.DESIGN_MEDIA:
+        need(set(params)=={'output_id','draws'} and RUN.design_draws(params['draws']),'exact returned design identity/role required')
+        tag='design-return-' if mode=='design-art-return-bytes' else 'design-raw-'
+        d=params['draws'];return RUN.DESIGN_RETURN_WORKER,'character-design',[dict(id=params['output_id'],kind=mode,path=tag+d['item']+'.png',draws=copy.deepcopy(d))]
+    if mode=='raster':
+        need(set(params)=={'output_id'} and isinstance(params['output_id'],str) and re.fullmatch('native-raster-[a-f0-9]{64}',params['output_id']),'exact computed native raster identity required')
+        i=params['output_id'];return RUN.RASTER_WORKER,'compositing',[dict(id=i,kind='bloodshot-raster',path='rasters/'+i+'.png')]
+    if mode in ('intent','master'):
+        need(set(params)=={'output_id','fps'} and type(params['fps']) is int and params['fps'] in (24,48,60),'exact selected delivery rate required')
+        f=params['fps'];k,p=('final-mux-intent',f'mux-intents/{f}/final-mux-intent.json') if mode=='intent' else ('film',f'masters/{f}/master.mov')
+        return RUN.MUX_WORKER,'render',[dict(id=params['output_id'],kind=k,path=p,fps=f)]
+    raise ValueError('unknown fixed production department mode')
+def extend(project,requests,home,*,root=ROOT,policy=None):
+    """Append typed, topologically ordered fixed worker stages to an existing graph.
+
+    Each request explicitly names selected artifact IDs and full dependency
+    stage IDs. Omitted siblings remain guard-only; they are never silently
+    treated as selected source data. No file writes or executor calls here.
+    """
+    from studio import policy as P
+    policy=P.POLICY if policy is None else policy
+    doc=copy.deepcopy(project);need(type(requests) is list and requests,'empty stage request roster')
+    for q in requests:
+        need(type(q) is dict and set(q)=={'id','mode','needs','inputs','params'},'closed department request shape; no arbitrary command or output path')
+        sid,mode=q['id'],q['mode']
+        need(identifier(sid) and type(q['params']) is dict,'invalid stage/parameter identity')
+        by,out,_,_,_,_=PC.project_structure(doc,policy,Path(root).resolve(),Path(home).resolve())
+        need(sid not in by and isinstance(q['needs'],list) and len(q['needs'])==len(set(q['needs'])) and all(n in by for n in q['needs']),'existing exact acyclic dependencies required')
+        available={a['id'] for n in q['needs'] for a in out[n]};selected=q['inputs']
+        need(isinstance(selected,list) and selected and all(isinstance(x,str) for x in selected) and len(selected)==len(set(selected)) and set(selected)<=available,'selected role must be an actual direct dependency artifact')
+        worker,dept,makes=declaration(mode,sid,q['params'])
+        need(all(identifier(o['id']) or (mode=='raster' and re.fullmatch('native-raster-[a-f0-9]{64}',o['id'])) for o in makes),'invalid output identity')
+        need(all(o['kind'] in policy['gates'] for o in makes),'typed actual gate not registered yet')
+        if mode in ('intent','master'):
+            rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates]
+            need(makes[0]['fps'] in rates,'requested output rate outside project scope')
+        st=dict(id=sid,department=dept,needs=list(q['needs']),inputs=list(selected),guard_inputs=sorted(available-set(selected)),run=['{py}',worker,mode],makes=makes,retries=0)
+        need(RUN.coordinator_mode(st)==mode,'declaration does not match actual trusted runner')
+        doc['stages'].append(st)
+        PC.project_structure(doc,policy,Path(root).resolve(),Path(home).resolve())
+    return dict(format=RULES,status='UNEXECUTED_PRODUCTION_DECLARATIONS',project=doc,media_authorized=False,release_authorized=False,requests=len(requests))
