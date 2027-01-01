@@ -43,9 +43,23 @@ def compare(current,previous=None):
     C,Ac,E,A,Wc=validate(current);n=current['chapter'];faults=[];holds=[];updates=[];retained=[];introduced=[];entity_rows=[];asset_rows=[]
     def fault(code,**k):faults.append(dict(code=code,**k))
     def hold(code,**k):holds.append(dict(code=code,**k))
+    # Catalog structure and hashes authenticate a source assertion, not its
+    # participants or a uniquely ordered relationship change. Keep every
+    # unresolved claim visible rather than treating a missing role as canon.
+    successors={}
+    for i,f in sorted(C.items()):
+        prior=f.get('supersedes')
+        if prior:successors.setdefault(prior,[]).append(i)
+        roles=[('fact_subject',f['subject'],None)] if f['kind']=='fact' else [('event_actor',f['actor'],{'character','effect'})]+([('event_recipient',f['recipient'],None)] if f['recipient'] is not None else [])+[('event_prop',p,{'prop'}) for p in f['props']]
+        for role,entity,kinds in roles:
+            e=E.get(entity)
+            if e is None or e['status']!='source-confirmed' or e['first_seen'] is None or e['first_seen']>f['established'] or kinds is not None and e['kind'] not in kinds:
+                hold('UNRESOLVED_EXACT_CATALOG_ENTITY_ROLE',id=i,role=role,entity=entity)
+    for i,children in sorted(successors.items()):
+        if len(children)>1:hold('AMBIGUOUS_BRANCHING_SOURCE_SUPERSESSION',id=i,successors=children)
     if previous is None:
         need(n==1,'chapter after first requires independently replayed immediate previous research; no invented predecessor')
-        return dict(format=RULES,series_id=current['series_id'],edition=current['edition'],variant=current['variant'],chapter=n,previous_chapter=None,status='MATCH',retained=[],introduced=[dict(id=i,kind=f['kind'],established=f['established'],spans=f['spans']) for i,f in sorted(C.items())],updates=[],entities=[dict(id=i,disposition='FIRST_CHAPTER_SOURCE_CONTEXT_ONLY') for i in sorted(E)],asset_reuse=[],faults=[],holds=[],authority='SOURCE_HISTORY_BOOTSTRAP_ONLY_NO_NATIVE_OR_VISUAL_APPROVAL',production_release=False)
+        return dict(format=RULES,series_id=current['series_id'],edition=current['edition'],variant=current['variant'],chapter=n,previous_chapter=None,status='NEEDS REVIEW' if holds else 'MATCH',retained=[],introduced=[dict(id=i,kind=f['kind'],established=f['established'],spans=f['spans']) for i,f in sorted(C.items())],updates=[],entities=[dict(id=i,disposition='FIRST_CHAPTER_SOURCE_CONTEXT_ONLY') for i in sorted(E)],asset_reuse=[],faults=[],holds=holds,authority='SOURCE_HISTORY_BOOTSTRAP_ONLY_NO_NATIVE_OR_VISUAL_APPROVAL',production_release=False)
     P,Ap,F,B,Wp=validate(previous);p=previous['chapter'];need(previous['series_id']==current['series_id'] and previous['edition']==current['edition'] and previous['variant']==current['variant'],'foreign series, edition or variant cannot continue another episode')
     need(p<n,'future/same-chapter source cannot serve as previous episode');need(p+1==n,'chapter history gap; exact immediate previous authorized source research required')
     for i,f in sorted(P.items()):

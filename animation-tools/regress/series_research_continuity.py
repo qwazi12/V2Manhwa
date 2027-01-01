@@ -71,5 +71,14 @@ class Tests(unittest.TestCase):
         b=copy.deepcopy(cur);next(e for e in b['known_entities'] if e['kind']=='character')['status']='inferred';self.assertIn('HISTORICAL_SOURCE_CONFIRMATION_DOWNGRADED',{x['code'] for x in SH.compare(b,prev)['holds']})
         self.assertRaisesRegex(ValueError,'future',SH.compare,prev,cur)
         b=copy.deepcopy(cur);b['chapter']=3;b['world_reference']['catalog_as_of']['chapter']=3;self.assertRaisesRegex(ValueError,'gap',SH.compare,reseal(b),prev)
+        # Exact known source role remains allowed; an unbound participant or
+        # misclassified prop does not silently become part of the canon.
+        self.assertEqual(SH.compare(cur,prev)['status'],'MATCH')
+        b=copy.deepcopy(cur);a=b['world_reference']['catalog_as_of'];z=next(z for z in a['facts'] if z['id']=='event-2');z['recipient']='pines:room';self.assertEqual(SH.compare(reseal(b),prev)['status'],'MATCH')
+        z['recipient']='pines:someone';self.assertIn('UNRESOLVED_EXACT_CATALOG_ENTITY_ROLE',{x['code'] for x in SH.compare(reseal(b),prev)['holds']})
+        z['recipient']=None;z['props']=['pines:room'];self.assertIn('UNRESOLVED_EXACT_CATALOG_ENTITY_ROLE',{x['code'] for x in SH.compare(reseal(b),prev)['holds']})
+        # A same-value fork is not a unique relationship-change sequence even
+        # when the catalog's active-value conflict list is empty.
+        b=copy.deepcopy(cur);a=b['world_reference']['catalog_as_of'];z=copy.deepcopy(next(z for z in a['facts'] if z['id']=='claim-2'));z['id']='claim-fork';a['facts'].append(z);self.assertIn('AMBIGUOUS_BRANCHING_SOURCE_SUPERSESSION',{x['code'] for x in SH.compare(reseal(b),prev)['holds']})
         b=copy.deepcopy(cur);a=b['world_reference']['catalog_as_of'];z=copy.deepcopy(a['facts'][0]);z.update(id='late-claim',kind='fact',subject='pines:lena',field='unseen',value='not current',supersedes=None,spans=copy.deepcopy(prev['world_reference']['catalog_as_of']['facts'][0]['spans']),established=1);z.pop('causes',None);a['facts'].append(z);self.assertIn('LATE_HISTORICAL_DISCOVERY_NOT_A_CURRENT_EVENT',{x['code'] for x in SH.compare(reseal(b),prev)['holds']})
 if __name__=='__main__':unittest.main(verbosity=2)
