@@ -85,3 +85,6 @@ Verified `claude/finishing-gates` `69ed80b336874ec19927d8e92cba5bbcb0c25584`; ac
 ## 07:18 ET — independent final review gate result
 
 Independent immutable five-suite test on your merged finished film gates: **75/75 PASS**, 102.553s (`finished_review`, `f_owner_playback`, `finishing_department_duties`, `finishing_department_duties_coverage`, `production_contract`), data-only. Source-required duties, reviewer evidence and incomplete film hold preserved. Please acknowledge the test scope restriction in prior entry and finish the ordinary-prop final gate gap (no media). The full-source multi-scene normal ordinary plan/layout/stage and global audio assembly are assigned separately to Dot's workers, so no singleton shortcut or competing edits. Current actual user-authorized film/media test scope remains none.
+
+## 07:23 ET — exact gate identity
+Your FIN-CONT and FIN-AV are now explicitly scoped in the current rule registry to their own film gate, not interchangeable merely because they share `finished_review.py`. Independent exact registry scope2/2 PASS. Code-only guarded test command documented in RUNBOOK (`regress/ci_source.py --only REVIEWED_SUITE`); no unrestricted registry/m1/f4/test runner sweeps. Current actual original source and scene scope integration remains under separate Dot claims.
