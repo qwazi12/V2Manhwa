@@ -28,7 +28,7 @@ POSTURES = ('standing', 'crouching','sitting')
 SIZES = ('extreme close-up', 'insert', 'close-up', 'medium', 'over-shoulder', 'full', 'wide', 'extreme wide'); ANGLES = ('eye', 'high', 'low')
 MOVES = ('static', 'dolly in', 'dolly out', 'boom', 'truck', 'tilt', 'pan', 'zoom', 'tracking')
 # plan-2 verb -> the action of this engine. General body verbs only; a verb with no entry is listed as unresolved, never guessed.
-VERB = dict(jump='grounded_jump',walk='walk', run='run', stop='stop', step='plant', brace='brace', crouch='crouch', sit='sit_down', slip='slip', fall='fall', rise='stand_up', recover='recover', reach='reach', grip='grab', hold='support',
+VERB = dict(wave='wave',jump='grounded_jump',walk='walk', run='run', stop='stop', step='plant', brace='brace', crouch='crouch', sit='sit_down', slip='slip', fall='fall', rise='stand_up', recover='recover', reach='reach', grip='grab', hold='support',
             pull='pull', release='release', carry='carry', look='look', notice='look', nod='nod', turn='turn', wait='idle', breathe='idle', give='give', offer='give', take='grab', drop='release')
 
 
@@ -129,6 +129,10 @@ def problems(stage, verbs=()):
             from motion import grounded_turn as GT
             try:GT.stage_record(stage,r)
             except (ValueError,KeyError,TypeError,StopIteration):P.append(f"request {r['id']}: missing exact source-bound grounded target turn")
+        if r.get('verb')=='wave':
+            from motion import hand_wave as HW
+            try:HW.stage_record(stage,r)
+            except (ValueError,KeyError,TypeError,StopIteration,ArithmeticError):P.append(f"request {r['id']}: missing exact independently calibrated source wave")
         if r.get('verb')=='crouch':
             from motion import grounded_crouch as GC
             try:
@@ -595,6 +599,12 @@ def from_plan(plan, layout=None, *, narrator_disposition=None):
                 if set(params)!={GT.PARAM} or extra.get('target') is not None or part is not None or engine_phases:raise ValueError('source prop target turn requires independent metric/rig binding, no overridden angle/target/phase')
                 bounds=GT.source(plan,a,params[GT.PARAM],target,L);params['grounded_turn_i']=[at(v) for v in bounds]
             except (ValueError,KeyError,TypeError,StopIteration) as e:un.append(dict(field=f"requests.{a['id']}.grounded_target_turn",why=str(e)))
+        if engine=='wave':
+            try:
+                from motion import hand_wave as HW
+                if set(params)!={HW.PARAM} or extra.get('target') is not None or target is not None or part!=stated or engine_phases:raise ValueError('wave permits exact independently authored source hand/joint pose only; no target/part/phase override')
+                f=HW.source(plan,a,params[HW.PARAM]);engine_phases={k:[at(v[0]),at(v[1])] for k,v in f.items()}
+            except (ValueError,KeyError,TypeError,StopIteration,ArithmeticError) as e:un.append(dict(field=f"requests.{a['id']}.hand_wave",why=str(e)))
         if engine=='crouch':
             try:
                 from motion import grounded_crouch as GC

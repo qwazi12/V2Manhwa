@@ -76,7 +76,7 @@ def piecewise(vals):
 
 # Exact action mapping to actor-state vocabulary; never map unknown to idle.
 VERB={k:k for k in ACT.ACTIONS}
-VERB.update(jump='grounded_jump',sit='sit_down',nod='gesture',wait='idle',breathe='rest',step='walk',rise='recover',notice='look',take='grip',give='release',drop='release',hold='grip')
+VERB.update(jump='grounded_jump',sit='sit_down',nod='gesture',wave='gesture',wait='idle',breathe='rest',step='walk',rise='recover',notice='look',take='grip',give='release',drop='release',hold='grip')
 EVENT={'gust':'wind','calm':'wind','thunder':'sound','rain':'environment','snow':'environment','darken':'environment',
        'speak':'dialogue','say':'dialogue','shout':'dialogue','fall':'fall','jump':'jump','land':'impact','turn':'turn',
        'enter':'enter','leave':'leave'}
@@ -149,6 +149,12 @@ def compile_world(plan_bytes,stage_bytes,directives_bytes,pins,*,motion_bytes=No
             from motion import grounded_jump as GJ
             phases=GJ.source(P,acts[k],r['params']['grounded_jump']);need(r['phases']=={n:[f(v) for v in span] for n,span in phases.items()},'stationary jump exact source timing differs');jumps[k]=r
         need(k in acts and r['actor']==acts[k]['actor'] and r['verb']==wanted and r['i']==[f(v) for v in tim[k]['f']],'stage request not exact plan action window')
+        if r['verb']=='wave':
+            from motion import hand_wave as HW
+            phases=HW.source(P,acts[k],r['params'][HW.PARAM]);need(r['phases']=={n:[f(v) for v in span] for n,span in phases.items()},'source wave exact phase/effect differs')
+            if M is not None:
+                w=M.get('solver',{}).get('hand_wave_witness',{}).get(k,{})
+                need(w.get('status')=='PROVISIONAL_ACTUAL_ARTICULATED_WAVE' and w.get('production_eligible') is False and w.get('source_effect_i')==r['phases']['swing_out'][1],'actual independent wave gesture witness absent')
     if M is not None:
         need(MotionClock.from_motion(M)==clock and M.get('basis')=='rh-yup-m','motion clock/basis differs')
         # Motion solver's exact existing stage digest convention.

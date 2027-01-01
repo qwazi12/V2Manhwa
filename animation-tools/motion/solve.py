@@ -883,6 +883,11 @@ class Solver:
         for s in 'LR':
             pose[s + 'shoulder'] = dict(flex=float(B.arm[s]['flex'][k])); pose[s + 'elbow'] = dict(flex=float(B.arm[s]['elbow'][k])); c = float(B.close[s][k])
             if c > 1e-9: pose.update(HT.blend(s,P.hand[s],c))
+        for wave in B.hand_waves:
+            a,b=wave['i']
+            if a<=k<=b:
+                from motion import hand_wave as HW
+                pose.update(HW.pose_at(wave['metric'],wave['phases'],k,M['elbow_rest']))
         loose = float(ease((k - B.loose_from) / (.45 * self.hz))) if B.loose_from is not None and k > B.loose_from else 0.
         for s in 'LR':
             at = P.ankle[s][k]
@@ -1513,7 +1518,7 @@ def solve(stage, skeletons):
                 for a,P in S.people.items():
                     if MR.requests_for(stage,a):M['skeletons'][a]['character']=P.sk.character
                 M['solver']['moving_respiration_witness']=MR.measure(stage,M,{a:P.path.read_bytes() for a,P in S.people.items()})
-            hard={'run','slip','fall','support','pull','grab','release','crouch','elevated_step','grounded_jump'}
+            hard={'run','slip','fall','support','pull','grab','release','crouch','elevated_step','grounded_jump','wave'}
             if moving or any(r['verb'] in hard or r['verb']=='hold_prop' or 'grounded_target_turn' in (r.get('params') or {}) for r in stage['requests']) or any(t.holder0 for t in S.W.things.values()):
                 import tempfile
                 gate_dir=str(HERE.parent/'gates')
@@ -1580,6 +1585,10 @@ def solve(stage, skeletons):
                         from motion import grounded_turn as GT
                         try:M['solver']['grounded_target_turn_witness']=GT.measure(M,stage,root,findings)
                         except (ValueError,KeyError,TypeError,StopIteration) as e:raise Refused(None,'actual grounded source turn refused: '+str(e))
+                    if any(r['verb']=='wave' for r in stage['requests']):
+                        from motion import hand_wave as HW
+                        try:M['solver']['hand_wave_witness']=HW.measure(M,stage,root)
+                        except (ValueError,KeyError,TypeError,ArithmeticError,StopIteration) as e:raise Refused(None,'actual stationary wave refused: '+str(e))
                     M['solver']['independent_native_checks']=dict(failed=0,review=sum(f['verdict']=='NEEDS REVIEW' for f in findings),diagnostic_only=True)
         if M is not None and stage.get('native_loaded_turn',{}).get('contract',{}).get('format')=='native-loaded-turn-intent-2':
             from motion import native_turn_source_lifecycle as LC

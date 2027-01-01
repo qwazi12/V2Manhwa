@@ -18,7 +18,7 @@ TURN_RATE = 720.              # degrees/s: gates/temporal.py TURN plain, review 
 REACTION = .2                 # s before anyone answers something seen: plan/actions.json limits.reaction_s (a rounded textbook value)
 BREATH = 4.                   # s for one breath at rest                                                         [engineering choice]
 STEP_MAX, STANCE_RUN = .4, .4 # share of the leg a flat-footed step, and the hip's travel over a planted running foot, may cover: more needs the heel to lift, which is not built
-PHASES = dict(grounded_jump=('prepare','takeoff','flight','absorb','settle'),prop_route_leg=('action',), prop_carry=('start','cycle','settle'), prop_lift=('take_load','raise'), prop_place=('lower','unload'), nod=('down','up'), idle=('breathe',), look=('turn_to', 'hold'), turn=('pivot',), walk=('start', 'cycle', 'settle'), run=('start', 'cycle', 'settle'), stop=('brake', 'settle'),
+PHASES = dict(wave=('prepare','raise','swing_out','swing_back','lower'),grounded_jump=('prepare','takeoff','flight','absorb','settle'),prop_route_leg=('action',), prop_carry=('start','cycle','settle'), prop_lift=('take_load','raise'), prop_place=('lower','unload'), nod=('down','up'), idle=('breathe',), look=('turn_to', 'hold'), turn=('pivot',), walk=('start', 'cycle', 'settle'), run=('start', 'cycle', 'settle'), stop=('brake', 'settle'),
               elevated_step=('anticipate','swing','hold'), crouch=('anticipate','lower','hold'), plant=('lift', 'swing', 'set'), brace=('set', 'lower', 'hold'), slip=('unweight', 'slide', 'lost'), fall=('lean', 'tip', 'flight'), stand_up=('rise', 'settle'),
               reach=('extend', 'hover'), grab=('approach', 'close', 'hold'), carry=('lift', 'hold'), give=('offer', 'hold'), support=('take_load', 'hold'), pull=('load', 'draw', 'settle'),
               release=('open', 'withdraw'), hold_prop=('hold',), recover=('step', 'settle'))
@@ -69,7 +69,7 @@ class Body:
         self.stances = {s: [dict(a=0, b=n - 1, p=np.array([at[0], ground_y, at[1]]) + left_of(facing) * M['hip_half'] * (1 if s == 'L' else -1) - heading(facing) * M['sole_fwd'], yaw=float(facing), surface=surface, mode='plant', reason='stands')] for s in 'LR'}
         self.crouch = np.full(n, M['crouch'] if posture == 'crouching' else 0.); self.yaw = np.full(n, float(facing)); self.lean = z.copy(); self.ext = np.zeros((n, 3)); self.push = np.ones(n)
         self.flights, self.spans, self.gaze, self.events, self.states, self.loose_from = [], [], [], [], [], None
-        self.head_gestures=[];self.elevated_steps=[]
+        self.head_gestures=[];self.elevated_steps=[];self.hand_waves=[]
         self.arm = {s: dict(flex=z.copy(), elbow=np.full(n, M['elbow_rest']), goals=[]) for s in 'LR'}; self.close = {s: z.copy() for s in 'LR'}; self.grips = []; self.travel = None; self.holds_me = []
 
     # ---- where things stand at a sample
@@ -586,5 +586,10 @@ def grounded_jump(B,W,rq):
     try:GJ.native(B,W,rq)
     except (ValueError,TypeError,KeyError,ArithmeticError) as e:raise Refused(rq['id'],str(e),actor=B.id)
 
-VERBS = dict(grounded_jump=grounded_jump,prop_route_leg=prop_route_leg,narrator_recount=narrator_recount, prop_carry=prop_carry,prop_lift=prop_lift,prop_place=prop_place,idle=idle, look=look, nod=nod, turn=turn, walk=walk, run=run, stop=stop, plant=plant, elevated_step=elevated_step, brace=brace, crouch=crouch, sit_down=sit_down, slip=slip, fall=fall, stand_up=stand_up, reach=reach, grab=grab, carry=carry, give=give,
+def wave(B,W,rq):
+    from motion import hand_wave as HW
+    try:HW.apply(B,W,rq)
+    except (ValueError,TypeError,KeyError,ArithmeticError,StopIteration) as e:raise Refused(rq['id'],str(e),actor=B.id)
+
+VERBS = dict(wave=wave,grounded_jump=grounded_jump,prop_route_leg=prop_route_leg,narrator_recount=narrator_recount, prop_carry=prop_carry,prop_lift=prop_lift,prop_place=prop_place,idle=idle, look=look, nod=nod, turn=turn, walk=walk, run=run, stop=stop, plant=plant, elevated_step=elevated_step, brace=brace, crouch=crouch, sit_down=sit_down, slip=slip, fall=fall, stand_up=stand_up, reach=reach, grab=grab, carry=carry, give=give,
              support=support, pull=pull, release=release, recover=recover, hold_prop=hold_prop)
