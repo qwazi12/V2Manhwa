@@ -20,8 +20,8 @@ Who a shot is about and who it leaves out are framing wishes. Whether a body is 
 Frames exist only in timing, shots, contacts, holds and sounds. The solver writes them and they are checked here against the relations."""
 import copy, hashlib, json, math, re, sys
 from pathlib import Path
-try:from . import passive_placement as PS, reaction_source as RS
-except ImportError:import passive_placement as PS, reaction_source as RS
+try:from . import passive_placement as PS, reaction_source as RS, source_population as POP
+except ImportError:import passive_placement as PS, reaction_source as RS, source_population as POP
 
 HERE = Path(__file__).resolve().parent
 FORMAT = 'plan-2'; RULES = VERSION = 'pln-3'; FPS = 24
@@ -485,6 +485,15 @@ def coverage(V, J):
 def provenance(V, J):
     P = V.P; known = set(V.kinds) | set(V.units) | set(V.A) | {b['id'] for b in P['beats']} | {c['id'] for c in P['contacts']}
     rows = [(sec, r) for sec in SHAPE for r in P[sec] if 'prov' in r] + [('surfaces', s) for p in P['places'] for s in p['surfaces']] + [('world', w) for w in P['world']['facts']] + [('seconds', dict(id='seconds', prov=P['seconds_prov']))]
+    population,pop_holds=POP.roster(P['source'],P['characters'],stem,known_people=LEX['people']+LEX['relations'])
+    for c in population:
+        if c['status']=='HOLD':
+            J.one(any(x in P['unresolved'] for x in pop_holds if x['unit']==c['unit'] and x['words']==c['quote'] and x['why']==c['why']) and P['status']=='BLOCKED',c['unit'],'exact source population cardinality or explicit blocking hold',c)
+        else:J.one(True,c['unit'],'exact source population cardinality',c)
+    group_actions,action_holds=POP.group_actions(P['source'],population,P['actions'],VERB_FORMS)
+    for c in group_actions:
+        if c['status']=='HOLD':J.one(any(x in P['unresolved'] for x in action_holds if x['unit']==c['unit'] and x['why']==c['why']) and P['status']=='BLOCKED',c['unit'],'distinct source group action roster or explicit blocking hold',c)
+        else:J.one(True,c['unit'],'distinct source group action roster',c)
     signed = reviewed(P)[0] is not None          # someone who signed the reading has judged its words too
     for sec, r in rows:
         p = r['prov']; k = p.get('kind'); i = f"{sec}:{r['id']}"

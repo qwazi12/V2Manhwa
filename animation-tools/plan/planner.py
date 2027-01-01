@@ -26,8 +26,8 @@ Everything here is rules and whole-number arithmetic; the same input gives the s
 import copy, json, math, re, sys
 from fractions import Fraction
 from pathlib import Path
-try: from . import schema as X, story, readings, approach, prop_semantics, passive_placement as PS, reaction_source as RS
-except ImportError: import schema as X, story, readings, approach, prop_semantics, passive_placement as PS, reaction_source as RS
+try: from . import schema as X, story, readings, approach, prop_semantics, passive_placement as PS, reaction_source as RS, source_population as POP
+except ImportError: import schema as X, story, readings, approach, prop_semantics, passive_placement as PS, reaction_source as RS, source_population as POP
 ACTIONS, LIB, LEX, CAM, FPS = X.ACTIONS, X.LIB, X.LEX, X.CAM, X.FPS
 KEEP = ('target', 'recipient', 'target_part', 'arrives', 'mutual', 'manner', 'words', 'expression', 'affects')
 CLOSE = ('close-up', 'extreme close-up', 'insert')
@@ -694,7 +694,9 @@ def make(source, reader=None, seconds=None, reading=None, delivery_rates=(24,)):
     if not reading['events']: raise PlanError('PLN-02', 'at least one action read from the source', 'nothing was read: ' + '; '.join(f'"{x["words"]}" ({x["why"]})' for x in reading['unresolved'])[:600])
     effect_rows,physical_holds=source_effects(reading,source);ownership=[];initial_issues=[]
     people, props, places = cast(reading); start = opening(reading,people,props,places,ownership,initial_issues,source)
-    reading['unresolved'] += [x for x in physical_holds+initial_issues if x not in reading['unresolved']]
+    population,pop_holds=POP.roster(source,people,X.stem,known_people=story.PEOPLE)
+    _,action_holds=POP.group_actions(source,population,reading['events'],X.VERB_FORMS);pop_holds+=action_holds
+    reading['unresolved'] += [x for x in physical_holds+initial_issues+pop_holds if x not in reading['unresolved']]
     B = Builder(reading, start); A = B.build(); give_time(A, reading)
     facts, light = world_facts(reading); order = [p['id'] for p in people]; axis = dict(left=order[0] if order else 'world', right=order[-1] if order else 'world', direction=[1, 0, 0], rule='the camera stays on one side of the line from left to right')
     gaps = [dict(unit=g['between'][0], words=' to '.join(g['between']), why=f"the shot seed finds a gap here: comes in {', '.join(g['enter']) or 'nobody'}, goes {', '.join(g['leave']) or 'nobody'}; a person says whether a drawing is missing", kind='unknown', reason='ambiguous') for g in source['gaps']]
@@ -760,6 +762,11 @@ def validate_source_effects(plan,reading):
     if plan['reader'].get('source_effects')!=rows:issues.append('typed source effects missing or changed')
     if plan['reader'].get('initial_ownership')!=ownership:issues.append('initial ownership source/assumption inventory differs')
     if plan['opening']!=start:issues.append('initial replay state differs from exact source assertions and declared assumptions')
+    if plan['characters']!=people:issues.append('source individual actor roster/count differs')
+    population,pop_holds=POP.roster(source,people,X.stem,known_people=story.PEOPLE)
+    _,action_holds=POP.group_actions(source,population,reading['events'],X.VERB_FORMS);pop_holds+=action_holds
+    if any(x not in plan['unresolved'] for x in pop_holds):issues.append('source population cardinality hold removed')
+    if pop_holds and plan['status']!='BLOCKED':issues.append('unresolved source population falsely executable')
     if any(x not in plan['unresolved'] for x in holds+initial_issues):issues.append('unsupported physical or conflicting source hold removed')
     if (holds or initial_issues) and plan['status']!='BLOCKED':issues.append('unsupported source effects falsely executable')
     told=[a for a in plan['actions'] if a['role']=='told']

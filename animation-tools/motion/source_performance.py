@@ -9,7 +9,7 @@ No audio decoding, generated voice, renderer or provider calls.
 """
 import copy
 from fractions import Fraction
-from plan import schema as X,planner as PP,story,reaction_source as RS
+from plan import schema as X,planner as PP,story,reaction_source as RS,source_population as POP
 from motion import narrator_disposition as ND,worker as W,stage as ST
 from finish import production_cels as PC,production_cel_worker as CW
 from studio import role_output as RO,source_normalization as SN
@@ -70,6 +70,8 @@ def obligations(P,source,reading,intent):
         z=a['prov'];l,h=z['span'];need(z['kind']=='source' and z['unit']==e['unit'] in units and type(l)==type(h)==int and 0<=l<h<=len(units[z['unit']]['text']) and units[z['unit']]['text'][l:h]==z['quote'],'exact source event quote/span changed')
         told[e['id']]=a
     causes=RS.cause_rows(P['source'],P['reader'].get('relations',[]),P['actions'])
+    population,_=POP.roster(P['source'],P['characters'],X.stem,known_people=story.PEOPLE)
+    group_actions,_=POP.group_actions(P['source'],population,P['actions'],X.VERB_FORMS)
     rows=[];covered=set();holds=[]
     for e in reading['events']:
         a=told[e['id']];spoken=e['verb'] in SPEECH
@@ -111,7 +113,7 @@ def obligations(P,source,reading,intent):
     if mode=='UNSPECIFIED_SPEECH_TREATMENT':holds.append('source contains speech but explicit narrator/diegetic/visual-carry choice absent')
     if speech and mode=='silent_source':holds.append('wordless intent does not remove original source spoken meaning')
     if speech and mode=='diegetic_dialogue' and intent['narration']=='wordless':holds.append('current wordless/narration scope cannot independently establish actual separate diegetic actor voice; separate approved role required')
-    return dict(format=RULES,source_sha256=sha(source),reading_sha256=sha(reading),plan_semantic_sha256=P['plan_sha256'],intent_sha256=sha(intent),frame_clock=P['fps'],frames=V.N,mode=mode,events=rows,explicit_causal_reactions=[q for q in causes if q['origin'] in actors and q['actor'] in actors and q['origin']!=q['actor']],source_holds=copy.deepcopy(P['unresolved']),treatment_holds=holds,source_obligations_only=True,physical_motion_approved=False,art_approved=False,audio_approved=False,production_release=False)
+    return dict(format=RULES,source_sha256=sha(source),reading_sha256=sha(reading),plan_semantic_sha256=P['plan_sha256'],intent_sha256=sha(intent),frame_clock=P['fps'],frames=V.N,mode=mode,events=rows,explicit_causal_reactions=[q for q in causes if q['origin'] in actors and q['actor'] in actors and q['origin']!=q['actor']],source_population=[q for q in population if q['kind']!='SINGLE_ACTOR_MENTION'],source_population_group_actions=group_actions,source_holds=copy.deepcopy(P['unresolved']),treatment_holds=holds,source_obligations_only=True,physical_motion_approved=False,art_approved=False,audio_approved=False,production_release=False)
 
 def apply_treatment(req,P,nd=None):
     """Pure source treatment compiler. Candidate metadata alone cannot clear

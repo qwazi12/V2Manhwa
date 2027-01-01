@@ -54,8 +54,8 @@ to one person or one model, or reword a copy. The register shows only what was e
 like a new one unless its last hash was kept elsewhere. Two honest readers can make the same mistake. That is why a person still signs."""
 import datetime, hashlib, itertools, json, re, sys, uuid
 from pathlib import Path
-try: from . import schema as X, story, grounding_guard as GG, passive_placement as PS
-except ImportError: import schema as X, story, grounding_guard as GG, passive_placement as PS
+try: from . import schema as X, story, grounding_guard as GG, passive_placement as PS, source_population as POP
+except ImportError: import schema as X, story, grounding_guard as GG, passive_placement as PS, source_population as POP
 FORMAT = 'story-reading-1'; REGISTER = 'reading-register-1'; WORKER = 'compared-readings'; KINDS = ('person', 'model', 'offline')
 ID, IDS, WORDS, TEXT, FLAG, PLACES = 'id', 'ids', 'words', 'text', 'flag', 'places'
 FIELDS = dict(
@@ -350,6 +350,12 @@ def ground(records, text,chapter_request=None):
             if not re.search(rf'\b{re.escape(t.lower())}\b', seen): bad(r, 'state', f'"{t}" is not said where {r["id"]} is mentioned')
         said = [m['quote'].lower() for (u, i), M in mentions.items() if i == r['id'] for m in M]
         if r['owner'] and not any(set(re.findall(r"[\w']+", q)) & (story.POSS | {'of'}) or "'s" in q.replace('\u2019', "'") for q in said): bad(r, 'owner', f"no word says that it is {r['owner']}'s")
+    # Exact source population cardinality is independent of agreement.
+    population,_=POP.roster(story.text_source(text),[r for r in E.values() if r['what']=='person'],X.stem,raw=True,known_people=story.PEOPLE)
+    for c in population:
+        if c['status']=='HOLD':out.append(dict(unit=c['unit'],span=c['span'],words=c['quote'],relation='population',why=c['why'],reason='ambiguous' if c['expected'] is None else 'unsupported'))
+    for q in POP.group_actions(story.text_source(text),population,events,X.VERB_FORMS,raw=True)[0]:
+        if q['status']=='HOLD':out.append(dict(unit=q['unit'],span=[q['population_span'][0],q['verb_span'][1]],words=units[q['unit']][q['population_span'][0]:q['verb_span'][1]],relation='population action',why=q['why'],reason='unsupported'))
     # whom each word refers to
     marks = {i: [t for t in r['traits']] for i, r in E.items()}
     for r in sorted(refs, key=lambda r: (r['unit'], r['span'])):
@@ -624,6 +630,10 @@ def to_reading(source, records, un,*,chapter_context=None):
         posture = {'sit': 'sitting', 'lie': 'lying', 'kneel': 'kneeling', 'crouch': 'crouching', 'rise': 'standing'}; first = next((e for e in of(records, 'event') if e['actor'] == r['id']), None)
         E[r['id']] = dict(id=r['id'], name=r['name'].lower() + (f' {same.index(r) + 1}' if len(same) > 1 else ''), kind=kind, sub=sub, traits=list(r['traits']), marks=[t for t in r['traits'] if t.lower() in r['quote'].lower().split()] if len(shared) == 1 else [], owner=[r['owner']] if r['owner'] else [], pronoun=r['pronoun'], level=None, count=1,
                           wet=any(t in L['qualities']['wet'] for t in r['traits']), edge='open' if sub == 'raised' else None, present=True, posture=start.get(r['id']) or (posture.get(first['verb']) if first and first['already'] else None), prov=prov(r))
+    for e in E.values():
+        if e['kind']!='character':continue
+        p=e['prov'];c=POP.classify(units[p['unit']],p['span'],e['name'],X.stem,story.PEOPLE)
+        if c and c['kind'] in ('UNRESOLVED_POPULATION','UNSUPPORTED_POPULATION_COUNT'):e['count']=0;e['pronoun']='they'
     joins = {}
     for r in of(records, 'order'):
         if r['relation'] != 'before': joins[r['second']] = dict(type='with' if r['relation'] == 'together' else 'during', to=r['first'])

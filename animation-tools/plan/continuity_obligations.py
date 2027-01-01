@@ -3,8 +3,8 @@ No motion is invented or assumed from a held shot. Native world compiler,
 actor states and physical/visual witnesses must resolve these obligations.
 """
 import copy,hashlib,json
-try:from . import schema as X,planner as PP,passive_placement as PS, reaction_source as RS
-except ImportError:import schema as X,planner as PP,passive_placement as PS, reaction_source as RS
+try:from . import schema as X,planner as PP,passive_placement as PS, reaction_source as RS, source_population as POP
+except ImportError:import schema as X,planner as PP,passive_placement as PS, reaction_source as RS, source_population as POP
 FORMAT='source-continuity-1'
 class Refused(ValueError):pass
 def need(ok,msg):
@@ -99,8 +99,13 @@ def derive(plan):
         owed.append(dict(action=a['id'],entity=who,role=role,source=copy.deepcopy(a['prov']),eligible_by_symbolic_state=can,
               allowed=verbs,response=r['by'],response_authority=RS.disposition(a,response,causes),
               obligation='actual perception/radius/time/condition and distinct native response must be independently established'))
+    population,_=POP.roster(plan['source'],plan['characters'],X.stem,known_people=X.LEX['people']+X.LEX['relations'])
+    for group in population:
+        if group['kind']!='SINGLE_ACTOR_MENTION':
+            group['member_obligations']=[dict(actor=w,identity=copy.deepcopy(C[w]['prov']),individual_lifecycle_required=True,individual_geometry_motion_visibility_required=True,individual_voice_and_pose_not_derived=True,physical_approved=False) for w in group['members']]
+    group_actions,_=POP.group_actions(plan['source'],population,A,X.VERB_FORMS)
     return dict(format=FORMAT,authority='SOURCE_WORLD_OBLIGATIONS_ONLY',plan_sha256=plan['plan_sha256'],source_sha256=plan['source']['sha256'],fps=plan['fps'],frames=V.N,
-                actors={k:merged(v) for k,v in actors.items()},props={k:merged(v) for k,v in props.items()},reactions=owed,explicit_causal_reactions=explicit,source_holds=copy.deepcopy(plan['unresolved']),
+                actors={k:merged(v) for k,v in actors.items()},props={k:merged(v) for k,v in props.items()},reactions=owed,explicit_causal_reactions=explicit,population=population,group_actions=group_actions,source_holds=copy.deepcopy(plan['unresolved']),
                 production_eligible=False,world_verified=False,requires_native_review=True)
 def verify(plan,raw):
     need(type(raw) is bytes and canon(derive(plan))==raw,'source continuity differs from independent replay')
