@@ -123,7 +123,7 @@ def adopt(inputs,source_id,sha256,kind,output,*,bound=(),source_mode=None,story_
 
 def create(spec_bytes,spec_sha256,home):
     s=pin(spec_bytes,spec_sha256);home=Path(home).resolve();need(home.is_dir(),'explicit project directory required')
-    fields={'format','name','source','plan','scene_plan','scene_native_plan','scene_native_metrics','scene_native_world','scene_native_transition','chapter_coverage','reader_pair','reading_review','chapter_source','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
+    fields={'format','name','source','plan','scene_plan','scene_native_plan','scene_native_metrics','scene_native_world','scene_native_transition','chapter_coverage','reader_pair','reading_review','chapter_source','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
     need(type(s) is dict and set(s)<=fields and s.get('format')==FORMAT and isinstance(s.get('name'),str) and ID.fullmatch(s['name']),'invalid factory spec/name')
     fps=s.get('fps');need(type(fps) is list and bool(fps) and len(set(fps))==len(fps) and all(type(x) is int and x in (24,48,60) for x in fps),'explicit export rates required')
     holds=[];stages=[];inputs={};raws={};ids={};st_ids=set()
@@ -383,6 +383,28 @@ def create(spec_bytes,spec_sha256,home):
         for sid,name,extra in [('wind-source','wind.json',[]),('wind-contract','wind-contract.json',['wind-source']),('wind-pin','wind-pin.json',['wind-source','wind-contract']),('wind-field','wind-field.json',['air-tracks','wind-source','wind-contract','wind-pin'])]:
             stage(sid,'world',['motion','air-spec','wind-authoring',*extra],['world/wind_worker.py','--inputs','{inputs}','--emit',sid,'--output','{stage}/'+sid],[output(sid,sid,sid+'/'+name)])
     else:hold('wind','no explicit motion/field-bound wind authoring; never infer calm or a gust')
+    if s.get('precipitation_authoring') is not None:
+        from world import precipitation_coordinator as PPA
+        wr=source_stage('precipitation-author-source',s['precipitation_authoring'])
+        if plan is None or pair is None:
+            hold('precipitation-authoring','exact independently registered source reading and sealed plan required for weather authoring')
+        else:
+            PPA.author(W.canon(plan['source'],ascii=False),W.canon(comparison['reading'],ascii=False),raws[pr['id']],raws[wr['id']])
+            stage(PPA.AUTH,'world',[wr['stage'],'source-normalization','reading-normalization','plan'],[PPA.WORKER,PPA.AUTH],[PPA.declaration(PPA.AUTH,PPA.AUTH)])
+            stages[-1]['inputs']=[wr['id'],'story-source','story-reading','plan']
+            if motion_ready and 'wind-field' in st_ids:
+                deps=['source-normalization','reading-normalization','plan','motion','wind-source','wind-contract','wind-pin','wind-field']
+                select=['story-source','story-reading','plan','motion','wind-source','wind-contract','wind-pin','wind-field']
+                for mode,last in [(PPA.PR.SPEC,PPA.AUTH),(PPA.PR.TRACK,PPA.PR.SPEC)]:
+                    stage(mode,'world',deps+[last],[PPA.WORKER,mode],[PPA.declaration(mode,mode)])
+                    stages[-1]['inputs']=select+[last]
+                mode=PPA.PPE.KIND
+                stage(mode,'world',deps+[PPA.PR.SPEC,PPA.PR.TRACK,'stage',*skels.values()],[PPA.WORKER,mode],[PPA.declaration(mode,mode)])
+                stages[-1]['inputs']=select+[PPA.PR.SPEC,PPA.PR.TRACK,'metric-stage',*skels.values()]
+                hold(mode,'exact numeric weather transport/exposure is diagnostic; actual finite interception/wetting/material dynamics, environmental camera, source and optical evidence remain unproved')
+            else:hold('precipitation-tracks','exact current native motion and authored canonical wind chain required; no guessed wind or water')
+    elif plan and any(e.get('field') in ('precipitation','residual_water') for e in plan.get('reader',{}).get('source_effects',[])):
+        hold('precipitation-authoring','source weather requires explicit finite collector/material/flux author input; no guessed rain or runoff')
     if motion_ready and intent and (intent['narration']=='wordless' or narration_ready):
         deps=['plan','stage','motion','audio-intent']+(['narration'] if narration_ready else [])
         if narration_ready:deps += [r['stage'] for r in rr] # exact narration parents independently visible to shot worker

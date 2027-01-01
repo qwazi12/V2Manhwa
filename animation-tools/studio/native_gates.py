@@ -151,7 +151,7 @@ def world_compile(c):
             a=c.m.d['artifacts'][ri];out['registered_roster']=dict(id=ri,sha256=a['sha256'],version=a['version'],fingerprint=a['fp'])
         outputs=PW.serialized_outputs(out,kind);key=kind+'.json'
         if c.file.read_bytes()!=outputs[key]:raise Refused('world compiler output differs from exact registered independent replay')
-        return [row(c,'NAT-WORLD-COMPILE','PASS','complete diagnostic world ledger exactly rederived from current plan, stage, directives and motion if supplied'),row(c,'NAT-WORLD-COMPILE','NEEDS REVIEW','diagnostic compiler only: independently source-approved directives/material inventory not on record',kind='declared')]
+        return [row(c,'NAT-WORLD-COMPILE','PASS','exact diagnostic '+kind+' lane rederived from current plan, stage, directives and motion if supplied; no approval of sibling world lanes'),row(c,'NAT-WORLD-COMPILE','NEEDS REVIEW','diagnostic compiler only: independently source-approved directives/material inventory not on record',kind='declared')]
     return wrap(c,'NAT-WORLD-COMPILE',go)
 
 def _diagnostic(c,rule,fn):

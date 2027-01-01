@@ -79,6 +79,10 @@ def declaration(mode,sid,params):
         from world import native_layout_authoring as NLA
         need(set(params)=={'output_id'},'exact native layout authoring request')
         return RUN.NATIVE_LAYOUT_AUTHOR_WORKER,'background',[NLA.declaration(mode,params['output_id'])]
+    if mode in RUN.PRECIP_MODES:
+        from world import precipitation_coordinator as PP
+        need(set(params)=={'output_id'} or set(params)=={'output_id','scoped'} and params['scoped'] is True,'exact diagnostic precipitation output declaration')
+        return RUN.PRECIP_WORKER,'world',[PP.declaration(mode,params['output_id'],params.get('scoped',False))]
     if mode in RUN.NATIVE_BG_MODES:
         from world import native_background_coverage as NB
         need(set(params)=={'output_id'},'exact native background coverage request')
@@ -448,6 +452,10 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};roles=[kinds[i] for i in selected]
             need(len(roles)>2 and roles[:2]==[NEG.NW.KIND,NEG.INTENT if mode==NEG.STYLE else NEG.STYLE] and all(k in ('panel','data','world-source-evidence','asset-pack') for k in roles[2:]) and selected[2:]==sorted(selected[2:]),'exact effect work, style/intent and ordered source refs required')
             rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates];need(makes[0]['fps'] in rates,'effect geometry/style rate outside project')
+        if mode in RUN.PRECIP_MODES:
+            from world import precipitation_coordinator as PP
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            need(PP.roles(mode,[kinds[i] for i in selected]),'exact selected precipitation role order required')
         if mode==RUN.EFFECT_WORK_MODE:
             from finish import native_effect_work as NEW
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need([kinds[i] for i in selected] in NEW.ROLE_SETS,'exact native effect source role order required')
@@ -475,7 +483,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
         st=dict(id=sid,department=dept,needs=list(q['needs']),inputs=list(selected),guard_inputs=sorted(available-set(selected)),run=['{py}',worker,'plan' if mode=='local-sfx-plan' else 'build' if mode in ('reviewed-sfx-binding',RUN.NARRATOR_BODY_MODE) else 'candidate' if mode==RUN.NARRATOR_BODY_CANDIDATE else mode],makes=makes,retries=0)
         if mode==RUN.SEMANTIC_REVIEW_MODE:
             need(roles==['film'],'exact selected film for independent review roster');st['diagnostic']=True
-        if mode in RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
+        if mode in RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
         need(RUN.coordinator_mode(st)==mode,'declaration does not match actual trusted runner')
         doc['stages'].append(st)
         need(not OPT.profile_issues(doc),'mixed production render profile')

@@ -40,7 +40,7 @@ GROUPS={
  'actors':{'actor-state-plan':('plan','source-proof'),'actor-state-tracks':('actors','actor-art'),'actor-visibility':('visibility',)},
  'props':{'prop-continuity':('prop-continuity','production')},
  'air':{'air-roster':('roster','material-proof'),'air-spec':('spec','material-proof'),'air-tracks':('air','physical-air'),'wind-field':('wind','physical-wind','source-proof')},
- 'precipitation':{'precipitation-spec':('spec','source-authority'),'precipitation-tracks':('transport','physical-execution'),'precipitation-exposure':('exposure','physical-execution')},
+ 'precipitation':{'precipitation-authoring':('author','source-authority'),'precipitation-spec':('spec','source-authority'),'precipitation-tracks':('transport','physical-execution'),'precipitation-exposure':('exposure','physical-execution')},
  'source-effects':{'source-state-effects':('source-state-effects','physical-execution')},
  'visual':{'character-sheet':('character-sheet',),'asset-pack':('pack','visual-art'),'production-cel-job-set':('cel-jobs','art-dispatch'),'art-execution-authorization':('live-authority',),'production-art-raw':('raw-delivery','live-delivery'),'production-cel-delivery':('delivery','live-delivery'),'production-cel':('visual-art',),'production-cel-return-set':('visual-art',),'background-layout':('layout','source-proof'),'background-plate-catalog':('catalog','visual-art'),'background-observation':('background-observation','production-visual')},
  'render':{'bloodshotlayers':('bloodshot-pixels','raster-provenance','bloodshot-art'),'bloodshot-render-candidate':('bloodshot-render-worker','render-proof','render-raster-provenance'),'rendered':('rendered',)},

@@ -5,7 +5,7 @@ ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 from world import precipitation as P,record_worker as REC,state_gate as WG
 from motion import worker as W
-RULES='precipitation-record-2'
+RULES='precipitation-record-3'
 SPEC='precipitation-spec'
 TRACK='precipitation-tracks'
 FORMATS={'source':'story-source-1','reading':'reading-1','plan':'plan-2','motion':'motion-3','wind-source':'wind-1','wind-contract':'wind-adapter-contract-1','wind-pin':'wind-adapter-pin-1','wind-field':None,'spec':SPEC+'-1'}
@@ -19,7 +19,7 @@ def selected(E,*,author=False):
     # One separately authored immutable raw input, never inferred flux or
     # fabricated source material. Legacy diagnostic registered specs retain
     # their exact selected-parent validation without a new production path.
-    intents=[i for i,x in E.items() if i not in used and x['kind']=='data' and W.read_json(E,i,{'data'})[0].get('format')=='precipitation-authoring-1']
+    intents=[i for i,x in E.items() if i not in used and x['kind'] in ('data','precipitation-authoring') and W.read_json(E,i,{'data','precipitation-authoring'})[0].get('format')=='precipitation-authoring-1']
     need(len(intents)<=1 and (not author or len(intents)==1),'exact one explicit authored weather intent required')
     need(len(used)==len(ids) and all(i in used or i in intents or v['kind'] in ('code','report') for i,v in E.items()),'foreign or duplicate selected precipitation role')
     for r,parents in [('plan',['source','reading']),('motion',['plan']),('wind-source',['motion']),('wind-contract',['motion','wind-source']),('wind-pin',['wind-source','wind-contract']),('wind-field',['motion','wind-source','wind-contract','wind-pin'])]:
@@ -32,8 +32,8 @@ def selected(E,*,author=False):
     pins={r:REC.pin(i,E) for r,i in ids.items()}
     return raw,pins,ids
 def authored(E):
-    raw,pins,ids=selected(E,author=True);i=next(i for i,x in E.items() if i not in ids.values() and x['kind']=='data')
-    q=W.read_json(E,i,{'data'})[0];need(q.get('format')=='precipitation-authoring-1' and set(q)=={'format','spec'},'exact authored precipitation source wrapper')
+    raw,pins,ids=selected(E,author=True);i=next(i for i,x in E.items() if i not in ids.values() and x['kind'] in ('data','precipitation-authoring'))
+    q=W.read_json(E,i,{'data','precipitation-authoring'})[0];need(q.get('format')=='precipitation-authoring-1' and set(q)=={'format','spec'},'exact authored precipitation source wrapper')
     spec=q['spec'];need(isinstance(spec,dict) and 'parents' not in spec and spec.get('format')=='precipitation-spec-1','intent cannot preselect or override parent pins')
     spec=dict(spec,parents=pins);out=W.canon(spec)+b'\n'
     # Validate full numerical input with local derived bytes, not fake manifest authority.
@@ -58,7 +58,14 @@ def context(c,kind,include_own=False):
     raw,pins,_=selected(E)
     if include_own:
         source={i:x for i,x in E.items() if i!=c.id}
-        if any(x['kind']=='data' and i not in {p['id'] for p in pins.values()} for i,x in source.items()):need(authored(source)==Path(c.file).read_bytes(),'typed spec differs from exact selected raw author intent replay')
+        if any(x['kind'] in ('data','precipitation-authoring') and i not in {p['id'] for p in pins.values()} for i,x in source.items()):need(authored(source)==Path(c.file).read_bytes(),'typed spec differs from exact selected raw author intent replay')
+        for i,x in source.items():
+            if x['kind']=='precipitation-authoring':
+                from world import precipitation_coordinator as PC
+                from gateset import Ctx
+                g=PC.author_gate(Ctx(c.root,c.project,m.file(i),m=m,id=i))
+                need(any(y['rule']=='PPA-01' and y['verdict']=='PASS' for y in g) and not any(y['verdict']=='FAIL' for y in g),'typed precipitation author source replay failed')
+
     return m,S,raw,pins
 def spec_gate(c):
     try:

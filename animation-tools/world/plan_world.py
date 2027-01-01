@@ -158,7 +158,34 @@ def compile_world(plan_bytes,stage_bytes,directives_bytes,pins,*,motion_bytes=No
     def un(lane,who,why,i=None):
         r=dict(lane=lane,entity=who,why=why,i=i)
         if r not in unresolved:unresolved.append(r)
-    for r in P.get('unresolved') or []:un('all',r.get('unit','plan'),'unresolved upstream story: '+str(r.get('why')))
+    # Exact source weather physical obligations stay BLOCKED, but may not
+    # suppress separately verified diagnostic air/material geometry. Only the
+    # actual staged world-weather event and its exact quoted source tokens
+    # qualify; no arbitrary unread, ambiguous or foreign source claim is moved.
+    weather=[]
+    if diagnostic:
+        for a in acts.values():
+            q=ST.weather_obligation(P,a)
+            if q is not None and any(d.get('field')==f'requests.{a["id"]}.weather_obligation' and d.get('value',{}).get('event')==q['event'] for d in S.get('declared',[])):
+                weather.append(next(x for x in P['reader']['source_effects'] if x.get('event')==q['event']))
+    def exact_weather_hold(r):
+        if r.get('kind')!='unread' or r.get('reason')!='unsupported':return False
+        for e in weather:
+            src=e['source']
+            if r.get('unit')!=src['unit']:continue
+            if r.get('words')==src['quote'] and r.get('why')==e['why']:return True
+            # A literal weather subject covered by the independently agreed
+            # source event can remain semantic HOLD without blocking numeric
+            # explicit AIR field; it is not silently declared read.
+            w=r.get('words','').casefold()
+            if r.get('why')=='nothing that both readings say holds these words' and w in ('rain','snow','water') and w in src['quote'].casefold().split():
+                import re
+                units=[u['text'] for u in P['source']['units'] if u['id']==src['unit']]
+                if len(units)==1 and len(re.findall(r'\b'+re.escape(w)+r'\b',units[0].casefold()))==1 and units[0][slice(*src['span'])]==src['quote']:return True
+        return False
+    for r in P.get('unresolved') or []:
+        un('actor' if exact_weather_hold(r) else 'all',r.get('unit','plan'),'unresolved upstream story: '+str(r.get('why')))
+
     for r in S.get('unresolved') or []:un('all',r.get('field','stage'),'unresolved metric stage: '+str(r.get('why')))
     for who,row in PC.items():
         if row.get('posture')!=P['opening']['people'][who]['posture']:un('actor',who,'metric starting posture differs from semantic opening')
@@ -462,6 +489,17 @@ def serialized_outputs(out,emit='bundle'):
         need(out.get('actor_state_plan') is not None and not any(r.get('lane') in ('all','actor') for r in out.get('unresolved',[])),'diagnostic actor/source compile blocked')
         need(not any(r.get('verdict')=='FAIL' for r in out.get('tracks',{}).get('actor_findings',[])),'native actor findings failed')
         return {emit+'.json':canon(out['actor_state_plan'])+b'\n'}
+    if emit in ('air-roster','air-spec') and out.get('diagnostic') is True:
+        # A source actor reaction HOLD is not permission to fabricate that
+        # actor response, but cannot erase complete independent AIR model
+        # inputs for numerical weather transport. Require native AIR replay in
+        # this partial-lane case; global/material errors still block.
+        if out['status']=='BLOCKED':
+            need(all(out.get(k) is not None for k in ('air_roster','air_spec')) and not any(r.get('lane') in ('all','air') for r in out.get('unresolved',[])),'diagnostic air/material compile blocked')
+            f=out.get('tracks',{}).get('air_findings',[])
+            need(bool(f) and all(x.get('verdict')=='PASS' for x in f),'actual independent native AIR numerical findings not clear')
+            if emit=='air-spec':need(out.get('registered_roster') is not None,'air-spec emission needs exact registered typed roster parent')
+            return {emit+'.json':canon(out['air_roster' if emit=='air-roster' else 'air_spec'])+b'\n'}
     need(out['status']!='BLOCKED','world compile blocked; see unresolved report')
     need(all(out.get(k) is not None for k in ('actor_state_plan','air_roster','air_spec')),'world compile incomplete')
     names={'actor-state-plan':'actor_state_plan','air-roster':'air_roster','air-spec':'air_spec','world-compile':None}
@@ -485,7 +523,7 @@ def main():
             need(a.output is not None and a.emit is not None,'registered attempt output and explicit --emit required; sibling bundle forbidden')
             need((a.emit=='air-spec')==(a.roster is not None),'air-spec requires its exact registered roster parent, other emissions must omit it')
             out=compile_snapshot(a.inputs,a.plan,a.stage,a.directives,a.motion,a.diagnostic,roster_id=a.roster)
-            if out['status']=='BLOCKED' and a.emit!='actor-state-plan':
+            if out['status']=='BLOCKED' and a.emit not in ('actor-state-plan','air-roster','air-spec'):
                 sys.stdout.buffer.write(canon(out)+b'\n');return 2
             W.atomic_output(a.output,serialized_outputs(out,a.emit));return 0
         need(a.output is None and a.emit is None and a.roster is None,'raw CLI outputs report to stdout only')
