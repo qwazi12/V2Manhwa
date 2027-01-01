@@ -109,7 +109,10 @@ class Tests(unittest.TestCase):
             put('intent',NOI.KIND,d,['motion','sound']);put('soundtrack','soundtrack',{},['motion','sound']);r=put('sound-worker-report','sound-worker-report',{},['motion','sound']);pin=SM.pin('sound-worker-report',r)
             for f in rows:
                 if f['rule']=='SND-10':f['listening_successor']['report']=pin
-            m.source('disposable metadata fixture only, no audio',True,people['owner']);m.record('sound-worker-report','listening','NEEDS REVIEW',listen,lv,tool='fixture metadata only');v=m.verdict('sound-worker-report','listening',lv);ls=v['evidence'];m.resolve('sound-worker-report','listening',ls[1]['finding'],people['reviewer'],'synthetic QA','no media; disposable fixture scope',lv)
+            m.source('disposable metadata fixture only, no audio',True,people['owner']);m.record('sound-worker-report','listening','NEEDS REVIEW',listen,lv,tool='fixture metadata only');v=m.verdict('sound-worker-report','listening',lv);ls=v['evidence'];m.resolve('sound-worker-report','listening',ls[1]['finding'],people['owner'],'synthetic owner QA','no media; disposable fixture only',lv)
+            self.assertTrue(m._resolved('sound-worker-report',v,ls[1]));self.assertFalse(O.native_listening_resolved(m,'sound-worker-report',v,ls[1]))
+            m.resolve('sound-worker-report','listening',ls[1]['finding'],people['reviewer'],'synthetic QA','no media; disposable fixture scope',lv)
+            self.assertTrue(O.native_listening_resolved(m,'sound-worker-report',v,ls[1]))
             policy={'gates':{NOI.KIND:{'native-obligations':NOI.RULES},'soundtrack':{'soundtrack':ST.RULES},'sound-worker-report':{'listening':lv}}}
             def pack():return dict(files=O.files_now(m),artifacts={'movement':'motion','soundtrack':'soundtrack'},sound=coverage,movement=motion)
             with patch.object(GS,'witness_rows',side_effect=lambda m,i,*_: [{'rule':'NOI-01','verdict':'PASS'}] if i=='intent' else rows if i=='soundtrack' else ls if i=='sound-worker-report' else None):

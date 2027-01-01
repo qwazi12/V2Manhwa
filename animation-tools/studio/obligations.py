@@ -1588,6 +1588,26 @@ def native_sound_receipt(m,F,sid,tid,rid,sound,ls):
     return dict(pcm_sha256=pcm,rates=rates,voice_slots=slots,original_voice_receipt=receipt)
 
 
+def native_listening_resolved(m,rid,v,f):
+    """Generic historical reviews permit owner-as-reviewer. Native
+    independent listening does not: verify the exact current finding and
+    enrolled reviewer role, distinct from its source owner, without
+    altering the legacy Manifest resolution semantics.
+    """
+    if not m.source_ok() or not m._resolved(rid,v,f):return False
+    source=m.d['source'];a=m.d['artifacts'][rid]
+    for r in m.d['resolutions']:
+        if not (r.get('artifact')==rid and r.get('gate')==v['gate'] and r.get('version')==a['version'] and r.get('fp')==a['fp'] and r.get('rule_version')==v['rule_version'] and r.get('finding')==f['finding']):continue
+        if not r.get('by') or not r.get('key_id') or not source.get('by') or not source.get('key_id') or r['by']==source['by'] or r['key_id']==source['key_id']:continue
+        args=dict(action='resolve',i=rid,gate=r['gate'],rule_version=r['rule_version'],finding=r['finding'],decision='resolved',evidence=dict(reason=r.get('reason'),evidence=r.get('evidence')))
+        if m._signed(r,'reviewer',**args):continue
+        facts=m._facts(who=r['by'],key=r['key_id'],event=r['event'],time=r['time'],**args)
+        try:
+            if SG.verify(facts,r['sig'],m.trust,'reviewer')=='reviewer':return True
+        except (ValueError,OSError,TypeError):continue
+    return False
+
+
 def native_sound_projection(m,pack,policy):
     """Only the real runner invokes this adapter, from freshly witnessed
     non-draft native obligation intent and exact selected sound source. A
@@ -1627,7 +1647,7 @@ def native_sound_projection(m,pack,policy):
         siblings=[j for j in A if current(j,'sound-worker-report') and A[j]['parents']==A[tid]['parents'] and A[j].get('guard_parents',[])==A[tid].get('guard_parents',[]) and Path(m.file(j)).resolve()==Path(m.file(tid)).resolve().parent/'sound-worker-report.json']
         if len(siblings)==1 and gates_for(policy,'sound-worker-report')[0].get('listening')==SM.LISTEN_RULES:
             rid=siblings[0];pin=SM.pin(rid,A[rid]);ls=witness(rid,'listening',SM.LISTEN_RULES) or [];v=m.verdict(rid,'listening',SM.LISTEN_RULES)
-            relevant=[f for f in ls if f['rule']=='SML-02'];resolved=bool(len(relevant)==1 and v and m._resolved(rid,v,relevant[0]))
+            relevant=[f for f in ls if f['rule']=='SML-02'];resolved=bool(len(relevant)==1 and v and native_listening_resolved(m,rid,v,relevant[0]))
         out,used=native_sound_answers(sound,pack['movement'],cues,rows,ls,pin,SM.LISTEN_RULES,resolved)
         if export_ok and rid and ls:
             try:receipt=native_sound_receipt(m,F,sid,tid,rid,sound,ls)
