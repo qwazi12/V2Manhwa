@@ -31,6 +31,14 @@ class Tests(unittest.TestCase):
                         self.assertIn('approved-continuity-compile',r['world-directives'].guard_direct)
                         self.assertIn('wind-transition-evidence',r['wind-field'].direct)
                         self.assertIn('prop-render-work',r)
+    def test_native_light_authoring_reuses_exact_ancestor_not_late_raw_source(self):
+        for source in ('typed-text','chapter-package'):
+            for profile in ('bloodshot','optical','ordinary-prop'):
+                r=C.requirements(source,'wordless',['actor'],[24,48,60],character_mode='native-generated',render_mode=profile);v=r['optical-light-design-intent']
+                self.assertEqual(v.mode,'production');self.assertEqual(dict(v.kinds),{'environment-light-authoring-request':1});self.assertEqual(v.direct,('background-layout','world-directive-evidence'))
+                anc=C.closure(r,{i:set(q.direct+q.ancestors+q.any_direct+q.any_ancestors+q.guard_direct) for i,q in r.items()});self.assertIn('world-directive-evidence',anc['background-layout']);self.assertNotIn('optical-light-design-intent',anc['background-layout'])
+                self.assertEqual(r['optical-light-design'].direct,('background-layout','optical-light-design-intent','world-directive-evidence'))
+        old=C.requirements('typed-text','wordless',['actor'],[24,48,60],character_mode='supplied',render_mode='optical')['optical-light-design-intent'];self.assertEqual(old.mode,'supplied');self.assertEqual(dict(old.kinds),{'environment-light-intent':1})
     def test_reuse_requires_real_chapter_profile(self):
         with self.assertRaises(ValueError):C.requirements('typed-text','spoken',['guard'],[24,48,60],character_mode='native-reuse')
 if __name__=='__main__':unittest.main(verbosity=2)

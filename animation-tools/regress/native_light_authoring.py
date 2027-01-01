@@ -80,6 +80,10 @@ class Tests(unittest.TestCase):
                     ctx=put('light-request',NL.REQUEST,(out/o['path']).read_bytes(),rids)
                     self.assertTrue(m.source_ok());self.assertEqual(m.d['source'],source_before)
                     self.assertEqual(NL.gate(ctx)[0]['verdict'],'PASS')
+                    from studio import policy as PL
+                    import gateset as GS
+                    self.assertEqual(GS.run_gates(m,'light-request',PL.POLICY,ctx).get('light-authoring-request'),'PASS')
+                    self.assertEqual(PL.POLICY['human'][NL.OWNER],'owner');self.assertEqual(PL.POLICY['human'][NL.REVIEW],'reviewer')
                     pp=dict(format=NL.PACKET,request=PC.pin(m.d['artifacts']['light-request']),author='owner',states=states,physical=None)
                     lid,_,layout_now,_=NL.layout_context(*CW.selected_tree(m,ROOT,project,rids,[]),rids,[])
                     legacy=['layout','legacy-late-intent','world-proof'];ll,cc,rr=CW.selected_tree(m,ROOT,project,legacy,[])
