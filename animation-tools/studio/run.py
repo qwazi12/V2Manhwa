@@ -135,20 +135,31 @@ def selected_inputs(st,made):
     Absent inputs preserves the original all-sibling behavior."""
     groups=[made[n] for n in st.get('needs',[])]
     available=list(dict.fromkeys(i for g in groups for i in g))
-    if 'inputs' not in st:return available
+    if 'inputs' not in st:
+        if 'guard_inputs' in st:raise ValueError('explicit guard_inputs requires exact selected inputs')
+        return available
     chosen=st['inputs']
     if not isinstance(chosen,list) or any(not isinstance(i,str) for i in chosen) or len(set(chosen))!=len(chosen):
         raise ValueError('inputs must be an exact unique list of artifact IDs')
-    if not set(chosen)<=set(available) or any(not (set(g)&set(chosen)) for g in groups):
-        raise ValueError('inputs must select only direct declared needs, at least one artifact from each')
+    if not set(chosen)<=set(available):raise ValueError('inputs must select only direct declared needs')
+    if 'guard_inputs' in st:
+        guards=st['guard_inputs']
+        if coordinator_mode(st) is None or not isinstance(guards,list) or any(not isinstance(i,str) for i in guards) or len(guards)!=len(set(guards)) or set(guards)!=set(available)-set(chosen):
+            raise ValueError('trusted coordinator guard_inputs must exactly cover every omitted declared dependency artifact')
+    elif any(not (set(g)&set(chosen)) for g in groups):
+        raise ValueError('inputs must include one artifact from each dependency unless exact guard_inputs declared')
     return list(chosen)
 RASTER_WORKER='render/native_raster_worker.py'
 CEL_WORKER='finish/production_cel_worker.py'
+CANDIDATE_WORKER='render/candidate_coordinator.py'
+MUX_WORKER='film/mux_coordinator.py'
+CODE_GUARD_MODES=('raster','ledger','candidate','intent','master')
+MEDIA_MODES=('raster','ledger','candidate','master')
 def coordinator_mode(st):
     """Closed in-process workers; no arbitrary Python callback."""
-    cmd=st.get('run')
-    if not isinstance(cmd,list) or len(cmd)<2 or cmd[1] not in (CEL_WORKER,RASTER_WORKER):return None
-    path=cmd[1];modes=('jobs','returns') if path==CEL_WORKER else ('raster','ledger')
+    cmd=st.get('run');workers={CEL_WORKER:('jobs','returns'),RASTER_WORKER:('raster','ledger'),CANDIDATE_WORKER:('candidate',),MUX_WORKER:('intent','master')}
+    if not isinstance(cmd,list) or len(cmd)<2 or not isinstance(cmd[1],str) or cmd[1] not in workers:return None
+    path=cmd[1];modes=workers[path]
     if len(cmd)!=3 or cmd[0]!='{py}' or cmd[2] not in modes:raise ValueError('invalid trusted coordinator mode')
     mode=cmd[2];makes=st.get('makes')
     if st.get('diagnostic') or st.get('cwd','.')!='.' or not isinstance(makes,list) or len(makes)!=1 or not isinstance(makes[0],dict):raise ValueError('coordinator requires exact non-diagnostic single typed output')
@@ -157,21 +168,33 @@ def coordinator_mode(st):
         expected=('production-cel-job-set','production-cel-jobs.json') if mode=='jobs' else ('production-cel-return-set','production-cel-returns.json')
         if (kind,name)!=expected:raise ValueError('wrong exact cel coordinator output')
     else:
-        if not isinstance(st.get('inputs'),list) or not st['inputs']:raise ValueError('raster coordinator needs explicit selected source roles')
+        if not isinstance(st.get('inputs'),list) or not st['inputs']:raise ValueError('coordinator needs explicit selected source roles')
         if mode=='raster' and (kind!='bloodshot-raster' or not isinstance(id,str) or re.fullmatch(r'native-raster-[a-f0-9]{64}',id) is None or name!='rasters/'+id+'.png'):raise ValueError('wrong exact native raster declaration')
         if mode=='ledger' and (kind,name)!=('bloodshotlayers','native-layer-ledger.json'):raise ValueError('wrong exact native ledger declaration')
+        if mode=='candidate' and (kind,name)!=('bloodshot-render-candidate','candidate/render-candidate.json'):raise ValueError('wrong exact Bloodshot candidate declaration')
+        if mode in ('intent','master'):
+            rate=o.get('fps');expected=('final-mux-intent',f'mux-intents/{rate}/final-mux-intent.json') if mode=='intent' else ('film',f'masters/{rate}/master.mov')
+            if type(rate) is not int or rate not in (24,48,60) or (kind,name)!=expected or set(o)!={'id','kind','path','fps'}:raise ValueError('wrong exact multirate mux declaration')
     return mode
 
-def coordinator_call(mode,m,project,selected,guards,output,*,declared=None,approved_media=False):
+def coordinator_execution(mode):
+    return {'raster':'in-process-raster','ledger':'in-process-raster','candidate':'in-process-render','master':'in-process-mux'}.get(mode,'in-process-metadata' if mode else 'subprocess')
+
+def coordinator_call(mode,m,project,selected,guards,output,*,declared=None,approved_media=False,mux_tools=None,timeout=1800):
     if mode in ('jobs','returns'):
         from finish import production_cel_worker as worker
-        call=worker.run_jobs if mode=='jobs' else worker.run_returns
-        return call(m,R,project,selected,guards,output,code_only=False)
+        return (worker.run_jobs if mode=='jobs' else worker.run_returns)(m,R,project,selected,guards,output,code_only=False)
+    if mode in MEDIA_MODES and approved_media is not True:raise ValueError('code-only: real media worker execution not authorized')
     if mode in ('raster','ledger'):
-        if approved_media is not True:raise ValueError('code-only: real raster/ledger worker execution not authorized')
         from render import native_raster_worker as worker
-        call=worker.staged_recipe if mode=='raster' else worker.staged_ledger
-        return call(m,R,project,selected,guards,output,declared,code_only=False)
+        return (worker.staged_recipe if mode=='raster' else worker.staged_ledger)(m,R,project,selected,guards,output,declared,code_only=False)
+    if mode=='candidate':
+        from render import candidate_coordinator as worker
+        return worker.staged_candidate(m,R,project,selected,guards,output,declared,approved_media=True,timeout=timeout)
+    if mode in ('intent','master'):
+        from film import mux_coordinator as worker
+        if mode=='intent':return worker.run_intent(m,R,project,selected,guards,output,declared=declared,code_only=False)
+        return worker.run_master(m,R,project,selected,guards,output,declared=declared,approved_media=True,tools=mux_tools,timeout=timeout)
     raise ValueError('unrecognized trusted in-process worker')
 
 def load(project,out):
@@ -204,7 +227,7 @@ def load(project,out):
             if isinstance(z,dict) and z.get('kind') in ('cel-candidate','production-cel','production-art-raw') and ('draws' not in z or not tok(z.get('shot')) or not isinstance(z.get('frames'),list) or len(z['frames'])!=2 or any(type(v) is not int for v in z['frames']) or z['frames'][0]<0 or z['frames'][1]!=z['frames'][0]+1): bad.append(f'{sid}: native cel candidate requires exact draws, shot and one native tick')
         if ('files' in st)==('run' in st): bad.append(f'{sid}: a stage either lists source files or runs one command')
         elif 'files' in st:
-            if 'inputs' in st:bad.append(f'{sid}: source stage cannot select command inputs')
+            if 'inputs' in st or 'guard_inputs' in st:bad.append(f'{sid}: source stage cannot select command or guard inputs')
             if st.get('needs',[])!=[]:bad.append(f'{sid}: source stage cannot declare executable dependencies')
             if not isinstance(st['files'],list) or not st['files'] or any(not isinstance(f,str) or not inside(R/f,(R,home)) for f in st['files']): bad.append(f'{sid}: source files must sit inside the tools or the project\'s own folder')
             k_=st.get('kind','code'); GIV=POL.get('given',[])
@@ -242,9 +265,9 @@ def load(project,out):
                 if 'fps' in o and (type(o['fps']) is not int or o['fps'] not in fps_): bad.append(f"{sid}: output {o['id']} is at a rate the project does not deliver")
             if not isinstance(st.get('retries',1),int) or not 0<=st.get('retries',1)<=5: bad.append(f'{sid}: retries is a whole number from 0 to 5')
         try:
-            if 'run' in st and 'inputs' in st:
+            if 'run' in st and ('inputs' in st or 'guard_inputs' in st):
                 selected_inputs(st,roster)
-                if not st.get('diagnostic') and coordinator_mode(st) not in ('raster','ledger'):bad.append(f'{sid}: selected direct inputs are diagnostic only except exact isolated native raster/ledger coordinator; other production selection still held')
+                if not st.get('diagnostic') and coordinator_mode(st) is None:bad.append(f'{sid}: selected direct inputs are diagnostic only except exact trusted isolated coordinator; other production selection still held')
             roster[sid]=stage_artifact_ids(st,home)
         except (KeyError,TypeError,ValueError,AttributeError) as e:bad.append(f'{sid}: invalid explicit inputs or artifact roster ({e})')
         seen.add(sid)
@@ -297,7 +320,7 @@ class DagFixture:
     def __init__(self,backend,clock=time.monotonic,sleep=time.sleep,budget_seconds=60,workers=1):
         self.backend=backend;self.clock=clock;self.sleep=sleep;self.budget_seconds=budget_seconds;self.workers=workers
 
-def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False):
+def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,mux_tools=None):
     try: P,home,out=load(project,out)
     except Invalid as x:
         if not quiet: [print('INVALID',b) for b in x.args[0]]
@@ -419,15 +442,15 @@ def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False)
             if dead: row.update(state='BLOCKED',why=[f'needs stage {n}, which did not complete' for n in dead]); log('WARN','blocked',stage=sid,state='BLOCKED'); continue
             dependency_ids=list(dict.fromkeys(i for n in need for i in made[n]))
             mode=coordinator_mode(st)
-            if mode in ('raster','ledger') and approved_media is not True:
-                row.update(state='BLOCKED',why=['code-only: actual raster/ledger materialization requires explicit approved media run']);log('WARN','media authorization required',stage=sid,state='BLOCKED');continue
+            if mode in MEDIA_MODES and approved_media is not True:
+                row.update(state='BLOCKED',why=['code-only: actual media materialization requires explicit approved media run']);log('WARN','media authorization required',stage=sid,state='BLOCKED');continue
             ins=selected_inputs(st,made); cwd=R/st.get('cwd','.')
             for x in st['run'][1:]:                                 # every script the command names is an input too
                 if '{out}' in x or '{stage}' in x: continue
                 c=Path(fmt(x,'')); c=c if c.is_absolute() else cwd/c
                 if c.suffix=='.py' and c.is_file() and inside(c,(R,home)): ins+=[source(f) for f in closure(c,{})]
             ins=list(dict.fromkeys(ins));code_guards=[]
-            if mode in ('raster','ledger'):
+            if mode in CODE_GUARD_MODES:
                 code_guards=[i for i in ins if m.d['artifacts'][i]['kind']=='code'];ins=[i for i in ins if i not in code_guards]
             if 'inputs' in st:
                 aliases={os.path.normpath(o['path']):o['id'] for z in P['stages'] for o in z.get('makes',[])}
@@ -483,7 +506,7 @@ def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False)
                         try:
                             mode=coordinator_mode(st)
                             if mode:
-                                r=coordinator_call(mode,m,P,ins,omitted,sd,declared=st['makes'][0],approved_media=approved_media);worker_proof=r;lf.write('trusted in-process worker: '+json.dumps(r,sort_keys=True)+'\n');rc=0
+                                r=coordinator_call(mode,m,P,ins,omitted,sd,declared=st['makes'][0],approved_media=approved_media,mux_tools=mux_tools,timeout=st.get('timeout',1800));worker_proof=r;lf.write('trusted in-process worker: '+json.dumps(r,sort_keys=True)+'\n');rc=0
                             else:rc=subprocess.run([fmt(x,sd) for x in st['run']],cwd=cwd,stdout=lf,stderr=subprocess.STDOUT,timeout=st.get('timeout',3600)).returncode
                         except subprocess.TimeoutExpired: rc=-1; lf.write('timed out\n')
                         except (ValueError,OSError,KeyError,TypeError,SystemExit) as e:
@@ -520,7 +543,7 @@ def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False)
                                 raise ValueError('media bytes disguised as raw output: '+o['id'])
                             os.chmod(p,0o444)
                         mode=coordinator_mode(st);ran=['in-process',st['run'][1],mode] if mode else [fmt(x,sd) for x in st['run']]
-                        slip=lineage.write_receipt(m,st,key,rid,row['attempts'],ins,sd,ran,began,guard_ids=omitted,execution=('in-process-raster' if mode in ('raster','ledger') else 'in-process-metadata' if mode else 'subprocess'),worker_proof=worker_proof); gen.parent.mkdir(parents=True,exist_ok=True); os.rename(sd,gen); seal(gen)
+                        slip=lineage.write_receipt(m,st,key,rid,row['attempts'],ins,sd,ran,began,guard_ids=omitted,execution=coordinator_execution(mode),worker_proof=worker_proof); gen.parent.mkdir(parents=True,exist_ok=True); os.rename(sd,gen); seal(gen)
                         for o in st['makes']: m.register(o['id'],o['kind'],os.path.relpath(gen/o['path'],out),parents=ins,shot=o.get('shot'),frames=o.get('frames'),draft=draft,note=f"stage {sid}; receipt {slip}; key {key}",draws=o.get('draws'),guard_parents=omitted)
                         row['state']='RAN'
                 except Exception as x:                              # nothing was recorded: the earlier version is untouched and still the one on record
@@ -636,7 +659,13 @@ if __name__=='__main__':
     if not a or not Path(a[0]).is_file(): sys.exit('say which project: python3 studio/run.py projects/NAME.json [--out DIR]')
     rel=(a[a.index('--release')+1],a[a.index('--release')+2]) if '--release' in a and len(a)>a.index('--release')+2 else None
     if '--release' in a and not rel: sys.exit('say what to release and where: --release FILE_ID DEST')
-    rep,code=run(a[0],out,release=rel,dag=True if '--dag' in a else None,approved_media='--approved-media-run' in a)
+    tools=None
+    if '--mux-tools' in a:
+        if '--approved-media-run' not in a or '--mux-tools-sha256' not in a:sys.exit('mux tool identity requires explicit approved media run and independent file hash')
+        f=Path(a[a.index('--mux-tools')+1]);h=a[a.index('--mux-tools-sha256')+1];b=f.read_bytes()
+        if hashlib.sha256(b).hexdigest()!=h:sys.exit('mux tool pins changed')
+        tools=json.loads(b)
+    rep,code=run(a[0],out,release=rel,dag=True if '--dag' in a else None,approved_media='--approved-media-run' in a,mux_tools=tools)
     if code==2: print('\nthe project file is not valid; nothing was run'); sys.exit(2)
     if rel: print(f"{rel[0]}: {'RELEASED to '+rel[1] if rep.get('released') else 'NOT RELEASED'}")
     print(f"\n{rep['project']}: release {'BLOCKED' if rep['release']['blocked'] else 'CLEAR'}; report in {Path(out or R/'out'/rep['project'])/'gate-report.md'}"); sys.exit(code)

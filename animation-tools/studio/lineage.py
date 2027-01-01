@@ -71,7 +71,7 @@ def required(project,out=None):
             if i not in ins: loose.append((sid,'FAIL',f'its command reads {what}, which is not one of its inputs'))
         code_ids={source(p) for p in scripts}
         ins|=code_ids
-        if RUN.coordinator_mode(st) in ('raster','ledger'):
+        if RUN.coordinator_mode(st) in RUN.CODE_GUARD_MODES:
             code_guards={i for i in ins if need[i]['kind']=='code'};all_ids|=code_guards;ins-=code_guards
         for what,p in files_named(scripts,R/st.get('cwd','.')):
             if not (given_paths.get(p.resolve(),{source_id(p,home)}) & ins): loose.append((sid,'NEEDS REVIEW',f'{what}, which exists and is not one of its inputs'))
@@ -165,11 +165,12 @@ def checks_of(st):
     return out
 def write_receipt(m,st,key,run,attempt,inputs,folder,command,started,guard_ids=(),execution='subprocess',worker_proof=None):
     """for studio/run.py, inside its transaction, after the inputs were compared and before the folder is published. -> the hash that goes on record"""
-    if execution not in ('subprocess','in-process-metadata','in-process-raster'):raise ValueError('unknown execution receipt')
+    if execution not in ('subprocess','in-process-metadata','in-process-raster','in-process-render','in-process-mux'):raise ValueError('unknown execution receipt')
     A=m.d['artifacts']; o=dict(format='receipt-1',execution=execution,project=m.project,run=run,stage=st['id'],attempt=attempt,key=key,command=st['run'],ran=[str(x) for x in command],cwd=st.get('cwd','.'),python=sys.version.split()[0],makes=st['makes'],
         inputs=[{k:A[i][k] for k in('id','kind','version','fp','sha256')} for i in sorted(inputs)],files=files_in(folder),runner=OB.code_of(HERE/'run.py'),checks=checks_of(st),started=started,ended=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))
     if worker_proof is not None:o['worker_proof']=worker_proof
     if execution=='in-process-raster' and (not isinstance(worker_proof,dict) or not isinstance(worker_proof.get('recipe_hash'),str) or not re.fullmatch('[a-f0-9]{64}',worker_proof['recipe_hash'])):raise ValueError('exact native raster recipe receipt missing')
+    if execution in ('in-process-render','in-process-mux') and (not isinstance(worker_proof,dict) or not isinstance(worker_proof.get('execution_receipt'),dict) or not isinstance(worker_proof.get('output'),dict)):raise ValueError('exact isolated media execution receipt missing')
     if guard_ids:o['guards']=[{k:A[i][k] for k in ('id','kind','version','fp','sha256')} for i in sorted(guard_ids)]
     f=Path(folder)/RECEIPT; f.write_text(json.dumps(o,indent=1,sort_keys=True)); os.chmod(f,0o444); return sha(f)
 NOTE=re.compile(r'^stage (.+?); (?:receipt ([0-9a-f]{64}); )?key ([0-9a-f]{16})$')
@@ -187,10 +188,13 @@ def broken(m,i,st):
     if sorted(guard_have)!=sorted(tuple(p[x] for x in ('id','version','fp','sha256')) for p in a.get('guard_parents',[])):return 'broken','its receipt names different guard inputs than the record'
     if (r.get('command'),r.get('cwd'),r.get('makes'))!=(st['run'],st.get('cwd','.'),st['makes']): return 'broken','its receipt is of another command than the project now gives'
     # The fixed metadata worker ran in the current coordinator, not a shell or subprocess.
-    mode=RUN.coordinator_mode(st);expected='in-process-raster' if mode in ('raster','ledger') else 'in-process-metadata' if mode else 'subprocess'
+    mode=RUN.coordinator_mode(st);expected=RUN.coordinator_execution(mode)
     if r.get('execution','subprocess')!=expected:return 'broken','receipt execution mode differs from declared worker'
     if mode and r.get('ran')!=['in-process',st['run'][1],mode]:return 'broken','internal worker identity differs'
     if expected=='in-process-raster' and (not isinstance(r.get('worker_proof'),dict) or not isinstance(r['worker_proof'].get('recipe_hash'),str) or not re.fullmatch('[a-f0-9]{64}',r['worker_proof']['recipe_hash'])):return 'broken','native raster recipe receipt missing'
+    if expected in ('in-process-render','in-process-mux'):
+        w=r.get('worker_proof');o=w.get('output') if isinstance(w,dict) else None
+        if not isinstance(w,dict) or not isinstance(w.get('execution_receipt'),dict) or not isinstance(o,dict) or o.get('id')!=i or o.get('sha256')!=a['sha256']:return 'broken','isolated media execution evidence or exact output pin missing'
     if any(p.is_symlink() or (p.is_file() and p.stat().st_nlink>1) for p in D.rglob('*')): return 'broken','symbolic or hardlink aliases in the published version'
     if files_in(D)!=r.get('files'): return 'broken','the files of its version are not the ones the run left: something was changed, added or taken away'
     if r['files'].get(os.path.join(*g[3:]),{}).get('sha256')!=a['sha256']: return 'broken','the file on record is not one the run left'
