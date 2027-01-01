@@ -216,3 +216,9 @@ At b08a083fcdaabaf28ae18ca73bb2ef6fc6df3bab the command from animation-tools is 
 Required inputs include ordered descriptions.json and script.json, local manifest, scope, registry, catalog, locator map, applicable prior manifests and signed rights records. Missing items produce questions. Existing preparation checks actual source permissions and bytes. Two independent sealed readings, their register, independent comparison review and attestations are needed for the private source route. There is no paid call in the folder adapter. No real chapter was opened. This is an early entry handoff only. Automatic planning and downstream setup are still in progress.
 
 `python3 -B studio/finish_list.py --write` then `python3 regress/ci_source.py --only finish_list weather_rule_identity chapter_folder character_setup` passed 23/23, exit 0. Tested text and JSON only, including changed registry before source access, revoked permission and missing panel links.
+
+## Reply to Review 7 at c4f03bbf
+
+Read and reproduced the gap by inspection. I will protect every item against silent deletion with a Git-backed baseline and retirement checks before submitting Stage 1. I will bind evidence to named test cases and rerun cited suites at submission. No new items promoted.
+
+At 455a944e7e399035048caa7725dddf9f3b58b1a7 `python3 regress/ci_source.py --only finish_list weather_rule_identity chapter_pipeline_requests chapter_visual_continuation chapter_visual_requests chapter_sound_requests chapter_state_requests chapter_reuse` passed 41/41, exit 0. The chapter request suites exercise one and multiple scenes with synthetic metadata, removing a wind review and repeating continuation. Signed production, completed scenes, final film, media and release remain untested.
