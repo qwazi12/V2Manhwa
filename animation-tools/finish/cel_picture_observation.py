@@ -5,9 +5,9 @@ image/model invocation, no owner or reviewer signature creation, no copied
 renderer labels. Uncertain or missing reviewer observations remain blocking.
 """
 from finish import cel_visual_review as CVR,cel_on_record as CEL
-from studio.art_terminal_verifier import signed
+from finish import cel_review_identity as RI
 from motion import worker as W
-GATE='cel-picture-review';RULES='cel-picture-review-1'
+GATE='cel-picture-review';RULES='cel-picture-review-2'
 class Held(ValueError):pass
 def need(ok,msg):
     if not ok:raise ValueError(msg)
@@ -31,7 +31,8 @@ def apply(c,j,a,measure,rows):
     wanted=roster(rows)
     if not wanted:return rows
     try:
-        v=signed(c.m,a,GATE,RULES,'reviewer')
+        need(a.get('kind')==RI.PC.CEL_KIND,'wrong current production picture review artifact')
+        v=RI.review(c.m,a,GATE,RULES,job=j)
         supplied=[{k:e[k] for k in ('unit','scope_sha256','verdict','observed')} for e in v['evidence']]
         need(v['evidence']==evidence(rows,supplied),'malformed current exact independent reviewer evidence')
     except Exception:

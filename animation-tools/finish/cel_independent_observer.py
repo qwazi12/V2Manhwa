@@ -16,7 +16,7 @@ from manifest import Manifest
 import observer as OB
 ROOT=Path(__file__).resolve().parents[1];WORKER='finish/cel_independent_observer.py'
 CAP='native-cel-observer-capability';OBS='native-cel-picture-observation';SEQ='native-cel-sequence-observation';MODES=(OBS,SEQ)
-CAP_RULE=CAP+'-1';OBS_RULE=OBS+'-1';SEQ_RULE=SEQ+'-1';REVIEW='cel-observer-capability-review';REVIEW_RULE=REVIEW+'-1';SEQ_REVIEW='cel-sequence-review';SEQ_REVIEW_RULE=SEQ_REVIEW+'-1'
+CAP_RULE=CAP+'-1';OBS_RULE=OBS+'-1';SEQ_RULE=SEQ+'-1';REVIEW='cel-observer-capability-review';REVIEW_RULE=REVIEW+'-2';SEQ_REVIEW='cel-sequence-review';SEQ_REVIEW_RULE=SEQ_REVIEW+'-2'
 ANSWER='cel-blind-answer-1';ENROLLED=MappingProxyType({});LIVE=set()
 UNKNOWN=('identity','anatomy','side','landmarks','hand','face','contact','occlusion','palette-material')
 CAPS=('visible-region','part-class','side','landmark','palette-sample')
@@ -62,7 +62,9 @@ def capability(doc):
     return entry
 def cap_scope(m,rec,i):
     a=rec[i][1];need(a['kind']==CAP and not a['parents'] and not a.get('guard_parents') and not a['draft'],'pre-authorized independent capability root')
-    d=CEL.read(rec[i][0]);capability(d);signed(m,a,REVIEW,REVIEW_RULE,'reviewer')
+    d=CEL.read(rec[i][0]);capability(d)
+    from finish import cel_review_identity as RI
+    RI.distinct(m,signed(m,a,REVIEW,REVIEW_RULE,'reviewer'),[RI.source_owner(m)])
     return d
 def scope(m,c,rec,selected,guards,job):
     s=[i for i in selected if rec[i][1]['kind']!='code'];ids={}
@@ -239,7 +241,10 @@ def sequence_review_evidence(d,observations):
     need([{k:r[k] for k in ('unit','scope_sha256')} for r in out]==sorted(wanted,key=by),'wrong exact colored sequence reviewer roster')
     return out
 def sequence_review(m,a,d):
-    v=signed(m,a,SEQ_REVIEW,SEQ_REVIEW_RULE,'reviewer')
+    need(a.get('kind')==SEQ,'wrong current native colored sequence review artifact')
+    from finish import cel_review_identity as RI
+    need(RI.metadata(m,a)==d,'foreign or changed exact registered sequence review scope')
+    v=RI.review(m,a,SEQ_REVIEW,SEQ_REVIEW_RULE,job_set=d['job_set'])
     supplied=[{k:e[k] for k in ('unit','scope_sha256','verdict','observed')} for e in v['evidence']]
     need(v['evidence']==sequence_review_evidence(d,supplied),'current independently observed temporal scope review absent')
     return True
