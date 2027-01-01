@@ -50,7 +50,7 @@ def narrator_graph_before_read(project,project_raw,doc,tools,mode_fn,media_modes
     """Signature-only early fence, before any private audio path or
     current source byte hash. The ordinary MA.verify still independently
     checks the actual current source grant later; this alone grants nothing."""
-    modes=('scene-narration-reviewed-global','scene-local-narration-timing','typed-scene-runtime-sound-work','typed-scene-runtime-sound-roster','typed-scene-runtime-acoustic-work','approved-scene-local-audio-intent');workers=(['{py}','narration/scene_narration_review.py'],['{py}','narration/scene_local_timing.py'],['{py}','finish/scene_runtime_sound.py'],['{py}','finish/scene_runtime_sound_roster.py'],['{py}','finish/scene_runtime_acoustic_work.py'],['{py}','finish/scene_local_audio_intent.py'])
+    modes=('scene-narration-reviewed-global','scene-local-narration-timing','typed-scene-runtime-sound-work','typed-scene-runtime-sound-roster','typed-scene-runtime-acoustic-work','approved-scene-local-audio-intent','approved-scene-local-effects-master');workers=(['{py}','narration/scene_narration_review.py'],['{py}','narration/scene_local_timing.py'],['{py}','finish/scene_runtime_sound.py'],['{py}','finish/scene_runtime_sound_roster.py'],['{py}','finish/scene_runtime_acoustic_work.py'],['{py}','finish/scene_local_audio_intent.py'],['{py}','finish/scene_local_effects_master.py'])
     ids=[s['id'] for s in project.get('stages',[]) if type(s) is dict and ((s.get('run') or [None,None])[:2] in workers or any(type(o) is dict and o.get('kind') in modes for o in s.get('makes',[])))]
     if not ids:return
     need(type(doc) is dict and set(doc)=={'payload','by','key_id','event','time','sig'},'private original narrator graph requires exact separate signed owner scope before any source read')
@@ -95,6 +95,7 @@ ORDINARY_SCENE_PRIVATE={
     'approved-scene-ordinary-layout':('motion/scene_ordinary_geometry.py','metric-layout'),
     'approved-scene-ordinary-stage':('motion/scene_ordinary_geometry.py','stage'),
     'approved-scene-ordinary-actor-binding':('assets/scene_ordinary_actor_binding.py','approved-scene-ordinary-actor-binding'),
+    'approved-scene-local-effects-master':('finish/scene_local_effects_master.py','approved-scene-local-effects-master'),
     'approved-scene-local-audio-intent':('finish/scene_local_audio_intent.py','approved-scene-local-audio-intent'),
     'approved-scene-ordinary-motion':('motion/scene_ordinary_motion.py','motion'),
     'approved-scene-ordinary-camera':('motion/scene_ordinary_motion.py','camera'),

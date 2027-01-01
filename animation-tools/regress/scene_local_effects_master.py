@@ -40,4 +40,21 @@ class Tests(unittest.TestCase):
             tree.assert_not_called();exact.assert_not_called()
         kinds=list(SM.BASE.values());kinds[kinds.index('audio-intent')]=I.KIND
         self.assertTrue(L.roles(kinds));self.assertFalse(L.roles(kinds+['audio-intent']));self.assertFalse(L.roles(kinds[:-1]))
+    def test_exact_private_route(self):
+        from studio import run as RUN,department_graph as DG,media_authority as MA,studio_app as APP,scene_runtime_receipts as RR
+        kinds=list(SM.BASE.values());kinds[kinds.index('audio-intent')]=I.KIND;ids=['a'+str(i) for i in range(len(kinds))]
+        st=dict(id='local-master',run=['{py}',L.WORKER,L.MODE],inputs=ids,makes=[L.declaration('o')])
+        self.assertEqual(RUN.coordinator_mode(st),L.MODE);self.assertTrue(RUN.media_stage(st));self.assertIn(L.MODE,RUN.PRIVATE_GATE_READ_MODES)
+        self.assertEqual(DG.declaration(L.MODE,st['id'],{'output_id':'o'})[2],st['makes'])
+        graph=dict(name='source',stages=[st]);self.assertEqual(MA.roster(graph,[st['id']],RUN.coordinator_mode,RUN.MEDIA_MODES)[0]['mode'],L.MODE)
+        with self.assertRaises(APP.Held):APP.verify_data_graph(graph)
+        with tempfile.TemporaryDirectory() as td:
+            path=Path(td)/'project.json';path.write_bytes(L.W.canon(graph))
+            with patch.object(RUN,'load',side_effect=AssertionError('private input accessed')),patch.object(RUN,'_run',side_effect=AssertionError('unauthorized local master')):
+                for q in ({},{'approved_media':True},{'approved_media':True,'media_authorization':{}}):
+                    report,status=RUN.run(path,quiet=True,**q);self.assertEqual(status,3);self.assertTrue(report['release']['blocked'])
+        d={i:{**pin(i,k),'draft':False} for i,k in zip(ids,kinds)};guards=['src:'+L.WORKER,'src:studio/scene_runtime_receipts.py'];d.update({i:{**pin(i,'code'),'draft':False} for i in guards})
+        rec={i:(None,a) for i,a in d.items()};raw=b'INERT METADATA';o=st['makes'][0];receipt=RR.build(L.MODE,False,o,raw,rec,ids,guards);files={o['path']:dict(sha256=L.W.sha(raw),bytes=len(raw))}
+        self.assertTrue(RR.matches(st,receipt,files,receipt['selected'],receipt['guards'],d))
+        for q in (dict(st,diagnostic=True),dict(st,guard_inputs=['foreign']),dict(st,inputs=ids[:-1])):self.assertRaises(ValueError,RUN.coordinator_mode,q)
 if __name__=='__main__':unittest.main(verbosity=2)

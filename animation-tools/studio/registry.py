@@ -47,6 +47,7 @@ STUDIO = 'studio'                                       # applies_to for a rule 
 SCENE_SOURCE_EMITTERS={
     'film/continuity':('film/finished_review.py',('FIN-CONT',)),
     'film/audiovisual-review':('film/finished_review.py',('FIN-AV',)),
+    'approved-scene-local-effects-master/scene-local-effects-master':('finish/scene_local_effects_master.py',('TSLEM-01',)),
     'approved-scene-local-audio-intent/scene-local-audio-intent':('finish/scene_local_audio_intent.py',('TSLAI-01',)),
     'typed-scene-local-finishing-work/scene-finishing-work':('finish/scene_finishing_work.py',('TSFW-01','TSFW-02')),
     'chapter-environment-documentary-review/chapter-env-documentary-review':('world/chapter_environment_intrinsic.py',('CEI-01',)),
@@ -275,6 +276,8 @@ SUITES = {
     'scene_runtime_camera':'regress/scene_runtime_camera.py',
     'scene_runtime_acoustic_work':'regress/scene_runtime_acoustic_work.py',
     'scene_runtime_sound_roster':'regress/scene_runtime_sound_roster.py',
+    'scene_local_effects_master':'regress/scene_local_effects_master.py',
+    'scene_local_audio_consumer':'regress/scene_local_audio_consumer.py',
     'scene_local_audio_intent':'regress/scene_local_audio_intent.py',
     'scene_runtime_sound':'regress/scene_runtime_sound.py',
     'scene_actor_global_work':'regress/scene_actor_global_work.py',

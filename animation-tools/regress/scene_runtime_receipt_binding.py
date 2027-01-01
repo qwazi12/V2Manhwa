@@ -19,6 +19,7 @@ def kinds(mode,n):
     return {
         'approved-scene-ordinary-actor-binding':['plan-2','metric-layout','stage','approved-typed-scene-intrinsic-asset-binding']+list(R.module('assets/scene_ordinary_actor_binding.py').ROLES.values())*n,
         'approved-scene-ordinary-plan':[R.PLAN],
+        'approved-scene-local-effects-master':['approved-scene-local-audio-intent','motion','shot-plan','sound-plan','sound-worker-report','soundtrack','sound-worker-pcm','sound-worker-pcm','sound-worker-pcm'],
         'approved-scene-local-audio-intent':[R.PLAN,'audio-intent'],
         'approved-scene-ordinary-motion':['plan-2','metric-layout','stage','data','approved-scene-ordinary-actor-binding']+['skeleton','character-sheet','articulation']*n,
         'approved-scene-ordinary-camera':['plan-2','stage','motion','approved-scene-ordinary-actor-binding']+['skeleton']*n,
@@ -85,6 +86,11 @@ class Case:
             elif mode=='chapter-local-metric-scope':q.enter_context(patch.object(self.u,'registered',return_value=fixture))
             else:q.enter_context(patch.object(self.u,'derive',return_value=fixture))
             if mode in RUN.SCENE_ORDINARY_MOTION_MODES:q.enter_context(patch.object(self.u,'refresh_authority')) # inert receipt fixture only, actual source/physical authority deliberately absent
+            if mode=='approved-scene-local-effects-master':
+                # This matrix tests only metadata receipt writer with inert
+                # source pins. Actual before-read/PCM gate remains separately
+                # enforced and is deliberately not mocked after publication.
+                q.enter_context(patch.object(self.u,'preflight'))
             kw={'mode':mode} if worker in R.MULTI_MODE_WORKERS else {}
             self.w=self.u.stage_metadata(self.m,ROOT,self.P,inputs,guards,self.dir,o,approved_media=True,**kw)
         self.files=L.files_in(self.dir)

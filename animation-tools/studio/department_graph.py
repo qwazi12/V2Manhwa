@@ -231,6 +231,10 @@ def declaration(mode,sid,params):
         from finish import scene_runtime_sound_roster as A
         need(set(params)=={'output_id'},'exact runtime sound roster identity')
         return A.WORKER,'sound',[A.declaration(params['output_id'])]
+    if mode==RUN.SCENE_LOCAL_EFFECTS_MASTER_MODE:
+        from finish import scene_local_effects_master as A
+        need(set(params)=={'output_id'},'exact approved local effects master identity')
+        return A.WORKER,'sound',[A.declaration(params['output_id'])]
     if mode==RUN.SCENE_LOCAL_AUDIO_INTENT_MODE:
         from finish import scene_local_audio_intent as A
         need(set(params)=={'output_id'},'exact approved-source local audio scope identity')
@@ -1109,6 +1113,10 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from finish import scene_runtime_sound_roster as A
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
             need(A.roles(kinds[i] for i in selected) and set(selected)==available,'exact all ordered runtime sound work roles required')
+        if mode==RUN.SCENE_LOCAL_EFFECTS_MASTER_MODE:
+            from finish import scene_local_effects_master as A
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            need(A.roles(kinds[i] for i in selected) and set(selected)==available,'exact approved local native effects master and exact independently listened source package')
         if mode==RUN.SCENE_LOCAL_AUDIO_INTENT_MODE:
             from finish import scene_local_audio_intent as A
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}

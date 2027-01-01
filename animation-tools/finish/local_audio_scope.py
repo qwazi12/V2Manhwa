@@ -71,3 +71,20 @@ def current_scope(m,root,project,intent_id,plan_id):
         PC.approved(c,m,[intent_id,plan_id])
         rows=I.gate(c)
         need([(r['rule'],r['verdict']) for r in rows]==[('TSLAI-01','PASS')],'actual current approved source-local audio scope held')
+
+def report_read_scope(c):
+    """Existing local stem/report/listening gate requires signed sound-stage
+    scope, in addition to the independently verified local source intent.
+    Legacy global reports retain the existing route."""
+    A=c.m.d['artifacts'];a=A[c.id];direct=[r['id'] for r in a['parents']]
+    loc=[i for i in direct if A[i]['kind']==KIND]
+    if not loc:return
+    need(len(loc)==1,'ambiguous local audio source in report')
+    shots=[i for i in direct if A[i]['kind']=='shot-plan'];need(len(shots)==1,'missing exact local source shot plan')
+    ps=[r['id'] for r in A[shots[0]]['parents'] if A[r['id']]['kind']=='plan-2'];need(len(ps)==1 and loc[0] in [r['id'] for r in A[shots[0]]['parents']],'foreign local source report scope')
+    from studio import media_authority as MA
+    from finish import sound_coordinator as SC
+    hits=[s for s in c.project['stages'] if s.get('run')==['{py}',SC.COMMAND,'sound-stems'] and any(o.get('id')==c.id for o in s.get('makes',[]))]
+    need(len(hits)==1,'missing exact source-local sound-stems producer')
+    MA.require(c.m,c.project,'sound-stems',hits[0]['makes'])
+    current_scope(c.m,c.root,c.project,loc[0],ps[0])

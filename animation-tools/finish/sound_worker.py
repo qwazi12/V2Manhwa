@@ -196,6 +196,8 @@ def _snapshot(c):
 def _f(rule,v,o):return dict(rule=rule,verdict=v,shot='all',frames=None,observed=o,expected='exact current source-event plan and deterministic actual PCM, draft only')
 def pcm_gate(c):
     try:
+        from finish import local_audio_scope as LA
+        LA.report_read_scope(c)
         S,R,_,_=from_inputs(_snapshot(c),production=True);k=Path(c.file).stem;need(k in S,'unknown sound worker stem');b=steady(c.file);need(b==wav_bytes(S[k]),'PCM differs from deterministic exact source/event replay');return [_f('SWP-01','PASS',f'{k}: {R["samples_per_channel"]} exact 48k stereo samples, {sha(b)}; technical intermediate only')]
     except Exception as x:return [_f('SWP-01','FAIL',str(x)[:500])]
 def listening_successor(c,R,P,F):
@@ -244,6 +246,8 @@ def worker_findings(c,R,P,F):
 
 def gate(c):
     try:
+        from finish import local_audio_scope as LA
+        LA.report_read_scope(c)
         snap=_snapshot(c);S,R,P,M=from_inputs(snap,production=True);base=Path(c.file).resolve().parent;got=json.loads(steady(c.file));refs={}
         for k,x in S.items():
             b=steady(base/(k+'.wav'));need(b==wav_bytes(x),'changed/mismatched actual '+k+' PCM');refs[k]=dict(path=k+'.wav',sha256=sha(b),pcm_sha256=sha(x.astype('<i2').tobytes()))

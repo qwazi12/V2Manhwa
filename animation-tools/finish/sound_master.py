@@ -264,6 +264,8 @@ def listening_rows(D):
 def listening_gate(c):
     """Exact scoped independent listening obligation; no claimed audition."""
     try:
+        from finish import local_audio_scope as LA
+        LA.report_read_scope(c)
         ids,D=listening_scope(c.m,c.id);return listening_rows(D)
     except Exception as e:return [_f('SML-01','FAIL',str(e)[:500])]
 
