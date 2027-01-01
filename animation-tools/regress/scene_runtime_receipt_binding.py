@@ -17,6 +17,7 @@ import gateset as GS
 def h(s):return hashlib.sha256(s.encode()).hexdigest()
 def kinds(mode,n):
     return {
+        'source-weather-work-orders':['story-source','story-reading']+(['chapter-source-record','data','plan-2'] if n>1 else []),
         'chapter-scene-runtime-plan-review':['approved-chapter-scene-local-metric-return'],
         'approved-chapter-scene-runtime-plan':['chapter-scene-runtime-plan-review'],
         'approved-chapter-scene-runtime-stage':['approved-chapter-scene-runtime-plan','approved-chapter-scene-local-metric-return'],
