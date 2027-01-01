@@ -13,7 +13,7 @@ from render import optical_qualification as Q,optical_production as OP,worker as
 from studio import media_authority as MA,observer as OB,signer as SG
 from world import background_plan as B
 ROOT=Path(__file__).resolve().parents[1]
-RULES='production-optical-review-1'
+RULES='production-optical-review-1';ADMISSION_RULES='production-optical-admission-2'
 REVIEW=Q.REVIEW;INTENT='production-optical-independent-review-intent';ADMISSION='production-optical-mux-admission'
 REVIEW_PATH='production-optical-independent-review.json'
 FRAME_CAPABILITIES=MappingProxyType({})
@@ -30,12 +30,22 @@ def declaration(mode,o):
         need(mode==ADMISSION and isinstance(o,dict) and set(o)=={'id','kind','path','fps'} and type(o['fps']) is int and o['fps'] in (24,48,60) and isinstance(o['id'],str) and o['id'] and o['kind']==mode and o['path']==f'optical-mux-admissions/{o["fps"]}/admission.json','exact optical mux admission rate/path')
 def auth(m,project,mode,o):
     MA.active(mode);MA.require(m,project,mode,o);declaration(mode,o)
+def face_hand_guard(m,rec,part,guards):
+    from finish import optical_face_hand as FH
+    A=m.d['artifacts'];native=any(A[i]['kind'] in ('c2-unsigned-package','native-character-reuse-proof') for i in m._upstream(part))
+    found=[i for i in guards if rec[i][1]['kind']==FH.KIND]
+    need(len(found)<=1,'duplicate actual optical face-hand coverage guard')
+    if native:PC.wait(len(found)==1,'current native optical production requires exact all-rate independent face-hand coverage')
+    return found
+
 def selected(m,root,project,ids,guards,o,mode):
     auth(m,project,mode,o)
     hits=[s for s in project['stages'] if s.get('makes')==[o] and s.get('run')==['{py}','render/optical_review.py',mode] and not s.get('diagnostic')]
     need(len(hits)==1 and hits[0]['inputs']==list(ids),'exact approved optical review/admission stage scope differs')
     live,c,rec=CW.selected_tree(m,root,project,ids,guards);Q.no_drafts(rec)
-    need([rec[i][1]['kind'] for i in ids]==(ROLES if mode==REVIEW else ADMISSION_ROLES) and all(rec[i][1]['kind']=='code' for i in guards),'foreign optical review/admission selected roles')
+    need([rec[i][1]['kind'] for i in ids]==(ROLES if mode==REVIEW else ADMISSION_ROLES),'foreign optical review/admission selected roles')
+    facehand=face_hand_guard(live,rec,ids[-1],guards) if mode==ADMISSION else []
+    need(all(rec[i][1]['kind']=='code' or i in facehand for i in guards),'foreign optical review/admission guard role')
     PC.approved(c,live,[*ids,*guards]);return live,c,rec
 
 def review_shape(doc,refs,rows,sem,source,execution):
@@ -236,6 +246,12 @@ def admitted_descriptor(rate,refs,q,F,shots,source,execution,review,qualificatio
 def prepare_admission(m,root,project,ids,guards,o):
     live,c,rec=selected(m,root,project,ids,guards,o,ADMISSION);qi,si,src,ex,rev,qual,part=ids;refs=[PC.pin(rec[i][1]) for i in ids]
     q,F=Q.D.verified_request(live,c,rec,qi)
+    facehand=face_hand_guard(live,rec,part,guards)
+    if facehand:
+        from finish import optical_face_hand as FH
+        from narration import source_review as SR
+        d0=RPV.jd(rec,facehand[0])
+        need(d0['format']==FH.RULES and d0['inputs']['parts']==SR.pin(live,part) and d0['request']==refs[0] and d0['source']==refs[2] and d0['execution']==refs[3] and d0['review']==refs[4] and d0['rates']==[24,48,60] and d0['production_release'] is False,'foreign actual optical face-hand source/execution/part/rate coverage')
     need(PC.selected(rec[ex][1])[:2]==[qi,src] and set((qi,src,ex))<=set(PC.selected(rec[rev][1])) and set((qi,si,src,ex,rev))<=set(PC.selected(rec[qual][1])) and set((qi,src,ex,rev))<=set(PC.selected(rec[part][1])),'qualification does not descend exact approved execution/review')
     d=admitted_descriptor(o['fps'],refs,q,F,*[RPV.jd(rec[i]) for i in (si,src,ex,rev,qual,part)])
     # Exact actual flattened input readback is separate from final decoder.
@@ -256,12 +272,12 @@ def stage(m,root,project,ids,guards,output,o,*,mode,approved_media=False):
     from render import native_raster_worker as W
     raw=MW.canon(d)+b'\n';auth(live,project,mode,o);f=W.atomic_stage(live,output,o['path'],raw)
     _,again,z=prepare(live,root,project,ids,guards,o);need(again==rec and PC.same(z,d) and P.sha(f.read_bytes())==P.sha(raw),'optical review/admission changed before publish')
-    return dict(format=RULES,mode=mode,output=o|{'sha256':P.sha(raw)},selected=[PC.pin(rec[i][1]) for i in ids],guards=[PC.pin(rec[i][1]) for i in guards],production_eligible=False,authority=d['authority'])
+    return dict(format=RULES if mode==REVIEW else ADMISSION_RULES,mode=mode,output=o|{'sha256':P.sha(raw)},selected=[PC.pin(rec[i][1]) for i in ids],guards=[PC.pin(rec[i][1]) for i in guards],production_eligible=False,authority=d['authority'])
 
 def gate(c,mode):
     a=c.m.d['artifacts'][c.id];rule='POR-REVIEW' if mode==REVIEW else 'POR-ADMIT'
     def finding(v,msg):
-        return dict(rule=rule,verdict=v,entity=c.id,shot='all',frames=None,unit='candidate-execution',units=[c.id] if v=='PASS' else [],missing=[] if v=='PASS' else [c.id],observed=msg,expected='actual independently reviewed non-draft optical source/frames/sequence, no master/release claim',evidence=dict(kind='declared' if v=='NEEDS REVIEW' else 'measured',checker='render/optical_review.py',checker_version=RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))
+        return dict(rule=rule,verdict=v,entity=c.id,shot='all',frames=None,unit='candidate-execution',units=[c.id] if v=='PASS' else [],missing=[] if v=='PASS' else [c.id],observed=msg,expected='actual independently reviewed non-draft optical source/frames/sequence, no master/release claim',evidence=dict(kind='declared' if v=='NEEDS REVIEW' else 'measured',checker='render/optical_review.py',checker_version=RULES if mode==REVIEW else ADMISSION_RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))
     try:
         MA.active(mode);o=[v for s in c.project['stages'] for v in s.get('makes',[]) if v['id']==c.id];need(len(o)==1 and a.get('draft') is False,'wrong non-draft optical review/admission')
         m,rec,d=(prepare_review if mode==REVIEW else prepare_admission)(c.m,c.root,c.project,PC.selected(a),PC.guarded(a),o[0])

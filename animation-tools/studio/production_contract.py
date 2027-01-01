@@ -323,7 +323,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     # Backend contract carries exact signed independent isolation and owner
     # permission, not arbitrary executable path or provider tool. The backend
     # is an exact mandatory guard, not a source raster/selected candidate role.
-    if render_mode=='optical':OPT.add(r,rates,sound_mode,native=native,source_mode=source_mode)
+    if render_mode=='optical':OPT.add(r,rates,sound_mode,native=native,source_mode=source_mode,packs=packs,rigs=rigs)
     else:
         OPT.add_metric_roles(r,native=native,source_mode=source_mode,optional=True,package_role='native-environment-surface-package' if native else 'optical-environment-package',include_package=not native)
         OPT.add_light_roles(r,optional=True,package_role='native-environment-surface-package' if native else 'optical-environment-package')
