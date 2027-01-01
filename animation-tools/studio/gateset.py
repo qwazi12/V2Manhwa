@@ -334,7 +334,7 @@ def prop_render_work_gate(c):
     # Deferred import keeps source/design module initialization acyclic.
     from render import prop_render_work as PRW
     return PRW.gate(c)
-CONT_CODE=['world/approved_continuity_compile.py','world/continuity_record.py','world/continuity_authority.py','world/continuity_adoption.py','world/continuity_directives.py','world/continuity_channels.py','plan/continuity_obligations.py','world/plan_world.py','world/actor_state.py','grey3d/motion3_clock.py','studio/manifest.py']+list(GTRF.required_code(GTRF.KIND))
+CONT_CODE=['world/approved_continuity_compile.py','world/continuity_record.py','studio/native_chapter_coverage.py','series/approved_chapter_coverage.py','world/continuity_authority.py','world/continuity_adoption.py','world/continuity_directives.py','world/continuity_channels.py','plan/continuity_obligations.py','world/plan_world.py','world/actor_state.py','grey3d/motion3_clock.py','studio/manifest.py']+list(GTRF.required_code(GTRF.KIND))
 from motion import preview_technical as PVT,preview_execution as PVX
 PREVIEWTECH=['motion/preview_visual.py','motion/preview_execution.py','motion/preview_child.py','motion/preview_technical.py','motion/preview_alignment.py','motion/blender_preview_worker.py','motion/preview_proof.py','finish/native_guide_worker.py','finish/native_guides.py','motion/rectangular_props.py','finish/production_cels.py','finish/production_cel_worker.py','studio/media_authority.py','studio/manifest.py','studio/signer.py']
 from motion import preview_visual as PVO
