@@ -72,6 +72,8 @@ def _complete(jobs,pack,pins):
         raw = SP.pin_shape(item['raw'],DD.RAW_KIND)
         need(SP.exact_pin(pins,raw)==TR.raw_id(j['id']), 'wrong original candidate raw identity')
         rows.append((j,raw,item['measurement']))
+    need(len({r['sha256'] for _,r,_ in rows})==len(rows),
+         'repeated original candidate bytes across actor roles')
     need(DR.complete_document(pins[TD.JOB],jobs,[(batch,rows)])==pack,
          'missing, swapped, stale or incomplete actor return')
     actors = requirements(jobs)
@@ -279,6 +281,8 @@ def continuation(project,home,scope,jobs,pack,current_pins):
     work = CSR._current(scope,project['character_order_scope'])
     need(not CSR._typed(project,home,work,by,out,selected,guards), 'incomplete character orders')
     TD.subject(project,jobs,[j['id'] for j in jobs['jobs']])
+    authority = SP.pin_shape(current_pins.get(SAS.SOURCE),SAS.SOURCE)
+    need(authority['id']==SAS.SOURCE,'different current actor source authority')
     actors = _complete(jobs,pack,current_pins)
     src,reading = TS._scene_required(project,scope,home,graph,documents=True)
     raw = out[TD.STORY][0]['id']
