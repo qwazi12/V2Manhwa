@@ -246,22 +246,24 @@ def from_plan(plan, layout=None):
     # Exact supported reach source relation from the planner plus separately
     # authored metric support polygon. A fixed support is an object, not a
     # movable prop that the renderer may later attach to a hand.
-    supported={};fixed=set();surface_records=[]
+    supported={};transport_actions={};fixed=set();surface_records=[]
     supplied=L.get('supported_surfaces') or {}
     if not isinstance(supplied,dict):
         un.append(dict(field='supported_surfaces',why='exact source support mapping must be an object'));supplied={}
     if supplied:
         try:
-            from plan.approach import supported_reach
+            from plan.approach import supported_reach,supported_lift
         except ImportError:
-            sys.path.insert(0,str(HERE.parent/'plan'));from approach import supported_reach
+            sys.path.insert(0,str(HERE.parent/'plan'));from approach import supported_reach,supported_lift
         objects=list((L.get('objects') or {}).values()) if isinstance(L.get('objects'),dict) else L.get('objects') or []
         by={o['id']:o for o in objects}
         for a in plan['actions']:
             if a.get('verb')!='reach':continue
-            witness,why=supported_reach(plan,a['id'])
+            witness,why=supported_lift(plan,a['id'])
+            if witness is None:witness,why=supported_reach(plan,a['id'])
             if witness is None:continue
-            support=witness['support'];obj=witness['target'];metric=supplied.get(support)
+            lifting=witness['format']=='supported-lift-source-1'
+            support=witness.get('source_support',witness.get('support'));obj=witness['target'];metric=supplied.get(support)
             try:
                 if not isinstance(metric,dict) or set(metric)!={'id','object','local','friction','source'} or metric['object']!=support or support not in by or by[support].get('static') is not True or not isinstance(metric['source'],str) or not metric['source'].strip():
                     raise ValueError('exact independently authored fixed support object and finite polygon required')
@@ -270,6 +272,17 @@ def from_plan(plan, layout=None):
                 if place.get('surface')!=metric['id'] or not isinstance(mc,dict) or set(mc)!={'surface','face','source','reason'} or mc['surface']!=metric['id'] or type(mc['face'])is not int:
                     raise ValueError('grip/prop layout is not bound to exact named support face')
                 if support in fixed or any(q['id']==metric['id'] for q in surface_records):raise ValueError('ambiguous repeated supported material acquisition or support polygon')
+                if lifting:
+                    if witness.get('carry') is not None:raise ValueError('loaded locomotion remains unsupported; not stationary pickup/place')
+                    lp=((L.get('requests') or {}).get(witness['lift']) or {}).get('params') or {}
+                    pp=((L.get('requests') or {}).get(witness['put_down']) or {}).get('params') or {}
+                    target_support=witness['destination_support'];dm=supplied.get(target_support)
+                    if set(lp)!={'lift_height_m','load_calibration'} or not isinstance(lp['load_calibration'],dict) or set(pp)!={'destination_surface','destination_xz'} or not isinstance(dm,dict) or set(dm)!={'id','object','local','friction','source'} or dm['object']!=target_support or target_support not in by or by[target_support].get('static') is not True or pp['destination_surface']!=dm['id']:
+                        raise ValueError('pickup/place needs exact calibrated lift and named finite destination geometry')
+                    if target_support!=support:
+                        if target_support in fixed or any(q['id']==dm['id'] for q in surface_records):raise ValueError('duplicate destination support')
+                        fixed.add(target_support);surface_records.append(dict(id=dm['id'],object=target_support,local=dm['local'],friction=dm['friction'],material='not stated'))
+                    transport_actions[witness['lift']]=('prop_lift',witness);transport_actions[witness['put_down']]=('prop_place',witness)
                 supported[witness['grip']]=dict(mc,source_relation=witness)
                 fixed.add(support);surface_records.append(dict(id=metric['id'],object=support,local=metric['local'],friction=metric['friction'],material='not stated'))
                 dec.append(dict(field=f"requests.{witness['grip']}.supported_contact",value=dict(witness=witness,metric_source=metric['source'],surface=metric['id']),reason='exact source placement relation plus authored finite support; mechanical feasibility remains independent'))
@@ -303,6 +316,10 @@ def from_plan(plan, layout=None):
             continue
         prop=a.get('target') in {q['id'] for q in plan['props']}
         engine=VERB.get(a['verb'])
+        if a['verb'] in ('lift','put_down') and prop:
+            tr=transport_actions.get(a['id'])
+            if tr is None:un.append(dict(field=f"requests.{a['id']}.verb",why='source pickup/place lacks exact stationary material/load transfer binding'));continue
+            engine=tr[0]
         if a['verb']=='give':
             un.append(dict(field=f'requests.{a["id"]}.verb',why='completed source give needs actual recipient acquisition, coupled ownership/load transfer and giver release; native offer alone cannot satisfy it'))
             continue
@@ -326,22 +343,26 @@ def from_plan(plan, layout=None):
             if prev or a['target'] in claims and any(w!=a['actor'] for w,_ in claims[a['target']]):
                 un.append(dict(field=f'requests.{a["id"]}.verb',why='taking an already held prop needs measured handoff overlap and giver release; unsupported transfer'))
                 continue
-        if a['verb'] not in VERB: un.append(dict(field=f"requests.{a['id']}.verb", why=f"no movement is built for the plan verb {a['verb']!r}")); continue
+        if a['verb'] not in VERB and a['id'] not in transport_actions: un.append(dict(field=f"requests.{a['id']}.verb", why=f"no movement is built for the plan verb {a['verb']!r}")); continue
         if a['actor'] not in {c['id'] for c in plan['characters']}: continue          # weather and the like: not a body
         target = extra.get('target')
         if target is None and a.get('target'):
             kind = 'person' if a['target'] in {c['id'] for c in plan['characters']} else 'thing' if a['target'] in {p['id'] for p in plan['props']} else None
             if kind == 'person': target = dict(person=a['target'], part=extra.get('part'), patch=extra.get('patch'))
             elif kind == 'thing': target = dict(thing=a['target'])
-            if kind is None or kind == 'person' and VERB[a['verb']] in ('reach', 'grab') and not (target['part'] and target['patch']): un.append(dict(field=f"requests.{a['id']}.target", why=f"the plan says {a['target']!r} ({a.get('target_part')!r}) but no part and patch of a skeleton"))
-        if VERB[a['verb']] in ('walk','run') and not (isinstance(target,dict) and (vec(target.get('place'),2) or vec(target.get('point'),3) or number(target.get('distance')))):
+            if kind is None or kind == 'person' and engine in ('reach', 'grab') and not (target['part'] and target['patch']): un.append(dict(field=f"requests.{a['id']}.target", why=f"the plan says {a['target']!r} ({a.get('target_part')!r}) but no part and patch of a skeleton"))
+        if engine in ('walk','run') and not (isinstance(target,dict) and (vec(target.get('place'),2) or vec(target.get('point'),3) or number(target.get('distance')))):
             un.append(dict(field=f"requests.{a['id']}.target",why='locomotion needs an exact metric route goal or distance; a named prop/person is not a walk destination'))
-        if VERB[a['verb']]=='turn' and target is None:
+        if engine=='turn' and target is None:
             un.append(dict(field=f"requests.{a['id']}.target",why='the plan gives no angle, place or person'))
         stated={'Rhand':'R','Lhand':'L'}.get(a.get('hand'))
         if prop and extra.get('part') and stated and extra['part']!=stated:
             un.append(dict(field=f'requests.{a["id"]}.part',why='layout changes source-bound action hand'))
         part = extra.get('part') or stated
+        if a['id'] in transport_actions:
+            exact=transport_actions[a['id']][1]['hand'][0]
+            if part not in (None,exact):un.append(dict(field=f'requests.{a["id"]}.part',why='layout changed exact pickup/place hand'))
+            part=exact
         if prop and a['verb'] in ('take','grip') and not ((event_side(plan,a) or {}).get('hand')=={'L':'left','R':'right'}.get(part) and part in ('L','R')):
             un.append(dict(field=f'requests.{a["id"]}.part',why='prop acquisition lacks exact source hand or approved physical binding'))
         if a['verb'] in ('look','notice','nod'):
@@ -353,8 +374,12 @@ def from_plan(plan, layout=None):
         params=dict(extra.get('params') or {})
         if a['id'] in supported:params['supported_contact']=supported[a['id']]
         elif 'supported_contact' in params:un.append(dict(field=f"requests.{a['id']}.supported_contact",why='supported prop contact lacks exact source placement/hand witness and fixed metric support'))
+        recipient=a.get('recipient')
+        if engine=='prop_place':
+            if recipient!=transport_actions[a['id']][1]['destination_support']:un.append(dict(field=f"requests.{a['id']}.recipient",why='source placement destination differs from bound support'))
+            recipient=None # physical support is in exact placement params, not a person
         requests.append(dict(id=a['id'], actor=a['actor'], verb=engine, i=[at(T['f'][0]), at(T['f'][1])], phases=engine_phases, source_phases=authored,
-                             target=target, recipient=a.get('recipient'), part=part, params=params))
+                             target=target, recipient=recipient, part=part, params=params))
     shots = [dict(id=s['id'], i=[at(s['f'][0]), at(s['f'][1])], size=s['size'], angle=s['angle'], move=s['move'], lens=s['lens'], subject=[s['focus']] + [x for x in s.get('extra') or [] if x != s['focus']],
                   axis=dict(left=s['axis'].get('left'), right=s['axis'].get('right')) if isinstance(s.get('axis'), dict) and s['axis'].get('left') and s['axis'].get('left')!=s['axis'].get('right') else None) for s in plan['shots']]
     for native,authored in zip(shots,plan['shots']):

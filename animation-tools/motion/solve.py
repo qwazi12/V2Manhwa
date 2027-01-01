@@ -31,10 +31,11 @@ import contact_wrench as CW    # noqa: E402
 import actions as A, stage as ST
 import hand_transition as HT
 import prop_grasp as PG
-import prop_acquisition as PA          # noqa: E402
+import prop_acquisition as PA
+import prop_transport as PT          # noqa: E402
 from actions import G, Refused, bump, ease, heading, left_of          # noqa: E402
 
-VERSION = 'mot-1.7'
+VERSION = 'mot-1.8'
 EXTEND = .985                 # share of a limb's length a target may lie from its root: past it the middle joint has no side      [engineering choice]
 BALANCE = .03                 # m the push of the ground may be asked outside the soles with nobody holding: gates/support.py STATIC
 RAMP = .12                    # s for weight to come onto a foot or leave it                                                     [engineering choice, as the checkers' controls]
@@ -618,7 +619,8 @@ class Solver:
             # The source-bound prop stays on the support. The wrist follows
             # the exact fitted transform, not a palm-center proxy.
             Mh=np.eye(3)@Rf.T;alpha=float(P.B.close[s][k]);off=PA.distance(grip['clearance'],alpha)
-            return T.start-Mh@d+T.normal(grip['supported_contact']['face'])*off,Mh
+            location=grip['transport_trace']['pos'][k] if 'transport_trace' in grip else T.start
+            return location-Mh@d+T.normal(grip['supported_contact']['face'])*off,Mh
         if g.get('rel'):
             Ry = SK.root_matrix(pose['root']['yaw']); sh = Pj[s + 'shoulder']; M = P.M
             def place(mv):
@@ -797,7 +799,8 @@ class Solver:
         # A source-authorized stationary grip never attaches its object's
         # motion to the wrist or drops it after release.
         if any(g['thing']==T.id and g.get('supported_contact') for g in W.grips):
-            T.p=T.start.copy();T.R=np.eye(3);T.fall=None;T.owner=owner['actor'] if owner else None
+            g=next(g for g in W.grips if g['thing']==T.id and g.get('supported_contact'))
+            T.p=g['transport_trace']['pos'][k].copy() if 'transport_trace' in g else T.start.copy();T.R=np.eye(3);T.fall=None;T.owner=owner['actor'] if owner else None
             T.path[k]=T.p;T.rots[k]=T.R;return
         if owner is not None:
             P = self.people[owner['actor']]; s = owner['side']; fix = owner.get('fix')
@@ -916,6 +919,27 @@ class Solver:
                         else: R = P_[g['person']].sk.parts[g['target']['part']]['radius']; sh, miss = P.closed(s, R + GAP, R + GAP)
                         if P.hand[s] and P.hand[s] != sh: raise Refused(g['request'], f'{P.id}: the {s} hand is asked to close round two different sizes in one movement; one hand shape per hand is built', actor=P.id)
                         P.hand[s] = sh; g['fit'] = miss
+            # Physical pickup/place force transfer. Apply calibrated object
+            # load to actual holder COM before articulated per-tick IK; the
+            # independent support gate later recomputes force feasibility.
+            for g in W.grips:
+                if not g.get('transport'):continue
+                P=self.people[g['actor']];T=W.things[g['thing']];spec=g['transport']
+                if 'place' not in spec or g['hold'][1] is None:raise Refused(g['request'],'bounded lift/place requires complete placement and release',actor=P.id)
+                dst=W.surfaces[spec['destination_surface']];end=[spec['destination_xz'][0],dst['y'],spec['destination_xz'][1]]
+                try:
+                    cal=PT.calibration(spec['calibration'],T.mass,P.mass,P.sha,PT.geom_sha(T.surfaces()))
+                    ph={**spec['lift'],**spec['place']};trace=PT.trajectory(self.clock,T.start.tolist(),end,spec['height_m'],ph,T.mass)
+                    if ph['take_load'][0]<g['hold'][0] or ph['unload'][1]>g['hold'][1]:raise ValueError('load transfer extends outside actual grip')
+                    base=np.asarray(next(q for f,q in T.surfaces() if f.endswith('_base')))[:,[0,2]]+np.asarray(end)[[0,2]]
+                    if area(clip_convex(base,dst['poly']))<.5*area(base):raise ValueError('destination lacks finite half-base support')
+                    g['transport_trace']=trace;g['transport_record']=dict(format=PT.FORMAT,phases=ph,source_surface=T.raw['at']['surface'],destination_surface=spec['destination_surface'],source_m=T.start.tolist(),destination_m=end,lift_height_m=spec['height_m'],calibration=cal,lift_request=spec['lift_request'],place_request=spec['place_request'])
+                    # Quasi-static weight countershift and actual horizontal
+                    # acceleration reaction, preserving actual planted soles.
+                    C=P.C.copy();object_com=trace['pos']+np.asarray(cal['object_com_m']);F=trace['hand']
+                    P.C[:,[0,2]]=C[:,[0,2]]-F[:,1,None]/(P.mass*G)*(object_com[:,[0,2]]-C[:,[0,2]])+F[:,[0,2]]*(object_com[:,1,None]-P.cop[:,1,None])/(P.mass*G)
+                    W.unknown(f"contacts.{g['id']}.load_calibration",'numeric calibrated force capacity witness only; independent real calibration/whole-body angular model still required')
+                except (ValueError,KeyError,TypeError) as exc:raise Refused(g['request'],f'prop transport refused: {exc}',actor=P.id)
             for T in W.things.values(): T.path = np.zeros((n, 3)); T.rots = np.zeros((n, 3, 3)); T.events = []; T.owner = None
             for k in range(n):
                 self.hands_over(k)
@@ -1100,19 +1124,36 @@ class Solver:
         M['parents'] = dict(stage=self.stage_sha); M['state'] = {i: P.B.states for i, P in self.people.items()}; M['declared'] = W.declared; M['unknown'] = W.unknowns
         M['passed'] = {k: self.stage[k] for k in ('wind', 'tracks') if self.stage.get(k) is not None}          # other tools' records, carried unchanged: nothing here reads them
         M['things'] = {T.id: dict(events=T.events, mass_kg=T.mass, geometry='closed-convex') for T in W.things.values()}
-        M['supported_grips']={g['id']:dict(actor=g['actor'],side=g['side'],object=g['thing'],support=g['supported_contact'],hold=list(g['hold']),close_i=g['close_i'],open_i=g.get('open_i'),release=g['release'],curve=g['clearance'],pressure='unmeasured') for g in W.grips if g.get('supported_contact')}
+        M['supported_grips']={g['id']:dict(actor=g['actor'],side=g['side'],object=g['thing'],support=g['supported_contact'],hold=list(g['hold']),close_i=g['close_i'],open_i=g.get('open_i'),release=g['release'],curve=g['clearance'],pressure='unmeasured',**({'transport':g['transport_record']} if 'transport_record' in g else {})) for g in W.grips if g.get('supported_contact')}
         for g in W.grips:
             if not g.get('supported_contact'):continue
             a,b=g['hold'];b=n-1 if b is None else b;surf=g['supported_contact']['surface']
             states=[]
-            if a>0:states.append(dict(i=[0,a-1],holder=None,hand=None,support=surf))
-            states.append(dict(i=[a,b],holder=g['actor'],hand=g['side'],support=surf))
-            if b<n-1:states.append(dict(i=[b+1,n-1],holder=None,hand=None,support=surf))
+            if 'transport_record' in g:
+                tr=g['transport_record'];z=tr['phases']['raise'][0];touch=tr['phases']['lower'][1];dest=tr['destination_surface']
+                if a>0:states.append(dict(i=[0,a-1],holder=None,hand=None,support=surf))
+                states.append(dict(i=[a,z],holder=g['actor'],hand=g['side'],support=surf))
+                if touch>z+1:states.append(dict(i=[z+1,touch-1],holder=g['actor'],hand=g['side'],support=None))
+                states.append(dict(i=[touch,b],holder=g['actor'],hand=g['side'],support=dest))
+                if b<n-1:states.append(dict(i=[b+1,n-1],holder=None,hand=None,support=dest))
+            else:
+                if a>0:states.append(dict(i=[0,a-1],holder=None,hand=None,support=surf))
+                states.append(dict(i=[a,b],holder=g['actor'],hand=g['side'],support=surf))
+                if b<n-1:states.append(dict(i=[b+1,n-1],holder=None,hand=None,support=surf))
             M['things'][g['thing']]['grip_state']=states
+            if 'transport_trace' in g:
+                tr=g['transport_trace'];rec=g['transport_record'];ph=rec['phases'];M['things'][g['thing']]['events'] += [
+                    dict(kind='prop_load_taken',i=ph['take_load'][1],actor=g['actor'],hand=g['side'],support=rec['source_surface']),
+                    dict(kind='prop_lifted',i=ph['raise'][0]+1,actor=g['actor'],hand=g['side'],support=None),
+                    dict(kind='prop_placed',i=ph['lower'][1],actor=g['actor'],hand=g['side'],support=rec['destination_surface']),
+                    dict(kind='prop_load_released',i=ph['unload'][1],actor=g['actor'],hand=g['side'],support=rec['destination_surface'])]
+                M['things'][g['thing']]['transport_load_track']=[
+                    dict(i=i,hand_on_prop_N=tr['hand'][i].tolist(),prop_on_hand_N=(-tr['hand'][i]).tolist(),support_normal_N=float(tr['base'][i]),prop_accel_mps2=tr['acc'][i].tolist())
+                    for i in range(n)]
             # Physical contact ownership only, not a source change in legal
             # ownership or a claimed load transfer.
             M['things'][g['thing']]['events'] += [dict(kind='grasp_acquired',i=a,actor=g['actor'],hand=g['side'],support=surf)]
-            if b<n-1:M['things'][g['thing']]['events'].append(dict(kind='grasp_released',i=b+1,actor=g['actor'],hand=g['side'],support=surf))
+            if b<n-1:M['things'][g['thing']]['events'].append(dict(kind='grasp_released',i=b+1,actor=g['actor'],hand=g['side'],support=g.get('transport_record',{}).get('destination_surface',surf)))
         # The producer must explicitly name each independently measurable
         # digital contact, never infer it from the palm claim or duplicate
         # the object's weight. Unknown/deep/tiny/away-facing contacts remain

@@ -35,7 +35,7 @@ import grasp, temporal as T
 from convex_solid import Solid
 from temporal import finding, judge, norm, dot, unit, steps, runs, number
 
-RULES = VERSION = 'sup-6'; T.VERSIONS['SUP'] = VERSION
+RULES = VERSION = 'sup-7'; T.VERSIONS['SUP'] = VERSION
 G = 9.81
 TOUCH = .006                     # m: a sole this near counts as down (the 6 mm of the audited sample)                  [engineering choice]
 RESTS = .002                     # m: nearer than this without a claim is an undeclared contact                         [engineering choice]
@@ -388,22 +388,27 @@ def supported_material_lifecycle(M,K):
                 raise ValueError('lifecycle identity/timing differs from actual native grip')
             if release is not None and (not T.span(open_) or open_[0]!=hold[1] or open_[1]>=M.n or (open_[1]-open_[0])/M.hz<.1):raise ValueError('release opening not a complete native interval')
             if release is None and open_ is not None:raise ValueError('opening without release')
-            support_id=r['support']['surface'];states=[]
+            support_id=r['support']['surface'];states=[];transport=r.get('transport')
             if hold[0]>0:states.append(dict(i=[0,hold[0]-1],holder=None,hand=None,support=support_id))
-            states.append(dict(i=hold,holder=who,hand=side,support=support_id))
-            if hold[1]<M.n-1:states.append(dict(i=[hold[1]+1,M.n-1],holder=None,hand=None,support=support_id))
+            if transport:
+                lift=transport['phases']['raise'][0];touch=transport['phases']['lower'][1];dest=transport['destination_surface']
+                states.append(dict(i=[hold[0],lift],holder=who,hand=side,support=support_id))
+                if touch>lift+1:states.append(dict(i=[lift+1,touch-1],holder=who,hand=side,support=None))
+                states.append(dict(i=[touch,hold[1]],holder=who,hand=side,support=dest))
+            else:states.append(dict(i=hold,holder=who,hand=side,support=support_id));dest=support_id
+            if hold[1]<M.n-1:states.append(dict(i=[hold[1]+1,M.n-1],holder=None,hand=None,support=dest))
             if M.data['things'][obj].get('grip_state')!=states:raise ValueError('actual physical actor grip state differs from exact material contact lifecycle')
             events=M.data['things'][obj].get('events') or []
             required=[dict(kind='grasp_acquired',i=hold[0],actor=who,hand=side,support=support_id)]
-            if release is not None:required.append(dict(kind='grasp_released',i=release,actor=who,hand=side,support=support_id))
+            if release is not None:required.append(dict(kind='grasp_released',i=release,actor=who,hand=side,support=dest))
             if any(e not in events for e in required):raise ValueError('actual actor grip acquisition/release event missing')
             o=next(q for q in M.data['objects'] if q['id']==obj)
-            if o['static'] is not True or len(o['transforms'])!=1:raise ValueError('supported prop moved; dynamic lift/drop unsupported')
+            if not transport and (o['static'] is not True or len(o['transforms'])!=1):raise ValueError('supported prop moved; dynamic lift/drop unsupported')
             support=r['support'];surf=next(x for x in K.good if x.id==support['surface'])
             f=next(x for x in K.solids[obj].faces if x.id==b['surface'])
             if len(surf.p)!=1 or np.linalg.norm(surf.up(M)[0]-[0.,1.,0.])>1e-6 or f.id!=f"{obj}_side{support['face']}":raise ValueError('supported prop surface/face differs')
             relation=support.get('source_relation')
-            if relation is not None and (not isinstance(relation,dict) or relation.get('format')!='supported-reach-source-1' or relation.get('actor')!=who or relation.get('target')!=obj or relation.get('support')!=surf.object or relation.get('hand')!=side+'hand' or relation.get('grip')!=c['id'].removeprefix('grip_')):
+            if relation is not None and (not isinstance(relation,dict) or relation.get('format') not in ('supported-reach-source-1','supported-lift-source-1') or relation.get('actor')!=who or relation.get('target')!=obj or relation.get('support',relation.get('source_support'))!=surf.object or relation.get('hand')!=side+'hand' or relation.get('grip')!=c['id'].removeprefix('grip_')):
                 raise ValueError('native material identity differs from exact source relation')
             if relation is not None:
                 authored=(M.data.get('state') or {}).get(who) or []
@@ -435,7 +440,12 @@ def supported_material_lifecycle(M,K):
             if open_ is not None and float(speed[open_[0]:open_[1]].max())>grasp.LEAVE:raise ValueError('actual supported release exceeds hand withdrawal speed limit')
             if open_ is not None:
                 if np.count_nonzero(curl(open_[0])-curl(open_[1])>=20)<2 or h[open_[1]]-h[open_[0]]<.015:raise ValueError('actual fingers/hand do not withdraw from named material')
-            R.append(say('PASS','static supported base, actual approach/close'+(' and opening/withdrawal' if open_ else '')+' measured from native joints; no force claimed'))
+            if transport:
+                import prop_transport_gate as PTG
+                result=PTG.verify(M,K,c,r,support=sys.modules[__name__])
+                R.append(say('PASS',f"coupled actual prop/holder native wrench feasible at {result['ticks']} ticks; hand max {result['max_hand_force_N']:.3f} N"))
+                R.append(finding(M,'SUP-11','NEEDS REVIEW',entity,'independent real material/hand and angular momentum calibration','numeric bounded wrench witness only; calibrated source authority and full articulated angular dynamics not independently established',None,need,about=n+' transport force authority',kind='proxy'))
+            else:R.append(say('PASS','static supported base, actual approach/close'+(' and opening/withdrawal' if open_ else '')+' measured from native joints; no force claimed'))
         except (ValueError,TypeError,KeyError,StopIteration,AttributeError) as exc:R.append(say('FAIL',str(exc)))
     return R
 

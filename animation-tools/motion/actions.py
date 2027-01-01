@@ -18,7 +18,7 @@ TURN_RATE = 720.              # degrees/s: gates/temporal.py TURN plain, review 
 REACTION = .2                 # s before anyone answers something seen: plan/actions.json limits.reaction_s (a rounded textbook value)
 BREATH = 4.                   # s for one breath at rest                                                         [engineering choice]
 STEP_MAX, STANCE_RUN = .4, .4 # share of the leg a flat-footed step, and the hip's travel over a planted running foot, may cover: more needs the heel to lift, which is not built
-PHASES = dict(nod=('down','up'), idle=('breathe',), look=('turn_to', 'hold'), turn=('pivot',), walk=('start', 'cycle', 'settle'), run=('start', 'cycle', 'settle'), stop=('brake', 'settle'),
+PHASES = dict(prop_lift=('take_load','raise'), prop_place=('lower','unload'), nod=('down','up'), idle=('breathe',), look=('turn_to', 'hold'), turn=('pivot',), walk=('start', 'cycle', 'settle'), run=('start', 'cycle', 'settle'), stop=('brake', 'settle'),
               plant=('lift', 'swing', 'set'), brace=('set', 'lower', 'hold'), slip=('unweight', 'slide', 'lost'), fall=('lean', 'tip', 'flight'), stand_up=('rise', 'settle'),
               reach=('extend', 'hover'), grab=('approach', 'close', 'hold'), carry=('lift', 'hold'), give=('offer', 'hold'), support=('take_load', 'hold'), pull=('load', 'draw', 'settle'),
               release=('open', 'withdraw'), hold_prop=('hold',), recover=('step', 'settle'))
@@ -368,6 +368,7 @@ def release(B, W, rq):
             raise Refused(rq['id'],'cannot release a loaded person before recovery completes',actor=B.id)
     k0, k1 = ph['open']
     if grip.get('supported_contact'):
+        if grip.get('transport') and ('place' not in grip['transport'] or grip['transport']['place']['unload'][1]>k0):raise Refused(rq['id'],'prop release before verified placement/unload',actor=B.id)
         if (k1-k0)/B.hz<.1:raise Refused(rq['id'],'supported grip release requires at least 0.1 s actual opening',actor=B.id)
         grip['open_i']=[k0,k1]
     else:k1 = min(k1, k0 + round(.2 * B.hz))
@@ -375,6 +376,24 @@ def release(B, W, rq):
     ramp(B.close[s], k0, k1, -1.); ramp(g['away'], k0, k1, B.M['standoff']); g['c'], g['d'] = ph['withdraw'][0], rq['i'][1]
     B.events.append(dict(kind='release', i=[k0, k1], request=rq['id'])); B.state(rq, 'lets go', grip['target'])
 
+
+def prop_lift(B,W,rq):
+    ph=phases(rq);g=_held_thing(B,W,rq['i'][0],rq);p=rq.get('params') or {}
+    if g is None or not g.get('supported_contact') or g.get('transport') or rq.get('part') not in ('L','R'):
+        raise Refused(rq['id'],'lift requires one exact stationary supported acquired prop grip',actor=B.id)
+    if set(p)!={'lift_height_m','load_calibration'} or not isinstance(p['load_calibration'],dict) or type(p['lift_height_m']) not in (float,int) or not 0<p['lift_height_m']<=1:
+        raise Refused(rq['id'],'lift requires explicit metric displacement and exact load calibration; no assumed pressure',actor=B.id)
+    g['transport']=dict(lift=ph,height_m=p['lift_height_m'],calibration=p['load_calibration'],lift_request=rq['id'])
+    B.state(rq,'lifts',dict(thing=g['thing']))
+
+def prop_place(B,W,rq):
+    ph=phases(rq);g=_held_thing(B,W,rq['i'][0],rq);p=rq.get('params') or {}
+    if g is None or not g.get('transport') or 'place' in g['transport'] or rq.get('part') not in ('L','R'):
+        raise Refused(rq['id'],'placement requires exact previously lifted prop held by the named hand',actor=B.id)
+    if set(p)!={'destination_surface','destination_xz'} or p['destination_surface'] not in W.surfaces or not isinstance(p['destination_xz'],list) or len(p['destination_xz'])!=2 or not all(type(x) in (int,float) and math.isfinite(x) for x in p['destination_xz']):
+        raise Refused(rq['id'],'placement needs exact finite destination support and metric xz',actor=B.id)
+    g['transport'].update(place=ph,destination_surface=p['destination_surface'],destination_xz=p['destination_xz'],place_request=rq['id'])
+    B.state(rq,'places',dict(thing=g['thing']))
 
 def carry(B, W, rq, pose='carry'):
     """lift: the hand that holds the thing brings it to the carrying place in front of the body. hold: it stays there, with the body, until asked otherwise."""
@@ -448,5 +467,5 @@ def pull(B, W, rq):
     ramp(B.lean, *ph['load'], -4.); ramp(B.lean, *ph['settle'], 4.); B.state(rq, 'pulls', dict(person=who)); O.states.append(dict(i=list(rq['i']), action='pulled', request=rq['id'], purpose='is pulled back', attention=dict(person=B.id)))
 
 
-VERBS = dict(idle=idle, look=look, nod=nod, turn=turn, walk=walk, run=run, stop=stop, plant=plant, brace=brace, slip=slip, fall=fall, stand_up=stand_up, reach=reach, grab=grab, carry=carry, give=give,
+VERBS = dict(prop_lift=prop_lift,prop_place=prop_place,idle=idle, look=look, nod=nod, turn=turn, walk=walk, run=run, stop=stop, plant=plant, brace=brace, slip=slip, fall=fall, stand_up=stand_up, reach=reach, grab=grab, carry=carry, give=give,
              support=support, pull=pull, release=release, recover=recover, hold_prop=hold_prop)
