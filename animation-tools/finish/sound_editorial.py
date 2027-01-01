@@ -13,7 +13,7 @@ from motion import worker as W
 from world import record_worker as REC,source_state_effects as SSE,state_gate as WG
 from finish import sound_world_events as SWORLD,sound_spatial_context as SSC
 import soundplan as SP,sound_worker as SW,shot_plan as SH
-RULES='sound-editorial-10';KIND='sound-editorial';FORMAT=KIND+'-1'
+RULES='sound-editorial-11';KIND='sound-editorial';FORMAT=KIND+'-1'
 FILENAME='sound-editorial.json'
 # Conservative semantic questions only, not sound profile assignment.
 FAMILIES={
@@ -41,7 +41,7 @@ def equivalent_source(source,plan):
     return bound,dict(registered_title=source.get('title'),plan_title=bound.get('title'),registered_source_sha256=W.sha(W.canon(source)),plan_source_sha256=W.sha(W.canon(bound)),same_units_sha256=source.get('sha256'),placeholder_title_equivalent=not same(source,bound))
 # Bounded sentinel vocabulary, not a general semantic/acoustic reader.
 # Exact source words can lie outside the reader's action-verb anchor.
-ACOUSTIC_CLAIM=re.compile(r'\b(?:sounds?|noises?|noisy|noisily|audible|inaudible|silence|silent(?:ly)?|quiet(?:ly)?|loud(?:ly)?|hear(?:s|ing|d)?|heard|listen(?:s|ed|ing)?|bang(?:s|ed|ing)?|clatter(?:s|ed|ing)?|thud(?:s|ded|ding)?|click(?:s|ed|ing)?|squeak(?:s|ed|ing)?|rattle(?:s|d|ing)?|clang(?:s|ed|ing)?|crash(?:es|ed|ing)?|ring(?:s|ing)?|rang|echo(?:es|ed|ing)?|hiss(?:es|ed|ing)?|whistle(?:s|d|ing)?|footsteps?|rustl(?:e|es|ed|ing)|creak(?:s|ed|ing)?|drip(?:s|ped|ping)?|trickl(?:e|es|ed|ing)|splash(?:es|ed|ing)?|murmur(?:s|ed|ing)?|chirp(?:s|ed|ing)?|buzz(?:es|ed|ing)?|hum(?:s|med|ming)?|roar(?:s|ed|ing)?|rumbl(?:e|es|ed|ing)|whisper(?:s|ed|ing)?|crackl(?:e|es|ed|ing)|scrap(?:e|es|ed|ing)|breath(?:s|e|es|ed|ing)?|cough(?:s|ed|ing)?|sob(?:s|bed|bing)?|groan(?:s|ed|ing)?|scream(?:s|ed|ing)?)\b',re.I)
+ACOUSTIC_CLAIM=re.compile(r'\b(?:sounds?|noises?|noisy|noisily|audible|inaudible|silence|silent(?:ly)?|quiet(?:ly)?|loud(?:ly)?|hear(?:s|ing|d)?|heard|listen(?:s|ed|ing)?|bang(?:s|ed|ing)?|clatter(?:s|ed|ing)?|thud(?:s|ded|ding)?|click(?:s|ed|ing)?|squeak(?:s|ed|ing)?|rattle(?:s|d|ing)?|clang(?:s|ed|ing)?|crash(?:es|ed|ing)?|ring(?:s|ing)?|rang|echo(?:es|ed|ing)?|hiss(?:es|ed|ing)?|whistle(?:s|d|ing)?|footsteps?|rustl(?:e|es|ed|ing)|creak(?:s|ed|ing)?|drip(?:s|ped|ping)?|trickl(?:e|es|ed|ing)|splash(?:es|ed|ing)?|murmur(?:s|ed|ing)?|chirp(?:s|ed|ing)?|buzz(?:es|ed|ing)?|hum(?:s|med|ming)?|roar(?:s|ed|ing)?|rumbl(?:e|es|ed|ing)|whisper(?:s|ed|ing)?|crackl(?:e|es|ed|ing)|scrap(?:e|es|ed|ing)|drag(?:s|ged|ging)?|scuff(?:s|ed|ing)?|rub(?:s|bed|bing)?|breath(?:s|e|es|ed|ing)?|cough(?:s|ed|ing)?|sob(?:s|bed|bing)?|groan(?:s|ed|ing)?|scream(?:s|ed|ing)?)\b',re.I)
 def acoustic_source_obligations(units,source_rows,shots=()):
     """One raw-source acoustic question per unit, retaining every exact hit.
     Lexical evidence may describe a sound, its absence, dialogue, a name or
@@ -86,6 +86,9 @@ def build_ledger(source,plan,reading,stage,motion,shots,intent,sound,motion_sha,
     need(len({s['id'] for s in slots})==len(slots),'duplicate protected voice slot identity')
     ordered=sorted(slots,key=lambda s:s['samples']);need(all(x['samples'][1]<=y['samples'][0] for x,y in zip(ordered,ordered[1:])),'overlapping protected speech slots')
     need(intent['narration']!='wordless' or not slots,'wordless intent with voice slots')
+    slides=SWORLD.sliding_occurrences(plan,stage,motion,events,actions,skeletons)
+    byslide={i:x for x in slides for i in x['related_contact_ids']}
+    need(len(byslide)==sum(len(x['related_contact_ids']) for x in slides),'same slide contact belongs to multiple source occurrences')
     landings=SWORLD.grounded_landings(plan,stage,motion,events,actions,skeletons)
     bylanding={i:x for x in landings for i in x['related_contact_ids']}
     need(len(bylanding)==sum(len(x['related_contact_ids']) for x in landings),'same contact belongs to multiple source landings')
@@ -122,9 +125,11 @@ def build_ledger(source,plan,reading,stage,motion,shots,intent,sound,motion_sha,
         if cp:reasons.append('controlled support/grasp is not a measured impact; no automatic acoustic onset')
         landing=bylanding.get(cause['id']) if cause['type']=='contact' else None
         if landing:reasons.append('simultaneous two-foot landing is one native occurrence; exact independent acoustic grouping required, no automatic gait cue')
+        slide=byslide.get(cause['id']) if cause['type']=='contact' else None
+        if slide:reasons.append('receiver-relative slide geometry is not acoustic force/timbre; exact independent contact/source grouping and acoustic review required')
         if cause['type']=='wind':reasons.append('continuous wind field is not measured audible acoustic placement')
         if reasons:holds.extend(dict(id=c['id'],reason=r) for r in reasons)
-        cue_rows.append(dict(id=c['id'],kind=c['kind'],cause=cause,native_i=c['i'],samples=[lo,hi],asset_offset_samples=0,source_requirement=c['source'],actor=c.get('actor'),material=c.get('material'),voice_overlap=overlap,possible_duplicate_contacts=dup,**({'controlled_placement':cp['id']} if cp else {}),**({'grounded_landing':landing['id']} if landing else {}),status='HOLD' if reasons else 'CANDIDATE_EXACT_CAUSE',reasons=reasons))
+        cue_rows.append(dict(id=c['id'],kind=c['kind'],cause=cause,native_i=c['i'],samples=[lo,hi],asset_offset_samples=0,source_requirement=c['source'],actor=c.get('actor'),material=c.get('material'),voice_overlap=overlap,possible_duplicate_contacts=dup,**({'controlled_placement':cp['id']} if cp else {}),**({'grounded_landing':landing['id']} if landing else {}),**({'relative_slide':slide['id']} if slide else {}),status='HOLD' if reasons else 'CANDIDATE_EXACT_CAUSE',reasons=reasons))
     wind_timing=SWORLD.wind_source_links(plan,motion,events,actions,SP.wind_field(motion,wind),cue_rows,slots)
     carry_sources={x['carry']['source_event']:x['carry'] for x in controlled if 'carry' in x}
     wind_links={x['source_event']:{q['cue'] for q in x['cue_links']} for x in wind_timing['source_links']}
@@ -194,7 +199,7 @@ def build_ledger(source,plan,reading,stage,motion,shots,intent,sound,motion_sha,
         for e in SWORLD.weather_candidate(raw,pins,tracks):
             timing=SWORLD.protect_candidate_window(e.get('possible_receiver_activity'),slots,N)
             env.append(dict(id='weather-candidate:'+e['event'],field='weather_acoustic_candidate',receiver_activity_is_envelope_only=True,voice_protection=timing,**e))
-    return dict(format=FORMAT,version=RULES,source_binding=source_binding,authority='SOURCE_AND_NATIVE_EDITORIAL_WORK_ORDERS_ONLY',scope=[0,end],samples_per_channel=N,sample_rate=48000,rates=[24,48,60],source_events=srcrows,cues=cue_rows,unlinked_native_cues=[q['id'] for q in cue_rows if q['id'] not in linked],unheard=sound['unheard'],object_events=props,controlled_placements=controlled,grounded_landings=landings,wind_timing=wind_timing,environment=env,voice_slots=slots,voice_status='HOLD_EXACT_SOURCE_VOICE_REQUIRED' if intent['narration']=='spoken' else 'DECLARED_WORDLESS_NO_VOICE',holds=holds,production_eligible=False,status='NEEDS REVIEW')
+    return dict(format=FORMAT,version=RULES,source_binding=source_binding,authority='SOURCE_AND_NATIVE_EDITORIAL_WORK_ORDERS_ONLY',scope=[0,end],samples_per_channel=N,sample_rate=48000,rates=[24,48,60],source_events=srcrows,cues=cue_rows,unlinked_native_cues=[q['id'] for q in cue_rows if q['id'] not in linked],unheard=sound['unheard'],object_events=props,controlled_placements=controlled,grounded_landings=landings,relative_slides=slides,wind_timing=wind_timing,environment=env,voice_slots=slots,voice_status='HOLD_EXACT_SOURCE_VOICE_REQUIRED' if intent['narration']=='spoken' else 'DECLARED_WORDLESS_NO_VOICE',holds=holds,production_eligible=False,status='NEEDS REVIEW')
 
 ROLES={'source':(('data','story-source'),('story-source-1',)),'reading':(('data','reading','story-reading'),('reading-1','readings-compared-1')),'plan':(('plan-2',),('plan-2',)),'stage':(('stage',),('stage-1',)),'motion':(('motion',),('motion-3',)),'shots':(('shot-plan',),('shots-1',)),'intent':(('audio-intent',),('audio-intent-1',)),'sound':(('sound-plan',),('sound-plan-2',)),'wind_source':(('wind-source',),('wind-1',)),'wind_contract':(('wind-contract',),(SP.WA.CONTRACT,)),'wind_pin':(('wind-pin',),('wind-adapter-pin-1',)),'wind_field':(('wind-field',),(None,))}
 def selected(entries):

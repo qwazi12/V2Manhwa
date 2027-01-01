@@ -12,7 +12,7 @@ from grey3d.motion3_clock import MotionClock
 from world import prop_transport as PT,precipitation as PR,source_state_effects as SSE,motion3_air as AIR
 from plan import approach
 from motion import actions as MotionActions
-RATE=48000;RULES='sound-world-events-3'
+RATE=48000;RULES='sound-world-events-4'
 def need(ok,why):
     if not ok:raise ValueError(why)
 def sample(C,i):
@@ -282,4 +282,107 @@ def grounded_landings(plan,stage,motion,events,actions,skeletons):
         state=[q for q in motion['state'][actor] if q.get('request')==a_id]
         need(len(state)==1 and state[0]['action']=='grounded_jump' and state[0]['i']==rq['i'],'wrong actual grounded jump action')
         out.append(dict(id='grounded-landing:'+a_id,source_event=eid,action=a_id,actor=actor,source_window=rq['i'],takeoff_i=take,landing_i=land,landing_sample=sample(C,land),absorb_samples=list(map(lambda i:sample(C,i),exact['absorb'])),receiver=dict(surface=sid,object=sf['object'],material=sf.get('material')),feet=feet,related_contact_ids=related,native_provisional_normal_N_range=[min(x['normal_N'] for x in rows),max(x['normal_N'] for x in rows)],native_model_load_provenance='SOLVER_PROVISIONAL_WRENCH_NOT_RECALIBRATED_BY_SOUND_CHECKER',measured_acoustic_force=None,actual_audibility=None,status='HOLD_SIMULTANEOUS_LANDING_REQUIRES_ONE_INDEPENDENT_ACOUSTIC_EVENT_REVIEW',production_eligible=False))
+    return out
+
+def relative_slide(motion,contact,skeleton):
+    """Reproject exact material patch in moving receiver-local coordinates.
+    No acoustic force, timbre or gain inferred; current known native geometry
+    only. Conservative full planar patch support is required for this model.
+    """
+    from character import skeleton as SK
+    from finish.xsheet import Motion
+    from world.visibility_worker import rotation
+    C=MotionClock.from_motion(motion);M=Motion(motion);a,b=contact['a'],contact['b']
+    need(contact['mode']=='slide','not a native sliding contact')
+    actor=a['actor'];p=a['patch'];sk=SK.Skeleton(skeleton)
+    need(p in sk.patches and sk.patches[p]['part']==a['part'],'foreign exact material patch')
+    surfaces=by(motion['surfaces']);objects=by(motion['objects']);sf=surfaces[b['surface']]
+    need(sf['object']==b['object'],'foreign slide receiver object')
+    obj=objects[sf['object']];tr=obj['transforms'];need(len(tr)==(1 if obj['static'] else C.samples_n),'incomplete receiver transform clock')
+    lo,_,hi=M.contact_span(contact);need(hi>lo,'zero duration sliding contact')
+    # Native local receiver may move or rotate. The current bounded model
+    # only handles a finite convex planar polygon, not inferred texture/cloth.
+    Q=np.asarray(sf['local'],float);need(Q.ndim==2 and Q.shape[1]==3 and 3<=len(Q)<=128 and np.isfinite(Q).all(),'invalid finite receiver polygon')
+    n=np.cross(Q[1]-Q[0],Q[2]-Q[0]);norm=np.linalg.norm(n);need(norm>1e-8,'degenerate receiver geometry');n/=norm
+    need(np.max(np.abs((Q-Q[0])@n))<=1e-6,'nonplanar receiver geometry')
+    edges=np.roll(Q,-1,axis=0)-Q;need(np.min(np.linalg.norm(edges,axis=1))>1e-8,'degenerate receiver edge')
+    v=Q[None,:,:]-Q[:,None,:];cross=np.cross(edges[:,None,:],v)@n
+    need(np.all(cross>=-1e-8),'nonconvex or invalid receiver polygon')
+    trace=[];max_plane_error=0.;max_edge_overrun=0.;min_normal_alignment=1.
+    for i in range(lo,hi+1):
+        row=motion['samples'][i]['actors'][actor];P,F=sk.fk_local(row['root'],row['local'],frames=True)
+        need(set(P)==set(row['joints']) and max(np.linalg.norm(P[j]-np.asarray(row['joints'][j])) for j in P)<1e-5,'actual native slide FK differs')
+        patch=sk.patch(p,P,F);t=tr[0 if obj['static'] else i];R=rotation(t['q']);pos=np.asarray(t['p'],float)
+        need(pos.shape==(3,) and np.isfinite(pos).all(),'invalid receiver motion')
+        V=(np.asarray(patch['points'])-pos)@R;center=(np.asarray(patch['center'])-pos)@R
+        err=float(np.max(np.abs((V-Q[0])@n)));max_plane_error=max(max_plane_error,err)
+        inward=(np.cross(edges[None,:,:],V[:,None,:]-Q[None,:,:])@n)/np.linalg.norm(edges,axis=1)
+        overrun=max(0.,float(-np.min(inward)));max_edge_overrun=max(max_edge_overrun,overrun)
+        align=float(-np.dot(np.asarray(patch['normal'])@R,n));min_normal_alignment=min(min_normal_alignment,align)
+        trace.append(center-n*float((center-Q[0])@n))
+    z=np.asarray(trace);delta=np.diff(z,axis=0);steps=np.linalg.norm(delta,axis=1);net=float(np.linalg.norm(z[-1]-z[0]));extent=float(np.max(np.linalg.norm(z-z[0],axis=1)))
+    # Existing SUP-06 planted drift bound (3 cm), not acoustic threshold.
+    from gates import support as SUP
+    need(extent>SUP.DRIFT[0],'no independently measurable slide beyond planted drift; receiver motion alone is not scrape')
+    need(max_plane_error<=.001 and max_edge_overrun<=.001 and min_normal_alignment>=.99,'actual relative sliding patch lacks complete finite planar contact')
+    speed=steps*float(C.hz);load=contact.get('load')
+    return dict(contact=contact['id'],actor=actor,part=a['part'],patch=p,receiver=dict(surface=sf['id'],object=obj['id'],material=sf.get('material'),friction=sf.get('friction')),native_scope=[lo,hi],sample_scope=[sample(C,lo),sample(C,hi)],duration_s=float(C.time(hi)-C.time(lo)),receiver_relative_path_m=float(steps.sum()),receiver_relative_net_m=net,receiver_relative_displacement_local_m=(z[-1]-z[0]).tolist(),receiver_relative_extent_m=extent,relative_tangential_velocity_mps_range=[float(speed.min()),float(speed.max())],maximum_plane_error_m=max_plane_error,maximum_edge_overrun_m=max_edge_overrun,minimum_normal_alignment=min_normal_alignment,native_load_claim=load,pressure_provenance='NATIVE_CONTACT_LOAD_CLAIM_NOT_MEASURED_PRESSURE',actual_contact_pressure_Pa=None,actual_acoustic_force=None,actual_timbre=None,actual_audibility=None,authority='NATIVE_RELATIVE_GEOMETRY_ONLY_NOT_ACOUSTIC_EVIDENCE')
+
+def sliding_occurrences(plan,stage,motion,events,actions,skeletons):
+    """Group primary same-foot slide and exact auxiliary patch intersections.
+    Source actions may not fabricate missing prop/clothing contact tracks.
+    Unsupported moving/surface/pressure/source roles remain explicit holds.
+    """
+    from finish.xsheet import Motion
+    from grey3d.motion3_clock import rational,exact_index
+    C=MotionClock.from_motion(motion);M=Motion(motion);scale=exact_index(C.hz/rational(plan['timing']['hz'],positive=True),'source slide clock')
+    primary=[x for x in motion.get('contacts',[]) if x['mode']=='slide' and x['a'].get('patch') in ('Lsole','Rsole')]
+    all_slides=[x for x in motion.get('contacts',[]) if x['mode']=='slide'];surfaces=by(motion['surfaces']);stage_surfaces=by(stage['surfaces']);requests=by(stage['requests']);used=set();out=[]
+    for c in primary:
+        actor=c['a']['actor'];sid=c['b']['surface'];lo,_,hi=M.contact_span(c);side=c['a']['patch'][0]
+        need(actor in skeletons and sid in surfaces,'missing slide rig/receiver')
+        ss=stage_surfaces.get(sid)
+        if ss is not None:
+            sf=surfaces[sid];need(ss['object']==sf['object'] and same(ss['local'],sf['local']) and ss.get('material')==sf.get('material') and ss.get('friction')==sf.get('friction'),'wrong exact staged slide receiver/material/friction')
+            so=next((z for z in stage['objects'] if z['id']==sf['object']),None);no=next((z for z in motion['objects'] if z['id']==sf['object']),None)
+            if so and so.get('static') is True:
+                need(no and no['static'] is True and len(no['transforms'])==1 and same(no['transforms'][0]['p'],so['p']) and same(no['transforms'][0]['q'],so['q']),'wrong exact static slide receiver transform')
+        matching=[(eid,r) for eid,r in actions.items() if events[eid]['actor']==actor and events[eid]['verb']=='slip' and r['id'] in requests and requests[r['id']]['verb']=='slip']
+        exact=[]
+        for eid,r in matching:
+            q=requests[r['id']];clock=plan['timing']['actions'][r['id']]
+            try:ph=MotionActions.phases(q)
+            except MotionActions.Refused as e:raise ValueError('invalid exact staged source slip phases') from e
+            if max(lo,ph['slide'][0])>=min(hi,ph['slide'][1]):continue
+            need(q['actor']==actor and q['part']==side and q['i']==[x*scale for x in clock['f']] and ph['slide']==[lo,hi],'native slide scope/side differs from exact staged source action')
+            need(lo==clock['effect']*scale,'native slide acquisition differs from exact source effect')
+            state=[x for x in motion['state'][actor] if x.get('request')==q['id']]
+            need(len(state)==1 and state[0]['action']=='slip' and state[0]['i']==q['i'],'foreign native slip state')
+            exact.append(eid)
+        need(len(exact)<=1,'ambiguous exact slide source action')
+        geometry=relative_slide(motion,c,skeletons[actor])
+        if exact:
+            q=requests[actions[exact[0]]['id']];params=q.get('params') or {};mu=geometry['receiver']['friction'];T=geometry['duration_s']
+            need(isinstance(mu,dict) and type(mu.get('value')) in (int,float) and math.isfinite(mu['value']) and mu['value']>0,'source slip lacks explicit receiver friction')
+            distance=params.get('distance',mu['value']*9.81*T*T/2)
+            need(type(distance) in (int,float) and math.isfinite(distance) and distance>0 and abs(distance-geometry['receiver_relative_net_m'])<=.001 and abs(distance-geometry['receiver_relative_path_m'])<=.001,'actual native slide distance differs from exact staged source metric')
+            need(2*distance/(T*T)<=mu['value']*9.81+1e-8,'staged slide deceleration exceeds explicit receiver friction')
+            if 'direction' in params:
+                from world.visibility_worker import rotation
+                o=next(x for x in motion['objects'] if x['id']==geometry['receiver']['object'])
+                need(o['static'] is True,'source slip direction requires static receiver frame; moving receiver source calibration remains held')
+                direction=np.asarray(MotionActions.heading(float(params['direction'])))@rotation(o['transforms'][0]['q'])
+                need(same(np.asarray(geometry['receiver_relative_displacement_local_m'])/distance,direction,1e-2),'actual receiver-relative slide direction differs from exact authored metric')
+        ids=[]
+        for x in all_slides:
+            if x['a'].get('actor')!=actor or x['a'].get('patch') not in (side+'sole',side+'heel',side+'ball',side+'toe') or x['b'].get('surface')!=sid or x['b'].get('object')!=c['b']['object']:continue
+            i,_,j=M.contact_span(x)
+            if max(i,lo)>min(j,hi):continue
+            need(lo<=i<=j<=hi and x['id'] not in used,'overlapping or foreign slide patch episode')
+            if x['a']['patch']==side+'sole':need(x['id']==c['id'],'duplicate primary slide')
+            used.add(x['id']);ids.append(x['id'])
+        out.append(dict(id='relative-slide:'+c['id'],source_event=exact[0] if exact else None,source_action=actions[exact[0]]['id'] if exact else None,native_geometry=geometry,related_contact_ids=ids,source_material_known=geometry['receiver']['material'] not in (None,'unknown','not stated'),status='HOLD_EXACT_NATIVE_SLIDE_ACOUSTIC_REVIEW_REQUIRED' if exact and ss is not None else 'HOLD_NO_EXACT_SOURCE_SLIDE_OR_STAGE_RECEIVER',actual_sound_scheduled=False))
+    for c in all_slides:
+        if c['id'] in used:continue
+        out.append(dict(id='relative-slide:'+c['id'],source_event=None,source_action=None,native_geometry=None,related_contact_ids=[c['id']],source_material_known=False,status='HOLD_UNSUPPORTED_PROP_BODY_OR_AUXILIARY_SLIDE_WITHOUT_PRIMARY_CONTACT',actual_sound_scheduled=False))
     return out

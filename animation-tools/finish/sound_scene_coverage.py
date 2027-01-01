@@ -6,7 +6,7 @@ from fractions import Fraction
 import math
 from grey3d.motion3_clock import MotionClock,exact_index,rational
 from motion import worker as W
-RULES='sound-scene-coverage-work-2'
+RULES='sound-scene-coverage-work-3'
 RATE=48000
 
 def need(ok,msg):
@@ -71,6 +71,12 @@ def derive(ed,docs,task_rows,context_rows,word_rows,gap_rows,silence_source_rows
         if c['status']!='CANDIDATE_EXACT_CAUSE':flags.append('HOLD_EXISTING_EDITORIAL_CAUSE')
         if c['voice_overlap']:flags.append('HOLD_PROTECTED_VOICE_OVERLAP')
         all_cues.append(dict(task='cue:'+k,cue=k,cause=cause,span_type='PERSISTENT_BED' if n.get('bed_i') else 'ONE_SHOT',samples=[a,b],source_event_ids=[z['id'] for z in linked],material=material,native_receiver=receiver,native_load_context=force,fragments=parts,uncovered_tail_samples=out,flags=flags,actual_occurrence_audio=None,acoustic_force=None,scheduled=False))
+    slide_groups=[]
+    for x in ed.get('relative_slides',[]):
+        ids=[c['id'] for c in cues.values() if c.get('relative_slide')==x['id']]
+        need(all(cues[i]['status']=='HOLD' and cues[i]['cause']['id'] in x['related_contact_ids'] for i in ids),'relative slide components not held')
+        if x['source_event'] is not None:need(x['source_event'] in src,'foreign exact source slide')
+        slide_groups.append(dict(source_task=None if x['source_event'] is None else 'source:'+x['source_event'],cue_tasks=['cue:'+i for i in ids],native_slide=x,no_new_cue_scheduled=True))
     landing_groups=[]
     for x in ed.get('grounded_landings',[]):
         source=x['source_event'];need(source in src and src[source].get('grounded_landing')==x['id'] and x['landing_sample']==sample(x['landing_i']),'foreign exact source landing group')
@@ -110,4 +116,4 @@ def derive(ed,docs,task_rows,context_rows,word_rows,gap_rows,silence_source_rows
             intervals.append(dict(samples=[a,b],cue_tasks=sorted(active['cue']),protected_voice_tasks=sorted(active['voice']),declared_visual_gap_ids=sorted(active['gap']),status='PROTECTED_VOICE_AND_EFFECT_CONFLICT' if active['cue'] and active['voice'] else 'PROTECTED_VOICE' if active['voice'] else 'EFFECT_REQUEST_NOT_ACOUSTIC_PROOF' if active['cue'] else 'UNASSIGNED_NO_INFERRED_SILENCE',quiet_verified=False))
         rows.append(dict(**s,cue_fragments=F,voice_fragments=voice,source_action_fragments=source,source_context_tasks=context_tasks,world_context_tasks=relation_tasks,declared_words=word,declared_visual_gaps=gap,source_silence_language=[r for r in silence_source_rows if r['unit'] in s['source_units']],intervals=intervals))
     need(sum(x['samples'][1]-x['samples'][0] for s in rows for x in s['intervals'])==N,'missing exact film sound interval')
-    return dict(format=RULES,scope=[0,N],sample_rate=RATE,shots=rows,cue_context=all_cues,grounded_landing_groups=landing_groups,source_speech=speech_rows,source_silence_language=silence_source_rows,unscheduled_source_events=[e['id'] for e in src.values() if not e['candidate_cues']],unlocalized_existing_tasks=[x['id'] for x in task.values() if not x['source_units']],actual_audio_verified=False,actual_quiet_verified=False,automatic_mix=False,production_eligible=False)
+    return dict(format=RULES,scope=[0,N],sample_rate=RATE,shots=rows,cue_context=all_cues,grounded_landing_groups=landing_groups,relative_slide_groups=slide_groups,source_speech=speech_rows,source_silence_language=silence_source_rows,unscheduled_source_events=[e['id'] for e in src.values() if not e['candidate_cues']],unlocalized_existing_tasks=[x['id'] for x in task.values() if not x['source_units']],actual_audio_verified=False,actual_quiet_verified=False,automatic_mix=False,production_eligible=False)
