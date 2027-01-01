@@ -56,6 +56,15 @@ class Tests(unittest.TestCase):
         self.data('legacy-reg-copy',reg);self.authorize();old=[i for i in ids if i not in ('revealed','register','comparison')]+['legacy-reg-copy'];self.assertRaisesRegex(ValueError,'must be directly selected',SN._reading_proof,self.c,self.m,SN._rows(self.m,old),diagnostic=False)
         self.assertRaises(ValueError,RA.verify,self.m,att,'source','register',readers,'review',ledger={},work_order='order',protocol=dict(binding,pair_sha256='0'*64),ctx=self.c)
         self.assertRaisesRegex(ValueError,'must be directly selected',SN._reading_proof,self.c,self.m,SN._rows(self.m,[i for i in ids if i!='comparison']),diagnostic=False)
+    def test_coverage_bootstrap_only_exact_future_reading(self):
+        import obligations as O
+        detail='no list of what happens (reading-1, made from this story) is on record, so actions the plan drops would not be missed'
+        row=O.problem('STORY NOT READ','story',detail);pack={'story':[{'format':'story-source-1'}]}
+        self.assertTrue(O.bootstrap_reading_obligation(row,pack,'normalize-reading',['source','order']))
+        self.assertFalse(O.bootstrap_reading_obligation(row,pack,'compile-plan',['source','order']))
+        self.assertFalse(O.bootstrap_reading_obligation(row,pack,'normalize-reading',None))
+        self.assertFalse(O.bootstrap_reading_obligation(dict(row,detail='a reading on record was made from another version of the story'),pack,'normalize-reading',['source']))
+        self.assertFalse(O.bootstrap_reading_obligation(row,{'story':[{'format':'reading-1','unresolved':[1]}]},'normalize-reading',['source']))
     def test_native_gate_rejects_entirely_omitted_protocol(self):
         # Actual registered source, raw responses and legacy register, no
         # phase1/2 objects whatsoever. Source owner uses disposable fixture.

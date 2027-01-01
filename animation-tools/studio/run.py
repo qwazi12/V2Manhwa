@@ -1781,7 +1781,7 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
         if not a_film(makes): return m.problems(far,POL)+m.unwitnessed(far,POL,gateset.witness(m))+more
         more+=conversion.unconverted(m,ins,makes)
         if set(makes)&{'soundtrack','rendered','video','film'}: more+=voice.owed(m,P,True)
-        ins=far; probs=m.problems(ins,POL)+m.unwitnessed(ins,POL,gateset.witness(m))+obligations.run_problems(m,P,R,POL,inputs=ins)[0]; return probs+more+(on_the_side() if kinds&{'bake','motion'} or set(makes)&set(POL['picture']) else [])
+        ins=far; probs=m.problems(ins,POL)+m.unwitnessed(ins,POL,gateset.witness(m))+obligations.run_problems(m,P,R,POL,inputs=ins,construction=trusted_construction)[0]; return probs+more+(on_the_side() if kinds&{'bake','motion'} or set(makes)&set(POL['picture']) else [])
     for st in P['stages']:
         if dag is not None and 'run' in st:continue
         sid=st['id']; row=dict(stage=sid,state='',why=[],attempts=0,draft=False,makes=[],gates={}); S.append(row)

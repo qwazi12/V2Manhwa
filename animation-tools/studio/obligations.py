@@ -1404,7 +1404,16 @@ def findings_from_run(m, policy, witness=None):
 _REGISTRY = []
 
 
-def run_problems(m, project, root, policy, inputs=None, registry=None, witness=None):
+def bootstrap_reading_obligation(problem,pack,construction,inputs):
+    """The exact trusted reading worker must be allowed to produce the
+    reading it is about to independently verify. All bad/foreign existing
+    readings and wrong source hashes remain owed. Full-film reconciliation
+    never uses this pre-output exemption and retains the original finding."""
+    if construction!='normalize-reading' or inputs is None:return False
+    if problem.get('code')!='STORY NOT READ' or problem.get('about')!='story' or problem.get('detail')!='no list of what happens (reading-1, made from this story) is on record, so actions the plan drops would not be missed':return False
+    return not any(isinstance(d,dict) and d.get('format')=='reading-1' for d in pack.get('story',[]))
+
+def run_problems(m, project, root, policy, inputs=None, registry=None, witness=None, construction=None):
     """for studio/run.py: (what is still owed, in the form Manifest.problems uses, and the whole result).
     With `inputs` (what a stage is about to use): what is owed on those files, on every file they were made from however far back, and on whatever should have
     been made before them. What can only be judged on something made later is left for later: the film as a whole cannot be complete while it is being made.
@@ -1425,7 +1434,7 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
     last = max([ORDER[r] for r in reached], default=-1)
     due = lambda role: inputs is None or not role or role in reached or ORDER[role] < last
     owing = [o for o in result['obligations'] if o['state'] not in (MET, EXCUSED) and (due(o['role']) or o['artifact'] in far)]
-    out = [row(p['code'], p['about'], p['detail']) for p in result['problems'] if due(p['role'])]
+    out = [row(p['code'], p['about'], p['detail']) for p in result['problems'] if due(p['role']) and not bootstrap_reading_obligation(p,pack,construction,inputs)]
     groups = {}
     for o in owing:
         groups.setdefault((o['state'], o['rule'] or 'no rule for ' + o['kind'], o['artifact'] or 'project'), []).append(o)
