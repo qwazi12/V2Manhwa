@@ -17,7 +17,7 @@ class Tests(unittest.TestCase):
         # worker contract. Every other current media-mode token is guarded.
         self.assertEqual(set(R.MEDIA_MODES)-set(R.CODE_GUARD_MODES),{'returns'})
     def test_exact_new_source_private_read_modes_survive_multi_lane_merges(self):
-        private=(R.SCENE_NARRATION_REVIEW_MODE,R.SCENE_LOCAL_NARRATION_MODE,
+        private=(*R.PERFORMANCE_REFERENCE_MODES,R.SCENE_NARRATION_REVIEW_MODE,R.SCENE_LOCAL_NARRATION_MODE,
             R.SCENE_ACTOR_INTRINSIC_MODE,R.TYPED_SCENE_INTRINSIC_MODE,R.SCENE_METRIC_WORK_MODE,
             *R.SCENE_LOCAL_METRIC_MODES,R.SCENE_PERFORMANCE_WORK_MODE,
             R.SUPPLIED_FRAME_PROOF,R.SUPPLIED_PROJECTION_PLATE,*R.SUPPLIED_PROJECTION_MEDIA,

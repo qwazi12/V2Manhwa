@@ -50,7 +50,7 @@ class Tests(unittest.TestCase):
                 actual=GS.run_gates(m,i,PL.POLICY,Ctx(R,{},p,m=m,id=i));self.assertEqual(actual[g],'FAIL')
             # Real trusted runner selects metadata coordinator and rejects
             # non-diagnostic route; no output or media execution.
-            entry=R/'studio/run.py';spec=importlib.util.spec_from_file_location('run',entry);RUN=importlib.util.module_from_spec(spec);sys.modules['run']=RUN;spec.loader.exec_module(RUN)
+            from studio import run as RUN
             from studio import department_graph as DG
             worker,dept,makes=DG.declaration('speech-mouth-work','mouth',{'output_id':'mouth'})
             stage=dict(id='mouth',department=dept,run=['{py}',worker,'speech-mouth-work'],inputs=['source'],makes=makes,diagnostic=True)
