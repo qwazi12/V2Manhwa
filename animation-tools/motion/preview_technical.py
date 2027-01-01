@@ -118,10 +118,19 @@ def evidence_stage(c,a,rec,mode):
     need(len(hits)==1 and hits[0].get('run')==['{py}',COMMAND,mode] and not hits[0].get('diagnostic') and len(hits[0]['makes'])==1,'exact current preview evidence stage declaration absent')
     st=hits[0];output_declaration(mode,st['makes'][0]);GW.declared_scope(dict(st,guard_inputs=st.get('guard_inputs',[])),rec,PC.selected(a),PC.guarded(a));return st
 
+def require_alignment_read(c,m,artifact):
+    from studio import media_authority as MA
+    hits=[s for s in c.project.get('stages',[]) if s.get('run')==['{py}',COMMAND,ALIGN] and isinstance(s.get('makes'),list) and len(s['makes'])==1 and s['makes'][0].get('id')==artifact and not s.get('diagnostic')]
+    if len(hits)!=1:raise PA.Hold('exact registered preview alignment stage missing')
+    try:
+        MA.active(ALIGN);MA.require(m,c.project,ALIGN,hits[0]['makes'][0])
+    except MA.Refused as e:raise PA.Hold('current signed preview read permission required before media access') from e
+
 def exact_alignment(c,m,rec,a):
     """Read existing exact typed per-frame renderer output only after current
     actual isolated execution approval. No rendering, decoding code bypass or
     self-asserted observation; output byte/clock binding is independently read."""
+    require_alignment_read(c,m,a['id'])
     import numpy as np
     from motion import preview_proof as PRV
     ids={k:NG.CEL.one(a,rec,k) for k in (KIND,RENDER,RGBA,LABEL,DEPTH,JOINTS)}
@@ -154,6 +163,7 @@ def exact_alignment(c,m,rec,a):
 
 def alignment_gate(c):
     try:
+        require_alignment_read(c,c.m,c.id)
         m,rec,a=NG.CEL.parent_scope(c,ALIGN);d=exact_alignment(c,m,rec,a);need(NG.same(d,NG.CEL.read(c.file)),'alignment record differs from exact independent readback');NG.CEL.unchanged(c,m,rec)
         v=d['measurement']['verdict'];return rows(c,'PVT-ALIGN-01',v,'independent integer silhouette, named joint and camera-forward metric-depth alignment: '+v,units=[str(d['scope']['n'])],version=ALIGN_RULE,kind='declared' if v=='NEEDS REVIEW' else 'measured')
     except PA.Hold as e:return rows(c,'PVT-ALIGN-01','NEEDS REVIEW',str(e),version=ALIGN_RULE,kind='declared')

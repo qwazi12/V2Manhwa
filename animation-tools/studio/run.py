@@ -260,6 +260,7 @@ DESIGN_METADATA=('design-candidate-batch','design-candidate-pack')
 DESIGN_ADOPTION=('character-sheet-recipe','candidate-design-adoption')
 CODE_GUARD_MODES=HISTORICAL_OBSERVATION_MODES+PREVIEW_TECH_MODES+NATIVE_GUIDE_MODES+(HISTORICAL_READOPT_MODE,)+HISTORICAL_CHAR_MODES+(NARRATOR_BODY_MODE,NARRATOR_BODY_CANDIDATE)+AMODAL_INTAKE_MODES+POSE_ACQUISITION_MODES+(CHAR_REUSE_MODE,)+NARRATION_MODES+POSE_OBSERVER_MODES+POSE_RASTER_MODES+ARTICULATION_MODES+RIG_SUCCESSOR_MODES+C2_METADATA_MODES+DESIGN_MEDIA+DESIGN_METADATA+DESIGN_ADOPTION+PERFORMANCE_MODES+CONTINUITY_MODES+COMPONENT_META+RANK_MODES+(RANK_PROVIDER_MODE,)+ENVIRONMENT_MODES+(ENV_RANK_MODE,ACTOR_SHADOW_MODE,EFFECT_WORK_MODE)+EFFECT_GEOMETRY_MODES+PRIVATE_SOURCE_READ_MODES+('c2-unsigned-package',)+('component-materialized','design-view-materialized')+('local-stems','local-master')+('original-source','local-sfx-plan','reviewed-sfx-binding','sound-stems','sound-master','sound-procurement','design-jobs','design-art-jobs','raster','ledger','candidate','intent','master')
 MEDIA_MODES=HISTORICAL_OBSERVATION_MODES+PREVIEW_TECH_MEDIA+(HISTORICAL_READOPT_MODE,)+HISTORICAL_CHAR_MODES+AMODAL_INTAKE_MODES+POSE_ACQUISITION_MODES+PRIVATE_SOURCE_READ_MODES+POSE_RASTER_MEDIA+DESIGN_MEDIA+('depth-rank-raster',)+('design-view-materialized','component-materialized','local-stems','sound-stems','raster','ledger','candidate','master')
+PRIVATE_GATE_READ_MODES=PRIVATE_SOURCE_READ_MODES+PREVIEW_TECH_MEDIA+HISTORICAL_OBSERVATION_MODES+HISTORICAL_CHAR_MODES+(HISTORICAL_READOPT_MODE,)
 def design_draws(d):
     role=lambda x:isinstance(x,str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}',x) is not None
     return isinstance(d,dict) and set(d)=={'actor','side','part','item'} and role(d['actor']) and role(d['part']) and d['side'] in ('L','R','C') and isinstance(d['item'],str) and re.fullmatch(r'[a-f0-9]{64}',d['item']) is not None
@@ -946,7 +947,7 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
                 row.update(state='BLOCKED',why=['legacy or nontrusted media worker cannot run under a media authorization']);log('WARN','untrusted media worker',stage=sid,state='BLOCKED');continue
             if approved_media is not True and media_stage(st):
                 row.update(state='BLOCKED',why=['code-only: actual media materialization requires explicit approved media run']);log('WARN','media authorization required',stage=sid,state='BLOCKED');continue
-            if mode in PRIVATE_SOURCE_READ_MODES:
+            if mode in PRIVATE_GATE_READ_MODES:
                 from studio import media_authority as MA
                 MA.require(m,P,mode,st['makes'][0])
             ins=selected_inputs(st,made); cwd=R/st.get('cwd','.')
@@ -1069,7 +1070,7 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
             made[sid]=[o['id'] for o in st['makes']]; row['makes']=made[sid]
             def rerun(t,st=st,cwd=cwd):
                 subprocess.run([fmt(x,t) for x in st['run']],cwd=cwd,capture_output=True); return Path(t)/st['makes'][0]['path']
-            if mode in PRIVATE_SOURCE_READ_MODES:
+            if mode in PRIVATE_GATE_READ_MODES:
                 from studio import media_authority as MA
                 with MA.stage_scope(m,P,mode,st['makes'][0]):
                     for o in st['makes']: row['gates'][o['id']]=gateset.run_gates(m,o['id'],POL,gateset.Ctx(R,P,m.file(o['id']),None,m,o['id']))

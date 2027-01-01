@@ -78,6 +78,16 @@ class Controls(unittest.TestCase):
         wrong=dict(pin,id='foreign');f.put('wrong',T.ACCEPT,dict(format='native-preview-acceptance-1',guide=wrong,rate=24,pose='drawing',authority='PRIVATE_MEASURED_PREVIEW_ALIGNMENT_ONLY'),['guide'])
         live,c,rec,a=scope(['one','wrong'])
         with self.assertRaises(ValueError):T.require_drawing_guard(c,live,rec,a)
+    def test_alignment_no_media_scope_stops_before_registered_byte_lookup(self):
+        from types import SimpleNamespace
+        out=dict(id='alignment',kind=T.ALIGN,path=T.PATHS[T.ALIGN],fps=24)
+        c=SimpleNamespace(id='alignment',project={'stages':[dict(run=['{py}',T.COMMAND,T.ALIGN],makes=[out])]},m=None)
+        with patch.object(T.NG.CEL,'parent_scope',side_effect=AssertionError('must not read any bytes')) as lookup,patch.object(T,'rows',side_effect=lambda *a,**k:(a[2],a[3])):
+            result=T.alignment_gate(c)
+            self.assertEqual(result[0],'NEEDS REVIEW')
+            self.assertIn('signed preview read permission',result[1])
+            lookup.assert_not_called()
+        self.assertIn(T.ALIGN,RUN.PRIVATE_GATE_READ_MODES)
     def test_acceptance_requires_actual_alignment(self):
         f,m,c,rec,a,out,project,g=self.fixture();q=P.requirements('typed-text','wordless',['hero'],[24,48,60],character_mode='native-generated')
         self.assertEqual(q['guides'].kinds,((G.NUMERICAL_KIND,1),));self.assertEqual(len(q['cel-jobs'].guard_direct),6)

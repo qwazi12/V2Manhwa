@@ -28,6 +28,24 @@ class Tests(unittest.TestCase):
             with self.assertRaises(A.Held):A.verify_data_graph(stage(mode,kind,'narration/reviewed_coordinator.py',path=path,diagnostic=True))
         for d in (stage('sound-stems','sound-worker-pcm'),stage('performance-exposure','performance-exposure','finish/performance_record.py',path='performance-exposure.json'),stage('local-stems','local-sfx-stem-pcm','finish/local_sfx_package.py'),stage('sound-master','sound-worker-pcm'),stage('design-art-jobs','design-art-raw','assets/design_dispatch.py'),stage('original-source','original-story-source-record','series/original_source_record.py',diagnostic=True),stage('design-jobs','design-job-set','assets/design_job_worker.py',path='wrong.json')):
             with self.assertRaises(A.Held):A.verify_data_graph(d)
+    def test_current_diagnostic_source_and_mouth_metadata_requires_exact_mode(self):
+        from studio import run as R
+        def fixture(command,mode,kind,path,inputs):
+            return {'stages':[dict(id='typed',run=['{py}',command,mode],diagnostic=True,inputs=inputs,makes=[dict(id='artifact',kind=kind,path=path)])]}
+        inputs=['p','i','n','t','b']
+        a=fixture(R.NARRATOR_BODY_WORKER,'build','narrator-disposition','narrator-disposition.json',inputs)
+        self.assertTrue(A.verify_data_graph(a))
+        b=fixture(R.PERFORMANCE_WORKER,'speech-mouth-work','speech-mouth-work','speech-mouth-work.json',['p'])
+        # exact kind/path declared by the worker, not guessed by the app
+        from finish import performance_record as PR
+        k,path=PR.MODES['speech-mouth-work'];b['stages'][0]['makes'][0].update(kind=k,path=path)
+        self.assertTrue(A.verify_data_graph(b))
+        from finish import sound_procurement as SP
+        d=fixture(R.SOUND_WORKER,'sound-procurement',SP.KIND,SP.PATH,['sound-plan'])
+        self.assertTrue(A.verify_data_graph(d))
+        for d in (a,b,d):
+            d['stages'][0]['diagnostic']=False
+            with self.assertRaises(A.Held):A.verify_data_graph(d)
     def composed(self,mode='design-jobs'):
         from studio import department_graph as D
         request=self.p/'requests.json';composed=self.p/'composed.json'
