@@ -86,6 +86,12 @@ def fixture(test,home,scenes):
                    anchors={'start':dict(surface=surface,polygon_xz=[[-1,-1],[-1,1],[1,1],[1,-1]],
                                          role='entry',source='fixture')},routes={},
                    default_facing={'start':dict(bearing_deg=0.)},action_bindings={})
+        # Raised places require an independently measured lower surface.
+        # Account for every surface before enumerating calibration leaves.
+        for index,other in enumerate(scene['plan']['places'][0]['surfaces'][1:],1):
+            name = 'support-'+str(index)
+            kit['objects'].append(dict(id=name,static=True,p=[0,-3*index,0],q=[1,0,0,0]))
+            kit['surfaces'][other['id']] = dict(kit['surfaces'][surface],object=name)
         binding = dict(format=LM.LA.LR.FORMAT,bindings={who:'rig'},rig_sha256={'rig':a['rig']['sha256']})
         intent = LM.intent(work,job)
         values, leaves = {}, []
