@@ -101,7 +101,7 @@ def current_multi(m,c,rec,selected):
     need(all(i in rec and rec[i][0].is_relative_to(root) for i in (sheet,skel)),'approved C2 records must be materialized within exact catalog asset root')
     moved={}
     for x in entries:
-        hit=[i for i in others if rec[i][1]['sha256']==x['art']['sha256'] and x['raw']['id'] in m._all_upstream(i)]
+        hit=[i for i in others if rec[i][1]['sha256']==x['art']['sha256'] and x['raw']['id'] in m._upstream(i)]
         need(len(hit)==1 and DA.approved_live(m,hit[0],'component-materialized'),'directional materialized component not exact candidate-derived bytes')
         i=hit[0];p=rec[i][0];need(p.is_relative_to(root),'component path outside approved catalog root')
         moved[x['art']['file']]=p.relative_to(root).as_posix();others.remove(i)
@@ -115,7 +115,7 @@ def current_multi(m,c,rec,selected):
     for x in multi['entries']:artref(x['art'])
     multi['base_catalog_digest']=P.digest(cat)
     multi['materialized_base_catalog']=cat
-    multi['catalog_root_policy']='exact manifest project output root; signed base catalog file must be placed in this root'
+    multi['catalog_root_policy']='exact registered project-root component paths; actual signed base catalog derives from current owner-approved directional record'
     return multi
 
 def approved_link(m,c,rec,selected,guards):
@@ -126,8 +126,15 @@ def approved_link(m,c,rec,selected,guards):
     signed(m,rec[mi][1],'multiview-component-owner','owner-multiview-component-1','owner')
     PC.approved(c,m,[*selected,*guards]);r=read(rec,ri);multi=read(rec,mi);cat=read(rec,ci);pack=read(rec,pi)
     need(multi['actor']==r['multiview']['actor'] and multi['job_set']==r['multiview']['job_set'] and {k:v for k,v in cat.items() if k!='approval'}==multi['materialized_base_catalog'] and P.digest({k:v for k,v in cat.items() if k!='approval'})==multi['base_catalog_digest'] and pack['actor']==cat['actor']==multi['actor'] and pack['active_state']==cat['active_state']==multi['state'] and pack['catalog']['sha256']==rec[ci][1]['sha256'],'actual owner-approved C3 base or directional metadata differs')
-    originals=[i for i in m._upstream(ci) if i in rec and rec[i][1]['kind']=='data' and rec[i][1]['sha256']==rec[ci][1]['sha256']]
-    need(len(originals)==1 and rec[originals[0]][0].parent==m.root.resolve(),'signed original catalog must be rooted at exact materialized project asset root')
+    # Root-scoped C2 actual catalog is generated from exact signed directional
+    # metadata, not copied into a new generic source root. Legacy path retained.
+    si=multi['sheet']['id'];S=read(rec,si)
+    if S.get('path_scope')=='registered-project-root':
+        from assets.rig_successors import catalog_from_current
+        a=rec[ci][1];s=[p['id'] for p in a['parents']];g=[p['id'] for p in a.get('guard_parents',[])];need(mi in s and catalog_from_current(m,c,rec,s,g)==cat,'actual C3 catalog not exact owner-authorized directional derivation')
+    else:
+        originals=[i for i in m._upstream(ci) if i in rec and rec[i][1]['kind']=='data' and rec[i][1]['sha256']==rec[ci][1]['sha256']]
+        need(len(originals)==1 and rec[originals[0]][0].parent==m.root.resolve(),'signed original catalog must be rooted at exact materialized project asset root')
     need(P.decision_matches(cat['approval'],P.approval_facts(cat)) and not P.CM.signature_problem(cat['approval'],'owner',m.trust),'actual owner C3 catalog signature invalid')
     # Preserve real independently generated foot components and their exact
     # original observed foot reference, never require turnaround pixel reuse.
