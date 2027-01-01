@@ -16,7 +16,7 @@ sys.path[:0]=[str(ROOT),str(ROOT/'studio'),str(ROOT/'finish')]
 from manifest import Manifest,dependency_refs,guard,Blocked
 from assets import pack_gate as PG
 from finish import cel_on_record as CEL,cel_visual_review as CVR,cel_join_qc as CJ,art_dispatch as AD
-RULES='production-cels-10'
+RULES='production-cels-11'
 JOB_KIND='production-cel-job-set';JOB_FORMAT='production-cel-jobs-1'
 DELIVERY_KIND='production-cel-delivery';DELIVERY_FORMAT='production-cel-delivery-1'
 RAW_KIND='production-art-raw';CEL_KIND='production-cel';RETURN_KIND='production-cel-return-set';RETURN_FORMAT='production-cel-returns-1'
@@ -140,8 +140,11 @@ def dispatch_scope(m,a,d):
     paint={j['id'] for j in jobs if j['disposition']=='PAINT_CANDIDATE'}
     for j in jobs:
         if j['id'] not in paint:IO.blank_scope(j)
+        else:need(j['state'] in ('visible','partial','occluded'),'unknown or transparent state cannot authorize paint')
     if not paint:return None # no provider dispatch can be signed or reserved
     v=signed(m,a,AD.AUTH_GATE,AD.AUTH_RULES,'owner')
+    need(m.source_ok(),'current exact source owner authorization required')
+    owner=m.d['source'];need((v['by'],v['key_id'])==(owner['by'],owner['key_id']),'paint dispatch must be signed by exact current source owner principal and key, not an alternate enrolled owner or alias')
     E=v['evidence'];s=E[0].get('scope') if len(E)==1 else None
     need(type(s) is dict and set(s)==set(AD.AUTH_SCOPE),'exact owner art dispatch scope missing')
     need(E==AD.authorization_evidence(**s),'signed owner art dispatch not canonical')

@@ -93,7 +93,9 @@ class Tests(unittest.TestCase):
         with patch.object(PC,'make_jobs',return_value=q),patch.object(PC,'exact',return_value=rec),patch.object(PC,'approved'),patch.object(PL,'POLICY',self.policy),patch.object(GS,'witness_rows',return_value=fake_pass):
             faults,facts=PC.standing(m,'jobs',R,{},[j['id']])
             self.assertTrue(any('owner' in f['detail'] for f in faults),faults);self.assertNotIn('jobs',facts)
-        ev=PC.AD.authorization_evidence(jobs=[j['id']],provider='fixture',model='test',provider_version='1',adapter='fixture',scope_sha256='1'*64,max_ceiling_micro=0,max_attempts=1);m.record('jobs',PC.AD.AUTH_GATE,'PASS',ev,rule_version=PC.AD.AUTH_RULES,by=self.work.people['art-owner']);self.assertIsNotNone(PC.dispatch_scope(m,a,q))
+        ev=PC.AD.authorization_evidence(jobs=[j['id']],provider='fixture',model='test',provider_version='1',adapter='fixture',scope_sha256='1'*64,max_ceiling_micro=0,max_attempts=1);m.record('jobs',PC.AD.AUTH_GATE,'PASS',ev,rule_version=PC.AD.AUTH_RULES,by=self.work.people['art-owner']);
+        with self.assertRaisesRegex(ValueError,'exact current source owner'):PC.dispatch_scope(m,a,q)
+        m.record('jobs',PC.AD.AUTH_GATE,'PASS',ev,rule_version=PC.AD.AUTH_RULES,by=self.work.people['source-owner']);self.assertIsNotNone(PC.dispatch_scope(m,a,q))
 
 def Fj():return WT.F.j()
 if __name__=='__main__':unittest.main(verbosity=2)
