@@ -18,8 +18,9 @@ def roster(o):
 def pin(m,i):
     a=m.d['artifacts'][i];return dict(id=i,version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],kind=a['kind'])
 def derive(c,m,E,*,diagnostic):
-    need(all(x['kind'] in ('data','code',SN.SOURCE,'chapter-source-record') for x in E.values()),'foreign selected work-order role')
-    ns=[i for i,x in E.items() if x['kind']==SN.SOURCE];csr=[i for i,x in E.items() if x['kind']=='chapter-source-record'];data=[i for i,x in E.items() if x['kind']=='data'];need(len(ns)==1 and len(csr)<=1 and len(data)==2,'one exact normalized source, original source, explicit reader roster and chapter record iff applicable')
+    need(all(x['kind'] in ('data','code',SN.SOURCE,'chapter-source-record','chapter-source-integrity') for x in E.values()),'foreign selected work-order role')
+    ns=[i for i,x in E.items() if x['kind']==SN.SOURCE];csr=[i for i,x in E.items() if x['kind'] in ('chapter-source-record','chapter-source-integrity')];data=[i for i,x in E.items() if x['kind']=='data'];need(len(ns)==1 and len(csr)<=1 and len(data)==2,'one exact normalized source, original source, explicit reader roster and chapter record iff applicable')
+    need(diagnostic is True or all(E[i]['kind']!='chapter-source-integrity' for i in csr),'draft source integrity cannot authorize production reader work orders')
     n=ns[0];source_ids=SN._direct(m,n);source=[i for i in source_ids if m.d['artifacts'][i]['kind']=='data'];need(len(source)==1 and source[0] in data and set(source_ids)=={source[0],*csr},'selected original source and chapter roles differ from current normalized source')
     source=source[0];rid=next(i for i in data if i!=source)
     # Work orders require actual source permission even in diagnostic mode.

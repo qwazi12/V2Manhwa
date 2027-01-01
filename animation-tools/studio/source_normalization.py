@@ -45,18 +45,24 @@ def _direct(m,i):return [x['id'] for x in m.d['artifacts'][i]['parents'] if m.d[
 def _merge_ledger(c,m):
     ledger=c.m.ledger();current=m.ledger();need(all(ledger.get(e,h)==h for e,h in current.items()),'current signed event replay ledger conflicts with caller snapshot');ledger.update(current)
 def _source_proof(c,m,E,*,diagnostic):
-    from series import chapter_source_record as CSR
+    from series import chapter_source_record as CSR,source_integrity as SI
     from gateset import Ctx
     if not diagnostic:need(m.source_ok(),'production source scope requires current signed owner authority')
-    raw=[i for i,x in E.items() if x['kind']=='data'];records=[i for i,x in E.items() if x['kind']=='chapter-source-record'];need(len(raw)==1 and len(records)<=1 and all(x['kind'] in ('data','code','chapter-source-record') for x in E.values()),'exact one raw source and current chapter-source role only')
+    raw=[i for i,x in E.items() if x['kind']=='data'];records=[i for i,x in E.items() if x['kind'] in (CSR.KIND,SI.KIND)];need(len(raw)==1 and len(records)<=1 and all(x['kind'] in ('data','code',CSR.KIND,SI.KIND) for x in E.values()),'exact one raw source and current chapter-source role only')
     rid=raw[0]
     if records:
         ri=records[0];a=E[ri];need(diagnostic or not a['draft'],'production source cannot use draft chapter source replay')
         d=W.exact_json(read(E,ri),'chapter source replay metadata');p=E[rid];want=dict(id=rid,version=p['version'],fingerprint=p['fingerprint'],sha256=p['sha256'])
-        need(d.get('package')==want and rid in {x['id'] for x in a['parents']},'selected source replay record names a foreign/stale package')
-        F=CSR.gate(Ctx(c.root,c.project,m.file(ri),m=m,id=ri));need(F and all(f['verdict']=='PASS' for f in F),'current original source authorization failed')
-    # A canonical chapter package is not itself a permission. Typed text has
-    # no chapter record; a chapter requires exactly one direct live replay.
+        integrity=a['kind']==SI.KIND
+        if integrity:
+            need(diagnostic is True and a['draft'] is True and d.get('format')==SI.RULES and d.get('reader_preparation_eligible') is True,'source integrity is draft reader preparation only; unresolved source or production role refused')
+            source=d['source_replay'];checker=SI.gate
+        else:source=d;checker=CSR.gate
+        need(source.get('package')==want and rid in {x['id'] for x in a['parents']},'selected source replay record names a foreign/stale package')
+        F=checker(Ctx(c.root,c.project,m.file(ri),m=m,id=ri));need(F and all(f['verdict']=='PASS' for f in F),'current original source authorization or integrity failed')
+    # A canonical chapter package is not itself permission. Typed text has
+    # no chapter record; chapter requires direct replay, or draft integrity
+    # only for isolated reader preparation. Integrity never enters production.
     b=read(E,rid);mode=source_mode(b);need((mode=='chapter-package')==bool(records),'chapter package requires exact current selected chapter source record; typed text forbids unrelated chapter record')
     return rid,derive_source(E,rid)
 def _review(m,src,R,ledger=None):
@@ -118,7 +124,7 @@ def source_gate(c):
         m,S,a,E=entries(c);need(a['kind']==SOURCE,'wrong source record');_,want=_source_proof(c,m,E,diagnostic=a['draft'])
         d=W.exact_json(c.file.read_bytes(),'source record');need(d==want,'normalized source differs from raw input')
         need(WG.snapshot(c)[1]==S,'scope changed during replay');_merge_ledger(c,m)
-        return [row(c,'SN-01','PASS','exact normalized source and original selected raw bytes/current chapter authority matched')]
+        return [row(c,'SN-01','PASS','exact normalized source and original selected raw bytes matched; diagnostic source integrity does not authorize production' if any(x['kind']=='chapter-source-integrity' for x in E.values()) else 'exact normalized source and original selected raw bytes/current chapter authority matched')]
     except (Exception,SystemExit) as e:return [row(c,'SN-01','FAIL',e)]
 def reading_gate(c):
     try:

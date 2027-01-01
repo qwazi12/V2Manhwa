@@ -57,8 +57,8 @@ def selected(m,ids):
 
 def stage(m,root,project,selected_ids,guards,output,declared,*,diagnostic=True):
     from finish import production_cel_worker as CW
-    need(diagnostic is True and not guards,'source integrity is a diagnostic direct-source role only');declaration(declared)
-    p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected_ids,guards);ids=[i for i in selected_ids if rec[i][1]['kind']!='code'];hits=[s for s in project['stages'] if s.get('makes')==[declared] and s.get('run')==['{py}','series/source_integrity.py',MODE]]
+    need(diagnostic is True,'source integrity is a diagnostic direct-source role only');declaration(declared)
+    p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected_ids,guards);need(all(rec[i][1]['kind']=='code' for i in guards),'source integrity guards may contain implementation code only');ids=[i for i in selected_ids if rec[i][1]['kind']!='code'];hits=[s for s in project['stages'] if s.get('makes')==[declared] and s.get('run')==['{py}','series/source_integrity.py',MODE]]
     need(len(hits)==1 and hits[0].get('diagnostic') is True and hits[0].get('inputs')==ids and not hits[0].get('guard_inputs'),'exact diagnostic source integrity declaration required')
     d=selected(live,ids);raw=W.canon(d)+b'\n'
     def fresh():
@@ -74,7 +74,7 @@ def gate(c):
     def row(rule,v,why):
         a=c.m.d['artifacts'][c.id];return dict(rule=rule,verdict=v,entity=c.id,shot='all',unit='item',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=str(why)[:300],expected='exact current original source-integrity only; design, narration, history, semantics and production still separate',evidence=dict(kind='declared' if v=='NEEDS REVIEW' else 'measured',source='live exact independently permission-reviewed original source replay',checker='series/source_integrity.py',checker_version=RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))
     try:
-        m,S=WG.snapshot(c);a=S[c.id][0];need(a['kind']==KIND and a['draft'] is True and not a.get('guard_parents'),'source integrity cannot replace approved source or use guard-only source inputs')
+        m,S=WG.snapshot(c);a=S[c.id][0];need(a['kind']==KIND and a['draft'] is True and all(S[r['id']][0]['kind']=='code' for r in a.get('guard_parents',[])),'source integrity cannot replace approved source or use guard-only source inputs')
         ids=[r['id'] for r in a['parents'] if S[r['id']][0]['kind']!='code'];d=selected(m,ids)
         need(c.file.read_bytes()==W.canon(d)+b'\n' and WG.snapshot(c)[1]==S,'current exact source integrity replay changed')
         rows1=[row('CSI-01','PASS','complete current exact original bytes, roster, independently verified catalog grant and frozen source package matched; diagnostic only')]
