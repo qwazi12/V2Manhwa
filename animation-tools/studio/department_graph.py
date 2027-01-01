@@ -138,13 +138,17 @@ def declaration(mode,sid,params):
     if mode=='seat-cycle-proof':
         need(set(params)=={'output_id'},'exact seat diagnostic identity');i=params['output_id']
         return 'motion/seat_cycle_record.py','motion',[dict(id=i,kind=mode,path=i+'/proof.json')]
-    if mode=='grounded-turn-proof':
-        need(set(params)=={'output_id'},'exact grounded turn diagnostic identity');i=params['output_id']
-        return 'motion/grounded_turn_record.py','motion',[dict(id=i,kind=mode,path=i+'/proof.json')]
+    if mode in ('grounded-turn-proof','head-action-proof'):
+        need(set(params)=={'output_id'},'exact native action diagnostic identity');i=params['output_id']
+        return ('motion/grounded_turn_record.py' if mode=='grounded-turn-proof' else 'motion/head_action_record.py'),'motion',[dict(id=i,kind=mode,path=i+'/proof.json')]
     if mode in ('terminal-diagnostic-stage','terminal-route-proposal','terminal-route-proof'):
         need(set(params)=={'output_id'},'exact terminal diagnostic identity');i=params['output_id']
         if mode=='terminal-diagnostic-stage':return 'motion/worker.py','layout',[dict(id=i,kind='stage',path=i+'/stage.json'),dict(id=i+'-report',kind='report',path=i+'/receipt.json')]
         return 'motion/terminal_route.py','motion',[dict(id=i,kind=mode,path=i+'/'+('proposal.json' if mode=='terminal-route-proposal' else 'proof.json'))]
+    if mode==RUN.BACKGROUND_SEED_MODE:
+        from world import environment_layout_seed as ES
+        need(set(params)=={'output_id'},'exact source environment layout seed identity')
+        return ES.WORKER,'background',[ES.declaration(params['output_id'])]
     if mode==RUN.TYPED_STORY_NATIVE_MODE:
         from plan import story_scene_native_candidate as T
         need(set(params)=={'output_id'},'exact native local scene candidate identity')
@@ -721,7 +725,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             if mode==RUN.SEAT_FORCE_MODE:expected['seat-cycle-proof']=1
             counts.pop('report',0)
             need(counts==expected and all(kinds[i]=='report' for i in available-set(selected)),'exact native single supported seat scope; only declared nonsemantic receipt siblings')
-        if mode=='grounded-turn-proof':
+        if mode in ('grounded-turn-proof','head-action-proof'):
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};counts=Counter(kinds[i] for i in selected)
             rig=counts.pop('skeleton',0);need(rig>0 and counts==Counter({'plan-2':1,'metric-layout':1,'stage':1,'motion':1,'data':1}) and all(kinds[i]=='report' for i in available-set(selected)),'exact current ground turn source and actual native motion')
@@ -733,6 +737,9 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
                 rig=counts.pop('skeleton',0);want=Counter({'plan-2':1,'metric-layout':1,'stage':1,'data':4})
                 if mode=='terminal-route-proof':want['terminal-route-proposal']=1
                 need(rig>0 and counts==want and all(kinds[i]=='report' for i in extra),'exact source/rig/model/phase/anchor/selection and optional stage report guard')
+        if mode==RUN.BACKGROUND_SEED_MODE:
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            need(len(selected)==1 and kinds[selected[0]]=='background-layout-authoring-request' and set(selected)==available,'exact current native layout authoring request only')
         if mode==RUN.TYPED_STORY_NATIVE_MODE:
             from plan import story_scene_native_candidate as T
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
@@ -1046,7 +1053,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
                 stage=next(i for i in selected if kinds[i]=='stage');model=next(i for i in selected if kinds[i]=='data');rig=next(iter(q['params']['rig_bindings'].items()))
                 st['run']+=['--stage',stage,'--model',model,'--skeleton',rig[0]+'='+rig[1]]
             st['diagnostic']=True
-        if mode in ('grounded-turn-proof','seat-cycle-proof'):
+        if mode in ('grounded-turn-proof','seat-cycle-proof','head-action-proof'):
             st['run']=['{py}',worker,'--inputs','{inputs}','--output','{stage}/'+q['params']['output_id'],'--diagnostic'];st['diagnostic']=True
         if mode=='precipitation-contact-budget':
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};roles=[kinds[i] for i in selected]
@@ -1065,9 +1072,9 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
 
         if mode==RUN.SEMANTIC_REVIEW_MODE:
             need(roles==['film'],'exact selected film for independent review roster');st['diagnostic']=True
-        if mode in (RUN.RENDERER_ADVICE_MODE,RUN.DEPARTMENT_ROSTER_MODE,RUN.WORLD_GEOMETRY_ROLE_MODE,RUN.FINITE_OCCLUSION_MODE,RUN.TYPED_STORY_JOBS_MODE,RUN.TYPED_STORY_JOIN_MODE,RUN.TYPED_STORY_NATIVE_MODE,RUN.FINITE_FRACTURE_MODE,getattr(RUN,'TYPED_STORY_SCENE_MODE','typed-story-scene-assembly')):st['diagnostic']=True
+        if mode in (RUN.RENDERER_ADVICE_MODE,RUN.DEPARTMENT_ROSTER_MODE,RUN.WORLD_GEOMETRY_ROLE_MODE,RUN.FINITE_OCCLUSION_MODE,RUN.TYPED_STORY_JOBS_MODE,RUN.TYPED_STORY_JOIN_MODE,RUN.TYPED_STORY_NATIVE_MODE,RUN.BACKGROUND_SEED_MODE,RUN.FINITE_FRACTURE_MODE,getattr(RUN,'TYPED_STORY_SCENE_MODE','typed-story-scene-assembly')):st['diagnostic']=True
         if mode not in RUN.CONTINUITY_APPROVED_MODES and mode in (RUN.GROUND_JUMP_DIAG_MODE,RUN.GROUND_JUMP_FORCE_MODES[2])+RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','sound-delivery-credit-work',RUN.DUCK_MODE,RUN.QUAL_PRECIP_MODE,RUN.PRECIP_RETENTION_MODE,RUN.SOURCE_INTEGRITY_MODE,RUN.APERTURE_MODE,RUN.APERTURE_ADAPTER_MODE,RUN.COUPLED_APERTURE_MODE,'environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
-        legacy=mode in ('prop-continuity-production','source-ambient-response','precipitation-contact-budget','terminal-diagnostic-stage','terminal-route-proposal','terminal-route-proof','grounded-turn-proof','seat-cycle-proof','seat-diagnostic-stage','seat-diagnostic-motion')
+        legacy=mode in ('prop-continuity-production','source-ambient-response','precipitation-contact-budget','terminal-diagnostic-stage','terminal-route-proposal','terminal-route-proof','grounded-turn-proof','head-action-proof','seat-cycle-proof','seat-diagnostic-stage','seat-diagnostic-motion')
         if legacy:
             # These exact CLI workers use selected inputs plus naturally
             # checked omitted siblings; explicit coordinator guard declarations

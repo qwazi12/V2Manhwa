@@ -39,7 +39,9 @@ class Tests(unittest.TestCase):
                     put('request',NLA.REQUEST,req,source)
                     o=E.declaration('seed');project['stages'].append(dict(id='seed-stage',run=['{py}',E.WORKER,E.KIND],diagnostic=True,inputs=['request'],makes=[o]))
                     out=home/'.staging'/('fixture-'+str(os.getpid()))/'seed-1';out.mkdir(parents=True)
-                    receipt=E.stage_metadata(m,ROOT,project,['request'],[],out,o,code_only=False);self.assertTrue(receipt['must_register_draft'])
+                    from studio import run as RUN
+                    self.assertEqual(RUN.coordinator_mode(project['stages'][-1]),E.KIND);self.assertFalse(RUN.media_stage(project['stages'][-1]))
+                    receipt=RUN.coordinator_call(E.KIND,m,project,['request'],[],out,declared=o);self.assertTrue(receipt['must_register_draft'])
                     raw=(out/o['path']).read_bytes();c=put('seed',E.KIND,raw,['request'],True);d=E.NLA.CEL.read(c.file)
                     self.assertEqual([x['verdict'] for x in E.gate(c)],['PASS','NEEDS REVIEW'])
                     self.assertFalse(d['complete_layout']);self.assertIn('/scene',d['unresolved_field_paths']);self.assertEqual(d['authoring_template']['target_format'],E.B.LAYOUT);self.assertIsNone(d['authoring_template']['scene']);self.assertFalse(d['source_approval']);self.assertFalse(d['provider_authorized'])

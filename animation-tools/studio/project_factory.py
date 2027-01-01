@@ -455,6 +455,17 @@ def create(spec_bytes,spec_sha256,home):
             args=worker+['--mode','motion','--plan','plan','--layout','metric-layout','--stage','metric-stage','--model',model_ref['id'],'--output','{stage}/motion']
             for k,i in sorted(skels.items()):args+=['--skeleton',k+'='+i]
             stage('motion','motion',['plan',layout_sid,'stage',*rig_stages,model_ref['stage']],args,[output('motion','motion','motion/motion.json'),output('motion-evidence','report','motion/receipt.json')]);motion_ready=True
+            # Only the supported source head proxy is diagnosed; exact
+            # eyes/physiology/visual and physical authority remain held.
+            from motion import head_action_record as HEAD
+            if any(a.get('verb') in ('look','notice','nod') for a in plan.get('actions',[])):
+                try:HEAD.source_actions(plan,stage_doc)
+                except (ValueError,KeyError,TypeError) as e:hold('head-action-proof','source head gesture unresolved: '+str(e)[:190])
+                else:
+                    stage('head-action-proof','motion',['plan',layout_sid,'stage','motion',*rig_stages,model_ref['stage']],['motion/head_action_record.py','--inputs','{inputs}','--output','{stage}/head-action','--diagnostic'],[output('head-action-proof','head-action-proof','head-action/proof.json')])
+                    stages[-1]['inputs']=['plan','metric-layout','metric-stage','motion',*skels.values(),model_ref['id']]
+                    hold('head-action-proof','diagnostic numerical head geometry only; actual eye/perception/physiology and visual source remain independent')
+
             if any(r.get('verb')=='elevated_step' for r in stage_doc['requests']):
                 stage('elevated-step-proof','motion',['plan',layout_sid,'stage','motion',*rig_stages,model_ref['stage']],['motion/elevated_step_record.py','--inputs','{inputs}','--output','{stage}/elevated-step','--diagnostic'],[output('elevated-step-proof','elevated-step-proof','elevated-step/proof.json')])
                 elevated_steps=['elevated-step-proof'];hold('elevated-step-proof','independent exact native solid/contact wrench is a diagnostic proof only; actual material/rig calibration and owner production authorization remain missing')
