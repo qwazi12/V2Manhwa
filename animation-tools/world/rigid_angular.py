@@ -67,15 +67,27 @@ def trajectory(spec,c,geometry):
     exact(spec,'format object holder hz samples_n calibration_sha256 source_binding object_origin_in_holder_m sublegs gravity_world_mps2 external_loads','loaded route')
     need(spec['format']==PATH and spec['object']==c['object'] and label(spec['holder']) and spec['holder']!=spec['object'] and spec['calibration_sha256']==digest(c),'foreign object/holder/calibration')
     need(spec['gravity_world_mps2']==[0.,-G,0.] and spec['external_loads']=='NONE_DECLARED_DIAGNOSTIC','only explicit gravity and no other field load supported')
-    src=spec['source_binding'];exact(src,'kind plan_sha256 carry_action ordered_sublegs_sha256','source subleg binding')
-    need(src['kind'] in ('synthetic-fixture','unverified-source-order') and hexsha(src['plan_sha256']) and label(src['carry_action']) and src['ordered_sublegs_sha256']==digest(spec['sublegs']),'missing pinned ordered source/draft sublegs')
+    src=spec['source_binding'];need(type(src) is dict,'missing typed source binding');bound=src.get('kind')=='source-bound-sublegs-draft';object_yaw_offset=0.
+    if bound:
+        exact(src,'kind plan_sha256 source_witness_sha256 ordered_sublegs_sha256 native_origin_i source_actions object_yaw_offset_rad','source-bound subleg binding')
+        need(hexsha(src['source_witness_sha256']) and type(src['native_origin_i']) is int and src['native_origin_i']>=0 and num(src['object_yaw_offset_rad']),'invalid exact source origin/witness/relative orientation')
+        order=src['source_actions'];need(type(order) is list and len(order)==len(spec['sublegs']),'missing exact source action roster')
+        for k,r in enumerate(order):
+            exact(r,'action kind absolute_i','absolute source subleg')
+            z=spec['sublegs'][k];need(type(z) is dict and type(z.get('i')) is list and len(z['i'])==2 and all(type(i) is int for i in z['i']),'invalid local native subleg')
+            need(label(r['action']) and r['action']==z['source_action'] and r['kind']==z['kind'] and type(r['absolute_i']) is list and len(r['absolute_i'])==2 and all(type(i) is int for i in r['absolute_i']) and r['absolute_i']==[src['native_origin_i']+i for i in z['i']],'source action/absolute native interval differs')
+        need(len({r['action'] for r in order})==len(order),'repeated source action subleg');object_yaw_offset=src['object_yaw_offset_rad']
+    else:
+        exact(src,'kind plan_sha256 carry_action ordered_sublegs_sha256','source subleg binding')
+        need(src['kind'] in ('synthetic-fixture','unverified-source-order') and label(src['carry_action']),'unknown diagnostic source binding')
+    need(hexsha(src['plan_sha256']) and src['ordered_sublegs_sha256']==digest(spec['sublegs']),'missing pinned ordered source/draft sublegs')
     clock=MotionClock(spec['hz'],spec['samples_n']);need(clock.hz in (120,240,480) and clock.samples_n<=28801,'unsupported exact native rate/duration')
     offset=finite(spec['object_origin_in_holder_m'],(3,));n=clock.samples_n;hz=float(clock.hz)
     p=np.empty((n,3));v=np.empty_like(p);a=np.empty_like(p);yaw=np.empty(n);w=np.empty(n);alpha=np.empty(n)
     legs=spec['sublegs'];need(type(legs) is list and 1<=len(legs)<=32,'missing ordered finite sublegs');last=0;ids=set();prev=None
     for t in legs:
         exact(t,'id kind source_action i from_m to_m yaw_from_rad yaw_to_rad','source subleg')
-        k=t['id'];need(label(k) and k not in ids and t['source_action']==src['carry_action'],'duplicate or foreign carry subleg');ids.add(k)
+        k=t['id'];need(label(k) and k not in ids and (bound or t['source_action']==src['carry_action']),'duplicate or foreign carry subleg');ids.add(k)
         need(type(t['i']) is list and len(t['i'])==2,'invalid subleg ticks');lo,hi=map(clock.sample_i,t['i']);need(lo==last and hi>lo and (hi-lo)/hz>=.1,'subleg gaps/overlap or too short')
         u=finite(t['from_m'],(3,));z=finite(t['to_m'],(3,));d=z-u;y0=t['yaw_from_rad'];y1=t['yaw_to_rad'];need(num(y0) and num(y1),'invalid yaw');dy=y1-y0
         need(abs(d[1])<=1e-12,'unsupported elevation change')
@@ -94,7 +106,7 @@ def trajectory(spec,c,geometry):
         # alone would miss an offending bound between ticks.
         need(1.875*abs(dy)/T<=c['max_angular_speed_rad_s'] and (10/math.sqrt(3))*abs(dy)/T**2<=c['max_angular_accel_rad_s2'],'calibrated angular speed/acceleration exceeded')
     need(last==clock.terminal_i,'native sublegs do not reach terminal')
-    R=rotation(yaw);omega=w[:,None]*Y;al=alpha[:,None]*Y;r=np.einsum('nij,j->ni',R,offset+C);origin=p+np.einsum('nij,j->ni',R,offset);COM=p+r
+    Href=rotation(yaw);R=rotation(yaw+object_yaw_offset);omega=w[:,None]*Y;al=alpha[:,None]*Y;off=np.einsum('nij,j->ni',Href,offset);r=off+np.einsum('nij,j->ni',R,C);origin=p+off;COM=p+r
     V=v+np.cross(omega,r);A=a+np.cross(al,r)+np.cross(omega,np.cross(omega,r));Iw=R@I@np.swapaxes(R,1,2)
     H=np.einsum('nij,nj->ni',Iw,omega);tau=np.einsum('nij,nj->ni',Iw,al)+np.cross(omega,H)
     F=mass*(A-np.array(spec['gravity_world_mps2']))

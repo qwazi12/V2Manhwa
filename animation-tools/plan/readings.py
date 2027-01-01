@@ -666,6 +666,13 @@ class Account:
             e = next((e for e in self.events if e['id'] == r['second'] and e['join']['to'] == r['first']), None)
             for t in within(r):
                 if e and t.l in story.TOGETHER | {'and', 'together'}: self.put(r['unit'], t, 'join', e['id'])
+            # A compared explicit sequential relation does not use a
+            # simultaneous event.join field. Account for its exact cue,
+            # without substituting a temporal relation or false event.
+            if r['relation']=='before' and r['quote'].strip().lower() in ('before','after') and any(e['id']==r['first'] for e in self.events):
+                e=next((e for e in self.events if e['id']==r['second']),None)
+                for t in within(r):
+                    if e and t.l in ('before','after'):self.put(r['unit'],t,'join',e['id'])
         for r, f in zip(of(self.records, 'fact'), facts):
             for t in within(r):
                 if t.k == 'w' and t.l not in X.PLAIN: self.put(r['unit'], t, 'fact', entity=f['value'], of=f['what'])

@@ -119,7 +119,7 @@ def witness(spec,cal,geometry,cap,w,obs):
     # Conservative continuous sweep bound for the exact authored C2 reference
     # against static convex obstacles; native actual interpolation outside
     # the reference is not independently proven. Refuse unresolved near-edge.
-    rmax=float(norm(solid.vertices+np.asarray(spec['object_origin_in_holder_m'])).max());sweeps=np.zeros(n)
+    relative_R=A.rotation(spec['source_binding'].get('object_yaw_offset_rad',0.));rmax=float(norm(solid.vertices@relative_R.T+np.asarray(spec['object_origin_in_holder_m'])).max());sweeps=np.zeros(n)
     for leg in spec['sublegs']:
         lo,hi=leg['i'];T=(hi-lo)/float(clock.hz);speed=1.875*(norm(np.asarray(leg['to_m'])-leg['from_m'])+abs(leg['yaw_to_rad']-leg['yaw_from_rad'])*rmax)/T
         sweeps[lo:hi]=speed/float(clock.hz)

@@ -294,6 +294,24 @@ class Builder:
         elif not c and verb == 'fall': self.land(who)
     def join(self, e):
         """the told relation to an earlier event, or simply after it"""
+        # Loaded travel/turn use overlapping physical channels despite
+        # different semantic verbs. Only an exact independently compared
+        # explicit before/after relation on consecutive told actions may
+        # allocate separate windows; never change ordinary/ambiguous turns.
+        prev=self.prev
+        if prev and prev['role']=='told' and prev['actor']==e['actor'] and not e['already'] and e['join']['type']=='next' and ((prev['verb'] in ('lift','carry') and e['verb']=='turn') or (prev['verb']=='turn' and e['verb']=='carry')):
+            person=self.sim.people.get(e['actor'])
+            held=[(h,v) for h,v in (person or {}).get('hands',{}).items() if v in self.sim.things and self.sim.things[v].get('held_by')==e['actor']]
+            readers=self.reading.get('readers') or []
+            independently_compared=len({r.get('name') for r in readers})>=2 and len({r.get('file_sha256') for r in readers})>=2 and (self.reading.get('recorded_as')=='fixture' or (self.reading.get('recorded_as')=='live' and bool(self.reading.get('review'))))
+            rel=[r for r in self.reading.get('relations',[]) if r.get('type')=='order' and r.get('first')==prev['event'] and r.get('second')==e['id']]
+            exact_order=False
+            if len(rel)==1 and rel[0].get('relation')=='before' and rel[0].get('unit')==prev['unit']==e['unit']:
+                z=rel[0];span=z.get('span',[]);cue=z.get('quote','').strip().lower()
+                if len(span)==2 and all(type(i) is int for i in span):
+                    lo,hi=span;exact_order=(cue=='after' and hi<=prev['prov']['span'][0]<e['prov']['span'][0]) or (cue=='before' and prev['prov']['span'][1]<=lo<hi<=e['prov']['span'][0])
+            if len(held)==1 and independently_compared and exact_order and (prev['verb']=='turn' or prev['target']==held[0][1]) and (e['verb']=='turn' or e['target']==held[0][1]):
+                return [dict(type='after',to=prev['id'])]
         to = self.own.get(e['join']['to'])
         if not e['already'] and to is None and self.prev and self.prev['actor']==e['actor'] and self.prev['target']==e['target'] and (self.prev['verb'],e['verb']) in (('lift','carry'),('carry','put_down')):
             return [dict(type='after',to=self.prev['id'])]
@@ -331,6 +349,7 @@ class Builder:
 def ends(p, a):
     """does action a, later in the list, put an end to the same body's p"""
     if p['actor']==a['actor'] and p['target']==a['target'] and p['verb']=='carry' and a['verb'] in ('put_down','release'):return True
+    if p['actor']==a['actor'] and p['verb']=='carry' and a['verb']=='turn' and p['role']==a['role']=='told' and any(r.get('type')=='after' and r.get('to')==p['id'] for r in a['relations']):return True
     P = ACTIONS[p['verb']]; stops = P['ends_with'] if X.is_elastic(p) else []
     return p['actor'] == a['actor'] != 'world' and ACTIONS[a['verb']]['channel'] in {P['channel'], *stops}
 def solve(A, k, starts=None):
