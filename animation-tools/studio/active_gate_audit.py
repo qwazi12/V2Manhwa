@@ -40,6 +40,7 @@ LOCALIZED={
     'grounded-turn-proof/grounded-turn':('motion/grounded_turn_record.py','GTRN-01'),
     'hand-wave-proof/hand-wave':('motion/hand_wave_record.py','WAVE-01'),
     'standing-bow-proof/standing-bow':('motion/standing_bow_record.py','BOW-01'),
+    'typed-scene-runtime-motion-candidate/runtime-motion-candidate':('motion/scene_runtime_motion.py','TSRM-01'),
     'typed-scene-runtime-plan-review/runtime-plan-review-data':('motion/scene_runtime.py','TSRT-01'),
     'approved-typed-scene-runtime-plan/runtime-plan':('motion/scene_runtime.py','TSRT-02'),
     'approved-typed-scene-runtime-stage/runtime-stage':('motion/scene_runtime.py','TSRT-03'),

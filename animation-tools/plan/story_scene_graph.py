@@ -11,7 +11,7 @@ def need(ok,msg):
     if not ok:raise ValueError(msg)
 
 def applies(project):
-    kinds={'typed-story-scene-asset-binding','typed-story-native-candidate','typed-scene-asset-source-authority','typed-scene-design-work-orders','typed-scene-prop-geometry-review','approved-typed-scene-prop-intrinsic-binding','approved-typed-scene-intrinsic-asset-binding','typed-scene-local-metric-work-orders','typed-scene-local-metric-review','approved-typed-scene-local-metric-return','typed-scene-runtime-plan-review','approved-typed-scene-runtime-plan','approved-typed-scene-runtime-stage'}
+    kinds={'typed-story-scene-asset-binding','typed-story-native-candidate','typed-scene-asset-source-authority','typed-scene-design-work-orders','typed-scene-prop-geometry-review','approved-typed-scene-prop-intrinsic-binding','approved-typed-scene-intrinsic-asset-binding','typed-scene-local-metric-work-orders','typed-scene-local-metric-review','approved-typed-scene-local-metric-return','typed-scene-runtime-plan-review','approved-typed-scene-runtime-plan','approved-typed-scene-runtime-stage','typed-scene-runtime-motion-candidate'}
     return any((s.get('run') or [])[-1:] in ([k] for k in kinds) or any(o.get('kind') in kinds for o in s.get('makes',[])) for s in project.get('stages',[]))
 
 def validate(project,home,root,*,outputs=None,selected=None,guards=None):
@@ -20,7 +20,7 @@ def validate(project,home,root,*,outputs=None,selected=None,guards=None):
     from series import scene_asset_source as SAS
     from world import scene_prop_intrinsic as SPI
     from plan import scene_intrinsic_binding as CB,scene_metric_work as MW
-    from motion import scene_local_metric as MR,scene_runtime as RT
+    from motion import scene_local_metric as MR,scene_runtime as RT,scene_runtime_motion as NM
     from assets import scene_actor_intrinsic as A
     from motion import worker as W
     from studio import production_contract as PC,run as RUN,policy as PL
@@ -73,6 +73,12 @@ def validate(project,home,root,*,outputs=None,selected=None,guards=None):
     currents=set()
     for i,s in stages.items():
         os_=outputs[i];kinds={o['kind'] for o in os_}
+        if NM.KIND in kinds or s.get('run')==['{py}',NM.WORKER,NM.MODE]:
+            need(len(os_)==1 and os_[0]['kind']==NM.KIND and s.get('run')==['{py}',NM.WORKER,NM.MODE] and s.get('makes')==[NM.declaration(os_[0]['id'])] and s.get('diagnostic') is True,'exact trusted diagnostic runtime motion producer required')
+            rr=typed_inputs(i);need(not guards[i] and NM.roles(o['kind'] for o in rr.values()),'exact selected local runtime plan/stage rig/articulation and segment model required')
+            pi=next(j for j,o in rr.items() if o['kind']==RT.PLAN);si=next(j for j,o in rr.items() if o['kind']==RT.STAGE);ss=owners[si][0]
+            need(stages[ss].get('run')==['{py}',RT.WORKER,RT.STAGE] and pi in typed_inputs(ss),'foreign runtime plan in motion candidate')
+            mod=next(o for o in rr.values() if o['kind']=='data');need(mod.get('source') is True and Path(mod['path']).resolve()==W.MODEL.resolve(),'exact selected shipped segment model required')
         for mode in RT.MODES:
             if mode in kinds or s.get('run')==['{py}',RT.WORKER,mode]:
                 need(len(os_)==1 and os_[0]['kind']==mode and s.get('run')==['{py}',RT.WORKER,mode] and s.get('makes')==[RT.declaration(mode,os_[0]['id'])] and not s.get('diagnostic'),'exact trusted non-draft local runtime plan/stage producer required')
