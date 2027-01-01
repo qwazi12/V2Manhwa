@@ -17,7 +17,7 @@ CHAPTER_ENV='world/chapter_environment_intrinsic.py'
 CHAPTER_PROP='world/chapter_scene_prop_intrinsic.py'
 SCENE_ORDINARY_GEOMETRY='motion/scene_ordinary_geometry.py'
 SCENE_ORDINARY_MOTION='motion/scene_ordinary_motion.py'
-MULTI_MODE_WORKERS=('narration/global_narrator_production.py','finish/scene_global_audio_mix.py',SCENE_ORDINARY_MOTION,SCENE_ORDINARY_GEOMETRY,RT,CHAPTER_ASSET,CHAPTER_DESIGN,CHAPTER_INTRINSIC,CHAPTER_PROP,CHAPTER_ENV)
+MULTI_MODE_WORKERS=('motion/chapter_scene_local_metric.py','narration/global_narrator_production.py','finish/scene_global_audio_mix.py',SCENE_ORDINARY_MOTION,SCENE_ORDINARY_GEOMETRY,RT,CHAPTER_ASSET,CHAPTER_DESIGN,CHAPTER_INTRINSIC,CHAPTER_PROP,CHAPTER_ENV)
 MOTION='typed-scene-runtime-motion-candidate'
 CAMERA='typed-scene-runtime-camera-world-candidate'
 ENV='typed-scene-local-environment-input'
@@ -28,6 +28,8 @@ PLAN='approved-typed-scene-runtime-plan'
 STAGE='approved-typed-scene-runtime-stage'
 SPECS={
  'approved-scene-global-visual-admission':('film/scene_global_visual_admission.py',False,()),
+ 'chapter-scene-local-metric-review':('motion/chapter_scene_local_metric.py',False,()),
+ 'approved-chapter-scene-local-metric-return':('motion/chapter_scene_local_metric.py',False,()),
  'chapter-scene-local-metric-work-orders':('plan/chapter_scene_intrinsic_metric_work.py',False,()),
  'approved-scene-ordinary-actor-binding':('assets/scene_ordinary_actor_binding.py',False,()),
  'approved-scene-ordinary-motion':(SCENE_ORDINARY_MOTION,False,()),

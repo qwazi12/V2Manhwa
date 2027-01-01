@@ -894,6 +894,10 @@ ROUTES[CILM.KIND]={'chapter-intrinsic-metric-work':(CILM.gate,_cilm_code)}
 from film import scene_global_visual_admission as TSGVA
 _tsgva_code=list(dict.fromkeys(ROUTES['rendered']['rendered'][1]+ROUTES['video']['delivered'][1]+ROUTES['native-obligation-intent']['native-obligations'][1]+ROUTES['plan-2']['plan'][1]+ROUTES['typed-scene-local-metric-work-orders']['local-metric-work'][1]+ROUTES[TSOA.KIND]['ordinary-local-actor-binding'][1]+[TSGVA.WORKER,'plan/story_scene_join.py','studio/scene_runtime_receipts.py','film/visual_video.py','render/observed_render.py']))
 ROUTES[TSGVA.KIND]={'global-visual-admission':(TSGVA.gate,_tsgva_code)}
+from motion import chapter_scene_local_metric as CILR
+_cilr_code=list(dict.fromkeys(_cilm_code+NATIVE+[CILR.WORKER,'world/chapter_environment_native_material.py','motion/layout_approved.py','motion/layout_author.py','motion/layout.py','motion/stage.py','studio/art_terminal_verifier.py','studio/reader_attestation.py','studio/scene_runtime_receipts.py','studio/signer.py']))
+ROUTES[CILR.REVIEW]={'chapter-local-metric-review-data':(CILR.gate,_cilr_code)}
+ROUTES[CILR.RETURN]={'chapter-local-metric-return':(CILR.gate,_cilr_code)}
 def routed(kind,gate): return ROUTES.get(kind,{}).get(gate)
 def run_gates(m,i,policy,ctx):
     """answer every routed gate the policy requires of this file. Every gate is run every time: a verdict already on record is never taken

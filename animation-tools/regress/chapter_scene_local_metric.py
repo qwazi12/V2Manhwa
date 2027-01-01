@@ -75,5 +75,50 @@ class Tests(unittest.TestCase):
         with patch.object(L,'signed',side_effect=[o,r]):self.assertEqual(L.verify_reviews(m,{},d),{'owner_event':'o','review_event':'r'})
         for ro,rr in ((o,{**r,'by':' owner '}),(o,{**r,'key_id':'fixture-o'}),({**o,'by':'other'},r),(o,{**r,'evidence':L.decision(L.REVIEWER,{**d,'proof':{'scene':'B'}})})):
             with patch.object(L,'signed',side_effect=[ro,rr]):self.assertRaises(ValueError,L.verify_reviews,m,{},d)
+    def test_actual_disposable_review_signature_scope(self):
+        from manifest import Manifest
+        import keys
+        with tempfile.TemporaryDirectory() as t:
+            h=Path(t).resolve();trust,people=keys.make(h/'keys',{'owner':'owner','reviewer':'reviewer'});h=h/'project';h.mkdir();m=Manifest(h/'manifest.json',project='chapter-local-metric-fixture',trust=trust)
+            (h/'input.json').write_text('{}');m.register('source','data','input.json',draft=False);m.source('disposable signatures only',True,people['owner'])
+            d=dict(format=L.RR,source_event=m.d['source']['event'],proof=dict(scene='scene-001',origin='canonical-chapter-panels'))
+            (h/'review.json').write_bytes(W.canon(d));m.register('review',L.REVIEW,'review.json',parents=['source'],draft=False);a=m.d['artifacts']['review']
+            m.record('review',L.OWNER,'PASS',L.decision(L.OWNER,d),rule_version=L.OWNER_RULE,by=people['owner'])
+            m.record('review',L.REVIEWER,'PASS',L.decision(L.REVIEWER,d),rule_version=L.REVIEWER_RULE,by=people['owner']);self.assertRaises(ValueError,L.verify_reviews,m,a,d)
+            m.record('review',L.REVIEWER,'PASS',L.decision(L.REVIEWER,d),rule_version=L.REVIEWER_RULE,by=people['reviewer']);self.assertNotEqual(*L.verify_reviews(m,a,d).values())
+            bad=copy.deepcopy(d);bad['proof']['scene']='scene-002';self.assertRaises(ValueError,L.verify_reviews,m,a,bad)
+    def test_exact_review_return_runner_boundary(self):
+        from studio import run as RUN,department_graph as DG,policy as POL,scene_runtime_receipts as REC
+        from regress.scene_intrinsic_binding import pin
+        import gateset as GS
+        with tempfile.TemporaryDirectory() as t:
+            h=Path(t).resolve();inputs=['metric-work','environment','rig','articulation'];kinds=[M.KIND,E.BIND,'skeleton','articulation'];preds=[dict(id=i,run=['{py}',worker,mode],makes=[dict(id=i,kind=k,path=i+'.json')],inputs=['source']) for i,k,worker,mode in zip(inputs,kinds,[M.WORKER,E.WORKER,'character/worker.py','assets/articulation_pipeline.py'],[M.MODE,E.BIND,'canonical-skeleton','articulation-adopt'])]
+            from assets import rig_successors as RS,articulation_pipeline as AP
+            # Correct output declarations and closed predecessor worker modes.
+            preds[0].update(inputs=['work','actors','environment'],makes=[M.declaration('metric-work')])
+            preds[1].update(inputs=['env-review'],makes=[E.declaration(E.BIND,'environment')])
+            preds[2].update(run=['{py}',RUN.RIG_SUCCESSOR_WORKER,'canonical-skeleton'],makes=[RS.declaration('canonical-skeleton','rig')])
+            preds[3].update(run=['{py}',RUN.ARTICULATION_WORKER,'articulation-adopt'],makes=[AP.declaration('articulation-adopt','articulation')])
+            o=L.declaration(L.REVIEW,'review');roots=[]
+            for i in range(5):
+                f=h/(str(i)+'.json');f.write_text('{}');roots.append(dict(id='raw'+str(i),kind='data',files=[str(f)]))
+            raw=[RUN.stage_artifact_ids(x,h)[0] for x in roots];st=dict(id='review',run=['{py}',L.WORKER,L.REVIEW],inputs=inputs+raw,needs=[x['id'] for x in preds+roots],makes=[o])
+            self.assertTrue(RUN.chapter_local_metric_inputs(st,preds+roots,st['inputs'],h))
+            for j in range(4):
+                bad=copy.deepcopy(preds);bad[j]['diagnostic']=True;self.assertRaises(ValueError,RUN.chapter_local_metric_inputs,st,bad+roots,st['inputs'],h)
+                bad=copy.deepcopy(preds);bad[j]['run']=['{py}','foreign.py'];self.assertRaises(ValueError,RUN.chapter_local_metric_inputs,st,bad+roots,st['inputs'],h)
+            ret=dict(id='return',run=['{py}',L.WORKER,L.RETURN],inputs=['review'],needs=['review'],makes=[L.declaration(L.RETURN,'return')]);self.assertTrue(RUN.chapter_local_metric_inputs(ret,[st],ret['inputs'],h))
+            for mode,stage,gate in ((L.REVIEW,st,'chapter-local-metric-review-data'),(L.RETURN,ret,'chapter-local-metric-return')):
+                self.assertEqual(RUN.coordinator_mode(stage),mode);self.assertIn(mode,RUN.MEDIA_MODES);self.assertIn(mode,RUN.PRIVATE_GATE_READ_MODES);self.assertIn(mode,RUN.CODE_GUARD_MODES)
+                self.assertEqual(DG.declaration(mode,stage['id'],{'output_id':stage['id']}),(L.WORKER,'layout',stage['makes']));self.assertIs(GS.routed(mode,gate)[0],L.gate);self.assertEqual(POL.POLICY['gates'][mode][gate],L.rules(mode))
+                self.assertRaises(ValueError,RUN.coordinator_mode,dict(stage,diagnostic=True));self.assertRaises(ValueError,RUN.coordinator_mode,dict(stage,guard_inputs=['foreign']))
+                ks=kinds+['data']*5 if mode==L.REVIEW else [L.REVIEW];ss=stage['inputs'];gg=['src:'+L.WORKER,'src:studio/scene_runtime_receipts.py'];rows=[pin(i,k) for i,k in zip(ss+gg,ks+['code']*2)];A={x['id']:dict(x,draft=False) for x in rows};rec={i:(h/i,a) for i,a in A.items()};b=b'inert exact receipt fixture';ob=stage['makes'][0];receipt=REC.build(mode,False,ob,b,rec,ss,gg);files={ob['path']:dict(sha256=W.sha(b),bytes=len(b))}
+                self.assertTrue(REC.matches(stage,receipt,files,receipt['selected'],receipt['guards'],A))
+                bad=copy.deepcopy(A);bad[ss[0]]['draft']=True;self.assertFalse(REC.matches(stage,receipt,files,receipt['selected'],receipt['guards'],bad))
+                project=h/(mode+'.json');project.write_bytes(W.canon(dict(name='private-chapter-metric',stages=[stage])))
+                with patch.object(RUN,'load',side_effect=AssertionError('private source before permission')) as read:
+                    for approval in (False,True):
+                        r,c=RUN.run(project,h/('out-'+mode),approved_media=approval);self.assertEqual(c,3);self.assertEqual(r['release']['problems'][0]['code'],'MEDIA_AUTHORITY_BLOCKED')
+                    read.assert_not_called()
 def load_tests(loader,tests,pattern):return loader.loadTestsFromTestCase(Tests)
 if __name__=='__main__':unittest.main(verbosity=2)

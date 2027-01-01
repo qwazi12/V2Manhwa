@@ -305,6 +305,10 @@ def declaration(mode,sid,params):
     if mode==RUN.SCENE_DESIGN_INTENT_MODE:
         from assets import scene_design_intent_worker as A
         need(set(params)=={'output_id'},'exact source-first original design intent identity');return A.WORKER,'character-design',[A.declaration(params['output_id'])]
+    if mode in RUN.CHAPTER_LOCAL_METRIC_MODES:
+        from motion import chapter_scene_local_metric as A
+        need(set(params)=={'output_id'},'exact chapter local metric review/return identity')
+        return A.WORKER,'layout',[A.declaration(mode,params['output_id'])]
     if mode==RUN.CHAPTER_INTRINSIC_METRIC_MODE:
         from plan import chapter_scene_intrinsic_metric_work as A
         need(set(params)=={'output_id'},'exact chapter intrinsic metric work identity')
@@ -1223,6 +1227,12 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
         if mode==RUN.SCENE_DESIGN_INTENT_MODE:
             from assets import scene_design_intent_worker as A
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need(A.roles(kinds[i] for i in selected) and set(selected)==available,'exact source-first original owner choices roles')
+        if mode in RUN.CHAPTER_LOCAL_METRIC_MODES:
+            from motion import chapter_scene_local_metric as A
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            need(A.roles(mode,(kinds[i] for i in selected)) and set(selected)==available,'exact current canonical chapter scene local metric review/return roles')
+            fake=dict(id=sid,needs=q['needs'],run=['{py}',worker,mode],makes=makes,inputs=selected)
+            need(RUN.chapter_local_metric_inputs(fake,list(by.values()),selected,home),'exact chapter local metric producer')
         if mode==RUN.CHAPTER_INTRINSIC_METRIC_MODE:
             from plan import chapter_scene_intrinsic_metric_work as A
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}

@@ -20,6 +20,7 @@ RR=REVIEW+'-1';AR=RETURN+'-1';OWNER='chapter-scene-local-metric-owner';REVIEWER=
 OWNER_RULE=OWNER+'-1';REVIEWER_RULE=REVIEWER+'-1';PACKET='chapter-scene-local-metric-input-1'
 need=PC.need
 def sha(d):return W.sha(W.canon(d))
+def rules(mode):return mode+'-1'
 def declaration(mode,i):
     need(mode in MODES and PC.AD.ident(i),'invalid local metric review/return identity')
     return dict(id=i,kind=mode,path=RO.scoped(i,mode+'.json'))
@@ -27,7 +28,7 @@ def roles(mode,kinds):
     q=Counter(kinds)
     if mode==RETURN:return q==Counter({REVIEW:1})
     n=q.pop('data',0);r=q.pop('skeleton',0);a=q.pop('articulation',0)
-    return n>=5 and r>=1 and a==r and q==Counter({M.KIND:1,E.BIND:1})
+    return mode==REVIEW and n>=5 and r>=1 and a==r and q==Counter({M.KIND:1,E.BIND:1})
 def intent(work,j):
     # Stable source, canonical panel/scene clock and exact intrinsic digests.
     # No volatile source grant event or approval-version cycle in source roots.
@@ -93,6 +94,7 @@ def review(m,c,rec,s,g):
     need(all(not rec[i][1]['parents'] and not PC.guarded(rec[i][1]) and i in {q['id'] for q in m.source_scope()['inputs']} for i in roots),'all local metric documents must be direct immutable owner-authorized source roots')
     pp=[i for i,d in roots.items() if d.get('format')==PACKET];need(len(pp)==1,'exact one local metric return packet')
     packet=roots[pp[0]];PC.keys(packet,'format intent kit binding claims calibrations','local metric return packet')
+    need(type(packet['calibrations']) is list and packet['calibrations'] and all(PC.AD.ident(i) for i in [packet['kit'],packet['binding'],packet['claims'],*packet['calibrations']]),'exact named independent local calibration documents required')
     docids=[packet['kit'],packet['binding'],packet['claims'],*packet['calibrations']]
     need(len(docids)==len(set(docids)) and set(docids)==set(roots)-set(pp),'exact selected local metric return document roles')
     j=next((j for j in work['scenes'] if j['scene']==packet['intent']['scene']),None);need(j is not None,'foreign work scene')
@@ -102,6 +104,7 @@ def review(m,c,rec,s,g):
     need(set(aids)=={a['articulation']['id'] for a in want.values()} and all(pin(rec,a['articulation']['id'])==a['articulation'] for a in want.values()),'exact selected current intrinsic articulation per canonical actor required')
     EI=next(i for i in ids if rec[i][1]['kind']==E.BIND)
     need(pin(rec,EI)==work['environment_binding']==j['environment_intrinsic']['binding'],'wrong selected exact current canonical chapter environment documentary binding')
+    need(type(rb.get('bindings')) is dict and set(rb['bindings'])==set(want) and len(set(rb['bindings'].values()))==len(want),'foreign or aliased exact local rig bindings')
     rigs={rb['bindings'][i]:rec[a['rig']['id']][0].read_bytes() for i,a in want.items()}
     need(all(W.exact_json(b,'current chapter rig')['fixture'] is False for b in rigs.values()),'diagnostic source rig is not eligible for independently reviewed chapter local candidate')
     # The current intrinsic documentary prop roster is a selected ancestor,
