@@ -12,11 +12,11 @@ from studio import character_stage_requests as CSR, next_metadata as NM
 from studio import chapter_department_orders as DO, department_graph as DG
 from studio import department_stage_requests as DS, production_contract as PC
 from studio import project_factory as PF, typed_audio_intent as TAI, typed_layout_discovery as D
-from studio import typed_plan_bindings as TP, typed_shot_requests as TSR
+from studio import typed_plan_bindings as TP, typed_shot_requests as TSR, typed_picture_requests as TPR
 
 CA, CEL, MA, RUN, SP, W = D.CA, D.CEL, D.MA, D.RUN, D.SP, D.W
 need = PC.need
-KINDS = {*TSR.PRIOR,TSR.KIND,TSR.SHOT,NP.KINDS[TSR.EXPOSURE]}
+KINDS = {*TPR.KINDS,*TSR.PRIOR,TSR.KIND,TSR.SHOT,NP.KINDS[TSR.EXPOSURE]}
 
 
 def evidence(graph,local_plans):
@@ -92,6 +92,7 @@ def batch(project,home,graph,scope,orders):
          'different or authorizing department setup')
     modes = {k:k for k in TSR.PRIOR}
     modes.update(shots=TSR.SHOT,exposure=TSR.EXPOSURE)
+    modes.update(TPR.MODES)
     expected = {s for s,items in graph[1].items() if any(o['kind'] in KINDS for o in items)}
     present,ordinary,private,waiting = [],[],[],[]
     for scene in setup['scenes']:
@@ -106,7 +107,7 @@ def batch(project,home,graph,scope,orders):
                      'foreign or unscoped department proposal')
                 ordinary.append(q)
             else:
-                need(k in TSR.SLOTS and rec['status']=='WAIT_DEPENDENCIES'
+                need(k in (*TSR.SLOTS,*TPR.MODES) and rec['status']=='WAIT_DEPENDENCIES'
                      and rec['proposal'] is None and rec['missing'],'incomplete local declaration')
         detail = scene['shot_setup']
         if detail['local_audio_stage'] is not None:
@@ -179,7 +180,7 @@ def after_scenes(m,project,home,project_path,base_sha,stages,graph,packet,succes
         need(_proof(m,project,base_sha,stages,graph,fields,local_plans)==proof,phase)
         MA.active(SP.M.MODE)
         if not requests:
-            held = CA.held('current picture and guide setup required after local exposure')
+            held = CA.held('current independent preview evidence required for all scoped picture plans and guides')
             if waiting:
                 held['holds'] = waiting
             return held

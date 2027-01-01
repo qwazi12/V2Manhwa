@@ -48,7 +48,7 @@ class Tests(unittest.TestCase):
         expected = F.load(original['outputs']['department-orders.json'])
         ref = F.ref(h,'ordinary-source.json',p)
         modes = [*S.TSR.PRIOR,S.TSR.KIND]
-        for n,required in enumerate((modes,[S.TSR.SHOT,S.TSR.EXPOSURE])):
+        for n,required in enumerate((modes,[S.TSR.SHOT,S.TSR.EXPOSURE],list(S.TPR.MODES.values()))):
             with self.subTest(batch=n):
                 scope,orders,(doc,requests,_) = replay(self,h,p,packet,pins,rows)
                 self.assertEqual(orders,expected)
