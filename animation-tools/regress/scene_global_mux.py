@@ -162,25 +162,26 @@ class Tests(unittest.TestCase):
         from tempfile import TemporaryDirectory
         from unittest.mock import patch
         import gateset as GS
-        for r in (24,48,60):
-            for mode in M.MODES:
-                o=M.declaration(mode,'av',r);kinds=list(M.BASE.values())+list(M.MODES[:M.MODES.index(mode)])
-                ids=['r'+str(i) for i in range(len(kinds))]
-                st=dict(id='av',run=['{py}',M.WORKER,mode],makes=[o],inputs=ids)
-                self.assertEqual(RUN.coordinator_mode(st),mode);self.assertTrue(RUN.media_stage(st))
-                self.assertEqual(DG.declaration(mode,'av',{'output_id':'av','fps':r})[2],[o])
-                g=next(iter(PL.POLICY['gates'][mode]));self.assertIs(GS.ROUTES[mode][g][0],M.gate)
-                self.assertRaises(APP.Held,APP.verify_data_graph,{'stages':[st]})
-                self.assertEqual(M.MA.roster({'stages':[st]},['av'],RUN.coordinator_mode,RUN.MEDIA_MODES)[0]['mode'],mode)
-                for bad in (dict(st,diagnostic=True),dict(st,guard_inputs=['foreign']),dict(st,inputs=ids[:-1]),dict(st,makes=[dict(o,path='foreign.json')])):
-                    self.assertRaises(ValueError,RUN.coordinator_mode,bad)
-                S=sorted([pin(i,k) for i,k in zip(ids,kinds)],key=lambda x:x['id']);H=[pin('src:'+M.WORKER,'code')];art={x['id']:dict(x,draft=False) for x in S+H}
-                identity={'sha256':'a'*64,'bytes':10};files={o['path']:identity}
-                w=dict(format=M.rules(mode),mode=mode,authority='EXACT_PRIVATE_GLOBAL_AV_CANDIDATE_NOT_RELEASE' if mode==M.OUTPUT else 'EXACT_GLOBAL_AV_SCOPE_NO_RELEASE',output=dict(o,**identity),selected=S,guards=H,production_release=False)
-                if mode==M.OUTPUT:w['measurement']=dict(identity=identity,rate=[r,1],exact_av_sync=True,frames_n=r,samples_per_channel=48000,authority='ACTUAL_DECODED_GLOBAL_AV_NUMERICAL_EQUALITY_ONLY_NO_FINAL_PLAYBACK_OR_RELEASE',**{x:'b'*64 for x in ('ordered_bgr_sha256','video_pts_sha256','audio_pts_sha256','framehash_sha256','pcm_sha256')})
-                self.assertTrue(M.receipt_matches(st,w,files,S,H,art))
-                self.assertFalse(M.receipt_matches(st,dict(w,production_release=True),files,S,H,art))
-                self.assertFalse(M.receipt_matches(st,w,files,S,H,dict(art,**{S[0]['id']:dict(art[S[0]['id']],draft=True)})))
+        for chapter in (False,True):
+            for r in (24,48,60):
+                for mode in M.MODES:
+                    o=M.declaration(mode,'av',r);kinds=[M.CHAPTER_STATE if chapter and k==M.STATE else k for k in M.BASE.values()]+list(M.MODES[:M.MODES.index(mode)])
+                    ids=['r'+str(i) for i in range(len(kinds))]
+                    st=dict(id='av',run=['{py}',M.WORKER,mode],makes=[o],inputs=ids)
+                    self.assertEqual(RUN.coordinator_mode(st),mode);self.assertTrue(RUN.media_stage(st))
+                    self.assertEqual(DG.declaration(mode,'av',{'output_id':'av','fps':r})[2],[o])
+                    g=next(iter(PL.POLICY['gates'][mode]));self.assertIs(GS.ROUTES[mode][g][0],M.gate)
+                    self.assertRaises(APP.Held,APP.verify_data_graph,{'stages':[st]})
+                    self.assertEqual(M.MA.roster({'stages':[st]},['av'],RUN.coordinator_mode,RUN.MEDIA_MODES)[0]['mode'],mode)
+                    for bad in (dict(st,diagnostic=True),dict(st,guard_inputs=['foreign']),dict(st,inputs=ids[:-1]),dict(st,makes=[dict(o,path='foreign.json')])):
+                        self.assertRaises(ValueError,RUN.coordinator_mode,bad)
+                    S=sorted([pin(i,k) for i,k in zip(ids,kinds)],key=lambda x:x['id']);H=[pin('src:'+M.WORKER,'code')];art={x['id']:dict(x,draft=False) for x in S+H}
+                    identity={'sha256':'a'*64,'bytes':10};files={o['path']:identity}
+                    w=dict(format=M.rules(mode),mode=mode,authority='EXACT_PRIVATE_GLOBAL_AV_CANDIDATE_NOT_RELEASE' if mode==M.OUTPUT else 'EXACT_GLOBAL_AV_SCOPE_NO_RELEASE',output=dict(o,**identity),selected=S,guards=H,production_release=False)
+                    if mode==M.OUTPUT:w['measurement']=dict(identity=identity,rate=[r,1],exact_av_sync=True,frames_n=r,samples_per_channel=48000,authority='ACTUAL_DECODED_GLOBAL_AV_NUMERICAL_EQUALITY_ONLY_NO_FINAL_PLAYBACK_OR_RELEASE',**{x:'b'*64 for x in ('ordered_bgr_sha256','video_pts_sha256','audio_pts_sha256','framehash_sha256','pcm_sha256')})
+                    self.assertTrue(M.receipt_matches(st,w,files,S,H,art))
+                    self.assertFalse(M.receipt_matches(st,dict(w,production_release=True),files,S,H,art))
+                    self.assertFalse(M.receipt_matches(st,w,files,S,H,dict(art,**{S[0]['id']:dict(art[S[0]['id']],draft=True)})))
         with TemporaryDirectory() as t:
             import json
             p=Path(t)/'project.json';p.write_text(json.dumps({'stages':[st]}))

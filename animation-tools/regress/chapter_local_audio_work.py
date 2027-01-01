@@ -102,6 +102,23 @@ class Tests(unittest.TestCase):
                 for q0 in approved['stages'][-count:]:
                     self.assertEqual(RUN.coordinator_mode(q0),CI.MODE);self.assertFalse(q0.get('diagnostic',False));self.assertTrue(CI.roles(v[1]['kind'] for v in S0[q0['id']].values()));self.assertFalse(H0[q0['id']]);self.assertRaises(APP.Held,APP.verify_data_graph,{'stages':[q0]})
                     self.assertRaises(ValueError,RUN.coordinator_mode,dict(q0,diagnostic=True))
+                # Exact common chapter global audio admission, direct current
+                # CLAI + same scene effects master. No actual PCM/source read.
+                from finish import scene_global_audio_production as GA,scene_local_effects_master as LM
+                locals0=[x['makes'][0]['id'] for x in approved['stages'][-count:]]
+                for j,i0 in enumerate(locals0):
+                    owners[i0]=i0
+                    refs=[]
+                    for k in ('motion','shot-plan','sound-plan','sound-worker-report','soundtrack','sound-worker-pcm','sound-worker-pcm','sound-worker-pcm'):
+                        idx='inert-'+str(j)+'-'+str(len(refs));refs.append(idx)
+                        approved['stages'].append(dict(id=idx,department='sound',run=['{py}','regress/chapter_local_audio_work.py','fixture'],makes=[dict(id=idx,kind=k,path=idx+'.json')]))
+                        owners[idx]=idx
+                    mid='effects-master'+str(j);approved['stages'].append(dict(id=mid,department='sound',run=['{py}',LM.WORKER,LM.MODE],makes=[LM.declaration(mid)],needs=[i0,*refs],inputs=[i0,*refs]));owners[mid]=mid
+                chosen=[cg,original,*locals0,*['effects-master'+str(i) for i in range(count)]]+([narrator] if spoken else [])
+                order=dict(id='global-audio',mode=GA.MODE,needs=[owners[i] for i in chosen],inputs=chosen,params={'output_id':'global-audio'})
+                final=DG.extend(approved,[order],h)['project'];nextstage=final['stages'][-1];self.assertEqual(RUN.coordinator_mode(nextstage),GA.MODE);self.assertTrue(RUN.global_audio_admission_inputs(nextstage,final['stages'],chosen,h))
+                self.assertRaises(APP.Held,APP.verify_data_graph,{'stages':[nextstage]})
+                bad=copy.deepcopy(approved);next(q for q in bad['stages'] if q['id']=='effects-master0')['inputs'][0]='foreign';self.assertRaises(ValueError,DG.extend,bad,[order],h)
                 self.assertRaises(APP.Held,APP.verify_data_graph,d);self.assertRaises(APP.Held,APP.verify_data_graph,{'stages':[st]})
                 for current in (st,dict(st,run=['{py}','foreign.py'])):
                     f=h/'graph.json';f.write_bytes(W.canon(dict(name='inert',stages=[current])))

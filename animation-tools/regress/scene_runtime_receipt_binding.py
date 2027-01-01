@@ -15,7 +15,8 @@ from motion import scene_local_metric as LM
 from assets import chapter_scene_actor_intrinsic as CSAI
 import gateset as GS
 def h(s):return hashlib.sha256(s.encode()).hexdigest()
-def kinds(mode,n):
+def kinds(mode,n,chapter=False):
+    if chapter and mode=='approved-scene-global-audio-admission':return ['approved-chapter-global-source-scope','audio-intent']+['approved-chapter-local-audio-intent','approved-scene-local-effects-master']*n+(['approved-chapter-scene-narration-timing'] if n>1 else [])
     return {
         'source-weather-work-orders':['story-source','story-reading']+(['chapter-source-record','data','plan-2'] if n>1 else []),
         'chapter-scene-runtime-plan-review':['approved-chapter-scene-local-metric-return'],
@@ -80,10 +81,10 @@ def kinds(mode,n):
         'typed-scene-local-environment-roster':['typed-scene-local-metric-work-orders']+[R.ENV,R.VIEW]*n,
     }[mode]
 class Case:
-    def __init__(self,root,mode,story,n):
+    def __init__(self,root,mode,story,n,chapter=False):
         self.root=Path(root).resolve();self.mode=mode;self.story=story;worker,draft,draft_roles=R.SPECS[mode];self.u=R.module(worker)
         o=R.declaration(mode,{'id':'out-'+story,**({} if mode=='approved-scene-global-final-playback-complete' else {'fps':24 if n==1 else 60})},self.u);self.o=o
-        ks=kinds(mode,n);inputs=[f'{story}-in-{i:02}' for i in reversed(range(len(ks)))];guards=['src:'+worker,'src:studio/scene_runtime_receipts.py','src:other-code.py']
+        ks=kinds(mode,n,chapter);inputs=[f'{story}-in-{i:02}' for i in reversed(range(len(ks)))];guards=['src:'+worker,'src:studio/scene_runtime_receipts.py','src:other-code.py']
         semguards=([('calibration-'+story,'data')] if mode=='approved-scene-ordinary-motion' else [('art-'+story+'-'+str(i),'articulation') for i in range(n)] if mode=='approved-scene-ordinary-camera' else [])
         self.st=dict(id='stage-'+story,run=['{py}',worker,mode],inputs=inputs,makes=[o],diagnostic=draft)
         if semguards:self.st['guard_inputs']=[i for i,k in semguards]
@@ -124,6 +125,7 @@ class Case:
             if mode in RUN.SCENE_ORDINARY_MOTION_MODES:q.enter_context(patch.object(self.u,'refresh_authority')) # inert receipt fixture only, actual source/physical authority deliberately absent
             if mode in ('chapter-local-audio-work','approved-chapter-local-audio-intent','chapter-scene-narration-timing-request','approved-chapter-scene-narration-timing','approved-global-narrator-request','approved-global-original-narrator','approved-scene-global-audio-master'):
                 q.enter_context(patch.object(self.u,'preflight'))
+            if mode=='approved-scene-global-audio-admission' and chapter:q.enter_context(patch.object(self.u,'chapter_preflight'))
             if mode=='approved-scene-global-audio-master':
                 q.enter_context(patch.object(self.u,'derive',return_value=self.u.W.canon(fixture)+b'\n'))
             if mode=='approved-scene-local-effects-master':
@@ -160,6 +162,15 @@ class Tests(unittest.TestCase):
                     c=Case(t,mode,story,n)
                     try:yield c
                     finally:c.unlock()
+    def test_chapter_global_audio_actual_metadata_receipt(self):
+        for label,n in [('chapter-station',1),('chapter-orchard',2)]:
+            with tempfile.TemporaryDirectory() as t:
+                c=Case(t,'approved-scene-global-audio-admission',label,n,chapter=True)
+                try:
+                    self.assertTrue(c.ok());self.assertEqual(c.w['selected'],c.S);self.assertEqual(c.w['guards'],c.G)
+                    slip=c.publish();i=c.registered(slip)
+                    self.assertEqual(L.broken(c.m,i,c.st)[0],'')
+                finally:c.unlock()
     def test_actual_worker_receipt_writer_readback(self):
         count=0
         for c in self.each():

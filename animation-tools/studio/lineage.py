@@ -240,11 +240,18 @@ def sound_proof_matches(st,w,files,inputs=None,guards=None):
             # Spoken archive is exactly one narration set plus exact one
             # typed original audio and four metadata records. Actual source
             # intent, sibling identity and listening remain independent gates.
-            if ks.get('narration'):
+            has_narration=bool(ks.get('narration'))
+            if has_narration:
                 if {k:ks.pop(k,0) for k in ('narration','narration-source-audio','data')}!={'narration':1,'narration-source-audio':1,'data':4}:return False
             if mode=='sound-stems':
                 ks.pop('skeleton',0) # count independently bound to motion at worker/gate
-                if ks!=Counter([*SC.BASE.values(),*PS.EXTRA,'wind-source','wind-contract','wind-pin','wind-field']):return False
+                from finish import local_audio_scope as LA
+                local=[k for k in LA.KINDS if ks[k]]
+                expected=Counter([*SC.BASE.values(),*PS.EXTRA,'wind-source','wind-contract','wind-pin','wind-field'])
+                if local:
+                    if len(local)!=1 or ks[local[0]]!=1 or ks['audio-intent'] or has_narration:return False
+                    expected.pop('audio-intent');expected[local[0]]=1;expected[LA.runtime_kind(local[0])]=1
+                if ks!=expected:return False
                 report=next(o for o in st['makes'] if o['kind']=='sound-worker-report')
                 if w['report_sha256']!=files[report['path']]['sha256'] or w['requires_independent_listening'] is not True or w['codec_supervision']!='exact pinned executable before/after each invocation; shared monotonic child-process deadline':return False
                 tools=w['tools'];unresolved=w['unresolved']

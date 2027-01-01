@@ -916,8 +916,8 @@ def declaration(mode,sid,params):
         need(set(params)=={'output_ids'} and type(params['output_ids']) is dict and set(params['output_ids'])==set(LP.FILES),'exact individual local sound output roster required')
         return RUN.LOCAL_PACKAGE_WORKER,'sound',[dict(id=params['output_ids'][p],kind=k,path=p) for p,k in LP.FILES.items()]
     if mode=='sound-stems':
-        need(set(params)=={'output_ids'} and type(params['output_ids']) is dict and set(params['output_ids'])==set(SC.STEMS),'exact individual sound output roster required')
-        return RUN.SOUND_WORKER,'sound',[dict(id=params['output_ids'][p],kind=k,path=p) for p,k in SC.STEMS.items()]
+        need(set(params) in ({'output_ids'},{'output_ids','scoped'}) and type(params.get('scoped',False)) is bool,'exact individual sound output roster required')
+        return RUN.SOUND_WORKER,'sound',SC.stem_declarations(params['output_ids'],scoped=params.get('scoped',False))
     if mode in RUN.DESIGN_MEDIA:
         need(set(params)=={'output_id','draws'} and RUN.design_draws(params['draws']),'exact returned design identity/role required')
         tag='design-return-' if mode=='design-art-return-bytes' else 'design-raw-'

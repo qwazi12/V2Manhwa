@@ -517,6 +517,16 @@ def scene_global_mux_inputs(st,stages,chosen):
         if k in rated and mk[0].get('fps')!=rate:raise ValueError('foreign rate of actual whole-source visual/mux input')
         roles.append(k)
     if len(roles)!=len(chosen) or not A.roles(mode,roles):raise ValueError('exact complete global AV source-state/visual/audio roles required')
+    from studio import chapter_global_source_scope as CG
+    outputs={o['id']:(o['kind'],q) for q in stages for o in q.get('makes',[])}
+    selected_by_kind={outputs[i][0]:outputs[i][1] for i in chosen}
+    def chapter_sources(kind):
+        return [i for i in selected_by_kind[kind].get('inputs',[]) if i in outputs and outputs[i][0]==CG.KIND]
+    av=chapter_sources(A.V_ADMISSION);au=chapter_sources(A.A.KIND)
+    if A.CHAPTER_STATE in roles:
+        state=chapter_sources(A.CHAPTER_STATE)
+        if len(state)!=1 or state!=av or state!=au or coordinator_mode(outputs[state[0]][1])!=CG.MODE:raise ValueError('foreign exact chapter AV and state source cohort')
+    elif av or au:raise ValueError('typed global state cannot accompany chapter-origin AV')
     return True
 def scene_global_visual_admission_inputs(st,stages,chosen):
     from film import scene_global_visual_admission as A

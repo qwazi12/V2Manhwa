@@ -98,6 +98,12 @@ def scope(rate,refs,v,vm,vr,state,a,am,source_review=None):
         reviewed_state=state_review_scope(state,source_review)
 
 
+    if chapter:
+        voice=a['original_narrator']
+        if voice is not None:
+            bind=v.get('narration_clock_binding');PC.wait(v.get('original_narrator_clock_verified') is True and type(bind) is dict,'actual adopted independently reviewed original chapter narrator clock required')
+            need(v['narration_timing']==bind['pin']==voice['original_narrator'] and bind['global_native_range']==v['global_native_range'] and bind['global_pcm_samples']==v['global_samples'] and bind['original_pcm']['pcm_sha256']==voice['pcm_sha256'] and bind['original_pcm']['raw_sha256']==voice['source_audio']['sha256'] and voice['source_samples']==voice['destination_samples']==v['global_samples'] and voice['once'] is True and voice['retime'] is False,'foreign chapter adopted narrator clock/PCM')
+        else:need('narration_timing' not in v and not v.get('original_narrator_clock_verified',False),'wordless global audio cannot alias measured chapter source')
     n=a['global_native_range'][1];N=a['global_samples'][1];size=v['canvas']
     need(a['global_native_range']==[0,n] and a['global_samples']==[0,N]==[0,n*200] and type(n) is int and type(N) is int and 0<N<=512*1024*1024//4 and a['sample_rate']==48000 and a['channels']==2 and a['rates']==[24,48,60] and type(size) is list and len(size)==2 and all(type(x) is int and 16<=x<=3840 for x in size) and size[0]*9==size[1]*16,'unsupported whole-source native video/audio exact clock/canvas')
     need(type(v['scenes']) is type(a['scenes']) is list and len(v['scenes'])==len(a['scenes'])==len(state['scenes'])>=1,'missing complete canonical visual and audio scene roster')

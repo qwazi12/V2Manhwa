@@ -50,4 +50,29 @@ class Tests(unittest.TestCase):
                     elif f=='wrong-state-slot':x[1]['state_admission']['kind']=M.STATE
                     else:am['original_narrator']={'foreign':True}
                     with self.subTest(f=f):self.assertRaises(ValueError,M.scope,*x)
+    def test_static_chapter_mux_exact_current_shared_source(self):
+        from studio import run as RUN,department_graph as DG,chapter_global_source_scope as CG
+        from film import scene_global_visual_review as VR
+        with tempfile.TemporaryDirectory() as t:
+            for count in (1,2):
+                seed=[dict(id='seed'+str(j),kind='data',path='seed'+str(j)+'.json') for j in range(9*count+1)]
+                stages=[dict(id='seed',department='source',run=['{py}','regress/chapter_global_mux.py','fixture'],makes=seed)]
+                ids=[p['id'] for p in seed]
+                def pre(o,w,m,chosen):
+                    ii=o['id'];owners={x['id']:q['id'] for q in stages for x in q.get('makes',[])}
+                    stages.append(dict(id=ii,department='final',run=['{py}',w,m],makes=[o],inputs=chosen,needs=list(dict.fromkeys(owners[x] for x in chosen))));return ii
+                cs=pre(CG.declaration('chapter'),CG.WORKER,CG.MODE,ids[:2*count+1])
+                state=pre(CS.declaration('state'),CS.WORKER,CS.MODE,[cs,*ids[:count]])
+                v=pre(V.declaration('visual'),V.WORKER,V.MODE,[cs,*ids[:9*count]])
+                vi=pre(VM.declaration(VM.CLIP,'clip',24),VM.WORKER,VM.CLIP,[v,ids[0]])
+                vm=pre(VM.declaration(VM.MASTER,'visual-master',24),VM.WORKER,VM.MASTER,[v,vi])
+                vr=pre(VR.declaration('visual-review',24),VR.WORKER,VR.MODE,[v,vi,vm])
+                a=pre(M.A.declaration('audio'),M.A.WORKER,M.A.MODE,[cs,*ids[:2*count+1]])
+                pcm=pre(M.AM.declaration(M.AM.PCM,'pcm'),M.AM.WORKER,M.AM.PCM,[a,ids[0]])
+                am=pre(M.AM.declaration(M.AM.MASTER,'audio-master'),M.AM.WORKER,M.AM.MASTER,[a,pcm])
+                project=dict(name='inert-chapter',stages=stages)
+                inputs=[v,vm,vi,vr,state,a,am,pcm];order=dict(id='mux',mode=M.ADMISSION,needs=inputs,inputs=inputs,params={'output_id':'mux','fps':24})
+                d=DG.extend(project,[order],Path(t).resolve())['project'];self.assertEqual(RUN.coordinator_mode(d['stages'][-1]),M.ADMISSION)
+                self.assertTrue(RUN.scene_global_mux_inputs(d['stages'][-1],d['stages'],inputs))
+                bad=copy.deepcopy(project);next(x for x in bad['stages'] if x['id']==a)['inputs'][0]=ids[-1];self.assertRaises(ValueError,DG.extend,bad,[order],Path(t).resolve())
 if __name__=='__main__':unittest.main(verbosity=2)

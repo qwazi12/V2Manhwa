@@ -23,12 +23,29 @@ NARR_KEYS=NI.KEYS
 class Refused(ValueError):pass
 def need(ok,why):
     if not ok:raise Refused(why)
+def stem_declarations(output_ids,*,scoped=False):
+    """All five siblings stay in one artifact-addressed folder."""
+    from studio import role_output as RO
+    need(type(output_ids) is dict and set(output_ids)==set(STEMS) and type(scoped) is bool,'exact sound output IDs')
+    anchor=output_ids['sound/worker/sound-worker-report.json']
+    return [dict(id=output_ids[p],kind=k,path=RO.scoped(anchor,Path(p).name) if scoped else p) for p,k in STEMS.items()]
+
+def stem_folder(L):
+    report=[o for o in L if o['kind']=='sound-worker-report'];need(len(report)==1,'exact sound worker report')
+    anchor=report[0]['id'];from studio import role_output as RO
+    legacy=dict(STEMS);scoped={RO.scoped(anchor,Path(p).name):k for p,k in STEMS.items()}
+    paths={o['path']:o['kind'] for o in L}
+    need(paths in (legacy,scoped),'wrong exact sound output kinds/paths or split siblings')
+    return Path(report[0]['path']).parent
+
 def declaration(mode,project,declared):
     expected=STEMS if mode=='sound-stems' else {MASTER:'sound-master'}
     need(mode in ('sound-stems','sound-master'),'wrong trusted sound mode')
     L=declared if isinstance(declared,list) else [declared]
     need(len(L)==len(expected) and all(type(o) is dict and set(o)=={'id','kind','path'} and isinstance(o['id'],str) and o['id'] for o in L),'exact output declaration roster required')
-    need(len({o['id'] for o in L})==len(L) and {o['path']:o['kind'] for o in L}==expected,'wrong exact sound output kinds/paths')
+    need(len({o['id'] for o in L})==len(L),'duplicate sound output IDs')
+    if mode=='sound-stems':stem_folder(L)
+    else:need({o['path']:o['kind'] for o in L}==expected,'wrong exact sound output kinds/paths')
     ids={o['id'] for o in L};hits=[s for s in project['stages'] if ids&{o.get('id') for o in s.get('makes',[])}]
     need(len(hits)==1,'missing/split/duplicate sound coordinator stage')
     s=hits[0];need(s.get('run')==['{py}',COMMAND,mode] and s.get('cwd','.')=='.' and not s.get('diagnostic') and s.get('makes')==L and isinstance(s.get('inputs'),list) and len(set(s['inputs']))==len(s['inputs']),'ordinary exact non-diagnostic selected sound stage required')
@@ -134,7 +151,7 @@ def receipt(mode,rec,selected,guards,outputs,**more):
     return dict(format=RULES,mode=mode,authority='STAGED_UNAPPROVED_SOUND_METADATA_OR_STEMS_ONLY',provider_authorized=False,release=False,selected=MC.selected_pins(rec,selected),guards=MC.selected_pins(rec,guards),outputs=outputs,**more)
 def readback_stems(p,L,R,rec,selected,P,M,ids):
     """Exact staged bytes and already-existing PCM re-read, not synthesis."""
-    outputs=assert_package(p,L);base=p/'sound/worker';N=SM.at(SM.MotionClock.from_motion(M).duration)
+    outputs=assert_package(p,L);rel=stem_folder(L);base=p/rel;N=SM.at(SM.MotionClock.from_motion(M).duration)
     need(R.get('format')=='sound-worker-report-1' and R.get('version')==SW.VERSION and R.get('authority')=='DRAFT_PROCEDURAL_EFFECTS_NO_MUSIC_NO_SPEECH_GENERATION_NO_RELEASE' and R.get('status')=='NEEDS REVIEW' and R.get('samples_per_channel')==N and R.get('sample_rate')==48000 and R.get('channels')==2 and R.get('rates')==P['rates'],'wrong/failed staged worker report or clock')
     need(R['input_sha256']=={i:rec[i][1]['sha256'] for i in selected} and R['motion_sha256']==rec[ids['motion']][1]['sha256'] and R['plan_sha256']==SW.sha(SW.enc(P)),'staged sound input lineage differs')
     from finish import procedural_sound_source as PS
@@ -145,10 +162,10 @@ def readback_stems(p,L,R,rec,selected,P,M,ids):
     else:need(R.get('source_voice') is None,'foreign voice in wordless sound output')
     bypath={v['path']:v for v in outputs.values()}
     need(SW.enc(R)==(base/'sound-worker-report.json').read_bytes(),'staged report differs from actual worker return')
-    B=json.loads((base/'soundtrack.json').read_bytes());need(R['soundtrack_sha256']==bypath['sound/worker/soundtrack.json']['sha256'] and B['format']=='soundtrack-1','descriptor hash differs')
+    B=json.loads((base/'soundtrack.json').read_bytes());need(R['soundtrack_sha256']==bypath[str(rel/'soundtrack.json')]['sha256'] and B['format']=='soundtrack-1','descriptor hash differs')
     st=R['stems'];need(set(st)=={'effects','voice','mix'},'missing exact staged three stems')
     for k in st:
-        raw=(base/(k+'.wav')).read_bytes();ref=st[k];need(ref['path']==k+'.wav' and ref['sha256']==bypath['sound/worker/'+k+'.wav']['sha256']==SM.sha(raw),'staged stem identity differs')
+        raw=(base/(k+'.wav')).read_bytes();ref=st[k];need(ref['path']==k+'.wav' and ref['sha256']==bypath[str(rel/(k+'.wav'))]['sha256']==SM.sha(raw),'staged stem identity differs')
         data=SM.pcm(raw,N);need(SM.pcm_hash(data)==ref['pcm_sha256'],'staged actual PCM identity differs')
     mix=dict(path='mix.wav',sha256=st['mix']['sha256']);need(B['mix']==mix and B['files']==[dict(rate=r,**mix) for r in P['rates']],'exact common PCM across delivery rates missing')
     return outputs,N
@@ -159,7 +176,7 @@ def run_stems(m,root,project,selected,guards=(),output=None,*,declared=None,appr
     p=CW.attempt_folder(m,output);live,c,rec,ids,P,M,L,s=prepare(m,root,project,selected,guards,declared,'sound-stems')
     limit=s.get('timeout',1800);need(type(limit) in (int,float) and math.isfinite(limit) and limit>0,'invalid stage sound time limit');deadline=time.monotonic()+min(timeout,limit)
     tools=MC.tool_pins(tools);CW.snapshot_same(live,c,rec,selected,guards);CW.attempt_folder(live,p)
-    q=MC.target(p,{'path':'sound/worker/sound-worker-report.json'});MC.create_parent(p,q)
+    q=MC.target(p,next(o for o in L if o['kind']=='sound-worker-report'));MC.create_parent(p,q)
     # Plan-required code dependencies may be immutable guard records. They
     # are passed only for exact worker input verification, never as audio data.
     worker_inputs=list(dict.fromkeys([*selected,*[r['id'] for r in rec[ids['sound_plan']][1]['parents']]]))
