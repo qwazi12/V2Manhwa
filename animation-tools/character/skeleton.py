@@ -270,10 +270,28 @@ def foot_envelope_problems(sheet):
         if e['kind']=='synthetic' and sheet.get('fixture') is not True:return ['synthetic foot envelope allowed only for explicit fixture']
     return []
 
+def ball_contact_problems(sheet):
+    """Optional source-calibrated posterior ball bearing (heel-roll hinge).
+    The legacy rectangular ball patch extends in front of its pivot. This
+    explicit replacement never invents a smaller patch from the skeleton.
+    """
+    if 'ball_contacts' not in sheet:return []
+    Q=sheet['ball_contacts'];W=sheet.get('widths') or {};O=sheet.get('offsets') or {}
+    if type(Q) is not dict or set(Q)!={'L','R'} or not number(W.get('foot')) or W['foot']<=0:return ['ball_contacts exact bilateral measured geometry required']
+    for side,q in Q.items():
+        if type(q) is not dict or set(q)!={'center_m','half_width_m','half_length_m','evidence'} or not point(q['center_m'],3) or not number(q['half_width_m']) or not number(q['half_length_m']) or min(q['half_width_m'],q['half_length_m'])<=0:return ['invalid posterior ball bearing '+side]
+        if not point(O.get(side+'heel'),3) or not point(O.get(side+'ball'),3):return ['posterior bearing lacks exact hinge/heel offset']
+        h,b=O[side+'heel'],O[side+'ball'];x,y,z=q['center_m'];w,l=q['half_width_m'],q['half_length_m']
+        if abs(y-min(h[1],b[1]))>2e-6 or abs(x)+w>W['foot']/2+2e-6 or z+l>b[2]+2e-6 or z-l<h[2]-2e-6 or z<b[2]-.4*(b[2]-h[2]):return ['posterior bearing crosses hinge, sole plane or measured foot bounds '+side]
+        e=q['evidence']
+        if type(e) is not dict or set(e)!={'kind','source','sha256'} or e['kind'] not in ('synthetic','calibration') or not isinstance(e['source'],str) or not e['source'].strip() or not isinstance(e['sha256'],str) or len(e['sha256'])!=64 or any(c not in '0123456789abcdef' for c in e['sha256']):return ['posterior ball bearing exact source calibration required '+side]
+        if e['kind']=='synthetic' and sheet.get('fixture') is not True:return ['synthetic posterior ball bearing only for fixture']
+    return []
+
 
 def build(sheet, sheet_sha256, version=1):
     """character sheet data (character/sheet.py) -> skeleton-1 data. Lengths and radii are copied; none is made here."""
-    bad=seat_contact_problems(sheet)+foot_envelope_problems(sheet)
+    bad=seat_contact_problems(sheet)+foot_envelope_problems(sheet)+ball_contact_problems(sheet)
     if bad:raise ValueError('; '.join(bad))
     joints = []
     for j in JOINTS:
@@ -330,6 +348,8 @@ def _surfaces(sheet):
                 m=sheet['foot_envelopes'][P(n)];parts[P(n)].update(a=ls(m['a_m']),b=ls(m['b_m']),radius=round(m['radius_m'],6),material_envelope_evidence=dict(m['evidence']))
         floor = lambda v: np.array([v[0], min(heel[1], ball[1]), v[2]]); long = ball - heel; size = np.linalg.norm(long)          # heel and ball joints mark the underside of the sole
         flat(P('heel'), P('foot'), P('ankle'), floor(heel + long * .1), -up, front, .15 * size, .35 * w['foot']); flat(P('ball'), P('foot'), P('ankle'), floor(ball), -up, front, .15 * size, .5 * w['foot'])
+        if 'ball_contacts' in sheet:
+            m=sheet['ball_contacts'][s];flat(P('ball'),P('foot'),P('ankle'),np.array(m['center_m']),-up,front,m['half_length_m'],m['half_width_m']);patches[P('ball')]['bearing_calibration_evidence']=dict(m['evidence'])
         flat(P('sole'), P('foot'), P('ankle'), floor(heel + long * .5), -up, front, .5 * size, .4 * w['foot']); flat(P('toe'), P('toes'), P('ball'), toe * .6, -up, toe, .4 * np.linalg.norm(toe), .45 * w['foot'])
     return parts, patches
 
@@ -394,6 +414,17 @@ def problems(data):
     if env:
         widths={'foot':2*env.get('Lfoot',{}).get('radius_m',0.)} if number(env.get('Lfoot',{}).get('radius_m')) else {}
         P+=foot_envelope_problems(dict(fixture=data['fixture'],widths=widths,offsets={j['name']:j['offset'] for j in J[1:]},foot_envelopes=env))
+    balls={}
+    for side in 'LR':
+        q=data['patches'].get(side+'ball',{})
+        if 'bearing_calibration_evidence' in q:
+            if q.get('frame')!=side+'ankle' or q.get('part')!=side+'foot' or q.get('normal')!=[0.,-1.,0.] or not _outline_ok(q):
+                P.append('invalid calibrated posterior ball material patch '+side);continue
+            pts=np.asarray(q['points']);d=np.ptp(pts,axis=0)/2
+            balls[side]=dict(center_m=q['center'],half_width_m=float(d[0]),half_length_m=float(d[2]),evidence=q['bearing_calibration_evidence'])
+    if balls:
+        part=data['parts'].get('Lfoot',{});widths={'foot':2*part['radius']} if number(part.get('radius')) else {}
+        P+=ball_contact_problems(dict(fixture=data['fixture'],widths=widths,offsets={j['name']:j['offset'] for j in J[1:]},ball_contacts=balls))
     return P
 
 
