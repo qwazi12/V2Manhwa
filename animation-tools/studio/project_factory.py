@@ -243,6 +243,45 @@ def create(spec_bytes,spec_sha256,home):
     else:
         need(s.get('reading_review') is None and s.get('reader_attestations') is None,'review/accountability supplied without independent reader pair')
         hold('reading','no independent source reader pair supplied; offline or frozen plan only')
+    # A source with several physical locations cannot be represented by
+    # the ordinary single-world plan/metric pipeline. Decide from the exact
+    # independent compared source, not from supplied choreography or layout.
+    if q is None and src['format']=='typed-text' and pair is not None:
+        from plan import story_scene_assembly as SA
+        R=comparison['reading']
+        if SA.requires_scene_assembly(R):
+            from plan import story_scene_record as TA,story_scene_jobs_record as TJ,story_scene_join_record as TC
+            need(s.get('scene_plan') is None and not scene_native and not chapter_cov,'typed original scene route cannot use canonical chapter scene inputs')
+            need(type(s.get('retime_narration',False)) is bool,'retime_narration must be explicit boolean')
+            complete=not (comparison['disagreements'] or comparison['ungrounded'] or R['unresolved'])
+            accountable=bool(complete and reviewref and attestref)
+            if accountable:
+                # This requests the existing approved-only source/reading
+                # workers. Current owner source grant, separate signatures and
+                # actual gates remain mandatory at runtime. No stamp is made
+                # by the factory and every scene-derived output stays draft.
+                for st in stages:
+                    if st['id'] in ('source-normalization','reading-normalization',work_order_stage):st['diagnostic']=False
+            else:hold('scene-source-authority','exact current independently reviewed/accountable original source required; draft source or reading cannot authorize local scene planning')
+            scene_prediction=None
+            if complete:
+                try:scene_prediction=SA.compile(STORY.text_source(text,'typed story'),R)
+                except (ValueError,TypeError,KeyError) as ex:hold(TA.KIND,'exact local source partition remains unresolved: '+str(ex)[:300])
+            else:hold(TA.KIND,'independent source disagreement or unresolved meaning; no single-world fallback')
+            for m,deps,selected in [(TA,['source-normalization','reading-normalization'],['story-source','story-reading']),(TJ,[TA.KIND],[TA.KIND]),(TC,[TJ.KIND],[TJ.KIND])]:
+                stage(m.KIND,'planning',deps,[m.WORKER,m.MODE],[m.declaration(m.KIND)]);stages[-1]['inputs']=selected
+            # Preserve caller intent explicitly without binding a foreign
+            # global layout/audio retime to local plans. References are not
+            # consumed or registered as scene inputs; caller must provide exact
+            # local-scoped successors after independent scene planning.
+            unapplied={}
+            for key in ('plan','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm'):
+                if key in s and s[key] is not None:
+                    reason=('global supplied plan cannot replace independent local scene plans' if key=='plan' else 'exact scene-local metric/world or editorial narration successor required; supplied single-world input not consumed')
+                    unapplied[key]=dict(value=copy.deepcopy(s[key]),reason=reason);hold('typed-scene-'+key,reason)
+            for lane,why in [('scene-metrics','independent exact per-location source metric regions, rig and asset calibration'),('scene-native','local source-matched native stage/action/physics/camera/world inputs'),('scene-continuity','exact cross-cut elapsed, transport, lifecycle and actor/prop state evidence'),('scene-narration','independent measured words, silence and source meaning on shared editorial clock; no global retime'),('design','approved source-based character/prop/background art and animation assets'),('visual-qc','actual independently observed animation/film frames'),('render','authorized exact layers and renderer'),('audio-master','authorized audio and listening review'),('final','all actual film, source, owner review and release obligations')]:hold(lane,why)
+            project=dict(name=s['name'],fps=fps,source=dict(origin='caller-pinned factory source '+sr['sha256'],note='typed separate-source-scenes diagnostic; no release permission granted'),stages=stages)
+            return dict(format='project-factory-report-1',spec_sha256=spec_sha256,production_blocking=True,status='DIAGNOSTIC_GRAPH_ONLY',project=project,capability=dict(authority='TYPED_SEPARATE_SCENE_SOURCE_PLANNING_ONLY',production_eligible=False,scene_count=len(scene_prediction['scenes']) if scene_prediction else None,all_rate_editorial_clock=scene_prediction['clock'] if scene_prediction else None),holds=holds,inputs=inputs,unapplied_inputs=unapplied,stage_ids=[r['id'] for r in stages])
     plan=None;pr=None;plan_path=None
     if s.get('scene_plan') is not None:
         from plan import chapter_scene_record as CSR
