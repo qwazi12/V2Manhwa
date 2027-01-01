@@ -283,7 +283,12 @@ def verify_prepared(spec, report, home, current):
         need(entry.digest(orders) == current['department_orders_sha256']
              and report['department_orders_sha256'] == entry.digest(orders),
              'department work orders differ from the current factory')
+        from studio import department_stage_requests as DS
+        need(report.get('department_stage_setup') == DS.prepare(
+             current['project'],home,entry.parse(orders,'department orders'),current['department_orders_sha256']),
+             'department stage setup differs from the current factory')
     else:
-        need('department-orders.json' not in out and 'department_orders_sha256' not in report,
+        need('department-orders.json' not in out and 'department_orders_sha256' not in report
+             and 'department_stage_setup' not in report,
              'unbound department orders')
     files.verify()

@@ -68,6 +68,9 @@ def after_run(m,P,home,project_path,base_sha,stages):
                     production_ready=False,release_authorized=False,executed_next_graph=False)
         from studio import character_orders as CO
         result['department_orders']=out.get('department_orders',{})
+        if result['department_orders']:
+            from studio import department_stage_requests as DS
+            result['department_stage_setup']=DS.registered(P,home,out)
         result['character_work']=CO.chapter(design,out.get('production_profile'),P['fps'])
         if not q:return dict(result,status='HELD' if hs else 'NO_NEW_DECLARATIONS',next_project=None)
         next_project=store_next(project_path,out['project'],base_sha)
