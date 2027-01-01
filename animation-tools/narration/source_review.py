@@ -9,7 +9,7 @@ from world import source_state_effects as SSE
 from motion import worker as W
 from finish import sound_master as SM
 
-RULES='narration-source-witness-1'
+RULES='narration-source-witness-2'
 GATE='narration-witness'
 KIND='reviewed-narration-timing'
 FORMAT=KIND+'-1'
