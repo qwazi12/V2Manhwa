@@ -7,7 +7,8 @@ from plan import story,planner as P,schema as X,readings as RD
 from world import source_weather_work as W
 from regress.f5_weather_subject import source
 from regress.f5_source_plan_effects import reading
-from regress.chapter_actor_global_boundary import F,header_only
+from regress import chapter_metadata_fixture as F
+from regress.source_fixture_helpers import pin, write_text
 from series import reader_bridge as RB
 
 class Tests(unittest.TestCase):
@@ -28,12 +29,11 @@ class Tests(unittest.TestCase):
                     X.seal(b);self.assertRaises(ValueError,W.scope,s,r,b)
     def chapter(self,h,series,who,locations,props):
         clauses=['Rain falls','Rain stops','Water drips'][:len(props)]
-        old=F.put
         def put(path,d):
             if path.parent.name=='records' and 'summary' in d:d=dict(d,summary=d['summary'].rstrip('.')+'; '+clauses[int(path.stem[-3:])-1]+'.')
             if path.name=='descriptions.json':d=[dict(z,visual_description=z['visual_description'].rstrip('.')+'; '+w+'.') for z,w in zip(d,clauses)]
-            return old(path,d)
-        with patch.object(F,'png',side_effect=header_only),patch.object(F,'put',side_effect=put):q=F.fixture(h,series,who,'waits',locations,props)
+            return F.put(path,d)
+        q=F.fixture(h,series,who,'waits',locations,props,write_json=put)
         # Generate envelope scaffolding; actual independent pair is frozen
         # only after all explicit weather clauses are added. No signatures.
         with patch.object(RD,'register'):files,_=F.envelopes(q,who,'waits',locations,props)
@@ -63,7 +63,6 @@ class Tests(unittest.TestCase):
         self.assertTrue(W.roles(['story-source','story-reading']));self.assertTrue(W.roles(['story-source','story-reading','plan-2']));self.assertTrue(W.roles(['story-source','story-reading','plan-2','data','chapter-source-record']));self.assertFalse(W.roles(['story-source','story-reading','plan-2','data']))
     def test_closed_runner_and_receipt(self):
         from studio import run as RUN,department_graph as DG,policy as POL,media_authority as MA,scene_runtime_receipts as REC
-        from regress.scene_intrinsic_binding import pin
         import gateset as GS
         with tempfile.TemporaryDirectory() as t:
             h=Path(t).resolve();raw=dict(id='raw',run=['{py}','plan/schema.py'],makes=[dict(id=i,kind='data',path=i+'.json') for i in ('source','a','b','register')])
@@ -74,7 +73,7 @@ class Tests(unittest.TestCase):
                 if chapter:
                     from plan import chapter_scene_record as CSR
                     csr=dict(id='csr',run=['{py}',RUN.CHAPTER_SCENE_WORKER,CSR.REPLAY],needs=['raw'],inputs=['source'],makes=[dict(id='chapter',kind='chapter-source-record',path='chapter-source-record.json')])
-                    package=h/'chapter-package.json';package.write_bytes(b'{}');name=str(package)
+                    package=h/'chapter-package.json';package.write_text('{}', encoding='utf-8');name=str(package)
                     pkg=dict(id='package',kind='data',files=[name],assets={name:{'sha256':W.W.sha(package.read_bytes()),'is':'inert original chapter source metadata fixture'}})
                     package_id=RUN.stage_artifact_ids(pkg,h)[0];csr['needs']=['package'];csr['inputs']=[package_id]
                     preds.insert(1,pkg);preds.insert(2,csr)
@@ -98,7 +97,7 @@ class Tests(unittest.TestCase):
                 guards=['src:'+W.WORKER,'src:studio/scene_runtime_receipts.py'];A={z['id']:dict(z,draft=z['kind']=='plan-2') for z in [pin(i,v) for i,v in zip(ids+guards,kinds+['code']*2)]};rec={i:(h/i,a) for i,a in A.items()};buf=b'exact inert source weather receipt control';receipt=REC.build(W.MODE,True,d,buf,rec,ids,guards);files={d['path']:dict(sha256=W.W.sha(buf),bytes=len(buf))}
                 self.assertTrue(REC.matches(st,receipt,files,receipt['selected'],receipt['guards'],A))
                 bad=copy.deepcopy(A);bad['s']['draft']=True;self.assertFalse(REC.matches(st,receipt,files,receipt['selected'],receipt['guards'],bad))
-                project=h/('graph-'+str(chapter)+'-'+str(k)+'.json');project.write_bytes(W.W.canon(dict(name='private weather',fps=[24,48,60],stages=[*preds,st])))
+                project=h/('graph-'+str(chapter)+'-'+str(k)+'.json');write_text(project, W.W.canon(dict(name='private weather',fps=[24,48,60],stages=[*preds,st])))
                 RUN.load(project,h/'out')
                 with patch.object(RUN,'load',side_effect=AssertionError('private graph read before authority')) as read:
                     for approval in (False,True):
