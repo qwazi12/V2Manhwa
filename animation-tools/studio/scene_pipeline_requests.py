@@ -198,10 +198,12 @@ def continuation(project,home,inputs,current_pins,*,root=ROOT):
     except (ValueError,KeyError,TypeError,AttributeError) as e:raise ValueError('ordinary department graph continuation refused: '+str(e)) from e
     return dict(format=RULES,status='STATIC_CONTINUATION_REQUESTED_NO_EXECUTION',metric_work=wp,intrinsic=ip,audio_intent=ai,narrator_timing=inputs['narrator_timing']['pin'] if nid else None,scene_bindings=bindings,global_rosters=global_rosters,requests=requests,project=doc,holds=downstream,can_execute=False,production_release=False)
 
-def _planner(project):
+def _planner(project,inputs):
     from series import scene_asset_source as SAS
     source=project.get('source')
     if isinstance(source,dict) and source.get('origin')==SAS.OS.ORIGIN:
+        from studio import typed_metric_requests as TM
+        if type(inputs) is dict and set(inputs)==TM.FIELDS:return TM.continuation
         from studio import typed_local_requests
         return typed_local_requests.continuation
     return continuation
@@ -215,9 +217,12 @@ def from_manifest(m,project,home,inputs,*,root=ROOT):
     """
     need(m.project==project['name'],'foreign manifest/project')
     current={i:pin_shape({k:a[k] for k in ('id','kind','version','fp','sha256')}) for i,a in m.d['artifacts'].items()}
-    d=_planner(project)(project,home,inputs,current,root=root)
+    d=_planner(project,inputs)(project,home,inputs,current,root=root)
     if d['project'] is not None:
-        _,w=document(inputs['metric_work'],M.KIND,current)
+        if 'source_work' in inputs:
+            from series import scene_asset_source as SAS
+            _,w=document(inputs['source_work'],SAS.WORK,current)
+        else:_,w=document(inputs['metric_work'],M.KIND,current)
         if not m.d.get('source') or m.d['source'].get('event')!=w['source_event']:
             return dict(format=RULES,status='HOLD_MISSING_EXACT_PREREQUISITES',holds=['CURRENT_RECORDED_SOURCE_GRANT_EVENT_REQUIRED'],requests=[],project=None,can_execute=False,production_release=False)
     return d
@@ -229,11 +234,14 @@ REQUEST_FORMAT='scene-pipeline-continuation-envelope-1'
 
 def decode_request(q):
     need(type(q) is dict and set(q)=={'format','source_event','inputs','current_pins'} and q['format']==REQUEST_FORMAT and isinstance(q['source_event'],str) and q['source_event'],'exact current source continuation request envelope')
-    d=q['inputs'];need(type(d) is dict and set(d)=={'metric_work','intrinsic','metric_returns','segment_model','audio_intent','narrator_timing'},'exact continuation inputs')
+    d=q['inputs']
     def decode(e):
         if e is None:return None
         need(type(e) is dict and set(e)=={'pin','raw_utf8'} and type(e['raw_utf8']) is str,'exact supplied metadata envelope; paths and media are not accepted')
         return dict(pin=e['pin'],raw=e['raw_utf8'].encode('utf-8'))
+    from studio import typed_metric_requests as TM
+    if type(d) is dict and set(d)==TM.FIELDS:return TM.decode_inputs(q,decode)
+    need(type(d) is dict and set(d)=={'metric_work','intrinsic','metric_returns','segment_model','audio_intent','narrator_timing'},'exact continuation inputs')
     out={k:decode(d[k]) for k in ('metric_work','intrinsic','audio_intent','narrator_timing')}
     rows=d['metric_returns']
     if rows is not None:
@@ -262,7 +270,7 @@ def write_project(project_file,project_sha,request_file,request_sha,output_file)
     p=W.exact_json(x,'source continuation project');q=W.exact_json(y,'source continuation envelope')
     try:inputs,current=decode_request(q)
     except Missing as e:return dict(format=RULES,status='HOLD_MISSING_EXACT_PREREQUISITES',holds=[str(e)],project_path=None,requests=0,media_authorized=False,release_authorized=False)
-    d=_planner(p)(p,a.parent,inputs,current)
+    d=_planner(p,inputs)(p,a.parent,inputs,current)
     if d['project'] is None or not d['requests']:
         return dict(format=RULES,status=d['status'] if d['project'] is None else 'NO_NEW_CONTINUATION_REQUESTS',holds=d['holds'],project_path=None,requests=0,media_authorized=False,release_authorized=False)
     payload=W.canon(d['project'])+b'\n';digest=W.sha(payload)
