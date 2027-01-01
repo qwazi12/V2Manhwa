@@ -15,7 +15,7 @@ from world import precipitation_coordinator as TREE
 
 WORKER='narration/scene_local_timing.py'
 KIND=MODE='scene-local-narration-timing'
-RULES=KIND+'-2'
+RULES=KIND+'-3'
 need=PC.need
 
 def declaration(i):
@@ -80,7 +80,7 @@ def source_projection(source,reading,assembly,roster,join,Q,aligned,text,witness
         out.append(dict(scene=sid,location=j['location'],job_sha256=j['job_sha256'],scene_sha256=s['scene_sha256'],source_plan_sha256=p['plan_sha256'],source_units=j['source_units'],original_samples=[a,b],local_samples=[0,b-a],original_narrator_fragments=fr,original_narrator_claims=claims,source_tasks=tasks,source_dispositions=dispositions,
           source_speech_treatment=treatment['mode'],source_speaker_obligations=utterances,local_native_motion_verified=False,global_physical_location=None,narrator_world_position=None,narrator_pcm_slice_written=False,art_or_audio_authorized=False))
     need(all_words==[x['word']['i'] for x in Q['words']] and len(all_gaps)==len(set(all_gaps)) and set(all_gaps)=={(x['gap']['id'],x['gap']['shot_id']) for x in Q['gaps']},'missing/reused original narrator interval')
-    return dict(format=RULES,source_sha256=source['sha256'],reading_sha256=join['reading_sha256'],join_sha256=join['join_sha256'],review_scope_sha256=P.digest(Q),original_narrator_witness_sha256=P.digest(witness),original_global_samples=[0,Q['total_samples']],scenes=out,source_dialogue_work=dialogue,independent_review_verified=False,retimed=False,production_eligible=False)
+    return dict(format=RULES,source_sha256=source['sha256'],reading_sha256=join['reading_sha256'],join_sha256=join['join_sha256'],review_scope_sha256=P.digest(Q),original_narrator_witness_sha256=P.digest(witness),original_global_samples=[0,Q['total_samples']],scenes=out,source_dialogue_work=dialogue,source_dialogue_review_scope=SD.review_scope(dialogue),independent_review_verified=False,retimed=False,production_eligible=False)
 
 def authorized(m,project,declared,selected=None):
     MA.active(MODE);MA.require(m,project,MODE,declared)
@@ -119,6 +119,7 @@ def derive(m,c,rec,selected,guards,declared):
     v=m.verdict(ri,G.REVIEW,G.RULES);need(v and v['verdict']=='PASS' and glob['independent_review']['event']==v['event'] and glob['independent_review']['evidence_sha256']==W.sha(W.canon(v['evidence'][0])),'stale reviewed global independent evidence')
     witness=v['evidence'][0]['witness']['word_gap_source_meaning']
     local=source_projection(src,reading,assembly,j['roster'],link['join'],Q,md['alignment'],md['text'],witness,intent)
+    need(glob['source_dialogue_review_scope']==local['source_dialogue_review_scope'] and local['source_dialogue_review_scope']['source_identity_complete'] is True and local['source_dialogue_review_scope']['source_timing_relation_identity_complete'] is True,'global narrator review cannot bypass source dialogue OWNERSHIP HOLD')
     # Exact correspondence to already independently replayed global projection,
     # not arbitrary derived local word timings or a second narrator.
     if mod is not G.R:need(glob['projection']==local,'pre-native source-local original review projection changed')

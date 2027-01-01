@@ -8,7 +8,7 @@ separately signed and currently active private source-read stage.
 from pathlib import Path
 from fractions import Fraction
 from manifest import Manifest
-from narration import scene_narration_record as R,scene_narration_projection as P,source_review as SR
+from narration import scene_narration_record as R,scene_narration_projection as P,source_review as SR,source_dialogue_work as SD
 from finish import production_cels as PC,production_cel_worker as CW,sound_master as SM
 from world import precipitation_coordinator as TREE
 from studio import signer as SG,media_authority as MA,role_output as RO
@@ -18,7 +18,7 @@ from motion import worker as W
 
 WORKER='narration/scene_narration_review.py'
 MODE=KIND='scene-narration-reviewed-global'
-RULES=KIND+'-1'
+RULES=KIND+'-2'
 REVIEW='scene-narration-independent-review'
 AUDIO='narration-source-audio'
 need=PC.need
@@ -44,6 +44,18 @@ def measurement(Q,pcm):
     need(pcm['duration']==[Fraction(n,48000).numerator,Fraction(n,48000).denominator],'noncanonical original duration')
     return pcm
 
+def current_dialogue_scope(requirements,kind):
+    """Global complete source meaning review cannot cure quote ownership.
+    Actual requirements gate independently replays these exact source bytes;
+    this helper also refuses incomplete or contradictory metadata directly."""
+    mod=requirement_module(kind);Q=requirements['review_scope']
+    d=requirements if mod is R else requirements['source_only']
+    scope=SD.review_scope(d['source_dialogue_work'])
+    need(d['source_dialogue_review_scope']==scope and all(scope[k]==Q[k] for k in ('source_sha256','reading_sha256','join_sha256')),'foreign or altered source dialogue ownership scope')
+    if mod is not R:need(d['source_quote_ownership_complete'] is scope['source_identity_complete'],'contradictory source quote ownership completeness')
+    need(scope['source_identity_complete'] is True and scope['source_timing_relation_identity_complete'] is True,'source dialogue quote/speaker/addressee or timing relation OWNERSHIP HOLD; resolve independent source before complete narrator meaning review')
+    return scope
+
 def reviewer_row(requirements,req_pin,audio_pin,text,pcm,review,speaker):
     """Unsigned exact review template; no authority or key access.
 
@@ -62,11 +74,12 @@ def reviewer_row(requirements,req_pin,audio_pin,text,pcm,review,speaker):
     else:
         need('scene_sound' not in requirements and 'projection' not in requirements and requirements['source_only']['format']==mod.RULES+'-source-scope' and requirements['source_only']['review_scope']==Q and requirements['source_only']['actual_pcm_verified'] is False and requirements['source_only']['native_scene_results_required'] is False and requirements['source_only']['production_blocking'] is True,'wrong pre-native source-only reviewer scope')
 
+    dialogue_scope=current_dialogue_scope(requirements,req_pin['kind'])
     need(type(speaker) is dict and set(speaker)=={'decision','observed'} and speaker['decision']=='INDEPENDENTLY_CONFIRMED_NON_DIEGETIC_NARRATOR_ONLY','actual narrator versus diegetic speech requires explicit independent treatment')
     SR.statement(speaker['observed'])
     witness=P.review_scope(Q,text,review)
     scope=dict(format=RULES+'-review',requirements=req_pin,original_audio=audio_pin,source_event=requirements['source_event'],source_scope_sha256=requirements['source_scope_sha256'],
-      original_metadata=requirements['original_metadata'],original_pcm=pcm,word_gap_source_meaning=witness,speaker_treatment=speaker)
+      original_metadata=requirements['original_metadata'],original_pcm=pcm,word_gap_source_meaning=witness,speaker_treatment=speaker,source_dialogue_review_scope=dialogue_scope)
     return dict(rule='SNR-WITNESS-01',verdict='PASS',observed='Independent reviewer attests this exact original narrator audio, word/gap timing, non-diegetic treatment and source meaning; visual carry and mix remain outstanding',witness=scope)
 
 def independent(m,ri,expected):
@@ -92,12 +105,25 @@ def authorized(m,project,declared,selected=None):
     if selected is not None:need(hit[0]['inputs']==selected,'authorized private narrator selected inputs differ')
     return hit[0]
 
+def metadata_ownership_preflight(m,ri):
+    """Deny-only exact current review metadata read before selected audio
+    tree or PCM access. Actual source gate still replays independently.
+    Caller must already have the current private media stage token."""
+    MA.active(MODE)
+    a=m.d['artifacts'][ri];mod=requirement_module(a['kind'])
+    need(a.get('draft') is True,'exact current draft narrator requirements required')
+    q=W.exact_json(SM.read(m.file(ri),a['sha256']),'exact current narrator requirement metadata')
+    need(q['format']==mod.RULES and q['production_blocking'] is True,'foreign narrator requirements metadata')
+    return current_dialogue_scope(q,a['kind'])
+
 def original_audio(m,c,rec,i,Q,declared):
     # Crucial: authorization before *any* audio path access or byte/hash
     # replay in this function, even if called independently of coordinator.
     MA.active(MODE)
     st=authorized(m,c.project,declared)
     need(len(st['inputs'])==2 and st['inputs'][1]==i and roles(rec[z][1]['kind'] for z in st['inputs']),'original audio outside exact authorized selected role')
+    ri=st['inputs'][0];need(rec[ri][1]==m.d['artifacts'][ri] and rec[ri][0]==m.file(ri).resolve(),'foreign current requirements record before original audio read')
+    metadata_ownership_preflight(m,ri)
     p,a=rec[i];need(a['kind']==AUDIO and not a.get('draft') and not a['parents'] and not a.get('guard_parents') and a.get('draws') is None,'current given original narration source required')
     need([j for j,q in m.d['artifacts'].items() if q['kind']==AUDIO]==[i],'exactly one original narration audio source required')
     need(a['sha256']==Q['input_sha256']['audio'],'foreign original narration audio hash')
@@ -119,7 +145,7 @@ def derive(m,c,rec,selected,guards,declared):
     ri,ai=ids
     mod=requirement_module(rec[ri][1]['kind']);R.S.gate_rows(c,m,rec,ri,mod.gate,[('SNR-03','PASS'),('SNR-04','NEEDS REVIEW')] if mod is R else [('SNP-01','PASS'),('SNP-02','NEEDS REVIEW')])
     need(len([s for s in c.project['stages'] if s.get('run')==['{py}',WORKER,MODE]])==1,'one exact global original narrator review stage required')
-    d=R.S.doc(rec,ri);Q=d['review_scope'];md=R.source_doc(c,m,rec,d['original_metadata']['id'])
+    d=R.S.doc(rec,ri);Q=d['review_scope'];dialogue_scope=current_dialogue_scope(d,rec[ri][1]['kind']);md=R.source_doc(c,m,rec,d['original_metadata']['id'])
     v=m.verdict(ri,REVIEW,RULES)
     need(v is not None and v['verdict']=='PASS' and len(v['evidence'])==1,'missing current independent global narration review; no audio inspection')
     # Authenticate review while holding current source and before reading
@@ -151,9 +177,9 @@ def derive(m,c,rec,selected,guards,declared):
     MA.active(MODE)
     return dict(format=RULES,source_event=d['source_event'],source_scope_sha256=d['source_scope_sha256'],requirements=rp,original_audio=ap,original_metadata=d['original_metadata'],
        independent_review=dict(event=v['event'],by=v['by'],key_id=v['key_id'],evidence_sha256=W.sha(W.canon(expected)),original_pcm=pcm,scope='CURRENT_GLOBAL_NARRATION_WORD_GAP_SOURCE_MEANING_AND_NON_DIEGETIC_TREATMENT'),
-       projection=projection,reviewed_global_original_clock=True,actual_pcm_identity_replayed=True,actual_mix_verified=False,retimed=False,actual_voice_slices_written=False,
+       projection=projection,source_dialogue_review_scope=dialogue_scope,reviewed_global_original_clock=True,actual_pcm_identity_replayed=True,actual_mix_verified=False,retimed=False,actual_voice_slices_written=False,
        visual_carry=[z for z in w['word_gap_source_meaning']['review']['source_dispositions'] if z['decision']=='VISUAL_CARRY_REQUIRED'],
-       holds=['DRAFT_SOURCE_JOIN_AND_NATIVE_SCENE_ANCESTRY_NOT_PRODUCTION_ADOPTED' if mod is R else 'DRAFT_SOURCE_JOIN_AND_NATIVE_SCENE_SOUND_AND_MOTION_NOT_BUILT','EXACT_SOURCE_CHARACTER_DIALOGUE_NATIVE_ACTING_AND_VISUAL_CARRY_SEPARATE','ACTUAL_PCM_SLICE_STEMS_SOURCE_RIGHTS_MIX_AND_INDEPENDENT_LISTENING_REQUIRED','FINAL_AUDIOVISUAL_SEQUENCE_REVIEW_AND_OWNER_RELEASE_REQUIRED'],
+       holds=['DRAFT_SOURCE_JOIN_AND_NATIVE_SCENE_ANCESTRY_NOT_PRODUCTION_ADOPTED' if mod is R else 'DRAFT_SOURCE_JOIN_AND_NATIVE_SCENE_SOUND_AND_MOTION_NOT_BUILT','EXACT_SOURCE_CHARACTER_DIALOGUE_NATIVE_ACTING_AND_VISUAL_CARRY_SEPARATE','SOURCE_SIMULTANEOUS_OR_INTERRUPTED_EVENTS_DO_NOT_AUTHORIZE_ACTUAL_DIEGETIC_AUDIO_OVERLAP','ACTUAL_PCM_SLICE_STEMS_SOURCE_RIGHTS_MIX_AND_INDEPENDENT_LISTENING_REQUIRED','FINAL_AUDIOVISUAL_SEQUENCE_REVIEW_AND_OWNER_RELEASE_REQUIRED'],
        production_blocking=True,production_release=False,**extra)
 
 def declared_scope(project,o,s,g,rec):
@@ -173,6 +199,8 @@ def stage_metadata(m,root,project,selected,guards,output,declared,*,mode=MODE,di
     # cannot be started via this entrypoint without current media scope.
     MA.active(MODE)
     ids=[i for i in selected if m.d['artifacts'][i]['kind']!='code'];authorized(m,project,declared,ids)
+    need(roles(m.d['artifacts'][i]['kind'] for i in ids),'wrong exact live review metadata/audio roles')
+    metadata_ownership_preflight(m,ids[0])
     folder=CW.attempt_folder(m,output);live,c,rec=TREE.selected_tree(m,root,project,selected,guards);declared_scope(project,declared,selected,guards,rec)
     d=derive(live,c,rec,selected,guards,declared);b=W.canon(d)+b'\n'
     def fresh():
@@ -200,7 +228,8 @@ def gate(c):
     except (Exception,SystemExit):return [row('SNRG-01','NEEDS REVIEW','current signed private narration read scope required before original audio proof')]
     try:
         a=c.m.d['artifacts'][c.id];need(a['kind']==KIND and a['draft'] is True,'distinct private diagnostic global narrator successor required')
-        m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=PC.exact(m,c,c.id);need(rec[c.id][1]==a,'stale global narrator successor')
+        m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);noncode=[i for i in PC.selected(a) if m.d['artifacts'][i]['kind']!='code'];need(roles(m.d['artifacts'][i]['kind'] for i in noncode),'wrong exact reviewed narrator source roles');metadata_ownership_preflight(m,noncode[0])
+        rec=PC.exact(m,c,c.id);need(rec[c.id][1]==a,'stale global narrator successor')
         s=PC.selected(a);g=PC.guarded(a);o=declaration(c.id);st=declared_scope(c.project,o,s,g,rec)
         rel=Path(a['path']);want=Path(o['path']);actual=rec[c.id][0];scoped=rel.parts==want.parts or (len(rel.parts)==len(want.parts)+3 and rel.parts[:2]==('.store',st['id']) and rel.parts[3:]==want.parts)
         need(not rel.is_absolute() and '..' not in rel.parts and scoped and actual==m.root.resolve()/rel and actual==Path(c.file).resolve(),'foreign exact reviewed narrator output')

@@ -8,14 +8,14 @@ diagnostic route and there is no approval or release consumer.
 from pathlib import Path
 from manifest import Manifest
 from finish import source_scene_sound_record as S,production_cels as PC,production_cel_worker as CW
-from narration import scene_narration_projection as P,plan_timing as PT
+from narration import scene_narration_projection as P,plan_timing as PT,source_dialogue_work as SD
 from motion import worker as W
 from world import precipitation_coordinator as TREE
 from studio import role_output as RO
 WORKER='narration/scene_narration_record.py'
 SOURCE='scene-narration-alignment-metadata'
 KIND=MODE='scene-narration-review-requirements'
-RULES=KIND+'-1'
+RULES=KIND+'-2'
 need=PC.need
 
 def declaration(i):
@@ -44,10 +44,11 @@ def derive(m,c,rec,selected,guards):
     md=source_doc(c,m,rec,ai)
     work=S.doc(rec,si);link=S.doc(rec,work['join']['id']);src=S.doc(rec,link['source']['id']);reading=S.doc(rec,link['reading']['id']);assembly=S.doc(rec,link['assembly']['id'])['assembly'];roster=S.doc(rec,link['jobs']['id'])['roster'];join=link['join']
     Q=P.request(src,reading,assembly,roster,join,md['alignment'],md['text']);projected=P.project(src,reading,assembly,roster,join,md['alignment'],md['text'],work['work'])
-    return dict(format=RULES,source_event=m.d['source']['event'],source_scope_sha256=W.sha(W.canon(m.source_scope())),scene_sound=S.pin(rec,si),original_metadata=S.pin(rec,ai),review_scope=Q,projection=projected,
+    dialogue=SD.derive(src,reading,assembly=assembly,roster=roster,join=join);scope=SD.review_scope(dialogue)
+    return dict(format=RULES,source_event=m.d['source']['event'],source_scope_sha256=W.sha(W.canon(m.source_scope())),scene_sound=S.pin(rec,si),original_metadata=S.pin(rec,ai),review_scope=Q,projection=projected,source_dialogue_work=dialogue,source_dialogue_review_scope=scope,
       independent_review=dict(required_role='reviewer',exact_original_audio_sha256=md['alignment']['input_sha256']['audio'],actual_original_pcm_measurement_required=True,complete_word_gap_source_claim_witness_required=True,current_enrolled_reviewer_required=True,
         actual_media_access_authorized=False,status='HOLD_NO_CURRENT_GLOBAL_NARRATION_INDEPENDENT_REVIEW'),
-      holds=['ORIGINAL_NARRATION_CURRENT_AUDIO_BYTES_AND_ACTUAL_PCM_CLOCK','INDEPENDENT_NARRATION_WORD_GAP_LISTENING_SOURCE_MEANING_AND_SPEAKER_TREATMENT','SCENE_LOCAL_WIND_ACOUSTIC_MIX_AND_ASSET_RIGHTS','NO_RETIMER_OR_PCM_SLICER_IN_THIS_ROUTE'],production_blocking=True,production_release=False)
+      holds=(['SOURCE_DIEGETIC_QUOTE_SPEAKER_OR_TIMING_RELATION_OWNERSHIP_UNRESOLVED_BEFORE_GLOBAL_REVIEW'] if not scope['source_identity_complete'] or not scope['source_timing_relation_identity_complete'] else [])+['ORIGINAL_NARRATION_CURRENT_AUDIO_BYTES_AND_ACTUAL_PCM_CLOCK','INDEPENDENT_NARRATION_WORD_GAP_LISTENING_SOURCE_MEANING_AND_SPEAKER_TREATMENT','SCENE_LOCAL_WIND_ACOUSTIC_MIX_AND_ASSET_RIGHTS','NO_RETIMER_OR_PCM_SLICER_IN_THIS_ROUTE'],production_blocking=True,production_release=False)
 
 def declared_scope(project,o,s,g,rec):
     need(RO.matches(o,declaration(o['id'])),'wrong narrator review requirements declaration')

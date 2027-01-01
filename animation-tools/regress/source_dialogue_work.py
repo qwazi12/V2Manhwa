@@ -38,6 +38,7 @@ class Tests(unittest.TestCase):
             self.assertEqual(v2['untyped_interruptions_or_overlap'][0]['source']['quote'],'overlap')
             self.assertIsNone(v2['untyped_interruptions_or_overlap'][0]['source_event']);self.assertIsNone(v2['untyped_interruptions_or_overlap'][0]['exact_acoustic_overlap'])
             self.assertFalse(v2['production_eligible'])
+            scope=N.review_scope(v2);self.assertFalse(scope['source_timing_relation_identity_complete']);self.assertFalse(scope['actual_diegetic_overlap_verified']);self.assertTrue(scope['untyped_interruption_or_overlap_spans'])
             print(k,[x['span'] for x in o['source_quote_inventory']],rel['source_anchor'])
     def test_exact_current_editorial_work_and_faults(self):
         for k in (0,1):

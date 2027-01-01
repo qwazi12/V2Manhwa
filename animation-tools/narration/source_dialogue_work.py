@@ -136,3 +136,20 @@ def derive(source,reading,*,assembly=None,roster=None,join=None):
       source_quote_inventory=inventory,speech_events=rows,source_timing_relations=relations,untyped_interruptions_or_overlap=untyped,source_reading_unresolved=reading.get('unresolved',[]),
       global_dialogue_position=None,actual_word_or_gap_timing_verified=False,actual_voice_verified=False,actual_mouth_authorized=False,production_eligible=False,
       holds=['INDEPENDENT_QUOTE_SPEAKER_ADDRESSEE_AND_TEMPORAL_SOURCE_REVIEW','ACTUAL_ORIGINAL_DIEGETIC_WORD_PHONE_AND_SPEAKER_WITNESS_REQUIRED','NO_INFERRED_AUDIO_OR_GLOBAL_WORLD'])
+
+def review_scope(work):
+    """Machine identity completeness only. Explicit source overlap/order is
+    retained as a separate actual diegetic timing hold, not cleared by a
+    narrator listening signature."""
+    need(work['format']==FORMAT and work['actual_word_or_gap_timing_verified'] is False and work['actual_voice_verified'] is False and work['actual_mouth_authorized'] is False and work['production_eligible'] is False,'wrong current source-only dialogue inventory')
+    rows=work['speech_events'];quotes=work['source_quote_inventory']
+    ids=[r['event'] for r in rows];need(len(ids)==len(set(ids)),'duplicate speech event identity')
+    unknown_quote=[dict(unit=q['unit'],span=q['span'],quote=q['quote'],source_event_claims=q['source_event_claims']) for q in quotes if q['unique_exact_speech_owner'] is None]
+    unknown_speaker=[r['event'] for r in rows if r['exact_quote'] is None or r['source_speaker'] is None or r['source_addressee'] is None]
+    ambiguous_relations=[r['source_anchor'] for r in work['source_timing_relations'] if not r['source_word_account']]
+    untyped=[r['source'] for r in work['untyped_interruptions_or_overlap']]
+    relations=[dict(first=r['first'],second=r['second'],source=r['source'],source_simultaneous_event_claim=r['source_simultaneous_event_claim'],distinct_source_locations=r['distinct_source_locations'],actual_acoustic_overlap=None,actual_interrupt_sample=None,actual_cross_cut_elapsed=None) for r in work['source_timing_relations']]
+    return dict(format='source-dialogue-review-scope-1',source_dialogue_work_sha256=digest(work),source_sha256=work['source_sha256'],reading_sha256=work['reading_sha256'],join_sha256=work['join_sha256'],
+       source_identity_complete=not (unknown_quote or unknown_speaker),source_timing_relation_identity_complete=not (ambiguous_relations or untyped or work['source_reading_unresolved']),
+       unresolved_quote_spans=unknown_quote,unresolved_source_speaker_events=unknown_speaker,unresolved_relation_spans=ambiguous_relations,untyped_interruption_or_overlap_spans=untyped,
+       source_timing_relations=relations,actual_diegetic_word_timing_verified=False,actual_diegetic_overlap_verified=False,narrator_signature_can_resolve_source_identity=False,production_eligible=False)

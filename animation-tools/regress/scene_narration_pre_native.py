@@ -119,6 +119,46 @@ class Tests(unittest.TestCase):
                     claims=[dict(word_range=[x['i'],x['i']+1],text=x['text'],decision='NONASSERTIVE_CONNECTIVE',task_ids=[],observed='Synthetic nonassertive test only') for x in items],
                     source_dispositions=[dict(task_id=x['id'],decision='VISUAL_CARRY_REQUIRED',word_range=None,shot_id=next(sh['id'] for sh in Q['shots'] if x['unit'] in sh['source_ids']),observed='Synthetic visual carry only') for x in Q['source_tasks']])
                 w=NP.review_scope(Q,text,rv)
+                # The current real registered source gate is replayed; only
+                # metadata templates are constructed. No independent voice
+                # signature, PCM or actual media exists.
+                d0=F(Q['total_samples'],48000)
+                ap=dict(id='narration-source-audio:original',kind=GR.AUDIO,version=1,fp='4'*64,sha256=Q['input_sha256']['audio'])
+                rp=GR.R.S.pin(GR.PC.exact(m,ctx,'pre-native'),'pre-native')
+                pcm=dict(raw_sha256=ap['sha256'],pcm_sha256='5'*64,channels=1,rate=48000,width=2,samples_per_channel=Q['total_samples'],duration=[d0.numerator,d0.denominator])
+                speaker=dict(decision='INDEPENDENTLY_CONFIRMED_NON_DIEGETIC_NARRATOR_ONLY',observed='Synthetic structural control only')
+                legacy=dict(format=NR.RULES,review_scope=Q,projection=dict(independent_review_verified=False),source_event=req['source_event'],source_scope_sha256=req['source_scope_sha256'],original_metadata=req['original_metadata'],
+                    source_dialogue_work=dialogue,source_dialogue_review_scope=req['source_only']['source_dialogue_review_scope'],production_blocking=True)
+                legacy_pin=dict(rp,kind=NR.KIND)
+                for rq,pin in ((req,rp),(legacy,legacy_pin)):
+                    if repeat:
+                        with self.assertRaisesRegex(ValueError,'OWNERSHIP HOLD'):GR.reviewer_row(rq,pin,ap,text,pcm,rv,speaker)
+                    else:
+                        unsigned=GR.reviewer_row(rq,pin,ap,text,pcm,rv,speaker)
+                        self.assertTrue(unsigned['witness']['source_dialogue_review_scope']['source_identity_complete'])
+                        self.assertFalse(unsigned['witness']['source_dialogue_review_scope']['actual_diegetic_overlap_verified'])
+                if repeat:
+                    # Simulate ONLY the already-entered authorization call
+                    # to exercise earliest actual source recheck. No private
+                    # media path is accessed and no signature is made.
+                    declared=GR.declaration('future-global');project['stages'].append(dict(id='future-review',run=['{py}',GR.WORKER,GR.MODE],diagnostic=True,inputs=['pre-native',ap['id']],makes=[declared]))
+                    try:
+                        # First unsigned, then a deliberately misleading
+                        # affirmative record genuinely signed by the already
+                        # disposable fixture reviewer. Neither may cure the
+                        # source ambiguity; no actual key or voice is used.
+                        for signed in (False,True):
+                            if signed:
+                                m.record('pre-native',GR.REVIEW,'PASS',[dict(rule='SNR-WITNESS-01',verdict='PASS',observed='Synthetic malicious affirmative cannot resolve source ownership')],rule_version=GR.RULES,by=people['reviewer'])
+                                self.assertEqual(m.verdict('pre-native',GR.REVIEW,GR.RULES)['verdict'],'PASS')
+                            rec0=GR.PC.exact(m,ctx,'pre-native');rec0[ap['id']]=(d/'never-open.wav',ap)
+                            with patch.object(GR.MA,'active',return_value=GR.MODE),patch.object(GR,'authorized',return_value=None),patch.object(GR,'original_audio',side_effect=AssertionError('original PCM accessed despite source hold')):
+                                with self.assertRaisesRegex(ValueError,'OWNERSHIP HOLD'):GR.derive(m,ctx,rec0,['pre-native',ap['id']],[],declared)
+                            with patch.object(GR.MA,'active',return_value=GR.MODE),patch.object(GR,'authorized',return_value={'inputs':['pre-native',ap['id']]}),patch.object(GR.SR,'pcm_proof',side_effect=AssertionError('PCM proof invoked despite source hold')):
+                                with self.assertRaisesRegex(ValueError,'OWNERSHIP HOLD'):GR.metadata_ownership_preflight(m,'pre-native')
+                                with self.assertRaisesRegex(ValueError,'OWNERSHIP HOLD'):GR.original_audio(m,ctx,rec0,ap['id'],Q,declared)
+                    finally:project['stages'].pop()
+
                 intent=W.exact_json(m.file(ai).read_bytes(),'source intent metadata')
                 proj=LT.source_projection(ss,rr,assembly,roster,join,Q,al,text,w,intent)
                 speaker_rows=[x for sc in proj['scenes'] for x in sc['source_speaker_obligations']]

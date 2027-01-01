@@ -14,7 +14,8 @@ class Tests(unittest.TestCase):
         for k in (0,1):
             src,r=source(k);a=SA.compile(src,r);j=J.compile(src,r,a);join=JOIN.compile(src,r,a,j);text,al=alignment(src,join)
             Q=P.request(src,r,a,j,join,al,text);w=review(Q,text)
-            req=dict(format=SR.RULES,review_scope=Q,production_blocking=True,projection=dict(independent_review_verified=False),source_event='synthetic-event',source_scope_sha256='1'*64,original_metadata=dict(id='original-metadata'))
+            dialogue=R.SD.derive(src,r,assembly=a,roster=j,join=join)
+            req=dict(format=SR.RULES,review_scope=Q,production_blocking=True,projection=dict(independent_review_verified=False),source_event='synthetic-event',source_scope_sha256='1'*64,original_metadata=dict(id='original-metadata'),source_dialogue_work=dialogue,source_dialogue_review_scope=R.SD.review_scope(dialogue))
             pins=[dict(id='requirements',kind=SR.KIND,version=2,fp='2'*64,sha256='3'*64),dict(id='narration-source-audio:original',kind=R.AUDIO,version=1,fp='4'*64,sha256=Q['input_sha256']['audio'])]
             n=Q['total_samples'];d=F(n,48000)
             pcm=dict(raw_sha256=pins[1]['sha256'],pcm_sha256='5'*64,channels=1,rate=48000,width=2,samples_per_channel=n,duration=[d.numerator,d.denominator])
