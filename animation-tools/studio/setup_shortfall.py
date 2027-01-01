@@ -106,7 +106,9 @@ def measure(entry, entry_sha256, report_path, report_sha256):
     from studio import provider_position as PP
     from studio import typed_design_requests as TD
     checked_req,checked_bound=TD.context(project,scope,req,graph,home)
+    from studio import provider_preflight_stage as PF
     need(not list(PP.faults(checked_req,checked_bound,graph,home))
+         and not list(PF.faults(checked_req,checked_bound,graph,home))
          and not list(PS.request_faults(checked_req,checked_bound,graph,home))
          and not list(PS.attestation_faults(checked_req,checked_bound,graph,home)),
          'provider bindings do not cover the exact current jobs and requests')

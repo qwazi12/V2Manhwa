@@ -312,7 +312,11 @@ def enrich(project,scope,req,graph,rows,*,manifest=None,home=None):
     for key,why in PP.faults(checked_req,checked_bound,graph,home):
         raise PC.ContractError(why)
     positions={key for key,kind in kinds.items() if kind in PP.KINDS}
-    supplied=sorted((kinds.keys() & bound.keys())-tools-requests-observations-positions)
+    from studio import provider_preflight_stage as PF
+    for key,why in PF.faults(checked_req,checked_bound,graph,home):
+        raise PC.ContractError(why)
+    preflights={key for key,kind in kinds.items() if kind==PF.KIND}
+    supplied=sorted((kinds.keys() & bound.keys())-tools-requests-observations-positions-preflights)
     if supplied:
         raise PC.ContractError('No supported provider binding in automatic setup for '+', '.join(supplied))
     result = []
@@ -344,6 +348,12 @@ def enrich(project,scope,req,graph,rows,*,manifest=None,home=None):
                             source_state='SIGNED_DECLARATION_ONLY' if manifest is not None else 'UNVERIFIED_DECLARATION')
         else:
             item['blocker'],item['detail'] = HOLDS[kind]
+            if key in preflights and not missing:
+                try:
+                    PF.enrich_item(item,project,scope,req,graph,home or PC.ROOT,manifest)
+                except (ValueError,KeyError,TypeError,AttributeError,IndexError,OSError,RUN.Invalid):
+                    item.update(blocker='CURRENT_PREFLIGHT_REQUIRED',
+                                detail='Exact signed preflight and three current observations required.')
             if key in positions and not missing:
                 try:
                     _positions(item,project,scope,req,graph,home,manifest)

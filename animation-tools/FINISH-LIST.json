@@ -1806,7 +1806,9 @@
           "optional": false,
           "profiles": "p24",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_preflight_stage.py"
+          ]
         }
       ]
     },
@@ -3347,7 +3349,9 @@
           "optional": false,
           "profiles": "p02",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_preflight_stage.py"
+          ]
         }
       ]
     },
@@ -4043,7 +4047,9 @@
           "optional": false,
           "profiles": "p02",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_preflight_stage.py"
+          ]
         }
       ]
     },
@@ -5045,7 +5051,9 @@
           "optional": false,
           "profiles": "p09",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_preflight_stage.py"
+          ]
         },
         {
           "department": "background",
@@ -5056,7 +5064,9 @@
           "optional": true,
           "profiles": "p12",
           "rate": null,
-          "workers": []
+          "workers": [
+            "studio/provider_preflight_stage.py"
+          ]
         }
       ]
     },
@@ -28615,6 +28625,14 @@
       "kinds": [
         "provider-charge-source"
       ],
+      "owner": "Review",
+      "required_role": "reviewer",
+      "role": "reviewer",
+      "stage": 4,
+      "state": "open"
+    },
+    "signoff/provider-preflight-input": {
+      "kinds": [],
       "owner": "Review",
       "required_role": "reviewer",
       "role": "reviewer",

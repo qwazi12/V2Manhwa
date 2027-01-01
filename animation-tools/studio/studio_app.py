@@ -77,7 +77,7 @@ def verify_data_graph(project):
             try:TS.verify_performance(project,st)
             except (ValueError,KeyError,TypeError,IndexError,RUN.Invalid) as error:
                 raise Held('invalid typed performance requirements: '+str(error)) from error
-        elif mode in (RUN.PROVIDER_REQUEST_MODE,RUN.PROVIDER_ATTEST_MODE,RUN.PROVIDER_POSITION_MODE):
+        elif mode in (RUN.PROVIDER_REQUEST_MODE,RUN.PROVIDER_ATTEST_MODE,RUN.PROVIDER_PREFLIGHT_MODE,RUN.PROVIDER_POSITION_MODE):
             from studio import typed_design_requests as TD
             try:need(TD.verify_declaration(project,st),'invalid shared design metadata')
             except (ValueError,KeyError,TypeError,IndexError,RUN.Invalid) as exc:

@@ -1556,6 +1556,7 @@
     "signoff/provider-auth-attestation-review",
     "signoff/provider-billing-attestation-review",
     "signoff/provider-charge-source",
+    "signoff/provider-preflight-input",
     "signoff/provider-quota-attestation-review",
     "signoff/provider-quote-input",
     "signoff/provider-request-input",

@@ -117,6 +117,9 @@ def declaration(mode,sid,params):
     if mode==RUN.PROVIDER_POSITION_MODE:
         from studio import provider_position as V
         return V.dg_declaration(mode,sid,params)
+    if mode==RUN.PROVIDER_PREFLIGHT_MODE:
+        from studio import provider_preflight_stage as V
+        return V.dg_declaration(mode,sid,params)
     if mode==RUN.PROVIDER_ATTEST_MODE:
         from studio import provider_attestation as V
         return V.dg_declaration(mode,sid,params)
@@ -1897,6 +1900,9 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             V.validate_inputs(st,doc['stages'],selected,home)
         if mode==RUN.PROVIDER_POSITION_MODE:
             from studio import provider_position as V
+            V.validate_inputs(st,doc['stages'],selected,home)
+        if mode==RUN.PROVIDER_PREFLIGHT_MODE:
+            from studio import provider_preflight_stage as V
             V.validate_inputs(st,doc['stages'],selected,home)
         if mode==RUN.PROVIDER_ATTEST_MODE:
             from studio import provider_attestation as V
