@@ -94,6 +94,6 @@ def search(s):
         try:
             t=materialize(s,a);o=TB.solve(t);c=dict(format=OUTPUT,spec_sha256=TB.sha(s),status='REDUCED_ORDER_FOOTFALL_CANDIDATE',production_eligible=False,assignment=a,terminal_spec_sha256=TB.sha(t),terminal_candidate=o,attempts=attempts+[dict(assignment=a,status='FEASIBLE_NUMERIC')],total_candidates=total);verify(s,c);return c
         except TB.Refused as e:
-            reason=str(e);uncertain=any(x in reason.lower() for x in ('time limit','not set','iteration limit','numerical difficulty','unknown model status'));attempts.append(dict(assignment=a,status='UNRESOLVED' if uncertain else 'REFUSED',reason=reason[:300]))
+            reason=str(e);uncertain=isinstance(e,TB.NumericalUnresolved) or any(x in reason.lower() for x in ('time limit','not set','iteration limit','numerical difficulty','unknown model status','model_status is unknown','status code was not recognized'));attempts.append(dict(assignment=a,status='UNRESOLVED' if uncertain else 'REFUSED',reason=reason[:300]))
     status='HOLD_SEARCH_LIMIT' if q else 'HOLD_UNRESOLVED_NUMERICAL' if any(x['status']=='UNRESOLVED' for x in attempts) else 'HOLD_NO_FEASIBLE_AUTHORED_CANDIDATE'
     return dict(format=OUTPUT,spec_sha256=TB.sha(s),status=status,production_eligible=False,attempts=attempts,total_candidates=total)

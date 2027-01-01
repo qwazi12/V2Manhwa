@@ -15,6 +15,7 @@ from scipy.optimize import linprog
 FORMAT='terminal-com-bound-1';OUTPUT='terminal-com-candidate-1';HZ=240;G=9.81
 DIRECTIONS=16;EPS=1e-7;VERIFY_EPS=1e-5
 class Refused(ValueError):pass
+class NumericalUnresolved(Refused):pass
 def need(x,msg):
     if not x:raise Refused(msg)
 def finite(x):return type(x) in (int,float) and math.isfinite(x)
@@ -106,5 +107,12 @@ def solve(s):
         for u,g in zip(n,b):addv({(0,k):1.,(2,k):-hF},u,g-float(u@(origin+hF*ext))-lim['support_margin_m'])
     A=sparse.coo_matrix((data,(rows,cols)),shape=(len(rhs),V)).tocsr();E=sparse.coo_matrix((ed,(er,ec)),shape=(len(eb),V)).tocsr();objective=np.r_[np.zeros(6*N),np.ones(2*N)/(2*N)];bounds=[(None,None)]*(6*N)+[(0.,None)]*(2*N)
     ans=linprog(objective,A_ub=A,b_ub=rhs,A_eq=E,b_eq=eb,bounds=bounds,method='highs',options={'primal_feasibility_tolerance':1e-9,'dual_feasibility_tolerance':1e-9,'time_limit':30.})
-    need(ans.success and ans.x is not None,'no bounded terminal trajectory over actual support/time/force: '+str(ans.message)[:300]);X=ans.x[:2*N].reshape(N,2)+origin;v=ans.x[2*N:4*N].reshape(N,2);a=ans.x[4*N:6*N].reshape(N,2)
-    out=dict(format=OUTPUT,spec_sha256=sha(s),ticks=s['ticks'],position_m=X.tolist(),velocity_mps=v.tolist(),acceleration_mps2=a.tolist(),status='REDUCED_ORDER_FEASIBLE_DIAGNOSTIC',production_eligible=False,metrics=_metrics(s,X,v,a,geometry));verify(s,out);return out
+    if not ans.success or ans.x is None:
+        msg=str(ans.message)[:300]
+        if getattr(ans,'status',None)==2 and 'unknown' not in msg.lower() and 'infeasible' in msg.lower():raise Refused('no bounded terminal trajectory over actual support/time/force: '+msg)
+        raise NumericalUnresolved('terminal solver unresolved, not mathematical infeasibility: '+msg)
+    X=ans.x[:2*N].reshape(N,2)+origin;v=ans.x[2*N:4*N].reshape(N,2);a=ans.x[4*N:6*N].reshape(N,2)
+    out=dict(format=OUTPUT,spec_sha256=sha(s),ticks=s['ticks'],position_m=X.tolist(),velocity_mps=v.tolist(),acceleration_mps2=a.tolist(),status='REDUCED_ORDER_FEASIBLE_DIAGNOSTIC',production_eligible=False,metrics=_metrics(s,X,v,a,geometry))
+    try:verify(s,out)
+    except Refused as e:raise NumericalUnresolved('independent numerical terminal verification did not certify solver result: '+str(e)) from e
+    return out

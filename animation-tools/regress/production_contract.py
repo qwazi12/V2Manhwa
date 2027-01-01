@@ -312,7 +312,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(q['film@24'].rate,24)
         for mode in ('wordless','spoken'):
             t=P.requirements('chapter-package',mode,['hero'],[24],character_mode='native-generated')
-            self.assertIn('coverage',t);self.assertIn('chapter-coverage',t)
+            self.assertNotIn('coverage',t);self.assertIn('native-obligation-intent',t);self.assertFalse(t['native-obligation-intent'].optional);self.assertIn('native-obligation-intent',t['render-request'].guard_direct);self.assertIn('chapter-coverage',t)
             v=t['chapter-coverage'];self.assertEqual(v.mode,'diagnostic')
             self.assertEqual(set(v.direct),{'source','character-source-context','series-research','original-plan' if mode=='spoken' else 'plan'})
             self.assertEqual(P.expected_coordinator('chapter-coverage',character_mode='native-generated'),'chapter-coverage')

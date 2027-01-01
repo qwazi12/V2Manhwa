@@ -31,6 +31,12 @@ class Tests(unittest.TestCase):
             bad=copy.deepcopy(c);bad['terminal_candidate']['velocity_mps'][-1][0]=.1
             with self.assertRaises(B.Refused):F.verify(p,bad)
             p0=copy.deepcopy(p);p0['max_trials']=1;held=F.search(p0);self.assertEqual(held['status'],'HOLD_SEARCH_LIMIT')
+    def test_unknown_optimizer_is_not_declared_infeasible(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        p=fixture(0)
+        with patch.object(B,'linprog',return_value=SimpleNamespace(success=False,x=None,status=4,message='The HiGHS status code was not recognized. model_status is Unknown; primal_status is Infeasible')):
+            d=F.search(p);self.assertEqual(d['status'],'HOLD_UNRESOLVED_NUMERICAL');self.assertTrue(all(x['status']=='UNRESOLVED' for x in d['attempts']))
     def test_geometry_footfall_timing_load_reach_and_unknown_hold(self):
         p=fixture(0)
         for field in ('missing_support','double_foot','stale_material','unknown_anchor','bad_polygon','airborne','friction'):
