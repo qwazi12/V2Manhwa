@@ -66,6 +66,7 @@ SUITES = {
     'f_ordinary_prop_proof':'regress/f_ordinary_prop_proof.py',
     'f_ordinary_prop_consumer':'regress/f_ordinary_prop_consumer.py',
     'f_prop_raster_requests':'regress/f_prop_raster_requests.py',
+    'aperture_joint_bridge':'regress/aperture_joint_bridge.py',
     'aperture_ready_arm':'regress/aperture_ready_arm.py',
     'grounded_jump_coupled_inverse':'regress/grounded_jump_coupled_inverse.py',
     'aperture_stance':'regress/aperture_stance.py',
