@@ -67,7 +67,14 @@ def scope(rate,refs,v,vm,vr,state,a,am,source_review=None):
     need(type(rate) is int and rate in (24,48,60) and set(refs)==set(BASE),'wrong exact whole-source selected visual/audio roles')
     for k,t in BASE.items():G.pin_shape(refs[k],t)
     need(len({p['id'] for p in refs.values()})==len(refs),'aliased whole-source visual/audio roles')
-    need(v['format']==V_ADMISSION+'-1' and v['authority']=='EXACT_CURRENT_LOCAL_VISUAL_SOURCE_ASSEMBLY_ADMISSION_ONLY' and v['actual_video_written'] is False and v['whole_video_decoded'] is False and v['whole_visual_reviewed'] is False and v['audio_verified'] is False and v['production_release'] is False,'foreign visual admission or falsely relabelled source-only visual')
+    from film import scene_global_visual_admission as V
+    from plan import scene_metric_work as MW
+    # This typed-story producer cannot admit merely same-duration canonical
+    # chapter visual output. Chapter audio/state source approval and exact
+    # measured source clock must have a separately proven route before mux.
+    chapter_keys={'origin','normalized','chapter_record','metric_work','chapter_scope_sha256','canonical_panels','credit_only_panels'}
+    need(not any(chapter_keys&set(d) for d in (v,vm,vr,a,am)) and not ((chapter_keys-{'metric_work'})&set(state)) and v['source_work']['kind']==MW.KIND and v['source']['kind']=='story-source' and v['reading']['kind']=='story-reading','foreign chapter/typed origin mix; no chapter mux admission')
+    need(v['format']==V.RULES and v['authority']=='EXACT_CURRENT_LOCAL_VISUAL_SOURCE_ASSEMBLY_ADMISSION_ONLY' and v['actual_video_written'] is False and v['whole_video_decoded'] is False and v['whole_visual_reviewed'] is False and v['audio_verified'] is False and v['production_release'] is False,'foreign visual admission or falsely relabelled source-only visual')
     need(a['format']==A.RULES and a['authority']=='CURRENT_APPROVED_WHOLE_SOURCE_EXACT_LOCAL_EFFECTS_AND_ORIGINAL_NARRATOR_ADMISSION_ONLY' and a['actual_mix_verified'] is False and a['actual_listening_verified'] is False and a['production_release'] is False,'foreign audio admission or previously draft source work')
     common=('source','reading','source_event','join_sha256','global_native_range','global_samples')
     need(all(v[k]==a[k] for k in common),'visual and audio belong to different approved original source/reader/scene/clock')

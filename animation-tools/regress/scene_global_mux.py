@@ -22,7 +22,7 @@ def fixture(k,spoken,rate,recurring=False):
     a=M.A.source_scope(*x);src,rd=x[:2];sa=M.A.SA.compile(src,rd);j=M.A.J.compile(src,rd,sa);join=M.A.JOIN.compile(src,rd,sa,j)
     refs={key:pin(key,kind) for key,kind in M.BASE.items()}
     v={k:a[k] for k in ('source','reading','source_event','join_sha256','global_native_range','global_samples')}
-    v.update(format=M.V_ADMISSION+'-1',authority='EXACT_CURRENT_LOCAL_VISUAL_SOURCE_ASSEMBLY_ADMISSION_ONLY',canvas=[1280,720],source_work=pin('work','typed-scene-local-metric-work-orders'),assembly_sha256=sa['assembly_sha256'],actual_video_written=False,whole_video_decoded=False,whole_visual_reviewed=False,audio_verified=False,production_release=False,scenes=[],rates={},cut_review=[])
+    v.update(format=M.V_ADMISSION+'-2',authority='EXACT_CURRENT_LOCAL_VISUAL_SOURCE_ASSEMBLY_ADMISSION_ONLY',canvas=[1280,720],source_work=pin('work','typed-scene-local-metric-work-orders'),assembly_sha256=sa['assembly_sha256'],actual_video_written=False,whole_video_decoded=False,whole_visual_reviewed=False,audio_verified=False,production_release=False,scenes=[],rates={},cut_review=[])
     for s in a['scenes']:
         lo,hi=s['global_native_range'];step=240//rate;start,stop=lo//step,hi//step;hashes=[M.dsha([k,s['scene'],t]) for t in range(lo,hi,step)]
         v['scenes'].append({key:s[key] for key in ('scene','location','source_units','source_events','global_native_range','global_samples')}|dict(roles=dict(plan=s['ordinary_plan'],motion=s['native_motion'],camera=pin('camera'+s['scene'],'camera'),rendered=pin('rendered'+s['scene'],'rendered')),rates={str(rate):dict(source_frames=[0,stop-start],destination_frames=[start,stop],native_step=step,global_native_range=[lo,hi],frame_count=stop-start,ordered_bgr_sha256=hashes,frame_roster_sha256=M.dsha(hashes))}))
@@ -49,9 +49,13 @@ class Tests(unittest.TestCase):
                 for rate in (24,48,60):
                     x=fixture(k,spoken,rate);d=M.scope(*x);self.assertEqual(d['frames_n'],d['global_native_range'][1]//(240//rate));self.assertEqual(d['samples_per_channel'],x[6]['global_samples'][1]);self.assertFalse(d['production_release'])
                     self.assertEqual(bool(d['original_narrator']),spoken)
-                    for f in ('state-v1','source','motion','plan','missing','order','wrong-rate','visual-clip','no-visual-master','no-visual-review','review-count','state-debt','state-role','state-transfer','pcm','narrator','no-listening','cut','frame'):
+                    for f in ('visual-v1','chapter-origin','chapter-master-origin','chapter-audio-origin','state-v1','source','motion','plan','missing','order','wrong-rate','visual-clip','no-visual-master','no-visual-review','review-count','state-debt','state-role','state-transfer','pcm','narrator','no-listening','cut','frame'):
                         z=copy.deepcopy(x);v,vm,vr,state,a,am=z[2:]
-                        if f=='state-v1':state['format']=M.STATE+'-1'
+                        if f=='visual-v1':v['format']=M.V_ADMISSION+'-1'
+                        elif f=='chapter-origin':v['origin']='canonical-chapter-panels'
+                        elif f=='chapter-master-origin':vm['chapter_scope_sha256']='a'*64
+                        elif f=='chapter-audio-origin':a['origin']='canonical-chapter-panels'
+                        elif f=='state-v1':state['format']=M.STATE+'-1'
                         elif f=='source':a['source_event']='foreign'
                         elif f=='motion':a['scenes'][0]['native_motion']={**a['scenes'][0]['native_motion'],'sha256':'f'*64}
                         elif f=='plan':a['scenes'][0]['ordinary_plan']={**a['scenes'][0]['ordinary_plan'],'id':'foreign'}
