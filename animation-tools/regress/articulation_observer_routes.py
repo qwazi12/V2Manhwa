@@ -19,9 +19,9 @@ class Tests(unittest.TestCase):
         for k,g,v in ((AO.JOB,'observer-job',AO.JOB_RULE),(AO.RETURN,'observer-return',AO.RETURN_RULE),(AO.AMODAL_PROOF,'amodal-proof',AO.AMODAL_RULE),(AP.OBS,'pose-observation',AO.OBS_RULE)):
             self.assertEqual(PL.POLICY['gates'][k][g],v);r=GS.routed(k,g);self.assertIn('assets/articulation_observer.py',r[1]);self.assertIn('studio/observer.py',r[1]);self.assertIn('character/assembly.py',r[1]);self.assertIn(('assets/articulation_observer.py','gate'),REG.reach([r[0]],r[1]))
         self.assertEqual(PL.POLICY['gates'][AP.EVIDENCE]['pose-evidence'],AP.EV_RULES);self.assertEqual(AP.EV_RULES,'articulation-pose-evidence-2');self.assertEqual(AS.VERSION,'asm-5')
-        for k in (AO.AMODAL,AO.AMODAL_SOURCE,AP.MASK):
+        for k in (AP.MASK,):
             self.assertEqual(PL.POLICY['gates'][k]['production'],'not-built');self.assertIsNone(GS.routed(k,'production'))
-        self.assertEqual(PL.POLICY['human'][AO.AMODAL_REVIEW],'reviewer');self.assertEqual(PL.POLICY['gates'][AO.AMODAL_SOURCE][AO.AMODAL_REVIEW],AO.AMODAL_REVIEW_RULE);self.assertNotEqual(AO.AMODAL,PR.RENDER_MASK)
+        self.assertEqual(PL.POLICY['human'][AO.AMODAL_REVIEW],'reviewer');self.assertEqual(PL.POLICY['gates'][AO.AMODAL_SOURCE]['amodal-intake-source'],'articulation-amodal-intake-source-2');self.assertNotEqual(AO.AMODAL,PR.RENDER_MASK)
         self.assertIn(AO.VISIBLE,RUN.MATERIAL_MEDIA_KINDS);self.assertIn(AO.AMODAL,RUN.MATERIAL_MEDIA_KINDS)
     def test_legacy_raw_receipt_and_separate_amodal_map(self):
         e={'observed':{'source':'observer','parts':[{'id':'actor.L.hand','amodal':None,'visible':{'path':'old.png','sha256':'a'*64}}]}};old=copy.deepcopy(e);self.assertIsNone(AS.independent_amodal_map(e,None,{'actor.L.hand'}));self.assertEqual(e,old)

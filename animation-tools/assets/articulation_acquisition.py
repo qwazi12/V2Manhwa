@@ -50,8 +50,8 @@ def validate_declaration(mode,o):
 def enrolled(job):
     identity=AO.observer_identity()
     if identity is None or job.get('observer')!=identity or job.get('status')!='CURRENT_ENROLLED_OBSERVER_JOB':raise Hold('no unique exact enrolled independent observer')
-    e,why=OB.enrolled(identity['name'])
-    if e is None or why.startswith('TEST LIST') or e.get('execution')!='local-no-provider':raise Hold('actual local-no-provider observer enrollment unavailable')
+    x=OB.enrollment(identity['name']);e=x['entry']
+    if e is None or x['origin']!='real' or e.get('execution')!='local-no-provider':raise Hold('actual local-no-provider observer enrollment unavailable')
     return identity
 
 def answer_parts(job,answer):
@@ -186,7 +186,7 @@ def amodal_intake_request(job,pin,layer,unit):
     exact independently supplied mask are checked by AO.amodal_scope.
     """
     need(layer in job['layers'] and unit in job['units'],'foreign amodal reviewer scope')
-    return dict(format='articulation-amodal-intake-request-1',job=pin,layer=layer,unit=unit,source_kind=AO.AMODAL_SOURCE,mask_kind=AO.AMODAL,required_review=AO.AMODAL_REVIEW,rule_version=AO.AMODAL_REVIEW_RULE,method='independent-layer-alpha-observation',status='HELD_UNTIL_INDEPENDENT_SOURCE_AND_REVIEW',renderer_mask_allowed=False)
+    return dict(format='articulation-amodal-intake-request-1',job=pin,layer=layer,unit=unit,source_kind=AO.AMODAL_SOURCE,mask_kind=AO.AMODAL,required_review=AO.AMODAL_REVIEW,rule_version=AO.AMODAL_REVIEW_RULE,method='independent-expected-silhouette-observation',status='HELD_UNTIL_INDEPENDENT_SOURCE_AND_REVIEW',renderer_mask_allowed=False)
 
 def gate(c):
     a=c.m.d['artifacts'][c.id];mode=a['kind'];rule,rv={ACQUIRE:('AOX-01',FORMAT),AO.VISIBLE:('AOX-02',MASK_RULE),AO.RETURN_SOURCE:('AOX-03',RESPONSE_RULE)}[mode]

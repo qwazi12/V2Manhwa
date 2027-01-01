@@ -71,9 +71,9 @@ def measure_shape(expected,actual):
     need(m['iou']>=SHAPE_LIMITS['min_iou'] and m['missing']<=SHAPE_LIMITS['max_missing'] and m['excess']<=SHAPE_LIMITS['max_excess'],'independent expected silhouette disagrees with rendered alpha: '+str(m))
     return m
 
-def amodal_scope(m,c,rec,selected,guards,*,pixels=False):
+def amodal_scope(m,c,rec,selected,guards,*,pixels=False,measurements=None):
     ids=[i for i in selected if rec[i][1]['kind']!='code'];ji=DA._role(rec,ids,JOB);li=DA._role(rec,ids,AP.LAYER);mi=DA._role(rec,ids,AMODAL);src=DA._role(rec,ids,AMODAL_SOURCE);need(set(ids)=={ji,li,mi,src} and len(ids)==4 and DA.approved_live(m,ji,'observer-job') and DA.approved_live(m,li,'pose-layer'),'exact independently reviewed amodal mask source and corresponding layer required');PC.approved(c,m,[*selected,*guards]);J=DA._read(rec,ji);la=rec[li][1];ma=rec[mi][1];q=la.get('draws') or {};unit='.'.join(q.get(k,'') for k in ('actor','side','part'));need(unit in J['units'] and PC.pin(la) in J['layers'] and J['picture']['id'] in m._upstream(mi) and {ji,li,src}<=m._upstream(mi),'amodal mask wrong exact pose group/layer/source ancestry')
-    need(not any(rec[i][1]['kind']=='articulation-renderer-mask' for i in m._upstream(mi) if i in rec),'renderer mask cannot substitute for independent amodal evidence')
+    need(not any(rec[i][1]['kind']=='articulation-renderer-mask' for i in m._all_upstream(mi) if i in rec),'renderer mask cannot substitute for independent amodal evidence')
     from assets import articulation_amodal_intake as AMI
     d,sv=AMI.verify_source(m,c,rec,src);p=rec[mi][0]
     need(d['job']==PC.pin(rec[ji][1]) and d['layer']==PC.pin(la) and d['picture']==J['picture'] and d['unit']==unit and d['mask_sha256']==ma['sha256'] and {ji,li,src}<=m._upstream(mi) and DA.approved_live(m,mi,'amodal-intake-mask'),'independent expected shape source not exact')
@@ -83,7 +83,8 @@ def amodal_scope(m,c,rec,selected,guards,*,pixels=False):
         import cv2,numpy as np
         b=p.read_bytes();a=rec[li][0].read_bytes();need(W.sha(b)==ma['sha256'] and W.sha(a)==la['sha256'],'registered amodal/layer bytes changed')
         mask=cv2.imdecode(np.frombuffer(b,np.uint8),cv2.IMREAD_UNCHANGED);layer=cv2.imdecode(np.frombuffer(a,np.uint8),cv2.IMREAD_UNCHANGED);need(mask is not None and layer is not None and mask.ndim==2 and mask.dtype==np.uint8 and layer.ndim==3 and layer.shape[2]==4 and layer.dtype==np.uint8 and mask.shape==layer.shape[:2] and np.all(np.isin(mask,[0,255])),'invalid expected silhouette or actual alpha')
-        measure_shape(mask>127,layer[:,:,3]>=128)
+        measurement=measure_shape(mask>127,layer[:,:,3]>=128)
+        if measurements is not None:measurements.update(measurement)
 
     return dict(format=AMODAL_RULE,job=PC.pin(rec[ji][1]),layer=PC.pin(la),mask=PC.pin(ma),mask_ref=dict(path=root_path(m.root,p),sha256=ma['sha256']),unit=unit,source=PC.pin(rec[src][1]),review_sha256=W.sha(W.canon(sv)),authority='INDEPENDENT_EXPECTED_SILHOUETTE_COMPARED_TO_ACTUAL_ALPHA_NOT_VISIBLE_OBSERVATION',production_release=False)
 
@@ -127,8 +128,9 @@ def gate(c):
     try:
         m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);full=PC.exact(m,c,c.id);a=full[c.id][1];rec={i:x for i,x in full.items() if i!=c.id};s=[r['id'] for r in a['parents']];g=[r['id'] for r in a.get('guard_parents',[])];job=job_from_path(mode,c.file.name);doc=W.exact_json(c.file.read_bytes(),'independent pose metadata');need(not a['draft'] and derive(m,c,rec,s,g,mode,job)==doc,'wrong exact independent observer metadata derivation')
         if mode==JOB:hold(doc['status']=='CURRENT_ENROLLED_OBSERVER_JOB','no unique real enrolled observer: acquisition not available')
-        if mode==AMODAL_PROOF:need(amodal_scope(m,c,rec,s,g,pixels=True)==doc,'independent actual amodal alpha differs')
-        need(PC.exact(Manifest(m.path,project=m.project,trust=m.trust),c,c.id)==full,'independent observer scope changed');return row('PASS','exact current independently verified observer/amodal evidence metadata; no release or synthetic mask')
+        measurements={}
+        if mode==AMODAL_PROOF:need(amodal_scope(m,c,rec,s,g,pixels=True,measurements=measurements)==doc,'independent expected shape differs')
+        need(PC.exact(Manifest(m.path,project=m.project,trust=m.trust),c,c.id)==full,'independent observer scope changed');return row('PASS','exact current independently verified observer/amodal evidence metadata; no release or synthetic mask'+('; expected vs actual alpha '+str(measurements) if measurements else ''))
     except Hold as e:return row('NEEDS REVIEW',str(e)[:250])
     except (Exception,SystemExit):return row('FAIL','invalid current independent pose observer/amodal evidence')
 REGISTRY=[dict(id=id,family='independent-pose-observation',purpose=why,applies_to=['studio'],inputs=[JOB,RETURN,RETURN_SOURCE,VISIBLE,AMODAL,AMODAL_SOURCE,AMODAL_PROOF,AP.OBS],unit='item',tolerance='exact actual independent current process witness and reviewed layer alpha/bytes',tolerance_source='existing enrolled image-only observer and separate independently reviewed amodal mask source',department='character',severity='blocking',checker='assets/articulation_observer.py:gate',controls=[],faults=['f_articulation_observer:test_receipt_requires_current_witness','f_articulation_observer:test_renderer_mask_not_amodal'],note='No enrolled actual observer or acquired independent amodal media; live positive deferred') for id,why in [('AOJ-01','current actual enrolled observer job'),('AOR-01','actual independent visible return and exact source masks'),('AAP-01','actual separately reviewed layer alpha'),('AOB-01','exact independent pose observation with immutable raw receipt and amodal map')]]

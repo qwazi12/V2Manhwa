@@ -25,7 +25,7 @@ class Tests(unittest.TestCase):
     def test_exact_gate_routes(self):
         for k,g,v in ((A.ACQUIRE,'acquisition',A.FORMAT),(AO.VISIBLE,'visible-acquisition',A.MASK_RULE),(AO.RETURN_SOURCE,'response-acquisition',A.RESPONSE_RULE)):
             self.assertEqual(PL.POLICY['gates'][k][g],v);r=GS.routed(k,g);self.assertIn('assets/articulation_acquisition.py',r[1]);self.assertIn('studio/media_authority.py',r[1]);self.assertIn(('assets/articulation_acquisition.py','gate'),REG.reach([r[0]],r[1]))
-        self.assertEqual(PL.POLICY['gates'][AO.AMODAL]['production'],'not-built');self.assertEqual(PL.POLICY['gates'][AO.AMODAL_SOURCE]['production'],'not-built')
+        self.assertEqual(PL.POLICY['gates'][AO.AMODAL]['amodal-intake-mask'],'articulation-amodal-intake-mask-1');self.assertEqual(PL.POLICY['gates'][AO.AMODAL_SOURCE]['amodal-intake-source'],'articulation-amodal-intake-source-2')
     def test_construction_scope_only(self):
         with tempfile.TemporaryDirectory() as t:
             p=Path(t);(p/'rig.json').write_text('{}');m=Manifest(p/'manifest.json',project='acq-route');m.register('rig','skeleton','rig.json')

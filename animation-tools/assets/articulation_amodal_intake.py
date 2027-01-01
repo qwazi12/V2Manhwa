@@ -3,9 +3,12 @@ extraction. A separately enrolled reviewer signs the exact supplied packet
 and source owner signs current project/source + media stage. No new observer,
 provider, image creation or signing in this module.
 """
-import base64,re
+import base64,re,sys
 from types import MappingProxyType
 from pathlib import Path
+_ROOT=Path(__file__).resolve().parents[1]
+if str(_ROOT) not in sys.path:sys.path.insert(0,str(_ROOT))
+if str(_ROOT/'studio') not in sys.path:sys.path.insert(0,str(_ROOT/'studio'))
 from assets import articulation_observer as AO,design_adoption as DA
 from assets.design_paths import root_path
 from finish import production_cels as PC,production_cel_worker as CW
@@ -68,16 +71,41 @@ def source_doc(job,pin,layer,packet_pin,packet,verdict):
     need(verdict['by']!=packet['evaluator'],'evaluator cannot review its own packet')
     return dict(format=SOURCE_RULE,job=pin,layer=PC.pin(layer),picture=job['picture'],unit=u,mask_sha256=W.sha(raw),method=packet['method'],packet=packet_pin,review_sha256=W.sha(W.canon(verdict)),acquisition_receipt_sha256=W.sha(W.canon(packet['receipt'])),authority='INDEPENDENT_MANUAL_AMODAL_PACKET_ONLY',production_release=False)
 
+def private_packet_path(m,p):
+    p=Path(p);root=Path(m.root).resolve()/'private-amodal-inputs'
+    need(p.is_absolute() and p.resolve(strict=True)==p and p.parent==root and p.is_file() and not p.is_symlink() and p.suffix=='.json' and DA.plain(p.stem),'packet must be exact private input file under current manifest root')
+    need(p.stat().st_size<=MAX_ENCODED+1024*1024 and p.stat().st_mode & 0o077 == 0,'external packet must be bounded private file (owner access only)')
+    return p
+
+def register_packet_root(m,project,root,stage_id,expected_sha256):
+    """Explicit source-registration operation only, on owner-designated local
+    private packet declaration. Hash only (no decode/copy/review/approval).
+    New source scope must subsequently be signed by actual owner. Routine
+    runner never invokes this helper or silently registers a packet.
+    """
+    need(project.get('name')==m.project and W.ishex(expected_sha256),'exact project/owner supplied packet digest required')
+    rows=[s for s in project.get('stages',[]) if s.get('id')==stage_id and s.get('kind')==PACKET and 'run' not in s]
+    need(len(rows)==1 and len(rows[0].get('files',[]))==1,'exact given packet stage required')
+    p=private_packet_path(m,Path(root)/rows[0]['files'][0]);need(W.sha(p.read_bytes())==expected_sha256,'owner supplied packet hash differs')
+    i=PACKET+':'+p.stem;old=m.d['artifacts'].get(i)
+    need(old is None or old['kind']==PACKET and m.file(i).resolve()==p,'packet id collision')
+    m.register(i,PACKET,root_path(m.root,p),note='explicit independent private packet root; owner source approval required');need(m.d['artifacts'][i]['sha256']==expected_sha256,'packet changed during source registration; current permission must remain blocked');return i
+
+def registered_packet(m,p):
+    p=private_packet_path(m,p);i=PACKET+':'+p.stem;a=m.d['artifacts'].get(i)
+    need(a is not None and a['kind']==PACKET and not a.get('draft') and not a['parents'] and not a.get('guard_parents') and m.file(i).resolve()==p and m.source_ok(),'exact packet must already be registered and current source permission signed')
+    return i
+
 def roles(m,c,rec,selected,guards,mode):
     ids=[i for i in selected if rec[i][1]['kind']!='code'];ji=DA._role(rec,ids,AO.JOB);li=DA._role(rec,ids,AO.AP.LAYER);pi=DA._role(rec,ids,PACKET)
     need(DA.approved_live(m,ji,'observer-job') and DA.approved_live(m,li,'pose-layer'),'current exact pose group/join not accepted')
     PC.approved(c,m,[*selected,*guards])
     a=rec[pi][1];need(not a.get('draft') and not a['parents'] and not a.get('guard_parents') and m.source_ok(),'external packet must be exact independent owner-authorized source root')
-    need(not any(rec[i][1]['kind']=='articulation-renderer-mask' for i in ids+list(m._all_upstream(pi)) if i in rec),'renderer mask cannot substitute independent amodal packet')
+    need(not any(rec[i][1]['kind']=='articulation-renderer-mask' for i in ids+[x for j in [*selected,*guards] for x in m._all_upstream(j)] if i in rec),'renderer mask cannot substitute independent amodal packet')
     J=DA._read(rec,ji);pin=PC.pin(rec[ji][1]);la=rec[li][1]
     need(J['picture']['id'] in m._upstream(ji) and li in m._upstream(ji),'observer job missing exact selected layer/picture ancestry')
     sv=signed(m,a,PACKET_REVIEW,PACKET_REVIEW_RULE,'reviewer')
-    p=rec[pi][0];need(p.stat().st_size<=MAX_ENCODED+1024*1024,'external packet exceeds size limit')
+    p=private_packet_path(m,rec[pi][0]);need(registered_packet(m,p)==pi,'wrong current private packet root')
     P=DA._read(rec,pi);packet_scope(J,pin,la,P);verify_evaluator(m,J,pin,la,P,sv);D=source_doc(J,pin,la,PC.pin(a),P,sv)
     if mode==SOURCE:need(set(ids)=={ji,li,pi},'wrong exact amodal source selected roles')
     else:
@@ -121,3 +149,16 @@ def gate(c):
     except (Hold,AO.Hold,PC.Hold) as e:return row('NEEDS REVIEW',str(e)[:250])
     except (Exception,SystemExit):return row('FAIL','invalid current independent amodal intake')
 REGISTRY=[dict(id=i,family='independent-pose-observation',purpose=p,applies_to=['studio'],inputs=[AO.JOB,AO.AP.LAYER,PACKET,SOURCE,MASK],unit='item',tolerance='exact current enrolled reviewer packet, current source owner, same mask bytes',tolerance_source='manual independent reviewer mask supplied separately from renderer',department='character',severity='blocking',checker='assets/articulation_amodal_intake.py:gate',controls=[],faults=['f_articulation_amodal_intake:test_packet','f_articulation_amodal_intake:test_unauthorized'],note='No actual packet or independent reviewer enrolled, future signed media only') for i,p in [('AMI-01','verified external signed packet source'),('AMI-02','exact supplied amodal mask bytes')]]
+
+def main(argv=None):
+    import argparse
+    ap=argparse.ArgumentParser(description='Explicit owner-designated private amodal packet hash-only source registration; never signs/decodes/launches')
+    ap.add_argument('--project',required=True);ap.add_argument('--project-sha256',required=True)
+    ap.add_argument('--manifest',required=True);ap.add_argument('--stage',required=True);ap.add_argument('--input-sha256',required=True)
+    x=ap.parse_args(argv);p=Path(x.project).resolve(strict=True);need(p.is_file() and W.ishex(x.project_sha256),'exact project file/hash required')
+    b=p.read_bytes();need(W.sha(b)==x.project_sha256,'project bytes changed');project=W.exact_json(b,'private intake project')
+    mpath=Path(x.manifest).resolve(strict=True);need(mpath.is_file(),'existing manifest required')
+    m=Manifest(mpath,project=project['name'],trust=SG.PINNED)
+    i=register_packet_root(m,project,_ROOT,x.stage,x.input_sha256)
+    print(W.canon(dict(artifact=i,sha256=m.d['artifacts'][i]['sha256'],owner_source_approval_required=True,production_release=False)).decode())
+if __name__=='__main__':main()

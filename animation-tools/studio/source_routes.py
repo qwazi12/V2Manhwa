@@ -26,9 +26,13 @@ APE_RULE='articulation-pose-evidence-2'
 AOX_RULE='articulation-observer-acquisition-1'
 AOX_MASK_RULE='articulation-visible-acquisition-1'
 AOX_RESPONSE_RULE='articulation-response-acquisition-1'
-AOJ_RULE='articulation-observer-job-1'
+AOJ_RULE='articulation-observer-job-2'
 AOR_RULE='articulation-observer-return-1'
-AAP_RULE='articulation-amodal-proof-1'
+AAP_RULE='articulation-amodal-proof-2'
+AMI_SOURCE_RULE='articulation-amodal-intake-source-2'
+AMI_MASK_RULE='articulation-amodal-intake-mask-1'
+AMI_PACKET_REVIEW='independent-amodal-packet-review'
+AMI_PACKET_REVIEW_RULE='independent-amodal-packet-review-1'
 AOB_RULE='articulation-pose-observation-1'
 AMODAL_REVIEW='independent-amodal-review'
 AMODAL_REVIEW_RULE='independent-amodal-review-1'
@@ -206,3 +210,9 @@ def articulation_acquisition_gate(c):
     from assets import articulation_acquisition as ACQ
     need(ACQ.FORMAT==AOX_RULE and ACQ.MASK_RULE==AOX_MASK_RULE and ACQ.RESPONSE_RULE==AOX_RESPONSE_RULE,'independent pose acquisition rule drift')
     return ACQ.gate(c)
+
+
+def articulation_amodal_intake_gate(c):
+    from assets import articulation_amodal_intake as AMI
+    need(AMI.SOURCE_RULE==AMI_SOURCE_RULE and AMI.MASK_RULE==AMI_MASK_RULE and AMI.PACKET_REVIEW==AMI_PACKET_REVIEW and AMI.PACKET_REVIEW_RULE==AMI_PACKET_REVIEW_RULE,'independent amodal intake rule drift')
+    return AMI.gate(c)

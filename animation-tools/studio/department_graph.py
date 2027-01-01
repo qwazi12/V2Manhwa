@@ -79,6 +79,10 @@ def declaration(mode,sid,params):
         need(set(params)=={'output_id','shot','i','fps'},'exact actor shadow rate and native tick required')
         o=dict(id=params['output_id'],kind=ASG.KIND,path=ASG.path_for(params['output_id'],str(params['fps']),params['i']),shot=params['shot'],frames=[params['i'],params['i']],fps=params['fps'])
         ASG.declaration(o);return RUN.ACTOR_SHADOW_WORKER,'lighting',[o]
+    if mode in RUN.AMODAL_INTAKE_MODES:
+        from assets import articulation_amodal_intake as AMI
+        need(set(params)=={'output_id','job'},'exact independent amodal group job required')
+        return RUN.AMODAL_INTAKE_WORKER,'character-design',[AMI.declaration(mode,params['output_id'],params['job'])]
     if mode in RUN.POSE_ACQUISITION_MODES:
         from assets import articulation_acquisition as ACQ
         need(set(params)==({'output_id','job','unit'} if mode==ACQ.AO.VISIBLE else {'output_id','job'}),'exact signed pose acquisition job/unit required')

@@ -30,13 +30,14 @@ def ref(x,home):
 def verify_data_graph(project):
     need(type(project) is dict and isinstance(project.get('stages'),list) and project['stages'],'missing actual project graph')
     for st in project['stages']:
+        need(st.get('kind')!=RUN.AMODAL_PACKET,'private amodal packet material source not code-only')
         if 'run' not in st:continue
         cmd=st['run']
         need(isinstance(cmd,list) and len(cmd)>=2 and cmd[0]=='{py}','invalid data graph command')
         metadata={RUN.CHAR_REUSE_MODE}|set(RUN.POSE_OBSERVER_MODES)|set(RUN.POSE_RASTER_META)|set(RUN.ARTICULATION_MODES)|set(RUN.NARRATION_MODES)|set(RUN.RIG_SUCCESSOR_MODES)|set(RUN.C2_METADATA_MODES)|{'environment-light-design','c2-unsigned-package','reviewed-sfx-binding','component-catalog-recipe','multiview-component-catalog','approved-multiview-asset-pack','local-master','local-sfx-plan','sound-master','design-jobs','design-art-jobs','design-candidate-batch','design-candidate-pack','character-sheet-recipe','candidate-design-adoption','original-source'}
         try:mode=RUN.coordinator_mode(st)
         except (ValueError,TypeError,KeyError) as e:raise Held('invalid trusted metadata coordinator: '+str(e)) from e
-        need(mode not in RUN.POSE_ACQUISITION_MODES,'pose acquisition including private embedded media JSON requires signed media run only')
+        need(mode not in RUN.POSE_ACQUISITION_MODES+RUN.AMODAL_INTAKE_MODES,'pose acquisition including private embedded media JSON requires signed media run only')
         need(mode not in RUN.ENV_RANK_MEDIA,'environment rank stage reads or writes actual raster bytes; signed media run only')
         if mode in ('performance-exposure','performance-work-orders','source-continuity','continuity-compile','continuity-authoring','continuity-directives','depth-rank-ledger','rank-provider','environment-frame-plan','environment-rank-layer-plan','actor-shadow-geometry','native-effect-work','native-effect-style','native-effect-geometry'):
             need(st.get('diagnostic') is True,'performance/world continuity/rank coordinator is diagnostic metadata only')
@@ -45,7 +46,7 @@ def verify_data_graph(project):
         else:
             need(st.get('diagnostic') is True and cmd[1] in DATA_WORKERS,'stage is not a known diagnostic data-only worker: '+st['id'])
         for o in st['makes']:
-            need(Path(o['path']).suffix.lower() in ('.json','.txt','.md','.csv') and o['kind'] not in (*RUN.NATIVE_RENDER_MEDIA,*RUN.POSE_ACQUISITION_MODES,'film','video','soundtrack','plate','production-art-raw','production-cel','bloodshot-raster','native-preview-frame','rendered','sound-worker-pcm','design-art-raw','design-art-return-bytes','environment-prop-rgba','environment-layer-rgba','local-sfx-source','local-sfx-stem-pcm','depth-ranked-raster','depth-ranked-render-candidate','component-materialized','design-view-materialized'),'data graph contains a media/production output')
+            need(Path(o['path']).suffix.lower() in ('.json','.txt','.md','.csv') and o['kind'] not in (*RUN.NATIVE_RENDER_MEDIA,*RUN.POSE_ACQUISITION_MODES,*RUN.AMODAL_INTAKE_MODES,RUN.AMODAL_PACKET,'film','video','soundtrack','plate','production-art-raw','production-cel','bloodshot-raster','native-preview-frame','rendered','sound-worker-pcm','design-art-raw','design-art-return-bytes','environment-prop-rgba','environment-layer-rgba','local-sfx-source','local-sfx-stem-pcm','depth-ranked-raster','depth-ranked-render-candidate','component-materialized','design-view-materialized'),'data graph contains a media/production output')
     return True
 
 def prepared(entry_spec_path,entry_spec_sha,report_path,report_sha):

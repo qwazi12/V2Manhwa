@@ -42,6 +42,6 @@ class Tests(unittest.TestCase):
     def test_enrollment(self):
         j=self.job()
         with self.assertRaises(ValueError):A.enrolled(j)
-        with patch.object(A.AO,'observer_identity',return_value=j['observer']),patch.object(A.OB,'enrolled',return_value=({'execution':'local-no-provider'},'TEST LIST: dummy')):
+        with patch.object(A.AO,'observer_identity',return_value=j['observer']),patch.object(A.OB,'enrollment',return_value=dict(entry={'execution':'local-no-provider'},origin='test',reason='real textual label')):
             with self.assertRaises(ValueError):A.enrolled(j)
 if __name__=='__main__':unittest.main()
