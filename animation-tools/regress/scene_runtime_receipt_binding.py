@@ -21,6 +21,7 @@ def kinds(mode,n):
         R.CAMERA:[R.PLAN,R.STAGE,R.MOTION]+['skeleton','articulation']*n,
         R.ENV:[R.PLAN,R.STAGE,LM.RETURN],R.VIEW:[R.ENV,R.CAMERA],R.PHYSICAL:[R.MOTION],
         'typed-scene-runtime-physical-calibration-candidate':[R.PHYSICAL,'data'],
+        'typed-scene-local-environment-roster':['typed-scene-local-metric-work-orders']+[R.ENV,R.VIEW]*n,
     }[mode]
 class Case:
     def __init__(self,root,mode,story,n):

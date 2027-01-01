@@ -109,7 +109,8 @@ def stage_metadata(m,root,project,selected,guards,output,declared,*,approved_med
     except Exception:
         if f.is_file() and not f.is_symlink() and f.read_bytes()==raw:f.unlink()
         raise
-    return receipt(declared,W.sha(raw),[pin(rec,i) for i in selected],[pin(rec,i) for i in guards])
+    from studio import scene_runtime_receipts as RTREC
+    return RTREC.build(MODE,True,declared,raw,rec,selected,guards)
 def gate(c):
     a=c.m.d['artifacts'][c.id]
     def row(rule,v,msg):return dict(rule=rule,verdict=v,entity=c.id,shot='all',unit='artifact',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=str(msg)[:300],expected='exact complete independently scoped source-local environment work and delivery roster; actual source art/physical/visibility authority separate',evidence=dict(kind='declared' if v=='NEEDS REVIEW' else 'measured',source='current original source and independently replayed local metric/environment/camera work',checker=WORKER,checker_version=RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))
