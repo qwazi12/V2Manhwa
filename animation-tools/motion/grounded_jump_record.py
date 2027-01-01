@@ -81,7 +81,28 @@ def production_hold(m,selected,makes):
         if not found:continue
         proof=[j for j in selected if A[j]['kind']==KIND and any(p['id']==i and p['sha256']==A[i]['sha256'] and p['fp']==A[i]['fp'] and p['version']==A[i]['version'] for p in A[j]['parents'])]
         exact=len(proof)==1 and m.verdict(proof[0],'grounded-jump',RULES) and m.verdict(proof[0],'grounded-jump',RULES)['verdict']=='PASS'
-        out.append(dict(code='GROUNDED JUMP HOLD',artifact=i,gate='grounded-jump',detail='current independently replayed diagnostic proof exists, actual owner material/rig calibration and production source authorization still missing' if exact else 'source grounded jump has no current exact selected independent calibrated support proof'))
+        # Exact independently signed pre-motion source geometry can now
+        # exist without any diagnostic ancestor. It is never force/physical
+        # certification. Report the remaining actual movement hold rather
+        # than imply the original source review is still unbuilt.
+        from motion import grounded_jump_authority as GJA
+        import gateset as GS
+        reviewed=[]
+        for si in found:
+            st=json.loads(m.file(si).read_bytes())
+            for p in A[si]['parents']:
+                j=p['id'];a=A[j]
+                if a['kind']!=GJA.KIND or a['draft'] or (p['fp'],p['sha256'],p['version'])!=(a['fp'],a['sha256'],a['version']):continue
+                rr=GS.witness_rows(m,j,a['version'],a['fp'],GJA.SG,GJA.RULES)
+                if rr and all(x['verdict']=='PASS' for x in rr):
+                    q=json.loads(m.file(j).read_bytes())
+                    if q.get('scope',{}).get('stage_sha256')==W.sha(W.canon(st)) and q.get('physical_force_approved') is False:reviewed.append(j)
+        if len(reviewed)==len(found):
+            note='current exact reviewed pre-motion source geometry exists; '
+            note+=('independent diagnostic native proof exists; ' if exact else 'no exact selected independent native support proof; ')
+            note+='actual production force, contact pressure/angular calibration and visual approval remain required'
+        else:note='current independently replayed diagnostic proof exists, actual owner material/rig calibration and production source authorization still missing' if exact else 'source grounded jump has no current exact selected independent calibrated support proof'
+        out.append(dict(code='GROUNDED JUMP HOLD',artifact=i,gate='grounded-jump',detail=note))
     return out
 REGISTRY=[dict(id='GJUMP-01',family='grounded-jump-record',purpose='exact registered source and actual native grounded jump and force remeasurement',applies_to=['studio'],inputs=['plan-2','metric-layout-1','stage-1','motion-3','skeleton-1'],unit='item',tolerance='exact published geometry, source timing and existing F3 plus calibrated support wrench',tolerance_source='independently declared source geometry and numeric capacity; diagnostic only',department='movement',severity='blocking',checker='motion/grounded_jump_record.py:gate',controls=['f6_grounded_jump_record:test_actual_registered_jump_proof'],faults=['f6_grounded_jump_record:test_missing_current_proof_and_guard_only_refuse'])]
 def main():

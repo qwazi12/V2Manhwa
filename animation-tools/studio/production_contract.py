@@ -135,7 +135,10 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('native-segment-model','motion','data',mode='supplied')
         r('prop-force-calibration-inputs','world','data',mode='source',many=True,optional=True)
         r('prop-force-work-order','world','report',direct=('plan','stage',*rigs),mode='diagnostic',optional=True,workers=('world/prop_calibration.py',))
-        r('stage','layout','stage',direct=('plan','layout'),workers=('motion/approved_native.py',))
+        r('grounded-jump-calibration','layout','data',mode='source',many=True,optional=True)
+        r('grounded-jump-calibration-review','layout','grounded-jump-calibration-review',direct=('plan','layout',*rigs,'grounded-jump-calibration'),guards=tuple(arts),optional=True,workers=('motion/grounded_jump_authority.py',))
+        r('grounded-jump-source-authority','layout','grounded-jump-source-authority',direct=('plan','layout',*rigs,'grounded-jump-calibration','grounded-jump-calibration-review'),guards=tuple(arts),optional=True,workers=('motion/grounded_jump_authority.py',))
+        r('stage','layout','stage',direct=('plan','layout','grounded-jump-source-authority'),workers=('motion/approved_native.py',))
         r('motion','motion','motion',direct=('plan','layout','stage',*rigs,*native_rig_roles,'native-segment-model'),guards=('prop-force-calibration-inputs',),anc=(*arts,*reuse_anc),workers=('motion/approved_native.py',))
         r('camera','camera','camera',direct=('plan','stage','motion',*rigs),guards=tuple(arts),workers=('motion/approved_native.py',))
     else:
@@ -410,6 +413,7 @@ GATE_FLOOR={
  'precipitation-authoring':{'author','source-authority'},'precipitation-spec':{'spec','source-authority'},'precipitation-tracks':{'transport','physical-execution'},'precipitation-exposure':{'exposure','physical-execution'},
  'background-projection-preflight':{'background-projection-preflight','actual-raster'},'native-raster-plan':{'native-raster-plan','materialization'},
  'plan-2':{'plan'},'character-sheet':{'character-sheet'},'skeleton':{'skeleton'},'articulation':{'articulation'},'asset-catalog':{'catalog'},'asset-pack':{'pack','visual-art'},
+ 'grounded-jump-calibration-review':{'calibration-scope','grounded-jump-calibration-owner','grounded-jump-calibration-reviewer'},'grounded-jump-source-authority':{'source-authority'},
  'adaptive-geometry-review':{'geometry-review','adaptive-metric-owner','adaptive-metric-source-review'},'approved-adaptive-constraints':{'approved-constraints'},'metric-layout':{'layout','review'},'stage':{'stage'},'motion':{'temporal','support','grasp','export','bound'},'camera':{'camera'},
  'world-source-evidence':{'source-evidence'},'world-directives':{'source-proof'},'world-compile':{'compile','source-proof'},'actor-state-plan':{'plan','source-proof'},'actor-visibility':{'visibility'},'actor-state-tracks':{'actors','actor-art'},
  'source-continuity-requirements':{'source-obligations'},'approved-source-continuity':{'approved-source-continuity'},'approved-continuity-authoring':{'approved-continuity-authoring','source-authority'},'approved-continuity-compile':{'approved-continuity-compile'},
@@ -529,6 +533,7 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if role=='renderer-backend':return 'bloodshot-backend'
     if role=='render-request':return 'approved-render-request'
     if character_mode!='supplied' and role in ('stage','motion','camera'):return 'approved-native-'+role
+    if character_mode!='supplied' and role in ('grounded-jump-calibration-review','grounded-jump-source-authority'):return role
     if character_mode!='supplied' and role in ('adaptive-geometry-review','approved-adaptive-constraints','layout'):return 'approved-adaptive-layout' if role=='layout' else role
     if role in ('source-continuity-requirements','approved-source-continuity','approved-continuity-authoring','approved-continuity-compile','source-continuity','continuity-authoring','continuity-compile','native-continuity-proof'):return role
     if role in ('precipitation-authoring','precipitation-spec','precipitation-tracks','precipitation-exposure'):return role

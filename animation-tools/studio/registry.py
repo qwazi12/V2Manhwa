@@ -53,6 +53,7 @@ SUITES = {
     'backend_qualification':'regress/backend_qualification.py',
     'dag_linux_qualification':'regress/dag_linux_qualification.py',
     'f6_grounded_jump':'regress/f6_grounded_jump.py',
+    'grounded_jump_authority':'regress/grounded_jump_authority.py',
     'f6_grounded_jump_record':'regress/f6_grounded_jump_record.py',
     'selected_art_package':'regress/selected_art_package.py',
     'approved_render_request':'regress/approved_render_request.py',

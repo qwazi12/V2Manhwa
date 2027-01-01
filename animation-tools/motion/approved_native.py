@@ -28,7 +28,7 @@ def selected_layout(m,c,rec,p,l):
     need(W.canon(L)==W.canon(data(rec,l)),'current approved layout differs from exact source geometry')
     return L
 
-def stage_scope(P,L):
+def stage_scope(P,L,jump_authority=None):
     S=ST.from_plan(P,L['layout']);bad=ST.problems(S,AC.VERBS)
     need(not bad and not S.get('unresolved'),'actual native stage unresolved: '+str(bad[:4]))
     # Only exact reviewed geometry and independently rederived source
@@ -48,6 +48,17 @@ def stage_scope(P,L):
         per=exact_index(clock.hz/rational(P['timing']['hz']),'native ticks per source frame')
         for aid in (w['grip'],w['lift'],w['put_down'],w['release']):
             expected.append(dict(field='requests.'+aid+'.source_transport_effect',value=P['timing']['actions'][aid]['effect']*per,reason='exact sealed source effect; no material or source approval'))
+    jumps={r['id']:r for r in S['requests'] if r['verb']=='grounded_jump'}
+    need(bool(jumps)==(jump_authority is not None),'source grounded jump requires exact selected reviewed pre-motion geometry authority (no foreign extra authority)')
+    if jumps:
+        from motion import grounded_jump_authority as GJA
+        js=jump_authority['scope'];need(jump_authority['format']==GJA.KIND+'-1' and jump_authority['physical_force_approved'] is False and js['stage_sha256']==W.sha(W.canon(S)) and set(js['jumps'])==set(jumps),'grounded jump source calibration does not match exact native stage')
+        from grey3d.motion3_clock import rational,exact_index
+        per=exact_index(clock.hz/rational(P['timing']['hz']),'native ticks per source frame')
+        for aid,r in jumps.items():
+            need(js['jumps'][aid]['native_phases']==r['phases'] and js['jumps'][aid]['actor']==r['actor'],'grounded jump source phases/actor differ')
+            authored={k:[v[0]*per,v[1]*per] for k,v in P['timing']['actions'][aid]['phases'].items()}
+            if authored:expected.append(dict(field='requests.'+aid+'.phases',value=authored,reason='generic plan phases are retained; solver chooses its own action phases within the exact authored action window; requires phase review'))
     def by_field(rows):
         out={q['field']:q for q in rows};need(len(out)==len(rows),'duplicate native stage declaration');return out
     need(W.canon(by_field(actual))==W.canon(by_field(expected)),'stage has new source action/default/physical declaration beyond reviewed geometry')
@@ -56,9 +67,12 @@ def stage_scope(P,L):
     if w and w.get('carry'):exact_support[w['carry']]='prop_carry'
     for r in S['requests']:
         need(r['id'] in A and A[r['id']]['role']=='told','unreviewed inferred native action')
-        a=A[r['id']];v=r['verb'];need(v in ('walk','idle') or exact_support.get(r['id'])==v,'source action outside exact reviewed walk/idle or supported straight contact route')
+        a=A[r['id']];v=r['verb'];need(v in ('walk','idle') or exact_support.get(r['id'])==v or v=='grounded_jump' and r['id'] in jumps,'source action outside exact reviewed walk/idle, supported straight contact route or calibrated grounded jump')
         need(r.get('phases'),'native explicit phase roster is missing')
         phases=AC.phases(r);i,j=r['i'];h=float(clock.hz)
+        if v=='grounded_jump':
+            need(phases==jump_authority['scope']['jumps'][r['id']]['native_phases'],'exact reviewed grounded jump native phases differ')
+            continue
         if w and r['id'] in exact_support:
             need(v==exact_support[r['id']],'wrong exact supported-source native action')
             if v!='idle':need(r.get('part')==w['hand'][0],'source supported action changes exact physical hand')
@@ -87,13 +101,20 @@ def stage_scope(P,L):
 
 def stage(m,c,rec,selected,guards):
     AAG.approved_inputs(m,c,rec,selected,guards)
-    ids,r=roles(rec,selected,('plan-2','metric-layout'));need(set(ids)==set(r.values()),'exact stage plan and approved layout only')
+    from motion import grounded_jump_authority as GJA
+    ids,r=roles(rec,selected,('plan-2','metric-layout'));p,l=r['plan-2'],r['metric-layout']
+    auth=[i for i in ids if rec[i][1]['kind']==GJA.KIND]
+    need(len(auth)<=1 and set(ids)=={p,l,*auth},'exact stage plan/layout and optional selected grounded jump authority only')
     need(not [i for i in guards if rec[i][1]['kind']!='code'],'stage cannot use guard-only source roles')
-    return stage_scope(data(rec,r['plan-2']),selected_layout(m,c,rec,r['plan-2'],r['metric-layout']))
+    q=GJA.current(m,c,rec,auth[0],p,l) if auth else None
+    return stage_scope(data(rec,p),selected_layout(m,c,rec,p,l),q)
 
 def stage_context(m,c,rec,p,l,s):
+    from motion import grounded_jump_authority as GJA
     a=rec[s][1];need(a['kind']=='stage' and not a['draft'],'non-draft exact native stage required')
-    need({p,l}=={i for i in PC.selected(a) if rec[i][1]['kind']!='code'},'stage source differs from exact selected plan and layout')
+    selected={i for i in PC.selected(a) if rec[i][1]['kind']!='code'}
+    auth={i for i in selected if rec[i][1]['kind']==GJA.KIND}
+    need(len(auth)<=1 and {p,l,*auth}==selected,'stage source differs from exact selected plan/layout and jump authority')
     S=stage(m,c,rec,PC.selected(a),PC.guarded(a));need(W.canon(S)==W.canon(data(rec,s)),'registered stage differs from exact approved source replay');return S
 
 def worker_entries(rec,ids):

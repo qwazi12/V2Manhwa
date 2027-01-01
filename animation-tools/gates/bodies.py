@@ -142,7 +142,7 @@ PRE_ARTICULATION={'historical-current-component-geometry':'historical-current-co
 # validates the exact worker command and output roster independently.
 GUARDED_RIG_OUTPUTS={
     'approved-native-camera':{'camera'},
-    'adaptive-geometry-review':{'adaptive-geometry-review'},'approved-adaptive-constraints':{'approved-adaptive-constraints'},'approved-adaptive-layout':{'metric-layout'},
+    'grounded-jump-calibration-review':{'grounded-jump-calibration-review'},'grounded-jump-source-authority':{'grounded-jump-source-authority'},'adaptive-geometry-review':{'adaptive-geometry-review'},'approved-adaptive-constraints':{'approved-adaptive-constraints'},'approved-adaptive-layout':{'metric-layout'},
     'layout':{'metric-layout','report'},'camera':{'camera','report'},
     'visibility':{'actor-visibility'},'picture':{'picture-plan'},
     'guides':{'native-guides'},'guides-numerical':{'native-guide-numerical-record'},'sound-plan':{'sound-plan'},
