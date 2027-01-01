@@ -8,25 +8,33 @@ repository or the external explicitly supplied script's own directory.
 import ast
 from pathlib import Path
 
-def imports(p,root,skip=()):
-    p=Path(p).resolve();root=Path(root).resolve();tree=ast.parse(p.read_bytes())
-    names=set();qualified=set();relative=[]
+from functools import lru_cache
+
+@lru_cache(maxsize=512)
+def parsed_imports(raw):
+    """Cache syntax only, keyed by exact file bytes. No filesystem result,
+    path permission, artifact version, digest or approval is cached.
+    """
+    tree=ast.parse(raw);names=set();qualified=set();relative=[]
     for node in ast.walk(tree):
         if isinstance(node,ast.Import):
             for a in node.names:
                 names.add(a.name.split('.')[0]);qualified.add(a.name)
         elif isinstance(node,ast.ImportFrom):
             if node.level:
-                # A relative import can move only within the pinned repository
-                # (or the explicitly supplied external script directory).
-                base=p.parent
-                for _ in range(node.level-1):base=base.parent
                 prefix=node.module.split('.') if node.module else []
                 for tail in ([],*([a.name] for a in node.names if a.name!='*')):
-                    if prefix or tail:relative.append((base,prefix+tail))
+                    if prefix or tail:relative.append((node.level,tuple(prefix+tail)))
             elif node.module:
                 names.add(node.module.split('.')[0]);qualified.add(node.module)
                 qualified.update(node.module+'.'+a.name for a in node.names if a.name!='*')
+    return tuple(sorted(names)),tuple(sorted(qualified)),tuple(relative)
+
+def imports(p,root,skip=()):
+    p=Path(p).resolve();root=Path(root).resolve()
+    # Read the exact bytes each call. Same-size or same-mtime edits get a
+    # different syntax key, and candidate paths are freshly discovered below.
+    names,qualified,relative=parsed_imports(p.read_bytes())
     dirs=[p.parent,*sorted(x for x in root.iterdir() if x.is_dir() and x.name not in skip and not x.name.startswith('.'))]
     found=set();allowed={root,p.parent}
     def record(q):
@@ -43,7 +51,9 @@ def imports(p,root,skip=()):
         for d in (root,p.parent):
             for i in range(1,len(bits)+1):
                 base=d.joinpath(*bits[:i]);record(base/'__init__.py');record(base.with_suffix('.py'))
-    for base,bits in relative:
+    for level,bits in relative:
+        base=p.parent
+        for _ in range(level-1):base=base.parent
         for i in range(1,len(bits)+1):
             path=base.joinpath(*bits[:i]);record(path/'__init__.py');record(path.with_suffix('.py'))
     return sorted(found)

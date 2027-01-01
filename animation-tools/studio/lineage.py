@@ -25,6 +25,7 @@ A data file a script opens by itself is found only when the script names it in a
   python3 studio/lineage.py PROJECT.json [--out DIR]        exit 0 clear, 1 FAIL, 3 NEEDS REVIEW"""
 import sys,os,ast,json,hashlib,re,stat,datetime
 from collections import defaultdict
+from functools import lru_cache
 from pathlib import Path
 HERE=Path(__file__).resolve().parent
 if str(HERE) not in sys.path: sys.path.insert(0,str(HERE))
@@ -52,9 +53,13 @@ def required(project,out=None):
     loose  [(stage, verdict, what its command or scripts read without declaring it)]"""
     P,home,out=RUN.load(project,out); need={}; made={}; loose=[]; given=PL.POLICY.get('given',[])
     paths={os.path.normpath(o['path']):o['id'] for st in P['stages'] for o in st.get('makes',[])}
+    given_paths={}
     def source(p,kind=None):
         i=f'{kind}:{p.stem}' if kind in given else source_id(p,home)
-        need.setdefault(i,dict(stage=None,kind=kind if kind in set(given)|{'panel','data','report'} else 'code' if p.suffix=='.py' else 'data',inputs=set(),file=p,asset=None)); return i
+        fresh=i not in need
+        need.setdefault(i,dict(stage=None,kind=kind if kind in set(given)|{'panel','data','report'} else 'code' if p.suffix=='.py' else 'data',inputs=set(),file=p,asset=None))
+        if fresh:given_paths.setdefault(p.resolve(),set()).add(i)
+        return i
     for st in P['stages']:
         sid=st['id']
         if 'files' in st:
@@ -63,9 +68,6 @@ def required(project,out=None):
                 i=source((R/f).resolve(),st.get('kind','code')); need[i].update(stage=sid,asset=(st.get('assets') or {}).get(f)); made[sid].append(i)
             continue
         ins=set(RUN.selected_inputs(st,made)); all_ids={i for n in st.get('needs',[]) for i in made[n]}
-        given_paths={}
-        for i,q in need.items():
-            if q['file'] is not None:given_paths.setdefault(q['file'].resolve(),set()).add(i)
         scripts,reads=command_reads(st,home,paths,given_paths)
         for what,i in reads:
             if i not in ins: loose.append((sid,'FAIL',f'its command reads {what}, which is not one of its inputs'))
@@ -94,12 +96,16 @@ def command_reads(st,home,paths,given_paths=None):
             if len(ids)!=1:reads.append((c.name+' (ambiguous registered path)',None))
             else:reads.append((c.name,next(iter(ids))))
     return list(scripts),reads
+@lru_cache(maxsize=512)
+def named_literals(raw):
+    return tuple(sorted({n.value for n in ast.walk(ast.parse(raw)) if isinstance(n,ast.Constant) and isinstance(n.value,str) and NAMES_A_FILE.fullmatch(n.value)}))
+
 def files_named(scripts,cwd):
     """data files that exist and that a script names in a plain string"""
     out=[]
     for f in scripts:
-        W={n.value for n in ast.walk(ast.parse(f.read_text())) if isinstance(n,ast.Constant) and isinstance(n.value,str) and NAMES_A_FILE.fullmatch(n.value)}
-        for w in sorted(W):
+        # Current exact bytes each call and fresh candidate path lookup.
+        for w in named_literals(f.read_bytes()):
             p=next((c for c in (cwd/w,f.parent/w,R/w) if c.is_file()),None)
             if p: out.append((f'{f.name} names the file {w}',p))
     return out
