@@ -588,6 +588,8 @@ ROUTES={
  'sheet':{'sheet':(LEG.artifact,LEGCODE)},
  'cel':{'cel':(LEG.artifact,LEGCODE)},
  'plate':{'plate':(environment_plate_gate,LEGCODE+ENVART+PRODUCTIONCEL),'migration':(environment_return_gate,ENVART+PRODUCTIONCEL)},
+ 'supplied-background-source-observation':{'supplied-background-observation':(SBGA.media_gate,ENVART+PRODUCTIONCEL+['world/supplied_background_adoption.py'])},
+ 'supplied-background-adoption':{'supplied-background-adoption':(SBGA.media_gate,ENVART+PRODUCTIONCEL+['world/supplied_background_adoption.py'])},
  'supplied-background-source':{'supplied-background-source':(SBGA.source_gate,['world/supplied_background_adoption.py','studio/manifest.py'])},
  'supplied-background-adoption-request':{'supplied-background-request':(SBGA.request_gate,['world/supplied_background_adoption.py','world/environment_art_jobs.py','studio/manifest.py'])},
  'background-layout-authoring-request':{'layout-authoring-request':(native_layout_author_gate,ENVART+PRODUCTIONCEL)},

@@ -14,10 +14,16 @@ from studio import media_authority as MA, role_output as RO
 from studio.manifest import Manifest, record_fingerprint, dependency_refs
 from studio.art_terminal_verifier import signed
 from studio import signer as SG
+from assets import historical_character_archive as HA
 
 SOURCE='supplied-background-source'
 REQUEST='supplied-background-adoption-request'
 OBS='supplied-background-source-observation'
+ADOPT='supplied-background-adoption'
+MEDIA_MODES=(OBS,ADOPT)
+OBS_RULES='supplied-background-observation-1'
+ADOPT_RULES='supplied-background-observation-adoption-1'
+ADOPT_OWNER='supplied-background-observed-owner'
 WORKER='world/supplied_background_adoption.py'
 RULES='supplied-background-adoption-1'
 REVIEW='supplied-background-source-review'
@@ -43,7 +49,7 @@ def metadata_closure(A,i,active=(),seen=None):
     seen.add(i);return seen
 
 def declaration(mode,id,job=None):
-    need(mode in (REQUEST,OBS) and PC.AD.ident(id),'invalid supplied background declaration')
+    need(mode in (REQUEST,OBS,ADOPT) and PC.AD.ident(id),'invalid supplied background declaration')
     o=dict(id=id,kind=mode,path=RO.scoped(id,mode+'.json'))
     if mode==REQUEST:
         need(W.ishex(job),'exact environment work job id required');o['job']=job
@@ -133,7 +139,7 @@ def verify_observation(m,c,request_id,declared):
     d=request(m,source,work,old['job']);need(PC.same(old,d),'current request differs from exact source/work metadata')
     need(m.source_ok(),'current exact authorized supplied source root required')
     scope={r['id']:r for r in m.d['source']['scope']['inputs']};need(source in scope and all(scope[source][k]==rec[source][1][k] for k in ('version','fp','sha256')),'source root outside current owner grant')
-    PC.approved(c,m,[work,*PC.guarded(a)])
+    PC.approved(c,m,[request_id,source,work,*PC.guarded(a)])
     p,rv,ov=decisions(m,a,d)
     # Re-use the actual returned-environment pixel arithmetic; no invented
     # observer or source approval. Source itself is user supplied, not DD.RAW.
@@ -219,3 +225,90 @@ def main(argv=None):
 REGISTRY=[
  dict(id='SBA-SOURCE-01',family='world',department='background',purpose='explicit supplied original background root identity; no pixel verification',applies_to=['studio'],checker=WORKER+':source_gate',inputs=[SOURCE],unit='artifact',tolerance='exact declared original supplied path/digest and zero provider ancestry',tolerance_source='registered source roster',severity='blocking',controls=['supplied_background_adoption:test_registered_route_and_source_root'],faults=['supplied_background_adoption:test_registered_route_and_source_root']),
  dict(id='SBA-REQUEST-01',family='world',department='background',purpose='exact reusable supplied environment source and native job request metadata',applies_to=['studio'],checker=WORKER+':request_gate',inputs=[SOURCE,J.KIND,REQUEST],unit='artifact',tolerance='exact current selected source/work identity and native guide; no inferred source pixel or art approval',tolerance_source='current typed source and environment work record',severity='blocking',controls=['supplied_background_adoption:test_two_current_registered_requests_and_stale_source','supplied_background_adoption:test_registered_route_and_source_root'],faults=['supplied_background_adoption:test_two_current_registered_requests_and_stale_source','supplied_background_adoption:test_registered_route_and_source_root'])]
+
+def media_roles(mode,kinds):
+    need(mode in MEDIA_MODES and kinds==([REQUEST,SOURCE,J.KIND] if mode==OBS else [OBS,REQUEST,SOURCE,J.KIND]),'exact supplied source observation/adoption selected roles')
+    return True
+
+def producer(project,mode,declared,selected):
+    need(mode in MEDIA_MODES and declared==declaration(mode,declared['id']),'exact supplied observation/adoption declaration')
+    hits=[z for z in project['stages'] if z.get('makes')==[declared] and z.get('run')==['{py}',WORKER,mode]]
+    need(len(hits)==1 and not hits[0].get('diagnostic') and not hits[0].get('guard_inputs') and hits[0].get('inputs')==list(selected),'exact supplied observation/adoption producer and selected roles')
+    return hits[0]
+
+def observed_shape(d,r,request_doc,source_event,rv,ov):
+    """Independent structural checks on actual observed successor. This is
+    NOT a pixel proof; caller must obtain current independent OBS gate."""
+    PC.keys(d,'format request source work job guide uses observation source_event review_event owner_event surface_ids actual_source_pixels_verified provider_return authority production_release','supplied observation')
+    need(d['format']==OBS+'-1' and d['request']==r and all(d[k]==request_doc[k] for k in ('source','work','job','guide','uses')) and d['source_event']==source_event and d['review_event']==rv and d['owner_event']==ov and d['actual_source_pixels_verified'] is True and d['provider_return'] is False and d['production_release'] is False and d['authority']=='EXACT_SUPPLIED_SOURCE_OBSERVATION_ONLY','foreign/stale actual source observation scope')
+    p=packet_shape(d['observation'],request_doc,r)
+    need(type(d['surface_ids']) is list and d['surface_ids']==sorted(p['surface_rgba']),'actual observed source surface roster differs')
+    return d
+
+def observed_owner_evidence(d,obs):
+    return [dict(rule=ADOPT_OWNER,verdict='PASS',observed='Owner separately adopted exact independently verified supplied source observation; no plate emission, all-rate coverage or final pixel approval',
+        scope=dict(observation=obs,source=d['source'],request=d['request'],work=d['work'],job=d['job'],observation_sha256=W.sha(W.canon(d)),source_event=d['source_event']))]
+
+def verify_adoption(m,c,ids,declared):
+    """Current source adoption metadata only, dependent on real OBS witness."""
+    MA.active(ADOPT);MA.require(m,c.project,ADOPT,declared)
+    need(Path(m.trust).resolve()==Path(SG.PINNED).resolve(),'current enrolled production trust required')
+    A=m.d['artifacts'];media_roles(ADOPT,[A[i]['kind'] for i in ids]);producer(c.project,ADOPT,declared,ids)
+    obs,req,source,work=ids;a=record(A,obs,OBS);rec=PC.exact(m,c,obs)
+    need(PC.noncode(a,rec)==[req,source,work] and all(rec[i][1]['kind']=='code' for i in PC.guarded(a)),'observation exact source ancestry differs')
+    PC.approved(c,m,[obs,req,source,work])
+    from gateset import witness_rows
+    w=witness_rows(m,obs,a['version'],a['fp'],'supplied-background-observation',OBS_RULES)
+    wait(w and len(w)==1 and w[0]['rule']=='SBA-OBS-01' and w[0]['verdict']=='PASS','actual independently replayed current source observation witness missing')
+    rd=W.exact_json(rec[req][0].read_bytes(),'current supplied request');d=request(m,source,work,rd['job']);need(PC.same(rd,d),'current supplied request changed')
+    p,rv,ov=decisions(m,rec[req][1],d)
+    need(m.source_ok(),'current exact source grant missing')
+    z=W.exact_json(rec[obs][0].read_bytes(),'actual supplied-source observation')
+    observed_shape(z,PC.pin(rec[req][1]),d,m.d['source']['event'],rv['event'],ov['event']);need(z['observation']==p,'source observation packet no longer exact')
+    wait(m.verdict(obs,ADOPT_OWNER,ADOPT_RULES) is not None,'separate current owner observation adoption required')
+    v=signed(m,a,ADOPT_OWNER,ADOPT_RULES,'owner');need(v['evidence']==observed_owner_evidence(z,PC.pin(a)) and v['key_id']==m.d['source']['key_id']==ov['key_id'] and v['by']==m.d['source']['by']==ov['by'] and v['key_id']!=rv['key_id'] and principal(v['by'])!=principal(rv['by']),'foreign owner adopted source scope or reviewer independence differs')
+    MA.active(ADOPT);need(rec==PC.exact(m,c,obs),'actual source observation changed during adoption')
+    need(signed(m,a,ADOPT_OWNER,ADOPT_RULES,'owner')==v,'owner adopted scope changed during replay')
+    return dict(format=ADOPT+'-1',observation=PC.pin(a),request=z['request'],source=z['source'],work=z['work'],job=z['job'],guide=z['guide'],uses=z['uses'],surface_ids=z['surface_ids'],source_event=z['source_event'],review_event=z['review_event'],owner_observation_event=v['event'],actual_source_pixels_verified=True,
+                provider_return=False,plate_emitted=False,all_rate_coverage_verified=False,production_release=False,authority='EXACT_SUPPLIED_SOURCE_ADOPTION_ONLY')
+
+def stage_media(m,root,project,selected,guards,output,declared,*,mode,approved_media=False):
+    """Shipped future path. Explicit signed scope before any source read."""
+    need(approved_media is True and mode in MEDIA_MODES,'explicit signed supplied source media stage required')
+    MA.active(mode);MA.require(m,project,mode,declared)
+    A=m.d['artifacts'];media_roles(mode,[A[i]['kind'] for i in selected]);producer(project,mode,declared,selected);need(all(A[i]['kind']=='code' for i in guards),'code-only source observation/adoption guards')
+    from gateset import Ctx
+    from finish import production_cel_worker as CW
+    c=Ctx(root,project,m.file(selected[0]),m=m,id=selected[0])
+    def derive():
+        return verify_observation(m,c,selected[0],declared) if mode==OBS else verify_adoption(m,c,selected,declared)
+    p=CW.attempt_folder(m,output);data=derive();raw=W.canon(data)+b'\n'
+    MA.active(mode);W.atomic_output(p,{declared['path']:raw});f=p/declared['path']
+    try:
+        MA.active(mode);need(PC.same(derive(),data) and W.sha(f.read_bytes())==W.sha(raw),'supplied source evidence changed during staging')
+    except Exception:
+        if f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw):f.unlink()
+        raise
+    return dict(format=OBS_RULES if mode==OBS else ADOPT_RULES,mode=mode,output=dict(declared,sha256=W.sha(raw)),selected=[PC.pin(A[i]) for i in selected],guards=[PC.pin(A[i]) for i in guards],authority=data['authority'],production_release=False,actual_source_pixels_verified=True,plate_emitted=False,all_rate_coverage_verified=False)
+
+def media_gate(c):
+    """Replays on-record actual source under its own exact current stage."""
+    a=c.m.d['artifacts'][c.id];mode=a['kind'];rule='SBA-OBS-01' if mode==OBS else 'SBA-ADOPT-01';version=OBS_RULES if mode==OBS else ADOPT_RULES
+    def row(v,msg):return [dict(rule=rule,verdict=v,entity=c.id,shot='all',unit='artifact',units=[c.id] if v=='PASS' else [],missing=[] if v=='PASS' else [c.id],observed=str(msg),expected='actual independently reviewed current supplied source only; not a raster, all-rate source coverage, or release',evidence=dict(kind='measured' if v=='PASS' else 'declared',source='exact registered source, guide, signed owner/reviewer and independently replayed pixel evidence',checker=WORKER,checker_version=version,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))]
+    try:
+        need(mode in MEDIA_MODES,'wrong supplied source gate kind')
+        # Fail before *any* file reads or hashing outside signed media scope.
+        MA.active(mode)
+        o=HA.require_read_scope(c.m,c.project,c.id,WORKER,mode)
+        m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);record(m.d['artifacts'],c.id,mode)
+        rec=PC.exact(m,c,c.id);s=PC.noncode(a,rec);media_roles(mode,[rec[i][1]['kind'] for i in s]);producer(c.project,mode,o,s)
+        need(all(rec[i][1]['kind']=='code' for i in PC.guarded(a)) and rec[c.id][0]==Path(c.file).resolve(),'wrong current supplied evidence artifact/guards')
+        d=verify_observation(m,c,s[0],o) if mode==OBS else verify_adoption(m,c,s,o)
+        need(PC.same(d,W.exact_json(c.file.read_bytes(),'current actual supplied source evidence')),'recorded supplied source evidence differs from current replay')
+        MA.active(mode);need(rec==PC.exact(m,c,c.id),'source evidence changed during gate replay')
+        return row('PASS','actual independently replayed supplied source evidence only; no plate, all-rate coverage or release')
+    except (PC.Hold,MA.Refused,HA.Hold) as e:return row('NEEDS REVIEW',e)
+    except (Exception,SystemExit) as e:return row('FAIL',e)
+REGISTRY.extend([
+ dict(id='SBA-OBS-01',family='world',department='background',purpose='actual independently reviewed supplied source pixels and source/native geometry readback',applies_to=['studio'],checker=WORKER+':media_gate',inputs=[SOURCE,J.KIND,REQUEST,OBS],unit='artifact',tolerance='exact actual PNG, full independent ownership and landmark review; no raster or release approval',tolerance_source='original registered source and exact current independent owner/reviewer and native work',severity='blocking',controls=[],no_control_reason='actual independently reviewed supplied source and signed current media scope unavailable; no fabricated positive',faults=['supplied_background_adoption:test_observation_adoption_routes_refuse_before_access']),
+ dict(id='SBA-ADOPT-01',family='world',department='background',purpose='exact owner adoption of current independently replayed actual supplied observation',applies_to=['studio'],checker=WORKER+':media_gate',inputs=[OBS,REQUEST,SOURCE,J.KIND,ADOPT],unit='artifact',tolerance='exact current live observation witness and separate current source owner adoption; no all-rate coverage or raster',tolerance_source='registered independently replayed actual source observation and enrolled source owner',severity='blocking',controls=[],no_control_reason='actual independently reviewed observation and actual owner decision unavailable',faults=['supplied_background_adoption:test_observation_adoption_routes_refuse_before_access'])])

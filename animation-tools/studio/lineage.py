@@ -433,6 +433,21 @@ def precipitation_matches(st,w,files,inputs,guards):
         return [q['id'] for q in w['selected']]==st['inputs'] and PP.roles(mode,[q['kind'] for q in w['selected']]) and roster(w['selected'])==roster(inputs) and roster(w['guards'])==roster(guards) and all(q['kind'] in ('code','report') for q in w['guards'])
     except (KeyError,TypeError,ValueError,AttributeError):return False
 
+def supplied_background_media_matches(st,w,files,inputs,guards):
+    """Receipt structure only; actual media gate remains independently required."""
+    try:
+        from world import supplied_background_adoption as SBA
+        mode=st['run'][2];o=st['makes'][0]
+        if st.get('diagnostic') or st.get('run')!=['{py}',SBA.WORKER,mode] or mode not in SBA.MEDIA_MODES or o!=SBA.declaration(mode,o['id']):return False
+        if set(w)!={'format','mode','output','selected','guards','authority','production_release','actual_source_pixels_verified','plate_emitted','all_rate_coverage_verified'} or w['format']!=(SBA.OBS_RULES if mode==SBA.OBS else SBA.ADOPT_RULES) or w['mode']!=mode:return False
+        if w['authority']!=('EXACT_SUPPLIED_SOURCE_OBSERVATION_ONLY' if mode==SBA.OBS else 'EXACT_SUPPLIED_SOURCE_ADOPTION_ONLY') or w['production_release'] is not False or w['actual_source_pixels_verified'] is not True or w['plate_emitted'] is not False or w['all_rate_coverage_verified'] is not False:return False
+        if set(files)!={o['path']} or w['output']!=dict(o,sha256=files[o['path']]['sha256']):return False
+        def roster(rows):
+            if not isinstance(rows,list) or any(set(q)!={'id','kind','version','fp','sha256'} for q in rows) or len(set(q['id'] for q in rows))!=len(rows):raise ValueError('invalid exact receipt roster')
+            return {q['id']:q for q in rows}
+        return SBA.media_roles(mode,[q['kind'] for q in w['selected']]) and [q['id'] for q in w['selected']]==st['inputs'] and roster(w['selected'])==roster(inputs) and roster(w['guards'])==roster(guards) and all(q['kind']=='code' for q in w['guards'])
+    except (KeyError,TypeError,ValueError,AttributeError):return False
+
 def supplied_background_request_matches(st,w,files,inputs,guards):
     """Metadata-only original supplied source request, no pixel proof."""
     try:
@@ -548,6 +563,7 @@ def write_receipt(m,st,key,run,attempt,inputs,folder,command,started,guard_ids=(
     if execution=='in-process-design-return' and not design_return_matches(st,worker_proof,o['files']):raise ValueError('exact derived design-return receipt missing or wrong')
     if execution=='in-process-sound' and not sound_proof_matches(st,worker_proof,o['files']):raise ValueError('exact sound package receipt missing or wrong')
     if guard_ids:o['guards']=[{k:A[i][k] for k in ('id','kind','version','fp','sha256')} for i in sorted(guard_ids)]
+    if RUN.coordinator_mode(st) in RUN.SUPPLIED_BACKGROUND_MEDIA_MODES and (execution!='in-process-metadata' or not supplied_background_media_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact supplied background actual observation/adoption receipt missing or wrong')
     if RUN.coordinator_mode(st)==RUN.SUPPLIED_BACKGROUND_REQUEST_MODE and (execution!='in-process-metadata' or not supplied_background_request_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact supplied background metadata receipt missing or wrong')
     if RUN.coordinator_mode(st)==RUN.OPTICAL_METRIC_REQUEST_MODE and (execution!='in-process-metadata' or not optical_metric_request_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact native metric metadata request receipt missing or wrong')
     if RUN.coordinator_mode(st)==RUN.OPTICAL_FRAME_REQUEST_MODE and (execution!='in-process-metadata' or not optical_frame_request_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact native metric metadata request receipt missing or wrong')
@@ -574,6 +590,7 @@ def broken(m,i,st):
     mode=RUN.coordinator_mode(st);expected=RUN.coordinator_execution(mode)
     if r.get('execution','subprocess')!=expected:return 'broken','receipt execution mode differs from declared worker'
     if mode and r.get('ran')!=['in-process',st['run'][1],mode]:return 'broken','internal worker identity differs'
+    if mode in RUN.SUPPLIED_BACKGROUND_MEDIA_MODES and (a.get('draft') or not supplied_background_media_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact supplied background actual observation/adoption receipt missing or wrong'
     if mode==RUN.SUPPLIED_BACKGROUND_REQUEST_MODE and (a.get('draft') or not supplied_background_request_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact supplied background metadata receipt missing or wrong'
     if mode==RUN.OPTICAL_METRIC_REQUEST_MODE and (a.get('draft') or not optical_metric_request_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact native metric metadata request receipt missing or wrong'
     if mode==RUN.OPTICAL_FRAME_REQUEST_MODE and (a.get('draft') or not optical_frame_request_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact native metric metadata request receipt missing or wrong'

@@ -93,7 +93,7 @@ class Tests(unittest.TestCase):
                 project=DG.extend(base,[req],root)['project'];st=project['stages'][-1];o=st['makes'][0]
                 self.assertEqual(RUN.coordinator_mode(st),A.REQUEST);self.assertFalse(RUN.media_stage(st));self.assertEqual(RUN.coordinator_execution(A.REQUEST),'in-process-metadata')
                 self.assertTrue(APP.verify_data_graph(dict(stages=[source,st])))
-                self.assertNotIn(A.OBS,RUN.MEDIA_MODES);self.assertNotIn(A.OBS,PL.POLICY['gates']);self.assertEqual(PL.POLICY['gates']['background-projection-preflight']['actual-raster'],'not-built')
+                self.assertIn(A.OBS,RUN.MEDIA_MODES);self.assertIn(A.OBS,PL.POLICY['gates']);self.assertEqual(PL.POLICY['gates']['background-projection-preflight']['actual-raster'],'not-built')
                 with self.assertRaises(ValueError):DG.extend(base,[dict(req,inputs=['work',src])],root)
                 with self.assertRaises(ValueError):RUN.coordinator_mode(dict(st,diagnostic=True))
                 with self.assertRaises(ValueError):RUN.coordinator_mode(dict(st,run=['{py}',A.WORKER,A.OBS]))
@@ -126,6 +126,48 @@ class Tests(unittest.TestCase):
                     self.assertEqual(GS.ROUTES[A.REQUEST]['supplied-background-request'][0](c)[0]['verdict'],'PASS')
                 self.assertIsNone(m.verdict('req',A.REVIEW,A.RULES));self.assertIsNone(m.verdict('req',A.OWNER,A.RULES))
                 for r in A.REGISTRY:self.assertFalse(REG.checker_problem(r))
+    def test_observation_adoption_routes_refuse_before_access(self):
+        from studio import run as RUN,department_graph as DG,studio_app as APP,gateset as GS,policy as PL,lineage as LIN
+        from types import SimpleNamespace
+        for k in (0,1):
+            with self.subTest(scene=k),tempfile.TemporaryDirectory() as tmp:
+                root=Path(tmp).resolve();m,put,bg,_=self.fixture(root,k)
+                path=root/'candidate.png';path.write_bytes(b'inert-not-png')
+                src=A.SOURCE+':candidate';m.register(src,A.SOURCE,path.name)
+                sp=A.PC.pin(m.d['artifacts'][src]);d=A.request(m,src,'work',bg['id'])
+                put('req',A.REQUEST,d,[src,'work'])
+                source=dict(id='source',department='background',kind=A.SOURCE,files=[str(path)],assets={str(path):{'sha256':sp['sha256'],'is':'original source-role inert fixture'}})
+                work=dict(id='work',department='background',run=['{py}','motion/worker.py'],makes=[dict(id='work',kind=A.J.KIND,path='work.json')])
+                request=dict(id='request',department='background',run=['{py}',A.WORKER,A.REQUEST],inputs=[src,'work'],needs=['source','work'],makes=[A.declaration(A.REQUEST,'req',bg['id'])])
+                base=dict(name=m.project,fps=[24,48,60],stages=[source,work,request])
+                obs=dict(id='obs',mode=A.OBS,needs=['request','source','work'],inputs=['req',src,'work'],params={'output_id':'observed'})
+                adopt=dict(id='adopt',mode=A.ADOPT,needs=['obs','request','source','work'],inputs=['observed','req',src,'work'],params={'output_id':'adopted'})
+                graph=DG.extend(base,[obs,adopt],root)['project']
+                # Register deliberately incomplete inert documents solely to
+                # exercise gates with absent media permission. No PASS/human
+                # evidence or synthetic observation is created.
+                put('observed',A.OBS,{'not':'observation'},['req',src,'work'])
+                put('adopted',A.ADOPT,{'not':'adoption'},['observed','req',src,'work'])
+                for mode,st in zip(A.MEDIA_MODES,graph['stages'][-2:]):
+                    with self.subTest(mode=mode):
+                        o=st['makes'][0];self.assertEqual(RUN.coordinator_mode(st),mode);self.assertTrue(RUN.media_stage(st));self.assertIn(mode,RUN.PRIVATE_GATE_READ_MODES)
+                        with self.assertRaises(APP.Held):APP.verify_data_graph({'stages':[st]})
+                        with self.assertRaises(ValueError):RUN.coordinator_mode(dict(st,diagnostic=True))
+                        c=SimpleNamespace(m=m,id=o['id'],file=m.file(o['id']),project=graph,root=Path.cwd())
+                        gate='supplied-background-observation' if mode==A.OBS else 'supplied-background-adoption'
+                        with patch.object(Path,'read_bytes',side_effect=AssertionError('permission must precede any read')),patch.object(A.PC,'exact',side_effect=AssertionError('no source closure access')):
+                            with self.assertRaisesRegex(ValueError,'code-only'):RUN.coordinator_call(mode,m,graph,st['inputs'],[],None,declared=o)
+                            with self.assertRaises(ValueError):A.stage_media(m,Path.cwd(),graph,st['inputs'],[],None,o,mode=mode,approved_media=True)
+                            with self.assertRaises(ValueError):RUN.coordinator_call(mode,m,graph,st['inputs'],[],None,declared=o,approved_media=True)
+                            result=GS.ROUTES[mode][gate][0](c)
+                            self.assertEqual(result[0]['verdict'],'NEEDS REVIEW')
+                        self.assertFalse(LIN.supplied_background_media_matches(st,{}, {},[],[]))
+                self.assertEqual(PL.POLICY['gates'][A.OBS][A.ADOPT_OWNER],A.ADOPT_RULES)
+                self.assertEqual(PL.POLICY['gates']['background-projection-preflight']['actual-raster'],'not-built')
+                self.assertIsNone(m.verdict('observed',A.ADOPT_OWNER,A.ADOPT_RULES))
+                with self.assertRaises(ValueError):DG.extend(base,[dict(obs,inputs=[src,'req','work'])],root)
+                # An unresolved packet can never be relabeled as observed.
+                with self.assertRaises(ValueError):A.observed_shape({'actual_source_pixels_verified':False},A.PC.pin(m.d['artifacts']['req']),d,None,None,None)
     def test_future_read_requires_current_media_scope_before_io(self):
         with patch.object(A.PC,'exact',side_effect=AssertionError('must not read')):
             with self.assertRaisesRegex(ValueError,'authorized current stage'):A.verify_observation(None,None,'foreign',{})
