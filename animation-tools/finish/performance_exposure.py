@@ -231,14 +231,21 @@ def _derive(p,stage,m,cam,shots,x,packs,pins,verified=None):
     return dict(format=FORMAT,version=VERSION,authority='DRAWING_REQUIREMENTS_ONLY',production_blocking=True,art_approved=False,provider_authorized=False,pins=copy.deepcopy(pins),
                 hz=pair(C.hz),samples_n=C.samples_n,base_fps=24,tracks=tracks,transitions=events,drawings=drawings,holds=holds,rates=rates,counts=counts,reference_packs=refs,missing=missing,
                 review=['actual facial pixels, eye direction and each digit/hand pose need independent observation','source semantic reading and current registered approval cannot certify rendered expression','no lip movement or speech timing inferred; separate source audio/phoneme or narrator treatment required'])
+def reader_pins(pair):
+    d=dict(responses=[digest(b) for b in pair['responses']],register=digest(canon(pair['register'])))
+    if pair.get('review') is not None:d['review']=digest(canon(pair['review']))
+    return d
+
 def compile(inputs,pack_raws,pins,source_mode='typed-text',pair_readers=None):
     """Pure exact-byte diagnostic compiler; candidate metadata has no approval authority."""
     need(type(inputs) is dict and set(inputs)=={'source','plan','stage','motion','camera','shots','xsheet'} and set(pins)==(set(inputs)|{'packs'}|({'readers'} if pair_readers is not None else set())) and set(pack_raws)==set(pins['packs']),'exact input/pack pin roster required')
     for k,raw in inputs.items():need(type(raw) is bytes and digest(raw)==pins[k],'stale '+k+' bytes')
-    if pair_readers is not None:need(pins['readers']==dict(responses=[digest(b) for b in pair_readers['responses']],register=digest(canon(pair_readers['register']))),'stale exact independent reader pair')
+    if pair_readers is not None:need(pins['readers']==reader_pins(pair_readers),'stale exact independent reader pair')
     p=PF.validate_plan(inputs['plan'],inputs['source'],source_mode,pair_readers)
     need(p['reader']['worker']=='offline-rules' or pair_readers is not None,'independent sealed source pair needed for nonoffline plan')
-    return _derive(p,*(exact(inputs[k],pins[k],k) for k in ('stage','motion','camera','shots','xsheet')),{a:exact(b,pins['packs'][a],a+' pack') for a,b in pack_raws.items()},pins)
+    out=_derive(p,*(exact(inputs[k],pins[k],k) for k in ('stage','motion','camera','shots','xsheet')),{a:exact(b,pins['packs'][a],a+' pack') for a,b in pack_raws.items()},pins)
+    out['source_mode']=source_mode
+    return out
 def verify(inputs,pack_raws,pins,output,source_mode='typed-text',pair_readers=None):
     need(canon(compile(inputs,pack_raws,pins,source_mode,pair_readers))==output,'performance exposure differs from independent replay')
     return True
@@ -261,10 +268,12 @@ def compile_registered(m,*,source,plan,stage,motion,camera,shots,xsheet,packs,so
         ref,b=DJ.pin(m,i);need(ref['kind']==kinds[k],'wrong registered '+k+' kind');raw[k]=b;pins[k]=ref['sha256'];registered[k]=ref
     pair_reads=None
     if reader_ids:
-        need(len(reader_ids)==3,'exact two source readers and register required')
+        need(len(reader_ids) in (3,4),'exact two source readers and register, optional review required')
         rr=[DJ.pin(m,i) for i in reader_ids];registered['reader_pair']=[r[0] for r in rr]
         pair_reads=dict(responses=[r[1] for r in rr[:2]],register=W.exact_json(rr[2][1],'reader register'))
-        pins['readers']=dict(responses=[digest(b) for b in pair_reads['responses']],register=digest(canon(pair_reads['register'])))
+        if len(rr)==4:pair_reads['review']=W.exact_json(rr[3][1],'reading review')
+        pins['readers']=reader_pins(pair_reads)
+    need({source,*reader_ids}<=m._all_upstream(plan),'registered source/reader lineage missing from plan')
     p=PF.validate_plan(raw['plan'],raw['source'],source_mode,pair_reads)
     need(p['reader']['worker']=='offline-rules' or pair_reads is not None,'sealed independent source pair missing')
     pins['packs']={};docs={};verified={};registered['packs']={}
@@ -275,7 +284,7 @@ def compile_registered(m,*,source,plan,stage,motion,camera,shots,xsheet,packs,so
         if not a.get('draft') and DJ.live(m,i,'pack') and DJ.live(m,i,'visual-art') and not m.problems([i],PL.POLICY) and not m.unwitnessed([i],PL.POLICY,GS.witness(m)):
             verified[actor]=ref
     d=_derive(p,*(exact(raw[k],pins[k],k) for k in ('stage','motion','camera','shots','xsheet')),docs,pins,verified)
-    d['registered']=registered
+    d['registered']=registered;d['source_mode']=source_mode
     need(Manifest(m.path,project=m.project,trust=m.trust).d==m.d,'manifest changed during performance planning')
     return d
 
