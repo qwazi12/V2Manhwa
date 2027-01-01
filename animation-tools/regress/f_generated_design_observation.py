@@ -40,7 +40,7 @@ class Tests(unittest.TestCase):
         from regress import keys
         from manifest import Manifest
         with tempfile.TemporaryDirectory() as td:
-            t=Path(td);trust,sign=keys.make(t/'keys-out',{'owner':'owner','rev':'reviewer'})
+            t=Path(td).resolve();trust,sign=keys.make(t/'keys-out',{'owner':'owner','rev':'reviewer'})
             folder=t/'project';folder.mkdir();m=Manifest(folder/'manifest.json',project='test',trust=trust)
             rec={}
             for i,k in (('jobs','design-art-job-set'),('pack','design-art-candidate-pack'),('source','data')):
@@ -48,6 +48,9 @@ class Tests(unittest.TestCase):
                 rec[i]=(f,m.d['artifacts'][i])
             x,p=self.packet();x['inputs']=sorted([PC.pin(a) for _,a in rec.values()],key=lambda v:v['id'])
             e=G.evidence(x)
+            from finish import art_dispatch as AD
+            m.source('exact disposable generated source fixture',True,sign['owner'])
+            m.record('jobs',AD.AUTH_GATE,'PASS',[dict(rule='fixture',verdict='PASS',observed='disposable owner dispatch metadata')],AD.AUTH_RULES,by=sign['owner'])
             m.record('pack',G.GATE,'PASS',e,G.RULES,by=sign['owner'])
             with self.assertRaises(ValueError):G.signed_packet(m,rec,list(rec),G.C2)
             m.record('pack',G.GATE,'PASS',e,G.RULES,by=sign['rev'])

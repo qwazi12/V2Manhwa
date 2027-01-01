@@ -51,6 +51,9 @@ def signed_packet(m,rec,selected,mode):
     s=[i for i in selected if rec[i][1]['kind']!='code']
     ci=DA._role(rec,s,DR.PACK_KIND);a=rec[ci][1]
     v=signed(m,a,GATE,RULES,'reviewer')
+    from assets.design_review_identity import independent_generated
+    ji=DA._role(rec,s,DD.JOB_KIND);si=DA._role(rec,s,'character-sheet') if mode==C3 else None
+    independent_generated(m,v,rec,s,ji,sheet_id=si)
     e=v['evidence'];need(type(e) is list and len(e)==1 and type(e[0]) is dict and 'packet' in e[0] and e==evidence(e[0]['packet']),'exact independent signed measurement packet required')
     packet=e[0]['packet'];obs=submission_shape(packet,[PC.pin(rec[j][1]) for j in s],mode)
     bind=dict(pack=PC.pin(a),event=v['event'],packet_sha256=W.sha(W.canon(packet)))

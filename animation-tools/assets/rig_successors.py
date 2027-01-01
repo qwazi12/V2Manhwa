@@ -47,7 +47,8 @@ def catalog_from_current(m,c,rec,selected,guards):
     need(set(ids)=={si,ki,mi} and len(ids)==3 and all(DA.approved_live(m,i,g) for i,g in ((si,'character-sheet'),(ki,'skeleton'),(mi,'multiview-component-data'))),'current approved C2, skeleton and directional metadata required')
     PC.approved(c,m,[*selected,*guards]);S=DA._read(rec,si);K=DA._read(rec,ki);M=DA._read(rec,mi);sp=PC.pin(rec[si][1]);kp=PC.pin(rec[ki][1]);need(K==skeleton(S,sp) and M['sheet']==sp and M['skeleton']==kp and M['actor']==S['character'],'foreign directional catalog canonical actor/rig')
     raw=M['materialized_base_catalog'];need(P.digest(raw)==M['base_catalog_digest'] and raw['actor']==S['character'] and raw['sheet_sha256']==sp['sha256'] and raw['skeleton_sha256']==kp['sha256'],'base catalog differs from exact approved component materials')
-    v=signed(m,rec[mi][1],'multiview-component-owner','owner-multiview-component-1','owner');return catalog_signature(raw,v,m.trust,m.ledger())
+    from assets.design_review_identity import source_owner
+    v=source_owner(m,rec[mi][1],'multiview-component-owner','owner-multiview-component-1');return catalog_signature(raw,v,m.trust,m.ledger())
 
 def derive(m,c,rec,selected,guards,mode):
     need(mode in MODES,'unknown rig successor mode');ids=[i for i in selected if rec[i][1]['kind']!='code'];si=DA._role(rec,ids,'character-sheet');need(DA.approved_live(m,si,'character-sheet'),'current independent approved character sheet required');PC.approved(c,m,[*selected,*guards])

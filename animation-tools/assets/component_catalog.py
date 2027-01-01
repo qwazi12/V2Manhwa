@@ -80,7 +80,9 @@ def current_recipe(m,c,rec,selected,obs,*,review_required=False):
     if review_required:
         from studio.art_terminal_verifier import signed
         oi=selected_kind(rec,selected,OBS_KIND);need(read(rec,oi)==obs and DA.approved_live(m,oi,'component-observation-data'),'observed component record mismatch')
-        signed(m,rec[oi][1],'component-observation-review','component-observation-review-1','reviewer')
+        v=signed(m,rec[oi][1],'component-observation-review','component-observation-review-1','reviewer')
+        from assets.design_review_identity import independent_generated
+        independent_generated(m,v,rec,selected,ji,sheet_id=si)
     from assets.design_paths import scoped_base
     dp=(scoped_base(S,rec[si][0].parent,m.root)/S['design_set']['file']).resolve();match=[i for i,(p,a) in rec.items() if p==dp and a['sha256']==S['design_set']['sha256']]
     need(len(match)==1,'approved C2 directional design set not exact registered ancestor')
@@ -135,7 +137,8 @@ def approved_link(m,c,rec,selected,guards):
     ri=selected_kind(rec,selected,RECIPE_KIND);mi=selected_kind(rec,selected,MULTI_KIND);ci=selected_kind(rec,selected,'asset-catalog');pi=selected_kind(rec,selected,'asset-pack')
     need(set(selected)=={ri,mi,ci,pi},'wrong approved component link selected roles')
     need(all(DA.approved_live(m,i,g) for i,g in ((ri,'component-catalog-recipe'),(mi,'multiview-component-data'),(ci,'catalog'),(pi,'pack'),(pi,'visual-art'))),'actual independent C3 and all directional approval evidence required')
-    signed(m,rec[mi][1],'multiview-component-owner','owner-multiview-component-1','owner')
+    from assets.design_review_identity import source_owner
+    source_owner(m,rec[mi][1],'multiview-component-owner','owner-multiview-component-1')
     PC.approved(c,m,[*selected,*guards]);r=read(rec,ri);multi=read(rec,mi);cat=read(rec,ci);pack=read(rec,pi)
     need(multi['actor']==r['multiview']['actor'] and multi['job_set']==r['multiview']['job_set'] and {k:v for k,v in cat.items() if k!='approval'}==multi['materialized_base_catalog'] and P.digest({k:v for k,v in cat.items() if k!='approval'})==multi['base_catalog_digest'] and pack['actor']==cat['actor']==multi['actor'] and pack['active_state']==cat['active_state']==multi['state'] and pack['catalog']['sha256']==rec[ci][1]['sha256'],'actual owner-approved C3 base or directional metadata differs')
     # Root-scoped C2 actual catalog is generated from exact signed directional

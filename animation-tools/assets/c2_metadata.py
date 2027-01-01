@@ -11,7 +11,7 @@ from assets import c2_package as P,design_adoption as DA
 from character import sheet as SH,common as CM
 from design import provenance as PV
 from finish import production_cels as PC,production_cel_worker as CW
-from studio.art_terminal_verifier import signed
+from assets.design_review_identity import source_owner
 from motion import worker as W
 from studio import role_output as RO
 from manifest import Manifest
@@ -54,7 +54,7 @@ def derive(m,c,rec,selected,guards,mode):
     elif kind==MODEL:d=pack['model_sheet']
     elif kind==DESIGN:
         di,du=one(DRAFT);same(di,DRAFT);exact_parent(di,p);need(du==pack['design_set'],'unsigned D differs from canonical package')
-        v=signed(m,rec[di][1],OWNER_D,OWNER_D_RULE,'owner');d=owner_design(du,v)
+        v=source_owner(m,rec[di][1],OWNER_D,OWNER_D_RULE);d=owner_design(du,v)
     else:
         di,D=one(DESIGN);mi,M=one(MODEL);same(di,DESIGN);same(mi,MODEL);exact_parent(di,p);exact_parent(mi,p)
         need({k:v for k,v in D.items() if k!='approval'}==pack['design_set'] and type(D.get('approval')) is dict and M==pack['model_sheet'],'actual derived D/M does not match exact package')
@@ -63,7 +63,7 @@ def derive(m,c,rec,selected,guards,mode):
         if kind==SHEET:d=unsigned
         else:
             si,S=one(SHEET);same(si,SHEET);exact_parent(si,p);need(S==unsigned,'current unsigned sheet differs from exact derived D/M')
-            v=signed(m,rec[si][1],OWNER_S,OWNER_S_RULE,'owner');x=detached(S,D,v,m.trust,m.ledger())
+            v=source_owner(m,rec[si][1],OWNER_S,OWNER_S_RULE);x=detached(S,D,v,m.trust,m.ledger())
             evidence=dict(format=SIG_RULES,package=PC.pin(rec[p][1]),unsigned_sheet=PC.pin(rec[si][1]),design_set=PC.pin(rec[di][1]),model_sheet=PC.pin(rec[mi][1]),owner_verdict_sha256=W.sha(W.canon(v)),owner_signature=x,authority='ACTUAL_ENROLLED_OWNER_SIGNATURE_ONLY_NO_RELEASE')
             if kind==SIG:d=evidence
             else:

@@ -204,7 +204,10 @@ def derive_observation(m,c,rec,selected,obs,*,review_required=False,supplemental
     if review_required:
         from studio.art_terminal_verifier import signed
         oi=_role(rec,selected,OBS_KIND);need(_read(rec,oi)==obs,'different independent observed input');needed.add(oi)
-        signed(m,rec[oi][1],'design-observation-review','design-observation-review-1','reviewer')
+        v=signed(m,rec[oi][1],'design-observation-review','design-observation-review-1','reviewer')
+        if rec[ji][1]['kind']==DD.JOB_KIND:
+            from assets.design_review_identity import independent_generated
+            independent_generated(m,v,rec,selected,ji)
         need(approved_live(m,oi,'design-observation-data'),'current independent observation structural witness missing')
     need(set(selected)==needed and all(not z['draft'] for _,z in rec.values()),'extra or draft source observation roles')
     if 'measurement_intake' in obs:
