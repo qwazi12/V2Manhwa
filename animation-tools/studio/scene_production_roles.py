@@ -360,6 +360,88 @@ def chapter_whole_visual(m,project,files,D,st,si,gi,pd,lanes,work,assembly,wit,r
     source=dict(base['source'],chapter_scope=cp,join_sha256=doc['scope_sha256'])
     return dict(mode=q,constructor=st['id'],source=source,selected=sorted(si),guards=[],scenes=rows,shared=shared,global_composition_verified=False,production_release=False)
 
+def chapter_whole_delivery(m,project,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage,chapter_audio=None):
+    """Exact existing chapter audio, mux and aggregate playback modes.
+    Every actual selected local clip is assigned to its canonical scene;
+    all shared source roles remain shared, even for a single scene."""
+    from finish import scene_global_audio_production as G,scene_global_audio_mix as AM,chapter_local_audio_intent as CI,scene_local_effects_master as LM
+    from narration import chapter_scene_narration_record as N
+    from studio import chapter_global_source_scope as C
+    from film import scene_global_mux as M,scene_global_final_review as F
+    q=global_mode(st);need(q in (G.KIND,*AM.MODES,*M.MODES,*F.MODES) and not gi,'exact canonical chapter whole-source delivery constructor required')
+    global_roles(q,m,si)
+    A=m.d['artifacts'];full=set(si)
+    for i in si:full|=actual_ancestors(m,i)
+    ci=one_exact({i for i in full if A[i]['kind']==C.KIND},'current canonical chapter global source')
+    cp,doc,base=chapter_current_source_predecessor(m,project,files,D,ci,pd,lanes,work,assembly,wit,require_lineage)
+    ordered=[r['scene'] for r in base['scenes']];current={lanes[s]['plan_id'] for s in ordered};local={s:[] for s in ordered};shared=[]
+    need(not any(A[i]['kind'] in (MW.KIND,RT.PLAN,RT.STAGE,ACTOR,'approved-scene-local-audio-intent','approved-scene-global-state-admission','approved-global-original-narrator') for i in full),'typed-original role cannot be relabeled as canonical chapter delivery')
+    gates={G.KIND:'global-audio-admission',AM.PCM:'global-audio-pcm',AM.MASTER:'global-audio-master',M.V_ADMISSION:'global-visual-admission',M.V_CLIP:'global-visual-clip',M.V_MASTER:'global-visual-master',M.V_REVIEW:'global-visual-review',M.CHAPTER_STATE:'chapter-global-state-admission',M.ADMISSION:'global-av-mux-admission',M.OUTPUT:'global-av-mux-output',M.DECODED:'global-av-mux-decoded',F.REVIEW:'global-final-playback-review'}
+    shared_docs={}
+    for i in sorted(si):
+        k=A[i]['kind'];anc={i}|actual_ancestors(m,i)
+        if i==ci:shared.append(cp);continue
+        if k in gates:
+            need(i in D and global_mode(D[i][0])==k and ci in anc and anc&current==current,'foreign or incomplete current shared canonical chapter delivery predecessor')
+            exact_current(m,files,D,i,wit,gates[k],require_lineage);global_roles(k,m,semantic(m,i))
+            if k not in (AM.PCM,M.V_CLIP,M.OUTPUT):
+                d=read(m,i);need(d.get('origin')==CH.ORIGIN and d.get('source_work')==cp and d.get('source')==doc['source'] and d.get('reading')==doc['reading'] and d.get('source_event')==doc['source_event'] and d.get('join_sha256')==doc['scope_sha256'] and d.get('global_native_range')==doc['global_native_range'] and d.get('production_release') is False,'foreign shared chapter delivery source/clock metadata')
+                shared_docs[k]=d
+            shared.append(pin(m,i));continue
+        if k=='audio-intent':
+            need(q==G.KIND and {j for j,a in A.items() if a['kind']==k}=={i} and not semantic(m,i) and not semantic(m,i,True) and wit(i,'audio-intent'),'foreign exact original given chapter audio intent')
+            shared.append(pin(m,i));continue
+        if k==N.NARRATOR:
+            need(q==G.KIND and doc.get('narration_timing')==pin(m,i) and doc.get('original_narrator_clock_verified') is True and not anc&current and wit(i,'chapter-narration-timing'),'foreign or unadopted original chapter narrator')
+            shared.append(pin(m,i));continue
+        if k==N.AUDIO:
+            need(q==AM.PCM and doc.get('narration_timing') and not anc&current,'foreign original chapter narrator PCM')
+            shared.append(pin(m,i));continue
+        scope=lane_ancestors(m,[i],chapter_audio=chapter_audio,guards=False)&current
+        sid=one_exact([s for s in ordered if lanes[s]['plan_id'] in scope],'exact single canonical chapter delivery scene')
+        exact_lane_ancestry(m,[i],lanes[sid],lambda j:need(j==ci,'foreign shared chapter source guard'),chapter_audio)
+        if k==CI.KIND:
+            need(q==G.KIND and chapter_audio is not None,'foreign chapter local audio intent in global constructor')
+            chapter_audio(i,ci)
+        elif k==LM.KIND:
+            need(q==G.KIND and i in D and mode(D[i][0])==LM.MODE,'foreign exact chapter local effects master')
+            exact_current(m,files,D,i,wit,'scene-local-effects-master',require_lineage)
+            d=read(m,i);need(d.get('origin')==CH.ORIGIN and d.get('chapter_scope')==cp and d.get('ordinary_plan')==lanes[sid]['plan'] and d.get('scene')==sid and d.get('production_release') is False,'foreign exact local chapter effects approved scope')
+        elif k=='sound-worker-pcm':need(q==AM.PCM,'foreign local PCM in global constructor')
+        else:raise ValueError('foreign local role in chapter global delivery '+k)
+        local[sid].append(pin(m,i))
+    if q==G.KIND:
+        need(Counter(x['kind'] for x in shared)==Counter({C.KIND:1,'audio-intent':1,**({N.NARRATOR:1} if doc.get('narration_timing') else {})}),'wrong current chapter audio source/narrator roster')
+        for sid in ordered:
+            r=local[sid];need(Counter(x['kind'] for x in r)==Counter({CI.KIND:1,LM.KIND:1}),'missing exact chapter local intent/effects pair '+sid)
+            ii=one_exact([x['id'] for x in r if x['kind']==CI.KIND],'local audio intent');mi=one_exact([x['id'] for x in r if x['kind']==LM.KIND],'local effects master')
+            need(ii in semantic(m,mi),'foreign or guard-only local effects intent')
+    elif q==AM.PCM:
+        a=shared_docs[G.KIND];expected=AM.selected_pcm(a)
+        want={p['id'] for p in expected};need(want==si-{x['id'] for x in shared if x['kind']==G.KIND} and all(pin(m,p['id'])==p for p in expected),'foreign, missing or stale chapter local effects or original PCM role')
+        need([r['scene'] for r in a['scenes']]==ordered,'foreign chapter audio scene roster')
+        for s,r in zip(ordered,a['scenes']):need(local[s]==[r['effects']],'foreign exact canonical source scene effect PCM')
+    else:
+        need(not any(local.values()),'chapter whole-source master/mux/review cannot substitute local singleton')
+        if q in M.MODES:
+            need(any(x['kind']==M.CHAPTER_STATE for x in shared),'exact independently current canonical chapter state admission required')
+            rate=st['makes'][0]['fps']
+            for x in shared:
+                if x['kind'] in (M.V_CLIP,M.V_MASTER,M.V_REVIEW,M.ADMISSION,M.OUTPUT):need(D[x['id']][1].get('fps')==rate,'foreign chapter shared exact mux rate')
+        elif q==F.REVIEW:
+            rate=st['makes'][0]['fps'];need(all(D[x['id']][1].get('fps')==rate for x in shared),'foreign chapter shared final review rate')
+        elif q==F.COMPLETE:
+            need(len(shared)==3 and {D[x['id']][1].get('fps') for x in shared}=={24,48,60},'missing/duplicate independently current chapter final playback rates')
+            # All three distinct rates must share exact same source/state/audio
+            # and visual admission, not just a coincidentally equal duration.
+            ds=[read(m,x['id']) for x in shared]
+            fields=('source','reading','source_event','source_work','join_sha256','global_samples','global_native_range','pcm_sha256')
+            common=('state_admission','visual_admission','audio_admission','audio_master','audio_pcm')
+            need(all(all(d[k]==ds[0][k] for k in fields) and all(d['roles'][k]==ds[0]['roles'][k] for k in common) and d['actual_full_mixed_playback_reviewed'] is True and d['actual_final_aggregate_review'] is True and d['owner_release_required'] is True for d in ds),'foreign/mixed independently reviewed chapter final source or common AV scope')
+    rows=[dict(r,direct_selected=local[r['scene']]) for r in base['scenes']]
+    source=dict(base['source'],chapter_scope=cp,join_sha256=doc['scope_sha256'])
+    return dict(mode=q,constructor=st['id'],source=source,selected=sorted(si),guards=[],scenes=rows,shared=shared,global_composition_verified=False,production_release=False)
+
 def lane_ancestors(m,roots,*,chapter_guard=None,chapter_audio=None,guards=True):
     """Walk local ancestry, preserving selected edges. Only a verified
     canonical chapter source guard is a shared (not local) boundary."""
@@ -680,6 +762,8 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
                 out['global_constructor']=chapter_whole_state(m,project,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage,chapter_audio)
             elif origin==CH.ORIGIN and whole_mode in ('approved-scene-global-visual-admission','scene-global-visual-clip','approved-scene-global-visual-master','approved-scene-global-visual-review'):
                 out['global_constructor']=chapter_whole_visual(m,project,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage,chapter_audio)
+            elif origin==CH.ORIGIN and whole_mode in ('approved-scene-global-audio-admission','approved-scene-global-audio-pcm','approved-scene-global-audio-master','approved-scene-global-mux-admission','approved-scene-global-mux-output','approved-scene-global-mux-decoded','approved-scene-global-final-playback-review','approved-scene-global-final-playback-complete'):
+                out['global_constructor']=chapter_whole_delivery(m,project,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage,chapter_audio)
             else:
                 need(origin!=CH.ORIGIN,'whole-source actual chapter-origin admission requires dedicated canonical panel/source verification; no original typed relabel')
                 out['global_constructor']=whole_source_admission(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage,plan_decls)
@@ -694,9 +778,9 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
             for pi,why in failures.items():issue(pi,why)
             for sid in ordered:
                 if sid not in lanes:issue(sid,'canonical source scene has no current ordinary plan/runtime lane')
-            if origin!='canonical-chapter-panels':
+            if origin in ('canonical-chapter-panels','typed-original'):
                 try:
-                    final=final_playback_current(m,project,files,D,lanes,work,assembly,wit,require_lineage,plan_decls)
+                    final=final_playback_current(m,project,files,D,lanes,work,assembly,wit,require_lineage,plan_decls,chapter_audio)
                     if final is not None:out['global_final_playback']=final
                     else:out['pending_roles'].append('approved-scene-global-final-playback-complete')
                 except Exception as e:issue('approved-scene-global-final-playback-complete',e,'film')
@@ -741,7 +825,7 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
         out.update(scope=None,roles={},source_roles={},projection_rate=None);out.pop('file_ids',None);out.pop('local_story',None)
         issue('scene-production',e);return out
 
-def final_playback_current(m,project,files,D,lanes,work,assembly,wit,require_lineage,plan_decls):
+def final_playback_current(m,project,files,D,lanes,work,assembly,wit,require_lineage,plan_decls,chapter_audio=None):
     from film import scene_global_final_review as F
     from studio import media_authority as MA,signer as SG
     from contextlib import nullcontext
@@ -752,10 +836,17 @@ def final_playback_current(m,project,files,D,lanes,work,assembly,wit,require_lin
     with (MA.stage_scope(m,project,F.COMPLETE,o) if require_lineage else nullcontext()):
         p=exact_current(m,files,D,i,wit,'global-final-playback-complete',require_lineage)
         si=semantic(m,i);gi=semantic(m,i,True);pd={j for x in si for j in ({x}|actual_ancestors(m,x)) if j in plan_decls}
-        whole=whole_source_admission(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage,plan_decls)
-        doc=read(m,i);N=assembly['clock']['native_samples']-1
+        chapter=assembly.get('origin')==CH.ORIGIN
+        whole=chapter_whole_delivery(m,project,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage,chapter_audio) if chapter else whole_source_admission(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage,plan_decls)
+        doc=read(m,i);N=assembly['clock']['new_plan_frames']*10 if chapter else assembly['clock']['native_samples']-1
         need(doc['format']==F.rules(F.COMPLETE) and doc['authority']=='CURRENT_ALL_RATE_INDEPENDENT_WHOLE_SOURCE_AV_PLAYBACK_REVIEW_ONLY_NO_RELEASE' and doc['all_rates_independently_reviewed'] is True and doc['owner_release_required'] is True and doc['production_release'] is False,'foreign final complete playback authority')
-        need(doc['source']==work['source'] and doc['reading']==work['reading'] and doc['source_event']==m.d['source']['event'] and doc['source_scope_sha256']==SG.digest(m.source_scope()) and doc['source_work']==next(iter(lanes.values()))['metric_work'] and doc['global_native_range']==[0,N] and doc['global_samples']==[0,N*200],'foreign canonical complete source or global clock')
+        need(doc['source']==work['source'] and doc['reading']==work['reading'] and doc['source_event']==m.d['source']['event'] and doc['source_scope_sha256']==SG.digest(m.source_scope()) and doc['source_work']==(whole['source']['chapter_scope'] if chapter else next(iter(lanes.values()))['metric_work']) and doc['global_native_range']==[0,N] and doc['global_samples']==[0,N*200],'foreign canonical complete source or global clock')
+        if chapter:
+            need(doc['origin']==CH.ORIGIN and doc['normalized']==work['normalized'] and doc['chapter_record']==work['chapter_record'] and doc['metric_work']==next(iter(lanes.values()))['metric_work'] and doc['chapter_scope_sha256']==whole['source']['join_sha256'],'foreign canonical chapter complete source cohort')
+            cg=read(m,whole['source']['chapter_scope']['id'])
+            need(all(doc[k]==cg[k] for k in ('canonical_panels','credit_only_panels')) and ('narration_timing' in doc)==('narration_timing' in cg) and all(doc[k]==cg[k] for k in ('narration_timing','narration_clock_binding','original_narrator_clock_verified') if k in cg),'foreign complete chapter panel or measured narrator scope')
+            roles=('state_admission','visual_admission','audio_admission','audio_master','audio_pcm')
+            need(set(doc['common_roles'])==set(roles) and all(all(read(m,j)['roles'][k]==doc['common_roles'][k] for k in roles) for j in si),'foreign current complete chapter common AV/state role pin')
         need(set(doc['rates'])=={'24','48','60'} and {v['review']['id'] for v in doc['rates'].values()}==si,'foreign complete all-rate reviewed scope')
         for k,v in doc['rates'].items():
             j=v['review']['id'];need(v['review']==exact_current(m,files,D,j,wit,'global-final-playback-review',require_lineage) and D[j][1].get('fps')==int(k) and v['rate']==[int(k),1] and v['frames_n']==assembly['clock']['exports'][k],'stale/foreign independently reviewed exact final rate '+k)

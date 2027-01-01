@@ -223,6 +223,102 @@ class Tests(unittest.TestCase):
                     if j:self.assertNotIn('plan-0',z['file_ids'])
                     z=S.select(m,P,OB.files_now(m),inputs=follow['inputs'],guards=[],stage_id=follow['id'],witness=lambda i,g:i!='local-audio')
                     self.assertIsNone(z['scope'])
+    def test_current_chapter_global_audio_mux_and_complete_roles(self):
+        from finish import chapter_local_audio_intent as CI,scene_local_effects_master as LM,scene_global_audio_production as G,scene_global_audio_mix as AM
+        from film import scene_global_visual_admission as V,scene_global_visual_master as VM,scene_global_visual_review as VR,scene_global_mux as M,scene_global_final_review as F
+        from world import chapter_global_state_admission as CS,approved_native_state_join as J
+        from studio import signer as SG
+        with tempfile.TemporaryDirectory() as t:
+            for label,who,places,props in [('elm','Mira',['gallery'],['clock']),('cedar','Ivo',['station','yard'],['cup','pail'])]:
+                h=Path(t).resolve()/label;h.mkdir();m,P,w,c=chapter_scope_fixture(h,label,who,places,props);cp=S.pin(m,'cgss')
+                def put(i,o,parents,worker,mode,doc):
+                    st=dict(id='s-'+i,run=['{py}',worker,mode],inputs=parents,makes=[o],diagnostic=False);P['stages'].append(st)
+                    f=h/'.store'/st['id']/'fixture-attempt'/o['path'];f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(W.canon(doc)+b'\n')
+                    m.register(i,o['kind'],str(f.relative_to(h)),parents=parents,draft=False);m.d['source']={'event':w['source_event']};return S.pin(m,i)
+                a=dict(format='audio-intent-1',narration='wordless',effects=True,reason='inert test-only source document')
+                f=h/'audio-intent.json';f.write_bytes(W.canon(a));m.register('intent','audio-intent',f.name,draft=False);m.d['source']={'event':w['source_event']}
+                ip=S.pin(m,'intent');common=dict(origin=CH.ORIGIN,source_work=cp,source=c['source'],normalized=c['normalized'],reading=c['reading'],chapter_record=c['chapter_record'],source_event=c['source_event'],chapter_scope_sha256=c['scope_sha256'],join_sha256=c['scope_sha256'],global_native_range=c['global_native_range'],global_samples=c['global_samples'],metric_work=c['source_work'],production_release=False)
+                lids=[];pcm=[];tracks=[];vis=[];joins=[]
+                for n,r in enumerate(c['scenes']):
+                    pi,ri=f'plan-{n}',f'runtime-{n}';li,mi,ei=f'local-intent-{n}',f'local-master-{n}',f'local-effect-{n}'
+                    d=CI.scope(c,cp,w,S.pin(m,'work'),S.read(m,pi),S.pin(m,pi),S.read(m,ri),S.pin(m,ri),a,ip,intent_raw=f.read_bytes())
+                    lp=put(li,CI.declaration(li),['cgss',pi,'intent'],CI.WORKER,CI.MODE,d)
+                    ep=put(ei,dict(id=ei,kind='sound-worker-pcm',path=ei+'.json'),[pi,li],'fixture.py','fixture',{})
+                    md=dict(common,chapter_scope=cp,ordinary_plan=S.pin(m,pi),scene=r['scene'])
+                    lids.extend([li,mi]);pcm.append(ei);tracks.append(dict(scene=r['scene'],effects=ep,global_samples=r['global_samples'],local_samples=r['local_samples'],local_voice_included=False,tail_imported=False,gain=[1,1],resample=False,fade=False))
+                    # These are inert typed declarations only; actual C2/C3,
+                    # motion, media and state witnesses do not exist.
+                    ji=f'join-{n}';put(ji,dict(id=ji,kind=J.KIND,path=ji+'.json'),[pi],'world/approved_native_state_join.py',J.KIND,{})
+                    joins.append(ji)
+                    from motion import scene_ordinary_motion as SOM
+                    for k in ('motion','camera','shot-plan','native-obligation-intent','rendered'):
+                        i=f'{k}-{n}'
+                        if k in ('motion','camera'):
+                            md=SOM.MOTION if k=='motion' else SOM.CAMERA
+                            put(i,SOM.declaration(md,i),[pi],SOM.WORKER,md,{})
+                        else:put(i,dict(id=i,kind=k,path=i+'.json'),[pi],'fixture.py','fixture',{})
+                        vis.append(i)
+                    extra=[]
+                    for k in ('sound-plan','sound-worker-report','soundtrack','voice','mix'):
+                        i=f'{k}-{n}';put(i,dict(id=i,kind='sound-worker-pcm' if k in ('voice','mix') else k,path=i+'.json'),[pi,li],'fixture.py','fixture',{});extra.append(i)
+                    put(mi,LM.declaration(mi),[li,ei,f'motion-{n}',f'shot-plan-{n}',*extra],LM.WORKER,LM.MODE,dict(common,chapter_scope=cp,ordinary_plan=S.pin(m,pi),scene=r['scene']))
+                    vis.append(pi)
+                    for rate in (24,48,60):
+                        i=f'video-{n}-{rate}';put(i,dict(id=i,kind='video',path=i+'.json',fps=rate),[pi],'fixture.py','fixture',{});vis.append(i)
+                def choose(st,skip=None):
+                    try:mode=RUN.coordinator_mode(st)
+                    except ValueError as e:return dict(scope=None,problems=[str(e)])
+                    with patch.object(m,'source_ok',return_value=True):return S.select(m,P,OB.files_now(m),inputs=st['inputs'],guards=[],construction=mode,stage_id=st['id'],witness=lambda i,g:i!=skip)
+                def pending(mode,worker,o,parents):
+                    st=dict(id='pending',run=['{py}',worker,mode],inputs=parents,makes=[o],diagnostic=False);P['stages'].append(st);return st
+                def good(st):
+                    z=choose(st);self.assertEqual(z['scope'],'whole-source-construction',z['problems']);self.assertEqual(z['global_constructor']['source']['chapter_scope'],cp);self.assertFalse(z['production_release']);self.assertFalse(z['global_composition_verified']);P['stages'].pop();return z
+                parents=['cgss','intent',*lids];st=pending(G.MODE,G.WORKER,G.declaration('ga'),parents)
+                z=choose(st);self.assertEqual(z['scope'],'whole-source-construction',z['problems']);self.assertIsNone(choose(st,skip='local-master-0')['scope'])
+                st['inputs']=parents[:-2];self.assertIsNone(choose(st)['scope']);st['inputs']=parents;good(st)
+                gd=dict(common,format=G.RULES,authority='CURRENT_APPROVED_WHOLE_SOURCE_EXACT_LOCAL_EFFECTS_AND_ORIGINAL_NARRATOR_ADMISSION_ONLY',actual_mix_verified=False,scenes=tracks,original_narrator=None)
+                put('ga',G.declaration('ga'),parents,G.WORKER,G.MODE,gd)
+                st=pending(AM.PCM,AM.WORKER,AM.declaration(AM.PCM,'pcm'),['ga',*pcm]);good(st)
+                put('pcm',AM.declaration(AM.PCM,'pcm'),['ga',*pcm],AM.WORKER,AM.PCM,{})
+                st=pending(AM.MASTER,AM.WORKER,AM.declaration(AM.MASTER,'am'),['ga','pcm']);good(st)
+                put('am',AM.declaration(AM.MASTER,'am'),['ga','pcm'],AM.WORKER,AM.MASTER,common)
+                put('state',CS.declaration('state'),['cgss',*joins],CS.WORKER,CS.MODE,common)
+                put('va',V.declaration('va'),['cgss',*vis],V.WORKER,V.MODE,common)
+                reviews=[];roles=dict(state_admission=S.pin(m,'state'),visual_admission=S.pin(m,'va'),audio_admission=S.pin(m,'ga'),audio_master=S.pin(m,'am'),audio_pcm=S.pin(m,'pcm'))
+                for rate in (24,48,60):
+                    ci,vi,vr,ai,oi,di,fi=[f'{x}-{rate}' for x in ('clip','vm','vr','mux','out','decoded','review')]
+                    vids=[i for i in vis if i.startswith('video-') and i.endswith('-'+str(rate))]
+                    put(ci,VM.declaration(VM.CLIP,ci,rate),['va',*vids],VM.WORKER,VM.CLIP,{})
+                    put(vi,VM.declaration(VM.MASTER,vi,rate),['va',ci],VM.WORKER,VM.MASTER,common)
+                    put(vr,VR.declaration(vr,rate),['va',ci,vi],VR.WORKER,VR.MODE,common)
+                    base=['va',vi,ci,vr,'state','ga','am','pcm']
+                    st=pending(M.ADMISSION,M.WORKER,M.declaration(M.ADMISSION,ai,rate),base);good(st)
+                    put(ai,M.declaration(M.ADMISSION,ai,rate),base,M.WORKER,M.ADMISSION,common)
+                    st=pending(M.OUTPUT,M.WORKER,M.declaration(M.OUTPUT,oi,rate),base+[ai]);good(st)
+                    put(oi,M.declaration(M.OUTPUT,oi,rate),base+[ai],M.WORKER,M.OUTPUT,{})
+                    st=pending(M.DECODED,M.WORKER,M.declaration(M.DECODED,di,rate),base+[ai,oi]);good(st)
+                    put(di,M.declaration(M.DECODED,di,rate),base+[ai,oi],M.WORKER,M.DECODED,common)
+                    st=pending(F.REVIEW,F.WORKER,F.declaration(F.REVIEW,fi,rate),[ai,oi,di]);good(st)
+                    fd=dict(common,roles=roles,pcm_sha256='f'*64,actual_full_mixed_playback_reviewed=True,actual_final_aggregate_review=True,owner_release_required=True)
+                    reviews.append(fi);put(fi,F.declaration(F.REVIEW,fi,rate),[ai,oi,di],F.WORKER,F.REVIEW,fd)
+                st=pending(F.COMPLETE,F.WORKER,F.declaration(F.COMPLETE,'complete'),reviews)
+                z=choose(st);self.assertEqual(z['scope'],'whole-source-construction',z['problems']);self.assertIsNone(choose(st,skip=reviews[-1])['scope']);st['inputs']=reviews[:-1];self.assertIsNone(choose(st)['scope']);st['inputs']=reviews;good(st)
+                # Current all-rate exact source metadata is never a user
+                # playback/owner release. Actual independently witnessed
+                # scope is deliberately unavailable outside this fixture.
+                rslots={str(rate):dict(review=S.pin(m,fi),rate=[rate,1],frames_n=w['clock']['exports'][str(rate)]) for rate,fi in zip((24,48,60),reviews)}
+                source_scope=dict(fixture='inert current source grant')
+                done=dict(common,format=F.rules(F.COMPLETE),authority='CURRENT_ALL_RATE_INDEPENDENT_WHOLE_SOURCE_AV_PLAYBACK_REVIEW_ONLY_NO_RELEASE',all_rates_independently_reviewed=True,owner_release_required=True,source_scope_sha256=SG.digest(source_scope),rates=rslots,common_roles=roles,canonical_panels=c['canonical_panels'],credit_only_panels=c['credit_only_panels'])
+                put('complete',F.declaration(F.COMPLETE,'complete'),reviews,F.WORKER,F.COMPLETE,done)
+                with patch.object(m,'source_ok',return_value=True),patch.object(m,'source_scope',return_value=source_scope):
+                    z=S.select(m,P,OB.files_now(m),witness=lambda *x:True)
+                    self.assertEqual(z['scope'],'whole-source',z['problems']);self.assertIn('global_final_playback',z,z['problems']);self.assertFalse(z['roles']);self.assertFalse(z['production_release'])
+                    z=S.select(m,P,OB.files_now(m));self.assertNotIn('global_final_playback',z)
+                    # Exact signed/current role pin cannot be replaced by
+                    # a stale same-shaped review stream.
+                    m.file(reviews[-1]).write_bytes(b'{}')
+                    z=S.select(m,P,OB.files_now(m),witness=lambda *x:True);self.assertNotIn('global_final_playback',z)
+
     def test_exact_global_chapter_audio_diagnostic_never_approval(self):
         from finish import chapter_global_audio_work as A
         with tempfile.TemporaryDirectory() as t:
