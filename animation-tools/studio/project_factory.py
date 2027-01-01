@@ -123,7 +123,7 @@ def adopt(inputs,source_id,sha256,kind,output,*,bound=(),source_mode=None,story_
 
 def create(spec_bytes,spec_sha256,home):
     s=pin(spec_bytes,spec_sha256);home=Path(home).resolve();need(home.is_dir(),'explicit project directory required')
-    fields={'format','name','source','plan','scene_plan','scene_native_plan','scene_native_metrics','chapter_coverage','reader_pair','reading_review','chapter_source','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
+    fields={'format','name','source','plan','scene_plan','scene_native_plan','scene_native_metrics','scene_native_world','scene_native_transition','chapter_coverage','reader_pair','reading_review','chapter_source','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
     need(type(s) is dict and set(s)<=fields and s.get('format')==FORMAT and isinstance(s.get('name'),str) and ID.fullmatch(s['name']),'invalid factory spec/name')
     fps=s.get('fps');need(type(fps) is list and bool(fps) and len(set(fps))==len(fps) and all(type(x) is int and x in (24,48,60) for x in fps),'explicit export rates required')
     holds=[];stages=[];inputs={};raws={};ids={};st_ids=set()
@@ -153,7 +153,7 @@ def create(spec_bytes,spec_sha256,home):
     if q and (q.get('chapter_context') or {}).get('unresolved'):hold('source','chapter context contains unresolved source evidence')
     source_replay=None;chapter_cov=s.get('chapter_coverage',False);scene_native=s.get('scene_native_plan') is not None
     need(not scene_native or (q is not None and s.get('chapter_source') is not None and s.get('reader_pair') is not None and s.get('plan') is None and not s.get('retime_narration')),'native scene natural source requires canonical multi-location chapter with independent reading and no fixed retime')
-    need(s.get('scene_native_metrics') is None or scene_native,'scene metrics need exact native scene source schedule')
+    need(all(s.get(k) is None or scene_native for k in ('scene_native_metrics','scene_native_world','scene_native_transition')),'scene metrics/world/transition inputs need exact native scene source schedule')
     need(type(chapter_cov) is bool,'chapter coverage flag must be explicit boolean')
     if chapter_cov:need(q is not None and s.get('chapter_source') is not None and s.get('reader_pair') is not None and (s.get('plan') is not None or s.get('scene_plan') is not None) and not (s.get('scene_plan') is not None and s.get('retime_narration') is True),'chapter coverage requires exact current chapter, independent reading, and original source plan; multi-scene retime remains held')
     need(not (s.get('scene_plan') is not None and s.get('plan') is not None),'scene-only candidate cannot also be ordinary plan-2')
@@ -277,14 +277,30 @@ def create(spec_bytes,spec_sha256,home):
     if schedule:
         from plan import chapter_native_record as CNR
         mm=s.get('scene_native_metrics') or {};need(type(mm) is dict and set(mm)<={v['scene'] for v in schedule['scenes']},'unknown or malformed native scene metric roster');bundles=[]
+        from world import chapter_scene_world_record as CWR,continuity_directives as CD
+        wm=s.get('scene_native_world') or {};need(type(wm) is dict and set(wm)<={v['scene'] for v in schedule['scenes']},'unknown or malformed scene-world author roster');worlds=[]
         for local in schedule['scenes']:
             sid=local['scene'];v=mm.get(sid)
             if v is None:hold(sid+'-native','independent exact scene metric constraints and rig references are missing');continue
             mr=source_stage('metric-'+sid,v);d=W.exact_json(raws[mr['id']],'native scene metric input');need(d.get('format')==ML.CONTRACT,'wrong native scene metric constraint format')
             keys=sorted({a['skeleton'] for a in d['actors'].values()});need(keys and set(keys)<=set(skels),'native scene metric references missing independently registered rigs')
             l=CNR.out_id(CNR.LOCAL,sid);b=CNR.out_id(CNR.BUNDLE,sid);stage(b,'animation',[l,mr['stage'],*[skels[k] for k in keys]],['plan/chapter_native_record.py',CNR.BUNDLE],[output(b,CNR.BUNDLE,b+'.json')]);stages[-1]['inputs']=[l,mr['id'],*[skels[k] for k in keys]];bundles.append(b)
+            w=wm.get(sid)
+            if w is None:hold(sid+'-world','independent exact local actor state/prop/air authoring missing');continue
+            need(type(w) is dict and set(w)<={'author','audio_intent','alignment'} and 'author' in w and ('alignment' not in w or 'audio_intent' in w),'exact independent world authoring role and optional audio intent/alignment only')
+            ar=source_stage('world-'+sid,w['author']);a=W.exact_json(raws[ar['id']],'scene world author');need(a.get('format')==CD.FORMAT and a.get('plan_sha256')==PW.raw_sha(PW.canon(local['plan'])),'world authoring not from exact scene-local plan')
+            rr=[ar]
+            for key in ('audio_intent','alignment'):
+                if key in w:rr.append(source_stage(sid+'-'+key.replace('_','-'),w[key]))
+            wid=CWR.out_id(sid);stage(wid,'world',[b,*[x['stage'] for x in rr]],['world/chapter_scene_world_record.py',CWR.WORLD],[output(wid,CWR.WORLD,wid+'.json')]);stages[-1]['inputs']=[b,*[x['id'] for x in rr]];worlds.append(wid)
         if len(bundles)==len(schedule['scenes']):
             k=CNR.PLACEMENT;stage(k,'planning',[CNR.SCHEDULE,*bundles],['plan/chapter_native_record.py',k],[output(k,k,k+'.json')]);stages[-1]['inputs']=[CNR.SCHEDULE,*bundles]
+            if len(worlds)==len(schedule['scenes']):
+                extra=[]
+                if s.get('scene_native_transition') is not None:extra.append(source_stage('scene-transition',s['scene_native_transition']))
+                e=CWR.EPISODE;stage(e,'world',[CNR.SCHEDULE,k,*worlds,*[r['stage'] for r in extra]],['world/chapter_scene_world_record.py',e],[output(e,e,e+'.json')]);stages[-1]['inputs']=[CNR.SCHEDULE,k,*worlds,*[r['id'] for r in extra]]
+                hold('episode-world','source elapsed/transport state, measured narration and final visual review remain required; never synthesize inter-scene physical positions')
+            else:hold('episode-world','all exact separate scene world authorings required')
         else:hold('native-scene-placement','all independent scene metric inputs and native bundles required')
     metric=None;layout_doc=None;layout_path=None
     need(sum(s.get(k) is not None for k in ('metric_constraints','metric_layout','adaptive_layout'))<=1,'choose one metric authoring mode, never multiple')
