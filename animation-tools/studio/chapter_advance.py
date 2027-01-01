@@ -60,9 +60,13 @@ def after_run(m,P,home,project_path,base_sha,stages):
             from studio.chapter_registered_continuation import continuation_registered
             out=continuation_registered(m,P,home)
         if type(out) is not dict or out.get('production_release') is not False or out.get('can_execute') is not False:return held('invalid non-authorizing continuation result')
-        q=out.get('requests',[]);hs=out.get('holds',[])
-        if type(q) is not list or type(hs) is not list:return held('invalid continuation work-order roster')
-        if not q:return dict(format=FORMAT,status='HELD' if hs else 'NO_NEW_DECLARATIONS',holds=hs,next_project=None,production_ready=False,release_authorized=False,executed_next_graph=False)
+        q=out.get('requests',[]);hs=out.get('holds',[]);design=out.get('design_work',[])
+        if any(type(x) is not list for x in (q,hs,design)):return held('invalid continuation work-order roster')
+        # Preserve the current roster even if missing tools or independent
+        # evidence prevent adding stages. A declaration grants no authority.
+        result=dict(format=FORMAT,holds=hs,design_work=design,provider_authorized=False,
+                    production_ready=False,release_authorized=False,executed_next_graph=False)
+        if not q:return dict(result,status='HELD' if hs else 'NO_NEW_DECLARATIONS',next_project=None)
         next_project=store_next(project_path,out['project'],base_sha)
-        return dict(format=FORMAT,status='NEXT_EXACT_GRAPH_PREPARED_NOT_EXECUTED',holds=hs,request_count=len(q),next_project=next_project,production_ready=False,release_authorized=False,executed_next_graph=False)
+        return dict(result,status='NEXT_EXACT_GRAPH_PREPARED_NOT_EXECUTED',request_count=len(q),next_project=next_project)
     except (MA.Refused,ValueError,TypeError,KeyError,OSError,ImportError) as e:return held(e)

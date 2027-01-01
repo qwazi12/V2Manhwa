@@ -44,10 +44,10 @@ def sha(b):return hashlib.sha256(b).hexdigest()
 def canon(o):return W.canon(o)+b'\n'
 def pin(raw,h):need(isinstance(raw,bytes) and isinstance(h,str) and HEX.fullmatch(h) and sha(raw)==h,'independent factory spec byte pin differs');return W.exact_json(raw,'factory spec')
 def inside(p,r):return p==r or r in p.parents
-def ref_bytes(r,home,label):
+def ref_bytes(r,home,label,*,capture=True):
     need(type(r) is dict and set(r)=={'path','sha256'},label+' exact path/hash reference required')
     p=Path(r['path']);need(p.is_absolute() and p.resolve()==p and p.is_file() and (inside(p,home) or inside(p,ROOT)),label+' source outside declared project/tool root or unsafe path')
-    h,b=W.regular(str(p),label,capture=True);need(h==r['sha256'] and HEX.fullmatch(h),label+' changed exact source bytes')
+    h,b=W.regular(str(p),label,capture=capture);need(h==r['sha256'] and HEX.fullmatch(h),label+' changed exact source bytes')
     return b
 
 def source_text(raw,mode):
@@ -128,14 +128,22 @@ def adopt(inputs,source_id,sha256,kind,output,*,bound=(),source_mode=None,story_
 def create(spec_bytes,spec_sha256,home):
     s=pin(spec_bytes,spec_sha256);home=Path(home).resolve();need(home.is_dir(),'explicit project directory required')
     fields={'format','name','source','plan','derive_plan','scene_plan','scene_native_plan','chapter_scene_pipeline','chapter_scene_source_authority','scene_native_metrics','scene_native_world','scene_native_transition','typed_scene_assets','typed_scene_pipeline','typed_scene_source_authority','typed_scene_design_choices','typed_scene_design_dispatch','chapter_coverage','reader_pair','reading_review','reader_attestations','reader_roster','chapter_source','source_integrity_only','population_work_orders','panel_state_work_orders','recurring_state_work_orders','prior_chapter','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
+    fields.add('chapter_design_tools')
     need(type(s) is dict and set(s)<=fields and s.get('format')==FORMAT and isinstance(s.get('name'),str) and ID.fullmatch(s['name']),'invalid factory spec/name')
     fps=s.get('fps');need(type(fps) is list and bool(fps) and len(set(fps))==len(fps) and all(type(x) is int and x in (24,48,60) for x in fps),'explicit export rates required')
-    holds=[];stages=[];inputs={};raws={};ids={};st_ids=set()
+    holds=[];stages=[];inputs={};raws={};ids={};st_ids=set();source_paths=set()
     def hold(stage,why,author='source/production owner'):
         holds.append(dict(stage=stage,reason=why,required_from=author))
-    def source_stage(label,r,kind='data'):
-        b=ref_bytes(r,home,label);p=Path(r['path']);i='src:'+__import__('os').path.relpath(p,ROOT if inside(p,ROOT) else home)
-        need(i not in raws,'same path cannot serve multiple distinct source roles')
+    def source_stage(label,r,kind='data',*,given=False):
+        # Only hash the provider tool roots. Verification of their contents
+        # belongs to the registered gates under the exact signed graph.
+        b=ref_bytes(r,home,label,capture=not given or kind=='audio-intent')
+        p=Path(r['path']);i='src:'+__import__('os').path.relpath(p,ROOT if inside(p,ROOT) else home)
+        if given:
+            need(kind in RUN.PL.POLICY['given'],'unregistered given source role')
+            i=RUN.stage_artifact_ids(dict(kind=kind,files=[str(p)]),home)[0]
+        need(i not in raws and p not in source_paths,'same path cannot serve multiple distinct source roles')
+        source_paths.add(p)
         sid='src-'+label;need(ID.fullmatch(sid),'source role unsafe')
         ref=dict(path=str(p),sha256=r['sha256'],id=i,stage=sid);raws[i]=b;inputs[label]=ref
         stages.append(dict(id=sid,department='intake',kind=kind,files=[str(p)],assets={str(p):{'sha256':r['sha256'],'is':'exact caller-pinned '+label}}));st_ids.add(sid);return ref
@@ -200,7 +208,10 @@ def create(spec_bytes,spec_sha256,home):
     chapter_pipeline=s.get('chapter_scene_pipeline',False);need(type(chapter_pipeline) is bool,'chapter_scene_pipeline must be boolean')
     chapter_authority=s.get('chapter_scene_source_authority',False);need(type(chapter_authority) is bool and (not chapter_authority or chapter_pipeline),'chapter source work requires exact explicit canonical chapter scene pipeline')
     need(type(s.get('chapter_coverage',False)) is bool,'chapter coverage flag must be explicit boolean')
-    if chapter_pipeline:need(q is not None and not any(s.get(k) is not None for k in ('plan','scene_plan','scene_native_plan','metric_layout','metric_constraints','adaptive_layout','world_directives','narration','audio_intent')) and not s.get('derive_plan') and not s.get('retime_narration'),'chapter source-local opt-in excludes supplied global plan, layout, world or narration; independent local evidence required')
+    need(s.get('chapter_design_tools') is None or chapter_authority,'chapter design tools require the signed chapter source route')
+    if chapter_pipeline:
+        need(q is not None and not any(s.get(k) is not None for k in ('plan','scene_plan','scene_native_plan','metric_layout','metric_constraints','adaptive_layout','world_directives','narration')) and not s.get('derive_plan') and not s.get('retime_narration'),'chapter source-local opt-in excludes supplied global plan, layout, world or narration; independent local evidence required')
+        need(s.get('audio_intent') is None or chapter_authority,'chapter audio intent requires the signed chapter source route')
     source_replay=None;chapter_cov=s.get('chapter_coverage',False) or chapter_pipeline;scene_native=s.get('scene_native_plan') is not None or chapter_pipeline;derive_plan=s.get('derive_plan',False);need(type(derive_plan) is bool and not (derive_plan and (s.get('plan') is not None or s.get('scene_plan') is not None)),'derive_plan excludes supplied candidate or multi-scene route')
     need(not scene_native or (q is not None and s.get('chapter_source') is not None and s.get('reader_pair') is not None and s.get('plan') is None and not s.get('retime_narration')),'native scene natural source requires canonical multi-location chapter with independent reading and no fixed retime')
     need(all(s.get(k) is None or scene_native for k in ('scene_native_metrics','scene_native_world','scene_native_transition')),'scene metrics/world/transition inputs need exact native scene source schedule')
@@ -426,7 +437,14 @@ def create(spec_bytes,spec_sha256,home):
         if chapter_authority:
             from series import chapter_scene_asset_source as CAS
             from plan import chapter_scene_metric_scope as CLMS
+            from assets import chapter_scene_design_dispatch as CSD
             need(chapter_pipeline and reviewref is not None and attestref is not None and Rv.get('recorded_as')=='live' and Rv.get('review') and not Rv['unresolved'],'current independently reviewed/accountable canonical chapter reading required before private source authority work')
+            tools=s.get('chapter_design_tools')
+            if tools is None:
+                hold('design-tools','The chapter design request needs exact registered tool roots for '+', '.join(CSD.TOOL),'studio')
+            else:
+                need(type(tools) is dict and set(tools)==set(CSD.TOOL),'exact chapter design tool roster required')
+                for kind in CSD.TOOL:source_stage(kind,tools[kind],kind,given=True)
             for st in stages:
                 if st['id'] in (source_replay,'series-research','source-normalization','reading-normalization',work_order_stage,'series-research-continuity'):st['diagnostic']=False
             stage(CAS.SOURCE,'character-design',[sr['stage'],source_replay,'series-research','source-normalization','reading-normalization'],[CAS.WORKER,CAS.SOURCE],[CAS.declaration(CAS.SOURCE,CAS.SOURCE)]);stages[-1]['inputs']=[sr['id'],'chapter-source-record','series-research','story-source','story-reading'];stages[-1]['diagnostic']=False
@@ -437,7 +455,12 @@ def create(spec_bytes,spec_sha256,home):
     # Existing narration bytes are staged before motion only when explicitly
     # requested. No synthesis, alignment inference or stale metric rebinding.
     intent=None; narration_ready=False; rr=[];nr=None
-    if s.get('audio_intent') is not None:
+    if chapter_authority and s.get('audio_intent') is not None:
+        # Continuation consumes one immutable given root. A diagnostic
+        # adoption would be a different, derived artifact and cannot qualify.
+        ar=source_stage('audio-intent',s['audio_intent'],'audio-intent',given=True)
+        intent=json_candidate('audio-intent',raws[ar['id']])
+    elif s.get('audio_intent') is not None:
         ar=source_stage('audio-intent',s['audio_intent']);intent=json_candidate('audio-intent',raws[ar['id']]);typed('audio-intent','sound','audio-intent',ar)
     else:hold('audio-intent','explicit spoken/wordless decision with effects required')
     if intent and intent['narration']=='spoken':
