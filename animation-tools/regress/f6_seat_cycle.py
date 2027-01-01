@@ -7,7 +7,7 @@ from f6_seat_down_source import fixture as down_fixture,F
 from plan import planner,story
 from motion import posture_stage as PS,stage as ST,solve as S,supported_posture as SP
 
-def fixture(root,k):
+def fixture(root,k,calibrated=True):
     _,L,path,_=down_fixture(root,k)
     txt=('A guard waits by a stool in a corridor. The guard sits down on the stool. The guard waits. The guard rises.' if k==0 else 'A cook waits beside a bench in a kitchen. The cook sits down on the bench. The cook waits. The cook stands up.')
     P=planner.make(story.text_source(txt,'typed story'),seconds=8,delivery_rates=(24,48,60));assert not P['unresolved'],P['unresolved']
@@ -16,6 +16,7 @@ def fixture(root,k):
     # Exact source action window supplies time; independent fixture chooses
     # a finite lean/load-unload subphase. No source effects are moved.
     b['rise_lean_end_i']=t[r['id']]['f'][0]*10+(b['rise_effect_i']-t[r['id']]['f'][0]*10)//3
+    if not calibrated:return P,L,path,a,r
     # Feet calibrated closer to seat for actual unloaded rise; old farther
     # anchors retained as a fault below. Exact same standing/seat actor geometry.
     delta=.035 if k==0 else .025
@@ -57,6 +58,11 @@ class Tests(unittest.TestCase):
                 tampered=copy.deepcopy(M);tampered['solver']['supported_posture_report']['provisional_loads'][ph['lean_end_i']]['seat_N']=10.
                 with self.assertRaises(ValueError):SCR.measure(tampered,s['supported_posture']['spec'],h)
 
+    def test_original_farther_foot_geometry_refused_after_actual_unload(self):
+        with tempfile.TemporaryDirectory() as d:
+            P,L,path,a,r=fixture(Path(d),0,calibrated=False);s=ST.from_plan(P,L)
+            M,why=S.solve(s,{s['people'][0]['skeleton']:str(path)})
+            self.assertIsNone(M,why);self.assertTrue(any('support wrench not possible' in v['why'] for v in why),why)
     def test_stale_and_wrong_source_cycle_refused(self):
         with tempfile.TemporaryDirectory() as d:
             P,L,path,a,r=fixture(Path(d),0);s=ST.from_plan(P,L)
