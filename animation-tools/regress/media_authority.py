@@ -37,6 +37,17 @@ class Tests(unittest.TestCase):
                 with A.stage_scope(self.m,self.project,'master',self.project['stages'][0]['makes'][0]):self.fail('fixture registry cannot create real media scope')
             with self.assertRaises(A.Refused):A.active('master')
         with self.assertRaises(A.Refused):A.active('master')
+    def test_only_exact_private_rank_diagnostic_may_be_scoped(self):
+        r='depth-rank-'+'a'*64
+        st=dict(id='rank',diagnostic=True,run=['{py}',R.DEPTH_RANK_WORKER,'depth-rank-raster'],inputs=['source'],makes=[dict(id=r,kind='depth-ranked-raster',path='rank-rasters/'+r+'.png',shot='01',frames=[0,0],draws={'rate':'24','n':0,'i':0,'rank':0})])
+        P=dict(name='fixture',stages=[st]);self.assertEqual(A.roster(P,['rank'],R.coordinator_mode,R.MEDIA_MODES)[0]['mode'],'depth-rank-raster')
+        st['diagnostic']=False
+        with self.assertRaises(ValueError):A.roster(P,['rank'],R.coordinator_mode,R.MEDIA_MODES)
+        st['diagnostic']=True
+        with self.assertRaisesRegex(A.Refused,'no independently signed'):R.coordinator_call('depth-rank-raster',self.m,P,[],[],None,approved_media=True,declared=st['makes'][0])
+        # No user-intended generic diagnostic can claim the special rank scope.
+        q=copy.deepcopy(self.project);q['stages'][0]['diagnostic']=True
+        with self.assertRaises(ValueError):A.roster(q,['finish'],R.coordinator_mode,R.MEDIA_MODES)
     def test_reviewer_tampering_stage_and_expiry_refused(self):
         d=self.grant('reviewer')
         with self.assertRaises(A.Refused):A.verify(self.m,self.project,self.raw,d,None,R.coordinator_mode,R.MEDIA_MODES,now=self.now)
