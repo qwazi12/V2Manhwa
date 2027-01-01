@@ -18,6 +18,7 @@ if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 if str(ROOT.parent) not in sys.path:sys.path.insert(0,str(ROOT.parent))
 import dag_scheduler as D
 import accounting as AC
+from studio import attempt_accounting as AA
 from manifest import Manifest,record_fingerprint,dependency_refs,gates_for
 
 FORMAT='production-manager-1';PLAN='manager-plan-1'
@@ -147,7 +148,7 @@ def replay(d):
             if typ=='BEGIN':
                 exact_fields(b,'claim_id stage worker attempt definition_sha256 snapshot_sha256 deadline_ns','execution begin')
                 need('begin' not in claim and b['worker']==claim['worker'] and D.token(b['attempt']) and b['definition_sha256']==jobs[sid][0].definition_sha256 and b['snapshot_sha256']==digest(claim['snapshot']) and int_ge(b['deadline_ns']) and e['time_ns']<b['deadline_ns']<=claim['expires_ns'],'duplicate/foreign/stale execution begin')
-                claim['begin']=dict(b,event=e['sha256'])
+                claim['begin']=dict(b,event=e['sha256']);claim['begin_event_ns']=e['time_ns']
             elif typ=='RENEW':
                 exact_fields(b,'claim_id stage expires_ns','renewal')
                 need(e['time_ns']<claim['expires_ns'] and int_ge(b['expires_ns']) and e['time_ns']<b['expires_ns']<=created+plan['budget']['wall_ns'] and b['expires_ns']<=claim['started_ns']+int(jobs[sid][0].timeout*1e9),'invalid lease renewal')
@@ -298,20 +299,18 @@ class Manager:
         if late is not None and row.get('selected_inputs'):need(set(row['selected_inputs'])<=set(actual),'exact selected sound role absent from current dependency tree')
         policy_key=self.policy_key(m,q,sid,late,review_refs=actual)
         return D.check_snapshot(s,D.Snapshot(tuple(actual.values()),policy_key),deps)
-    def totals(self,q,m=None):
+    def totals(self,q,m=None,verified=None):
         active=[c for c in q['claims'].values() if c['status']=='CLAIMED']
-        known=sum(c['measured_micro'] for c in q['costs'].values() if c['measured_micro'] is not None)
-        unknown=set(i for i,c in q['costs'].items() if c['exact_micro'] is None);stale=[]
-        if m is not None:
-            for i,c in q['costs'].items():
-                try:
-                    if c['refs'] is not None:
-                        need(all(fresh_ref(m,r['id'])==D.Ref.from_dict(r) for r in c['refs'].values()),'changed accounting evidence')
-                except (ManagerError,OSError,KeyError):unknown.add(i);stale.append(i)
-        unknown=sorted(unknown)
+        current,stale=verified if verified is not None else self.verified_accounting(q,m) if m is not None else ({},list(q['costs']))
+        recorded=[c['measured_micro'] for c in q['costs'].values() if c['measured_micro'] is not None]
+        # Retain historical charge floor for conservative quota arithmetic.
+        known=sum(recorded)
+        observed=[c['measured_micro'] for c in current.values() if c['measured_micro'] is not None]
+        unknown=sorted(i for i in q['costs'] if i not in current or current[i]['exact_micro'] is None)
         reserved=sum(c['reserved_micro'] for c in active)
-        cap=q['plan']['budget']['cap_micro'];remain=None if unknown else cap-known-reserved
-        return dict(cap_micro=cap,measured_micro=known,exact_total_micro=None if unknown else known,unknown_claims=unknown,stale_accounting_claims=stale,reserved_micro=reserved,remaining_micro=remain,elapsed_wall_ns=max(0,self.clock()-q['created']),wall_budget_ns=q['plan']['budget']['wall_ns'])
+        cap=q['plan']['budget']['cap_micro'];remain=None if unknown or active else cap-known-reserved
+        return dict(cap_micro=cap,measured_micro=known,measured_subtotal_micro=sum(observed) if observed else None,
+            historical_recorded_floor_micro=known,exact_total_micro=None if unknown or active else known,unknown_claims=unknown,active_unmeasured_claims=sorted(c['claim_id'] for c in active),stale_accounting_claims=sorted(stale),reserved_micro=reserved,remaining_micro=remain,elapsed_wall_ns=max(0,self.clock()-q['created']),wall_budget_ns=q['plan']['budget']['wall_ns'])
     def issues(self,m,ids):
         return m.problems(list(ids),self.policy)
     def capability(self,q,sid,worker=None):
@@ -418,8 +417,9 @@ class Manager:
                     target.append(dict(problem=dict(code='LATE SOUND DECISION',artifact=aid,gate=g,detail=t['reason']),artifact=t['artifact'],scope=t,actionable=t['actionable'],remaining=z['holds'],sound_task=True,authority='EXACT SOUND REVIEW REQUEST ONLY; no approval or signature'))
             if q['plan']['release_requested'] and not m.source_ok():owner.append(dict(problem={'code':'SOURCE PERMISSION','artifact':'source'},artifact=None,actionable=all(r['state']=='COMPLETE' for r in rows.values())))
             doctor=self.doctor_plan(q,routes)
+            verified=self.verified_accounting(q,m)
             need(self.manifest(q['plan']['project']).d==m.d,'manifest changed during status; refresh')
-            return dict(project=q['plan']['project'],head=q['head'],jobs=rows,counts={v:sum(r['state']==v for r in rows.values()) for v in sorted({r['state'] for r in rows.values()})},budget=self.totals(q,m),owner_decisions=owner,reviewer_decisions=reviewer,sound_decisions=sound,doctor=doctor,authority='COORDINATION ONLY; runner witnesses and owner release unchanged')
+            return dict(project=q['plan']['project'],head=q['head'],jobs=rows,counts={v:sum(r['state']==v for r in rows.values()) for v in sorted({r['state'] for r in rows.values()})},budget=self.totals(q,m,verified),stage_accounting=AA.current_summary(q,verified[0],head_pinned=self.trusted_head is not None),owner_decisions=owner,reviewer_decisions=reviewer,sound_decisions=sound,doctor=doctor,authority='COORDINATION ONLY; runner witnesses and owner release unchanged')
     def doctor_plan(self,q,routes):
         p=q['plan'];missing=sorted(set(p['required_stages'])-set(q['jobs']));caps=[];gaps=[]
         for sid,(s,row) in q['jobs'].items():
@@ -477,7 +477,7 @@ class Manager:
             need(current==snapshot and snapshot.record()==c['snapshot'] and s.definition_sha256==definition_sha256 and D.key(s,snapshot)==c['key'],'execution attempt differs from exact durable claimed inputs/definition')
             body=dict(claim_id=claim_id,stage=sid,worker=worker,attempt=attempt,definition_sha256=definition_sha256,snapshot_sha256=digest(snapshot.record()),deadline_ns=min(c['expires_ns'],now+run_budget_ns))
             e=self.append(d,'BEGIN',body)
-            return dict(c,begin=dict(body,event=e['sha256']))
+            return dict(c,begin=dict(body,event=e['sha256']),begin_event_ns=e['time_ns'])
     def renew(self,claim_id,worker,lease_ns):
         need(int_ge(lease_ns,1),'positive renewal duration required')
         with self.lock():
@@ -486,19 +486,39 @@ class Manager:
             m=self.manifest(q['plan']['project']);state,_=self.readiness(m,q,sid);need(state=='CLAIMED','stale claim cannot renew')
             expiry=now+lease_ns;need(expiry<=q['created']+q['plan']['budget']['wall_ns'] and expiry<=c['started_ns']+int(s.timeout*1e9),'renewal exceeds job/project budget')
             return self.append(d,'RENEW',dict(claim_id=claim_id,stage=sid,expires_ns=expiry))
-    def accounting(self,m,c,bundle,pins,verify_accounting):
-        unknown=dict(exact_micro=None,measured_micro=None,report_sha256=None,refs=None,pins=None,reason='no independent complete charge evidence; cost unknown')
-        if bundle is None:return unknown
-        need(callable(verify_accounting) and verify_accounting(bundle,pins) is True,'accounting pins require independent caller verification')
+    def _accounting_readback(self,m,c,bundle,pins,receipt,upper_ns):
         need(isinstance(bundle,dict) and set(bundle)=={'plan','log','receipts','ledger'} and isinstance(pins,dict) and set(pins)==set(bundle),'exact four accounting references and independent pins required')
+        need(all(isinstance(r,D.Ref) for r in bundle.values()) and len({r.id for r in bundle.values()})==4,'invalid/aliased accounting evidence roles')
         raw={}
         for k,r in bundle.items():
-            need(isinstance(r,D.Ref) and fresh_ref(m,r.id)==r and r.sha256==pins[k],'stale accounting proof '+k);raw[k]=m.file(r.id).read_bytes()
-        report=AC.account(raw['plan'],raw['log'],raw['receipts'],raw['ledger'],pins)
-        log=AC.parse(raw['log'],pins['log'],'attempt log');need(log['run_id']==c['claim_id'],'accounting belongs to another claim')
-        want={x['id']:x['sha256'] for x in c['snapshot']['refs']}
-        for row in log['attempts']:need(row['stage']==c['stage'] and row['inputs']==want,'accounting attempt belongs to another stage/input closure')
-        return dict(exact_micro=report['cost']['exact_total_micro'],measured_micro=report['cost']['measured_subtotal_micro'],report_sha256=digest(report),refs={k:asdict(v) for k,v in bundle.items()},pins=pins,reason='independent pinned accounting structural report',run_id=log['run_id'],attempts=[dict(id=r['id'],status=r['status'],outputs=r['outputs']) for r in log['attempts']],findings=report['findings'])
+            need(m.d['artifacts'].get(r.id,{}).get('kind') in ('data','report'),'accounting evidence must be typed metadata')
+            file=m.file(r.id);need(file.suffix=='.json' and file.stat().st_size<=16*1024*1024,'accounting evidence must be bounded local JSON')
+            need(fresh_ref(m,r.id)==r and r.sha256==pins[k],'stale accounting proof '+k);raw[k]=file.read_bytes()
+        try:report,log,execution=AA.exact(raw,pins,c,receipt,upper_ns)
+        except (ValueError,TypeError,KeyError,AttributeError) as e:raise ManagerError(str(e)) from e
+        return dict(exact_micro=report['cost']['exact_total_micro'],measured_micro=report['cost']['measured_subtotal_micro'],report_sha256=digest(report),refs={k:asdict(v) for k,v in bundle.items()},pins=pins,reason='independent pinned accounting structural report',run_id=log['run_id'],attempts=[dict(id=r['id'],status=r['status'],outputs=r['outputs']) for r in log['attempts']],findings=report['findings'],execution=execution)
+    def accounting(self,m,c,bundle,pins,verify_accounting,receipt=None):
+        unknown=dict(exact_micro=None,measured_micro=None,report_sha256=None,refs=None,pins=None,reason='no independent complete charge evidence; cost unknown')
+        if bundle is None:
+            need(pins is None,'partial accounting evidence')
+            return unknown
+        need(callable(verify_accounting) and verify_accounting(bundle,pins) is True,'accounting pins require independent caller verification')
+        out=self._accounting_readback(m,c,bundle,pins,receipt,self.clock())
+        need(self.manifest(m.project).d==m.d,'manifest changed during accounting readback')
+        return out
+    def verified_accounting(self,q,m):
+        current={};stale=[]
+        for i,v in q['costs'].items():
+            if v['refs'] is None:continue
+            try:
+                c=q['claims'][i];receipt=D.Receipt.from_dict(c['settlement']['receipt']) if c['settlement']['receipt'] is not None else None
+                need('execution' in v,'legacy accounting lacks exact consuming attempt/time binding')
+                fresh=self._accounting_readback(m,c,{k:D.Ref.from_dict(r) for k,r in v['refs'].items()},v['pins'],receipt,c['ended_ns'])
+                need(fresh==v,'current independent accounting differs from recorded result')
+                current[i]=fresh
+            except (ValueError,OSError,KeyError,TypeError,AttributeError):stale.append(i)
+        need(self.manifest(m.project).d==m.d,'manifest changed during accounting status replay')
+        return current,stale
     def finish(self,claim_id,worker,*,receipt=None,error='',verify_receipt=None,terminal_evidence=None,verify_terminal=None,bundle=None,pins=None,verify_accounting=None):
         """Only runner adapter calls success. Exact closure is revalidated; an
         arbitrary signed name/hash or local claim never replaces runner gates.
@@ -508,7 +528,7 @@ class Manager:
             d,q=self.load();c=q['claims'][claim_id];sid=c['stage'];s,row=q['jobs'][sid];m=self.manifest(q['plan']['project'])
             need(c['status']=='CLAIMED' and c['worker']==worker and self.clock()<c['expires_ns'],'foreign/expired claim must be recovered, not finished')
             need(digest(self.policy)==q['plan']['policy_sha256'],'policy changed; stop/recover claim first')
-            cost=self.accounting(m,c,bundle,pins,verify_accounting)
+            cost=self.accounting(m,c,bundle,pins,verify_accounting,receipt)
             rec=None
             if receipt is not None:
                 need(isinstance(receipt,D.Receipt) and receipt.stage==sid and receipt.key==c['key'] and receipt.snapshot.record()==c['snapshot'] and ('begin' in c and receipt.attempt==c['begin']['attempt'] and self.clock()<c['begin']['deadline_ns']),'receipt is not this claimed stage/exact consuming attempt/inputs')

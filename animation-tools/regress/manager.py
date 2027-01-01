@@ -136,14 +136,16 @@ class Tests(unittest.TestCase):
         self.assertIn('future',[x['stage'] for x in r['doctor']['missing_worker_capabilities']])
         self.assertIn('not-built',[x['reason'] for x in r['doctor']['gate_gaps']]);self.assertIn('machine route not connected',[x['reason'] for x in r['doctor']['gate_gaps']])
         self.assertEqual(r['jobs']['paid']['state'],'BLOCKED');self.assertIn('design',[x['problem']['artifact'] for x in r['owner_decisions']]);self.assertIn('source',[x['problem']['artifact'] for x in r['owner_decisions']])
-    def accounting(self,c,r,unknown=False):
+    def accounting(self,c,r,unknown=False,mutate=None):
         run=c['claim_id'];source={v.id:v.sha256 for v in r.snapshot.refs};outputs={o.id:o.sha256 for o in r.outputs}
-        p=dict(format='accounting-plan-1',version=1,run_id=run,currency='USD',owner_cap_micro=0,providers={'local':dict(paid=False,no_paid=True)},end_to_end=True,workload=dict(kind='shots',measured_units=1,chapter_units=1),stages=[dict(id=r.stage,needs=[],inputs=source,outputs=outputs)],cache=[])
-        row=dict(id=r.attempt,stage=r.stage,ordinal=1,work_id='work-'+r.attempt,status='success',start_ns=0,end_ns=S,duration_ns=S,wall_start_utc_ns=1,wall_end_utc_ns=S+1,compute_ns=S,labor_ns=0,inputs=source,outputs=outputs,cache_id=None,receipt_sha256='0'*64)
-        l=dict(format='accounting-attempt-log-1',version=1,run_id=run,plan_sha256='0'*64,complete=True,clock_id='clock-'+run,start_ns=0,end_ns=S,wall_start_utc_ns=1,wall_end_utc_ns=S+1,attempts=[row])
+        p=dict(format='accounting-plan-1',version=1,run_id=run,currency='USD',owner_cap_micro=0,providers={'local':dict(paid=False,no_paid=True)},end_to_end=False,workload=dict(kind='shots',measured_units=1,chapter_units=1),stages=[dict(id=r.stage,needs=[],inputs=source,outputs=outputs)],cache=[])
+        row=dict(id=r.attempt,stage=r.stage,ordinal=1,work_id='work-'+r.attempt,status='success',start_ns=0,end_ns=S,duration_ns=S,wall_start_utc_ns=self.clock(),wall_end_utc_ns=self.clock()+S,compute_ns=S,labor_ns=0,inputs=source,outputs=outputs,cache_id=None,receipt_sha256='0'*64)
+        l=dict(format='accounting-attempt-log-1',version=1,run_id=run,plan_sha256='0'*64,complete=True,clock_id='clock-'+run,start_ns=0,end_ns=S,wall_start_utc_ns=self.clock(),wall_end_utc_ns=self.clock()+S,attempts=[row])
         idx=dict(format='accounting-receipt-index-1',version=1,run_id=run,log_sha256='0'*64,receipts={})
         led=dict(format='accounting-charge-ledger-1',version=1,run_id=run,log_sha256='0'*64,currency='USD',complete=True,charges=[dict(id='charge',attempt_id=r.attempt,provider='local',state='unknown' if unknown else 'measured',micro=None if unknown else 0,basis='unknown' if unknown else 'observed-no-paid',evidence_sha256=None if unknown else 'a'*64)])
-        raw,pins=A.pack((p,l,idx,led));refs={k:self.write('acct-'+k,'report',v) for k,v in zip(('plan','log','receipts','ledger'),raw)}
+        self.clock.advance(S)
+        if mutate:mutate(p,l,idx,led)
+        raw,pins=A.pack((p,l,idx,led));refs={k:self.write('acct-'+run+'-'+k,'report',v) for k,v in zip(('plan','log','receipts','ledger'),raw)}
         return refs,pins
     def test_accounting_exact_zero_and_unknown(self):
         c=self.claim();r=self.publication(c);bundle,pins=self.accounting(c,r)
@@ -153,6 +155,87 @@ class Tests(unittest.TestCase):
         c=self.claim('b');r=self.publication(c);bundle,pins=self.accounting(c,r,unknown=True)
         self.finish(c,r,bundle=bundle,pins=pins,verify_accounting=lambda *_:True)
         self.assertIsNone(self.manager.status()['budget']['exact_total_micro'])
+    def test_stage_execution_evidence_parallel_and_dependency(self):
+        # Two parallel departments, then dependent stage; no inferred compute,
+        # chapter time or actual cost from the coordinator clock.
+        a=self.claim();c=self.claim('c','worker2');ra=self.publication(a);rc=self.publication(c)
+        def no_resource(p,l,idx,led):
+            l['attempts'][0]['compute_ns']=None;l['attempts'][0]['labor_ns']=None
+        ba,pa=self.accounting(a,ra,mutate=no_resource)
+        self.finish(a,ra,bundle=ba,pins=pa,verify_accounting=lambda *_:True)
+        self.finish(c,rc) # real metadata settlement, cost/time unknowable
+        b=self.claim('b');rb=self.publication(b);bb,pb=self.accounting(b,rb,unknown=True)
+        self.finish(b,rb,bundle=bb,pins=pb,verify_accounting=lambda *_:True)
+        status=self.manager.status();rows={x['stage']:x for x in status['stage_accounting']['stages']}
+        self.assertEqual(rows['a']['execution_duration_ns']['exact_total'],S)
+        self.assertIsNone(rows['a']['compute_ns']['exact_total']);self.assertEqual(rows['a']['cost_micro']['exact_total'],0)
+        self.assertEqual(rows['a']['attempts'][0]['execution']['duration_ns'],S)
+        self.assertGreaterEqual(rows['a']['attempts'][0]['begin_to_settlement_wall_ns'],S)
+        self.assertIsNone(rows['c']['execution_duration_ns']['exact_total'])
+        self.assertIsNone(rows['c']['cost_micro']['exact_total'])
+        self.assertEqual(rows['b']['execution_duration_ns']['exact_total'],S)
+        self.assertIsNone(rows['b']['cost_micro']['exact_total'])
+        self.assertIsNone(status['budget']['exact_total_micro']);self.assertEqual(status['budget']['measured_subtotal_micro'],0)
+        self.assertIsNone(status['stage_accounting']['actual_episode_eta_ns'])
+        # Same bytes re-registered at later version cannot restore evidence.
+        original=self.m.file(ba['log'].id).read_bytes()
+        self.write(ba['log'].id,'report',b'changed');self.write(ba['log'].id,'report',original)
+        status=self.manager.status();rows={x['stage']:x for x in status['stage_accounting']['stages']}
+        self.assertIsNone(rows['a']['execution_duration_ns']['exact_total']);self.assertIsNone(rows['a']['cost_micro']['exact_total'])
+        self.assertIn(a['claim_id'],status['budget']['stale_accounting_claims'])
+    def test_one_stage_foreign_attempt_time_currency_and_fake_retry(self):
+        # Unrelated single-stage graph, same exact ordinary manager path.
+        plan=self.make_plan();plan['jobs']=[self.job('only')];plan['required_stages']=['only'];self.plan=plan;self.replace_plan(plan)
+        c=self.claim('only');r=self.publication(c)
+        def wrong_id(p,l,idx,led):
+            l['attempts'][0]['id']='other';led['charges'][0]['attempt_id']='other'
+        def wrong_clock(p,l,idx,led):
+            for k in ('wall_start_utc_ns','wall_end_utc_ns'):
+                l[k]-=4*S;l['attempts'][0][k]-=4*S
+        def future_clock(p,l,idx,led):
+            for k in ('wall_start_utc_ns','wall_end_utc_ns'):
+                l[k]+=4*S;l['attempts'][0][k]+=4*S
+        def currency(p,l,idx,led):p['currency']='EUR';led['currency']='EUR'
+        def foreign_cap(p,l,idx,led):p['owner_cap_micro']=1
+        def phantom_retry(p,l,idx,led):
+            x=copy.deepcopy(l['attempts'][0]);x.update(id='fake-retry',work_id='other-work',status='failed',outputs={},end_ns=0,duration_ns=0,wall_end_utc_ns=x['wall_start_utc_ns'])
+            l['attempts'][0]['ordinal']=2;l['attempts'].insert(0,x)
+            ch=copy.deepcopy(led['charges'][0]);ch.update(id='fake-charge',attempt_id='fake-retry');led['charges'].append(ch)
+        def episode_claim(p,l,idx,led):p['end_to_end']=True
+        # Test each invalid bundle in a new isolated claim, not extra attempts
+        # in one claim. Reset only the synthetic clock after refusal.
+        for fault in (wrong_id,wrong_clock,future_clock,currency,foreign_cap,phantom_retry,episode_claim):
+            n=self.clock();bundle,pins=self.accounting(c,r,mutate=fault);head=self.manager.status()['head']
+            with self.subTest(fault=fault.__name__),self.assertRaises(M.ManagerError):self.finish(c,r,bundle=bundle,pins=pins,verify_accounting=lambda *_:True)
+            self.assertEqual(self.manager.status()['head'],head);self.clock.n=n
+        bundle,pins=self.accounting(c,r)
+        self.finish(c,r,bundle=bundle,pins=pins,verify_accounting=lambda *_:True)
+        row=self.manager.status()['stage_accounting']['stages'][0]
+        self.assertEqual(row['execution_duration_ns']['exact_total'],S);self.assertEqual(row['cost_micro']['exact_total'],0)
+    def test_positive_observed_charge_is_not_permission(self):
+        c=self.claim();r=self.publication(c)
+        def positive(p,l,idx,led):
+            # Synthetic ledger amount, never a provider request or real charge.
+            led['charges'][0].update(micro=7,basis='provider-ledger')
+        bundle,pins=self.accounting(c,r,mutate=positive)
+        self.finish(c,r,bundle=bundle,pins=pins,verify_accounting=lambda *_:True)
+        status=self.manager.status();row=status['stage_accounting']['stages'][0]['attempts'][0]
+        self.assertTrue(row['execution']['positive_observed_charge'])
+        self.assertFalse(row['execution']['manager_paid_authorized'])
+        self.assertEqual(status['budget']['exact_total_micro'],7)
+        self.assertLess(status['budget']['remaining_micro'],0)
+        with self.assertRaises(M.ManagerError):self.claim('b')
+    def test_legacy_accounting_not_promoted_to_exact_time(self):
+        c=self.claim();r=self.publication(c);bundle,pins=self.accounting(c,r)
+        self.finish(c,r,bundle=bundle,pins=pins,verify_accounting=lambda *_:True)
+        # Construct a synthetic pre-upgrade journal record: no execution pin.
+        # No real old journal or source bytes touched.
+        d,_=self.manager.load();d['events'][-1]['body']['cost'].pop('execution')
+        d['events'][-1]['sha256']=M.event_hash(d['events'][-1]);d['head']=d['events'][-1]['sha256']
+        self.j.write_bytes(M.canonical(d))
+        status=self.manager.status();self.assertIsNone(status['budget']['exact_total_micro'])
+        self.assertIsNone(status['budget']['measured_subtotal_micro'])
+        self.assertIsNone(status['stage_accounting']['stages'][0]['execution_duration_ns']['exact_total'])
     def test_journal_tampering_pin_and_clock(self):
         st=self.manager.status();head=st['head'];pinned=self.make_manager(head=head);self.assertEqual(pinned.status()['head'],head)
         self.claim()
@@ -177,7 +260,7 @@ class Tests(unittest.TestCase):
         with self.assertRaises(M.ManagerError):self.manager.finish(c['claim_id'],'worker1',error='pretend worker exited')
         self.assertEqual(self.manager.status()['jobs']['a']['state'],'CLAIMED')
         r=self.publication(c);bundle,pins=self.accounting(c,r);self.finish(c,r,bundle=bundle,pins=pins,verify_accounting=lambda *_:True)
-        self.write('acct-log','report',b'changed account evidence')
+        self.write(bundle['log'].id,'report',b'changed account evidence')
         b=self.manager.status()['budget'];self.assertIsNone(b['exact_total_micro']);self.assertEqual(b['stale_accounting_claims'],[c['claim_id']])
     def test_department_quota_and_stale_completed_descendant(self):
         self.plan['jobs'].append(self.job('a-independent'));self.replace_plan(self.plan)
