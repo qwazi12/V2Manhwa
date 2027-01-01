@@ -10,8 +10,8 @@ from film import owner_playback as OP
 from studio import lineage as LN
 
 class Tests(unittest.TestCase):
-    def setup(self,root,k):
-        m,c,people,E=Fixture.Tests().setup(root,k)
+    def setup(self,root,k,*,inert_container=False):
+        m,c,people,E=Fixture.Tests().setup(root,k,inert_container=inert_container)
         # Restrict the inert upstream policy to this test's declared data roles.
         P=copy.deepcopy(PL.POLICY);P['raw']+=['plan-2','shot-plan','motion'];P['gates']['renderrequest']={'render':P['gates']['renderrequest']['render']};P['gates']['film']['playback']=OP.RULES
         a=m.d['artifacts']['film'];N=E[0]['units'][0][1]+1
@@ -65,4 +65,50 @@ class Tests(unittest.TestCase):
             OP.independent_submit(c,P,q,row,people['reviewer'])
             with self.assertRaises(ValueError):OP.independent_submit(c,P,q,self.row(q),people['reviewer'])
             with self.assertRaises(ValueError):OP.request(c,P)
+def transaction_controls(root):
+    """Actual copy transaction, inert header bytes and disposable keys ONLY.
+    Decoder/semantic records are the explicitly mocked boundary from setup;
+    actual signed human scope, source, ancestry, copy/rollback are not mocked.
+    Returns individual observed results for the existing M1 TX controls.
+    """
+    import os,shutil
+    from manifest import Manifest,Blocked,promote
+    result={}
+    for k,name in ((0,'TX-04'),(1,'TX-05'),(0,'TX-06')):
+        with tempfile.TemporaryDirectory(dir=root) as t,patch.object(LN,'proven',return_value=True):
+            fitter=Tests();m,c,people,P=fitter.setup(Path(t),k,inert_container=True)
+            q=OP.independent_request(c,P);OP.independent_submit(c,P,q,fitter.row(q),people['reviewer'])
+            q=OP.request(c,P);OP.submit(c,P,q,fitter.row(q),people['source'])
+            assert not m.own('film',P),m.own('film',P)
+            d=m.root/'test-copy'/'fixture.mov';raw=m.file('film').read_bytes()
+            def witness(i,version,fp,g,rv):
+                v=m.verdict(i,g,rv)
+                return v['verdict'] if v and m.d['artifacts'][i]['version']==version and m.d['artifacts'][i]['fp']==fp else None
+            if name=='TX-04':
+                promote(m,'film',P,d,witness)
+                n=Manifest(m.path,m.project,trust=m.trust)
+                result[name]=(d.read_bytes()==raw and d.stat().st_mode&0o222==0 and len(n.d['releases'])==1 and len(list(d.parent.iterdir()))==1,'inert header copied read-only; exact owner review and real transaction exercised')
+            elif name=='TX-05':
+                real=shutil.copyfile;calls=[]
+                def swap(a,b,*args,**kw):
+                    calls.append(str(a));Path(a).write_bytes(b'changed inert bytes between check and copy');return real(a,b,*args,**kw)
+                with patch.object(shutil,'copyfile',side_effect=swap):
+                    try:promote(m,'film',P,d,witness);issues=[]
+                    except Blocked as e:issues=e.problems
+                n=Manifest(m.path,m.project,trust=m.trust)
+                result[name]=(len(calls)==1 and any(x['code']=='CHANGED' for x in issues) and d.parent.exists() and not list(d.parent.iterdir()) and not n.d['releases'],'actual copy attempted once; changed source refused, staged file removed')
+            else:
+                stale=Manifest(m.path,m.project,trust=m.trust)
+                m.record('film','timeline','FAIL',[dict(rule='inert-fault',verdict='FAIL',observed='planted post-snapshot fault')],P['gates']['film']['timeline'])
+                try:promote(stale,'film',P,d,witness);issues=[]
+                except Blocked as e:issues=e.problems
+                result[name]=(any(x['code']=='FAIL' and x['gate']=='timeline' for x in issues) and not d.exists() and not Manifest(m.path,m.project,trust=m.trust).d['releases'],'stale manifest reloaded under lock; newly failed gate blocked copy')
+    return result
+
+class TransactionTests(unittest.TestCase):
+    def test_actual_inert_copy_transaction(self):
+        with tempfile.TemporaryDirectory() as t:
+            out=transaction_controls(t)
+            self.assertEqual(set(out),{'TX-04','TX-05','TX-06'})
+            self.assertTrue(all(ok for ok,_ in out.values()),out)
 if __name__=='__main__':unittest.main(verbosity=2)

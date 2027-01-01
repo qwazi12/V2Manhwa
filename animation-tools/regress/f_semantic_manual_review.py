@@ -15,7 +15,7 @@ sys.path.insert(0,str(R/'studio'))
 from grey3d.motion3_clock import MotionClock
 
 class Tests(unittest.TestCase):
-    def setup(self,root,k):
+    def setup(self,root,k,*,inert_container=False):
         rate=24 if k==0 else 48;p,s,q,M,_=case(k,rate);P=root/'project';P.mkdir();trust,people=keys.make(root/'test',{'source':'owner','producer':'owner','reviewer':'reviewer'});m=Manifest(P/'manifest.json','inert semantic fixtures',trust=trust)
         for i,kind,data in [('plan','plan-2',p),('shots','shot-plan',s),('render','renderrequest',q),('motion','motion',M)]:
             path=P/(i+'.json');path.write_text(__import__('json').dumps(data));m.register(i,kind,path.name)
@@ -25,7 +25,10 @@ class Tests(unittest.TestCase):
         else:out=dict(id='film',kind='film',path=f'optical-masters/{rate}/master.mov',fps=rate);run=['{py}','film/optical_master.py',OM.MASTER]
         st=dict(id='master',run=run,makes=[out],inputs=['plan','shots','render','motion']);project=dict(name=m.project,fps=[rate],stages=[st])
         # Inert text, not a video or audio stream. No actual renderer/codec.
-        f=P/'inert-film.txt';f.write_text('synthetic final metadata only');m.register('film','film',f.name,parents=['plan','shots','render','motion'])
+        f=P/('inert-film.mov' if inert_container else 'inert-film.txt')
+        if inert_container:f.write_bytes(b'\x00\x00\x00\x14ftypqt  \x00\x00\x00\x00qt  '+b'inert transaction fixture only, not playable')
+        else:f.write_text('synthetic final metadata only')
+        m.register('film','film',f.name,parents=['plan','shots','render','motion'])
         import studio.lineage as LN
         with m._tx():m.d['artifacts']['film']['note']='inert fixture key '+LN.key_of(st,m.d['artifacts']['film'])
         a=m.d['artifacts']['film'];rv=PL.POLICY['gates']['film']['final-decoded'];route=GS.routed('film','final-decoded');C=MotionClock(M['hz'],M['samples_n']);N=len(C.full_export(rate));B=(int(C.duration*48000)+959)//960
