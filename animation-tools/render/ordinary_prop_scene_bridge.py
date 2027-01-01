@@ -252,10 +252,27 @@ def rendered_sources(c,m,rec,selected,guards,o):
     source['story_review']=SR.require_guard(c,m,rec,selected,guards,source)
     return source
 
+VISUAL_AUTHORITY='CURRENT_INDEPENDENT_VISUAL_ONLY_SCENE_SOURCE_RECEIPT'
+def visual_receipt(inputs,source,grant):
+    """Pure typed visual-only receipt shape. Actual authority requires the
+    current signed coordinator and independent live OPS03 gate, never this
+    numerical constructor in isolation."""
+    from render import ordinary_prop_actor_semantics as AS,ordinary_prop_visual_story_review as SR
+    from film import ordinary_prop_visual_video as VV
+    need(set(inputs)==COMMON and all(p['kind']==k for k,p in inputs.items()) and len({p['id'] for p in inputs.values()})==len(inputs),'foreign exact visual-only source role pins')
+    need(source['actor_sequence']['kind']==AS.SEQUENCE and source['story_review']['kind']==SR.REVIEW and source['actor_sequence']['id']!=source['story_review']['id'] and source['production_release'] is False and PC.hx(grant),'exact distinct current independent actor/visual review guard pins required')
+    clips={str(r):p for r,p in source['visuals'].items()};need(set(clips)=={'24','48','60'} and len({x['id'] for x in clips.values()})==3 and all(x['kind']==VV.MODE for x in clips.values()),'exact all-rate independently verified visual-only clips required')
+    frames=source['frames'];need(frames and all(x['kind']==FRAME for x in frames) and len({x['id'] for x in frames})==len(frames),'exact unique independent actual scene frame proof required')
+    return dict(format=RULES,kind=RENDERED,visual_profile='ordinary-prop',inputs=inputs,actor_sequence=source['actor_sequence'],story_review=source['story_review'],frame_proofs=frames,visuals=clips,source_grant_sha256=grant,authority=VISUAL_AUTHORITY,visual_only=True,audio_verified=False,final_decoded_master_verified=False,production_release=False)
+
+def derive_rendered(c,m,rec,selected,guards,o):
+    source=rendered_sources(c,m,rec,selected,guards,o);by=groups(rec,selected,RENDERED);need(m.source_ok(),'current actual source grant missing')
+    return visual_receipt({k:PC.pin(rec[by[k][0]][1]) for k in sorted(COMMON)},source,PC.digest(m.d['source']))
+
 def require_final(m,candidate_id,rendered_id,request_id):
-    """Strict future mux/final admission; currently no whole-picture PASS
-    producer exists. Called before any media processing, even when metadata
-    claims completion. The prop-only OPA result cannot authorize a movie."""
+    """Strict future mixed-master admission. Current complete visual-only
+    source receipt is separately valid but no mixed final decoder route is
+    enrolled for it. Called before any private media processing."""
     A=m.d['artifacts'];a=A[rendered_id];need(a['kind']==RENDERED and A[candidate_id]['kind']==PP.CANDIDATE and A[request_id]['kind']=='renderrequest','foreign explicit prop final roles')
     direct=set(PC.selected(a));need({candidate_id,request_id}<=direct,'prop final roles lack exact selected lineage')
     ids=[i for i in direct if A[i]['kind']==OPA.ALL];need(len(ids)==1,'exact complete prop evidence required');sequence_guard(m,a)
@@ -265,18 +282,16 @@ def require_final(m,candidate_id,rendered_id,request_id):
     need(not a.get('draft'),'draft prop scene proof')
     rows=witness_rows(m,rendered_id,a['version'],a['fp'],'scene-rendered',RULES)
     wait(rows and {r['rule'] for r in rows if r['verdict']=='PASS'}=={'OPS-03'} and all(r['verdict']=='PASS' for r in rows),'complete independent actor/scene/frame/semantic proof not available')
-    # Current code has no independent actor/empty-plate route for this
-    # candidate type; do not permit an externally manufactured PASS.
-    raise PC.Hold('prop candidate final scope held: whole-film source/scene semantic and independent decoded picture approval not wired')
+    # A complete independent visual scene is not proof of the exact mixed
+    # audio/video master. Do not promote it as the legacy rendered contract.
+    raise PC.Hold('visual-only proof cannot authorize final mixed master: separate exact final audio, mux/runtime and decoded master integration and release still held')
 
 def stage(m,root,project,selected,guards,output,declared,*,mode,approved_media=False):
     need(approved_media is True,'explicit signed private whole prop scene media scope required');MA.active(mode);MA.require(m,project,mode,declared)
     need(mode in MODES,'unsupported prop scene mode')
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
-    if mode==RENDERED:
-        rendered_sources(c,live,rec,selected,guards,declared)
-        raise PC.Hold('all current independent visual/story/camera/composite and actor scopes verified; distinct final assembled decoded master/audio/release integration still held')
-    if mode==ACQ:d=acquire_frame(c,live,rec,selected,guards,declared)
+    if mode==RENDERED:d=derive_rendered(c,live,rec,selected,guards,declared)
+    elif mode==ACQ:d=acquire_frame(c,live,rec,selected,guards,declared)
     else:
         from render.ordinary_prop_scene_media import frame_record
         d=frame_record(c,live,rec,selected,guards,declared)
@@ -290,8 +305,8 @@ def gate(c):
         MA.active(mode);HA.require_read_scope(c.m,c.project,c.id,WORKER,mode);o=output_decl(c,c.id,mode)
         rec=PC.exact(c.m,c,c.id);d=RPV.jd(rec,c.id);selected=[i for i in PC.selected(a) if rec[i][1]['kind']!='code'];guards=PC.guarded(a)
         if mode==RENDERED:
-            rendered_sources(c,c.m,rec,selected,guards,o)
-            raise PC.Hold('current independent visual/story/camera/composite and actor scopes verified; distinct final decoded master/audio/release integration still held')
+            need(same(d,derive_rendered(c,c.m,rec,selected,guards,o)) and PC.exact(c.m,c,c.id)==rec,'actual exact visual-only scene proof changed')
+            return [finding(c,rule,'PASS','actual complete independently reviewed visual-only scene, source/story/camera/composite and exact native clips; no mixed audio or final release approval')]
         if mode==ACQ:
             acquire_frame(c,c.m,rec,selected,guards,o,old=d)
             return [finding(c,rule,'PASS','actual independently acquired full flattened scene; no amodal or semantic approval')]
