@@ -15,7 +15,7 @@ from finish import production_cels as PC
 from manifest import Manifest
 OBS='character-design-observation-1';OBS_KIND='character-design-observation';OBS_RULES='character-design-observation-2'
 RECIPE='character-sheet-recipe-1';RECIPE_KIND='character-sheet-recipe';RECIPE_RULES='character-sheet-recipe-2'
-ADOPT='candidate-design-adoption-1';ADOPT_KIND='candidate-design-adoption';ADOPT_RULES='candidate-design-adoption-3'
+ADOPT='candidate-design-adoption-1';ADOPT_KIND='candidate-design-adoption';ADOPT_RULES='candidate-design-adoption-4'
 class Invalid(ValueError):pass
 def need(ok,msg):
     if not ok:raise Invalid(msg)
@@ -223,16 +223,20 @@ def adopt_selected(m,c,rec,selected,guards):
     def file(ref,base):
         path=(base/ref['file']).resolve();hits=[(p,b) for p,b in rec.values() if b['id'] in m._upstream(si) and p==path and b['sha256']==ref['sha256']]
         need(len(hits)==1 and path.is_relative_to(base.resolve()) and not path.is_symlink(),'sheet file not exact registered ancestor');return hits[0]
-    base=rec[si][0].parent
+    from assets.design_paths import scoped_base,normalized_design,normalized_sheet,SCOPE
+    base=scoped_base(sheet,rec[si][0].parent,m.root)
     dp,da=file(sheet['design_set'],base);mp,ma=file(sheet['model_sheet'],base)
     D=PV.read_json(dp) if hasattr(PV,'read_json') else W.exact_json(dp.read_bytes(),'actual approved design set');M=W.exact_json(mp.read_bytes(),'actual model sheet')
-    need({k:v for k,v in D.items() if k!='approval'}==recipe_doc['design_set'] and M==recipe_doc['model_sheet'],'approved C2 design/model data differs from independently observed candidate recipe')
+    if sheet.get('path_scope')==SCOPE:
+        from assets.c2_package import verify_sheet_scope
+        verify_sheet_scope(c,m,rec,si,sheet,D)
+    need(normalized_design(D)==recipe_doc['design_set'] and M==recipe_doc['model_sheet'],'approved C2 design/model data differs from independently observed candidate recipe')
     want=dict(recipe_doc['character_sheet'],design_set=dict(file=sheet['design_set']['file'],sha256=da['sha256']),model_sheet=dict(file=sheet['model_sheet']['file'],sha256=ma['sha256']))
-    need({k:v for k,v in sheet.items() if k!='approval'}==want and SH.approval_state(sheet,D,m.trust)[0]=='approved','actual owner-signed exact C2 sheet differs from observation')
+    need(normalized_sheet(sheet)==want and SH.approval_state(sheet,D,m.trust)[0]=='approved','actual owner-signed exact C2 sheet differs from observation')
     need(not any(r['verdict']!='PASS' for r in SK.check_build(rig,sheet,rec[si][1]['sha256'])) and rig==SK.build(sheet,rec[si][1]['sha256'],rig['version']),'canonical skeleton differs from approved observed sheet')
     # Every materialized reference must preserve original candidate role bytes.
     for ref in D['assets']+sheet['hands']:
-        p,b=file(ref,base);wantref=[x for x in recipe_doc['bindings'] if x['file']==ref['file']]
+        p,b=file(ref,base);wantref=[x for x in recipe_doc['bindings'] if x['file']==Path(ref['file']).name]
         need(len(wantref)==1 and b['kind']=='design-view-materialized' and b['sha256']==wantref[0]['raw']['sha256'] and wantref[0]['raw']['id'] in m._upstream(b['id']) and ri in {p['id'] for p in b['parents']} and approved_live(m,b['id'],'view-materialized'),'materialized design reference not exact selected typed original candidate lineage')
     # Existing C3 component catalog and owner approval are independently
     # checked by pack/visual gates. Never synthesize layers from turnaround.

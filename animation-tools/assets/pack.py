@@ -19,13 +19,13 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'character'))
 import sheet as SH, skeleton as SK, common as CM, notmodelled as NM
 
-VERSION='c3-pack-5'
+VERSION='c3-pack-6'
 # Format controls and variation selectors are C/M categories. Hangul
 # fillers are letters (Lo), and the braille blank is a symbol (So).
 _BLANK_GLYPHS = '\u115f\u1160\u3164\uffa0\u2800'
 CATALOG='actor-asset-catalog-1'
 PACK='actor-asset-pack-1'
-PIN={'sheet.py':'9eb1d56bf31444f9faed9db641be3b2cc9093dcfee0d8c3f0851b2a6b20af696',
+PIN={'sheet.py':'9aa8094237d4c76a6fe5216eb809d91f43ab958a15ac5f1106d1afc6f01712b5',
      'skeleton.py':'0e1c9395d2d61c85d8b0eb5958bbd7dc81f9206eba498e92856089d32baa083a',
      'common.py':'40541b8f5af3a3fae9a691b3758299018dfb018468b2c72decd3fb29c0b501e5',
      'notmodelled.py':'ee97bd9c065a17f8000aa30cea09fc095035cbe1a735f83f60eeb3c5d8a53cfd'}
@@ -89,7 +89,7 @@ def safe_file(base,ref,label):
 
 
 def compat():
-    require(SH.VERSION=='sht-4' and SK.VERSION=='skl-3' and NM.VERSION=='chr-1','unsupported character checker version; review adapter')
+    require(SH.VERSION=='sht-5' and SK.VERSION=='skl-3' and NM.VERSION=='chr-1','unsupported character checker version; review adapter')
     for f,want in PIN.items():
         require(sha((ROOT/'character'/f).read_bytes())==want,'unsupported character schema; review/update C3 adapter')
 
@@ -252,21 +252,22 @@ def derive(base,sheet_path,skeleton_path,catalog_path,*,panels_dir,trust,reviews
     origin=Path(base).absolute();base=origin.resolve()
     require(trust is not None and Path(trust).is_dir(),'caller must supply trusted external signer registry')
     require(not Path(trust).resolve().is_relative_to(base),'signer registry must be external to asset root')
-    require(authored is not None or (panels_dir is not None and Path(panels_dir).is_dir()),'authorized source panel directory or current original authored provenance required')
+    require(authored is not None or (isinstance(panels_dir,dict) and bool(panels_dir)) or (panels_dir is not None and Path(panels_dir).is_dir()),'authorized source panel directory or current original authored provenance required')
     sr,kr,cr=[binding(p,base,origin) for p in (sheet_path,skeleton_path,catalog_path)]
     s,k,c=[read_json(p) for p in (sheet_path,skeleton_path,catalog_path)]
     require(s.get('format')==SH.FORMAT and s.get('fixture') is False,'requires nonfixture character-sheet-1')
     # Validate actual referenced files within sheet directory before old validators.
-    sp=Path(sheet_path).resolve().parent
+    from assets.design_paths import scoped_base,SCOPE
+    sp=scoped_base(s,Path(sheet_path).resolve().parent,base)
     for name in ('design_set','model_sheet'):
         ref=s[name];p=safe_file(sp,ref['file'],name);require(sha(p.read_bytes())==ref['sha256'],f'{name}: stale bytes')
-    d=read_json(sp/s['design_set']['file']);dp=(sp/s['design_set']['file']).resolve().parent
+    d=read_json(sp/s['design_set']['file']);dp=scoped_base(d,(sp/s['design_set']['file']).resolve().parent,base)
     for a in d['assets']:safe_file(dp,a['file'],'approved source design art')
     for a in s['hands']:safe_file(sp,a['file'],'approved source hand art')
     require(d.get('fixture') is False and d.get('subject')==s['character'],'wrong/draft source design')
     require(decision_matches(s.get('approval'),SH.approval_facts(s)),
             'character sheet is not currently approved: stale or incorrectly scoped decision')
-    F,state=SH.state(sheet_path,panels_dir,trust,authored=authored)
+    F,state=SH.state(sheet_path,panels_dir,trust,authored=authored,asset_root=base)
     review_binding=None
     require((reviews_path is None)==(reviews_sha256 is None),'SHT-10 review file and independent SHA required together')
     if reviews_path is not None:
@@ -284,7 +285,7 @@ def derive(base,sheet_path,skeleton_path,catalog_path,*,panels_dir,trust,reviews
             require(not CM.signature_problem(rev,'reviewer',trust),'invalid SHT-10 reviewer signature')
             used.add(matches[0]);events.add(event)
         require(len(used)==len(open_findings),'SHT-10 review coverage incomplete')
-        F,state=SH.state(sheet_path,panels_dir,trust,reviews,authored=authored)
+        F,state=SH.state(sheet_path,panels_dir,trust,reviews,authored=authored,asset_root=base)
     require(state=='approved' and CM.verdict(F)=='PASS','character sheet is not currently approved: '+str(state))
     require(k.get('format')==SK.FORMAT and k.get('fixture') is False,'requires nonfixture canonical skeleton')
     integer(k.get('version'),'skeleton version')

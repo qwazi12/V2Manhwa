@@ -47,7 +47,7 @@ import numpy as np,cv2
 sys.path.insert(0,str(Path(__file__).resolve().parent.parent/'gates'))
 import rigcontract as RC                                        # the one place model sheet data and the trusted skeletons are defined
 
-RULES='dsn-2'; FORMAT='design-set-1'
+RULES='dsn-3'; FORMAT='design-set-1'
 TOL=.02                                                         # how far views may disagree, as a part of figure height. A setting of the checker; a set cannot loosen it
 TOL_MAX=.05                                                     # the most a caller may ask for
 BG_TOL=16                                                       # a pixel is figure when any channel is further than this (of 255) from the background colour
@@ -116,9 +116,10 @@ def problems(S,base):
     """why this set file cannot be used: [(asset id or 'all', why)]. Empty when it can."""
     if not isinstance(S,dict): return [('all','it is not a design set (a JSON object)')]
     P=[]; add=lambda why,shot='all':P.append((shot,why))
-    TOP=('format','id','version','subject','kind','level','fixture','scale','attaches','assets','approval','note')
+    TOP=('format','id','version','subject','kind','level','fixture','scale','attaches','assets','approval','note','path_scope')
     for k in S:
         if k not in TOP: add(f'field {k} is not known (a misspelt field would be ignored without this)')
+    if 'path_scope' in S and S['path_scope']!='registered-project-root': add('invalid exact design path scope')
     if S.get('format')!=FORMAT: add(f'format is not {FORMAT}')
     if not plain(S.get('id')): add('it needs a short plain id')
     if not (whole(S.get('version')) and S['version']>=1): add('no version number (a whole number from 1)')
@@ -228,7 +229,10 @@ def files_rule(S,pics):
 # ---------------------------------------------------------------- DSN-03
 def sources_rule(S,panels_dir,authored=None):
     F=[]; index=None; there=True
-    if panels_dir is not None:
+    if isinstance(panels_dir,dict):
+        # Current root-scoped gate supplies exact independently registered crop paths.
+        index={i:[Path(p)] for i,p in panels_dir.items()}
+    elif panels_dir is not None:
         index={}; there=Path(panels_dir).is_dir()
         if there:
             for f in sorted(Path(panels_dir).rglob('*')):
@@ -406,7 +410,7 @@ def approval_rule(S,pics):
     return F
 
 # ---------------------------------------------------------------- the check
-def check(set_path,sheets=(),panels_dir=None,tol=TOL,bg_tol=BG_TOL,*,authored=None):
+def check(set_path,sheets=(),panels_dir=None,tol=TOL,bg_tol=BG_TOL,*,authored=None,asset_root=None):
     """Judge one design set file. sheets: model sheet files (model-sheet-1) for this subject. panels_dir: a folder holding the source
     panel files, named by panel id (searched with its sub-folders). Returns a list of findings, PASS lines included."""
     if not (num(tol) and 0<tol<=TOL_MAX): raise ValueError(f'tol must be above 0 and at most {TOL_MAX}')
@@ -414,7 +418,14 @@ def check(set_path,sheets=(),panels_dir=None,tol=TOL,bg_tol=BG_TOL,*,authored=No
     set_path=Path(set_path); base=set_path.parent; sheets=[sheets] if isinstance(sheets,(str,Path)) else list(sheets)
     try: S=json.loads(set_path.read_text())
     except Exception as x: S=None; P=[('all',f'{set_path.name} cannot be read as a design set ({type(x).__name__})')]
-    else: P=problems(S,base)
+    else:
+        try:
+            if S.get('path_scope') is not None:
+                from assets.design_paths import scoped_base,resolve
+                base=scoped_base(S,base,asset_root)
+                for a in S['assets']:resolve(base,a['file'])
+            P=problems(S,base)
+        except (ValueError,KeyError,TypeError) as e:P=[('all',str(e))]
     if P:
         return [rec('DSN-01','FAIL',shot,why[:300]) for shot,why in P]+[rec(r,'NEEDS REVIEW','all','not checked: the set file is not well formed (DSN-01), so nothing in it can be relied on') for r in RULE_IDS[1:]]
     F=[rec('DSN-01','PASS','all',f"design set {S['id']} version {S['version']} for {S['kind']} {S['subject']} (level {S['level']}): {len(S['assets'])} assets, every field in place"+('. A FIXTURE: made up, a draft' if S['fixture'] else ''))]

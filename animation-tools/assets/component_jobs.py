@@ -31,7 +31,8 @@ def recipe(S,K,D,observed,asof,intent,pins,refs,*,original=None):
     I=validate_intent(intent);actor=S['character'];entity=observed['canonical_entity'];state=I['active_state']
     need(observed['actor']==actor==K['character']==D['subject'] and observed['state']==state and not observed['holds'] and not S['fixture'] and not K['fixture'],'wrong approved observed actor/state or unresolved geometry')
     need(W.ishex(pins['sheet']['sha256']) and K==SK.build(S,pins['sheet']['sha256'],K['version']) and not any(x['verdict']!='PASS' for x in SK.check_build(K,S,pins['sheet']['sha256'])),'canonical rig differs from observed C2')
-    need({k:v for k,v in D.items() if k!='approval'}==observed['design_set'] and {k:v for k,v in S.items() if k not in ('approval','design_set','model_sheet')}=={k:v for k,v in observed['character_sheet'].items() if k not in ('approval','design_set','model_sheet')},'approved sheet differs from exact observed candidate recipe')
+    from assets.design_paths import normalized_design,normalized_sheet
+    need(normalized_design(D)==observed['design_set'] and {k:v for k,v in normalized_sheet(S).items() if k not in ('design_set','model_sheet')}=={k:v for k,v in observed['character_sheet'].items() if k not in ('approval','design_set','model_sheet')},'approved sheet differs from exact observed candidate recipe')
     have=P.source_index(S,D);turn={}
     for v,r in SH.VIEWS.items():
         rows=[(k,z) for k,z in have.items() if z.get('role')==r];need(len(rows)==1,'missing or duplicate approved directional source role')
@@ -125,7 +126,9 @@ def derive_selected(m,c,rec,selected,guards,intent_id,I):
     need(all(not a['draft'] for _,a in rec.values()) and DA.approved_live(m,si,'character-sheet') and DA.approved_live(m,ki,'skeleton') and DA.approved_live(m,ri,'design-recipe') and DA.approved_live(m,ci,'source-context'),'current independently approved C2/rig/recipe/source evidence required')
     PC.approved(c,m,[*selected,*guards])
     S=W.exact_json(rec[si][0].read_bytes(),'approved sheet');K=W.exact_json(rec[ki][0].read_bytes(),'approved rig');O=W.exact_json(rec[ri][0].read_bytes(),'observed sheet recipe')
-    by=[(p,a) for p,a in rec.values() if p==(rec[si][0].parent/S['design_set']['file']).resolve() and a['sha256']==S['design_set']['sha256']]
+    from assets.design_paths import scoped_base
+    sheet_base=scoped_base(S,rec[si][0].parent,m.root)
+    by=[(p,a) for p,a in rec.values() if p==(sheet_base/S['design_set']['file']).resolve() and a['sha256']==S['design_set']['sha256']]
     need(len(by)==1,'approved design-set source not exact registered ancestor');D=W.exact_json(by[0][0].read_bytes(),'approved design set')
     need(SH.approval_state(S,D,m.trust)[0]=='approved','owner-approved C2 exact sheet required')
     if original is not None:

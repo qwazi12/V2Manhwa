@@ -32,7 +32,7 @@ import cv2, numpy as np
 from common import Tally, finding, guarded, number, point, register, reviewed, sha_file, signature_problem, signed, stamp, unit, verdict
 import provenance as PV, rigcontract as RC, parts as PT, skeleton as SK
 
-VERSION = 'sht-4'; FORMAT = 'character-sheet-1'
+VERSION = 'sht-5'; FORMAT = 'character-sheet-1'
 VIEWS = {'front': 'turnaround-front', 'side': 'turnaround-side', 'back': 'turnaround-back', 'threequarter': 'turnaround-threequarter'}
 YAW = {'front': lambda y: abs(y) <= 5, 'back': lambda y: abs(abs(y) - 180) <= 5, 'side': lambda y: abs(abs(y) - 90) <= 5, 'threequarter': lambda y: 25 <= abs(y) <= 65}
 VIEW_JOINTS = tuple(s + j for s in 'LR' for j in ('shoulder', 'elbow', 'wrist', 'hip', 'knee', 'ankle'))
@@ -42,7 +42,7 @@ ARM_TOL = .05          # a drawn arm bone against the skeleton's. Engineering ch
 SIDE_TOL = .15          # how far the drawn left-right spread may be from what the view's angle gives, as a share of the full spread. Engineering choice
 SIZE_TOL = .15          # a width or length measured in a picture against the sheet's number, and never under 2 pixels. Engineering choice
 HEIGHT_TOL = .04        # joints' own height against the stated standing height. Engineering choice: leaves room for hair and soles
-KEYS = {'format', 'id', 'version', 'character', 'fixture', 'unit', 'height', 'design_set', 'model_sheet', 'offsets', 'widths', 'views', 'palette', 'costume',
+KEYS = {'path_scope', 'format', 'id', 'version', 'character', 'fixture', 'unit', 'height', 'design_set', 'model_sheet', 'offsets', 'widths', 'views', 'palette', 'costume',
         'asymmetric', 'uneven', 'symmetric_parts', 'expressions', 'hands', 'approval', 'note', 'seat_contact'}
 WANT = {
     'SHT-01': 'the character sheet is complete and well formed, and names its design set and model sheet by SHA-256',
@@ -71,6 +71,7 @@ def shape_problems(S):
     """why this sheet cannot be used at all; empty when it can"""
     if not isinstance(S, dict): return ['it is not a character sheet (a JSON object)']
     P = [f'field {k} is not known' for k in sorted(set(S) - KEYS)]
+    if 'path_scope' in S and S['path_scope']!='registered-project-root':P.append('invalid exact sheet path scope')
     if S.get('format') != FORMAT: P.append(f'format is not {FORMAT}')
     if not PV.plain(S.get('id')): P.append('it needs a short plain id')
     if not (PV.whole(S.get('version')) and S['version'] >= 1): P.append('no version number')
@@ -104,17 +105,24 @@ def shape_problems(S):
     return P
 
 
-def check(path, panels_dir=None, trust=None, reviews=(), *, authored=None):
+def check(path, panels_dir=None, trust=None, reviews=(), *, authored=None,asset_root=None):
     """Judge one character sheet file. -> findings. reviews: signed records (common.reviewed); they can settle only a size no picture lets us measure (SHT-10)."""
     path = Path(path); sha = sha_file(path) if path.is_file() else ''
-    return reviewed(stamp(_check(path, panels_dir, trust, authored), path.name, sha, 'character/sheet.py', VERSION, 'files on disk'), reviews, trust, never=[r for r in WANT if r != 'SHT-10'])
+    return reviewed(stamp(_check(path, panels_dir, trust, authored,asset_root), path.name, sha, 'character/sheet.py', VERSION, 'files on disk'), reviews, trust, never=[r for r in WANT if r != 'SHT-10'])
 
 
-def _check(path, panels_dir, trust, authored=None):
+def _check(path, panels_dir, trust, authored=None,asset_root=None):
     base = path.parent
     try: S = json.loads(path.read_text())
     except Exception as x: return [finding('SHT-01', 'FAIL', path.name, WANT['SHT-01'], f'cannot be read ({type(x).__name__})', ['sheet'], unit='sheet')] + _not_run(path.name)
     who = S.get('character') if isinstance(S, dict) and PV.plain(S.get('character')) else path.name; P = shape_problems(S)
+    if not P and S.get('path_scope') is not None:
+        try:
+            from assets.design_paths import scoped_base,resolve
+            base=scoped_base(S,base,asset_root)
+            for k in ('design_set','model_sheet'):resolve(base,S[k]['file'])
+            for h in S['hands']:resolve(base,h['file'])
+        except (ValueError,KeyError,TypeError) as e:P.append(str(e))
     if not P:
         for k in ('design_set', 'model_sheet'):
             f = base / S[k]['file']
@@ -127,7 +135,7 @@ def _check(path, panels_dir, trust, authored=None):
         q=finding('SHT-01','NEEDS REVIEW',who,WANT['SHT-01'],'optional seat-bearing calibration source declared; independent exact calibration witness not implemented, no production seat claim',[],['seat-contact-calibration'],'sheet')
         q['evidence']=dict(kind='declared',source='seat_contact source declaration, no actual calibration witness')
         q['missing_units']=['seat-contact-calibration'];F.append(q)
-    for rule, fn, args in (('SHT-02', _design_set, (base, D, panels_dir, authored)), ('SHT-03', _lengths, (M, panels_dir)), ('SHT-04', _views, (base, D)), ('SHT-05', _distinct, (base, D)), ('SHT-06', _palette_costume, ()),
+    for rule, fn, args in (('SHT-02', _design_set, (base, D, panels_dir, authored,asset_root)), ('SHT-03', _lengths, (M, panels_dir)), ('SHT-04', _views, (base, D)), ('SHT-05', _distinct, (base, D)), ('SHT-06', _palette_costume, ()),
                            ('SHT-07', _hands, (base, panels_dir, authored)), ('SHT-08', _expressions, (D,)), ('SHT-09', _approval, (D, trust)), ('SHT-10', _sizes, (base, D))):
         F += guarded(rule, who, WANT[rule], fn, who, S, *args)
     return F
@@ -136,11 +144,12 @@ def _check(path, panels_dir, trust, authored=None):
 def _not_run(who): return [finding(r, 'NEEDS REVIEW', who, WANT[r], 'not checked: the sheet itself is not usable (SHT-01)', [], ['sheet'], 'sheet') for r in WANT if r != 'SHT-01']
 
 
-def _design_set(who, S, base, D, panels_dir, authored=None):
+def _design_set(who, S, base, D, panels_dir, authored=None,asset_root=None):
     s = Tally('SHT-02', who, WANT['SHT-02'], PV.RULE_IDS, 'provenance rule')
     if not isinstance(D, dict) or D.get('subject') != who: s.bad('DSN-01', 'the design set is for another subject'); return s.out
+    if D.get('path_scope')!=S.get('path_scope'):s.bad('DSN-01','design set and sheet path scopes differ');return s.out
     if D.get('fixture') != S['fixture']: s.bad('DSN-01', 'the sheet and its design set disagree on being a fixture'); return s.out
-    found = PV.check(base / S['design_set']['file'], [base / S['model_sheet']['file']], panels_dir, authored=authored)
+    found = PV.check(base / S['design_set']['file'], [base / S['model_sheet']['file']], panels_dir, authored=authored,asset_root=asset_root)
     for rule in PV.RULE_IDS:
         of = [f for f in found if f['rule'] == rule]; v = PV.verdict(of); why = '; '.join(f"{f['shot']}: {f['observed']}" for f in of if f['verdict'] == v)[:400]
         s.ok(rule) if v == 'PASS' else (s.bad if v == 'FAIL' else s.ask)(rule, why or 'it reported nothing')
@@ -188,7 +197,7 @@ def _pictures(base, S, D):
     out = {}
     for n, role in VIEWS.items():
         a = next((a for a in D.get('assets', []) if isinstance(a, dict) and a.get('role') == role), None)
-        if a: out[n] = PV.Pic((base / S['design_set']['file']).parent, a)
+        if a: out[n] = PV.Pic(base if D.get('path_scope')=='registered-project-root' else (base / S['design_set']['file']).parent, a)
     return out
 
 
@@ -413,9 +422,9 @@ def _approval(who, S, D, trust):
     return s.close(f'{state}: {why}')
 
 
-def state(path, panels_dir=None, trust=None, reviews=(), *, authored=None):
+def state(path, panels_dir=None, trust=None, reviews=(), *, authored=None,asset_root=None):
     """(findings, 'approved' | 'draft' | 'void' | 'broken'). Only 'approved' lets a character be animated: every rule PASS and the approval whole."""
-    F = check(path, panels_dir, trust, reviews, authored=authored); v = verdict(F)
+    F = check(path, panels_dir, trust, reviews, authored=authored,asset_root=asset_root); v = verdict(F)
     if any(f['rule'] == 'SHT-09' and f['verdict'] == 'FAIL' for f in F): return F, 'void'
     return F, {'PASS': 'approved', 'FAIL': 'broken'}.get(v, 'draft')
 

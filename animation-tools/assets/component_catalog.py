@@ -74,7 +74,8 @@ def current_recipe(m,c,rec,selected,obs,*,review_required=False):
         from studio.art_terminal_verifier import signed
         oi=selected_kind(rec,selected,OBS_KIND);need(read(rec,oi)==obs and DA.approved_live(m,oi,'component-observation-data'),'observed component record mismatch')
         signed(m,rec[oi][1],'component-observation-review','component-observation-review-1','reviewer')
-    dp=(rec[si][0].parent/S['design_set']['file']).resolve();match=[i for i,(p,a) in rec.items() if p==dp and a['sha256']==S['design_set']['sha256']]
+    from assets.design_paths import scoped_base
+    dp=(scoped_base(S,rec[si][0].parent,m.root)/S['design_set']['file']).resolve();match=[i for i,(p,a) in rec.items() if p==dp and a['sha256']==S['design_set']['sha256']]
     need(len(match)==1,'approved C2 directional design set not exact registered ancestor')
     D=read(rec,match[0]);need(DA.SH.approval_state(S,D,m.trust)[0]=='approved','actual owner-approved C2 source sheet required')
     pins={k:PC.pin(rec[i][1]) for k,i in dict(jobs=ji,pack=ci,sheet=si,skeleton=ki).items()}
