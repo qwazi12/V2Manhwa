@@ -254,6 +254,7 @@ SUITES = {
     'adaptive_supported_surfaces':'regress/adaptive_supported_surfaces.py',
     'f_body_topology':'regress/f_body_topology.py',
     'f_final_attachment_evidence':'regress/f_final_attachment_evidence.py',
+    'f_actor_material_palette':'regress/f_actor_material_palette.py',
     'f_rendered_visible_ownership':'regress/f_rendered_visible_ownership.py',
     'f_rendered_cut_continuity':'regress/f_rendered_cut_continuity.py',
     'data_worker_review':'regress/data_worker_review.py',
