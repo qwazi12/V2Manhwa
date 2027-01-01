@@ -345,7 +345,7 @@ POLICY=dict(
   'typed-scene-runtime-actor-view-work':{'actor-view-work':'typed-scene-runtime-actor-view-work-1'},
   'typed-scene-runtime-actor-drawing-work':{'actor-drawing-work':'typed-scene-runtime-actor-drawing-work-1'},
   'typed-scene-runtime-motion-candidate':{'runtime-motion-candidate':'typed-scene-runtime-motion-candidate-1'},
-  'typed-scene-runtime-department-join':{'runtime-department-join':'typed-scene-runtime-department-join-1'},
+  'typed-scene-runtime-department-join':{'runtime-department-join':'typed-scene-runtime-department-join-2'},
   'typed-scene-runtime-physical-work-order':{'runtime-physical-work':'typed-scene-runtime-physical-work-order-1'},
   'typed-scene-runtime-physical-calibration-candidate':{'runtime-physical-calibration':'typed-scene-runtime-physical-calibration-candidate-1'},
   'typed-scene-runtime-plan-review':{'runtime-plan-review-data':'typed-scene-runtime-plan-review-1','scene-runtime-source-owner':'scene-runtime-source-owner-1','scene-runtime-source-reviewer':'scene-runtime-source-reviewer-1'},

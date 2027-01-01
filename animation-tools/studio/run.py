@@ -1182,7 +1182,7 @@ def coordinator_mode(st):
     if mode==SCENE_DEPARTMENT_JOIN_MODE:
         from studio import scene_department_join as A
         n=st.get('inputs');o=makes[0] if isinstance(makes,list) and len(makes)==1 else None
-        if st.get('diagnostic') is not True or st.get('guard_inputs') or st.get('cwd','.')!='.' or not isinstance(n,list) or len(n)!=8 or len(set(n))!=8 or not isinstance(o,dict) or o!=A.declaration(o.get('id')):raise ValueError('exact private diagnostic all source-local department roles required')
+        if st.get('diagnostic') is not True or st.get('guard_inputs') or st.get('cwd','.')!='.' or not isinstance(n,list) or len(n)!=9 or len(set(n))!=9 or not isinstance(o,dict) or o!=A.declaration(o.get('id')):raise ValueError('exact private diagnostic all source-local department roles required')
         return mode
     if mode==SCENE_RUNTIME_CALIBRATION_MODE:
         from motion import scene_runtime_physical_intake as A

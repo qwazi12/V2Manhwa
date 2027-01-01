@@ -38,7 +38,7 @@ class Tests(unittest.TestCase):
 
     def test_scene_runtime_diagnostics_have_real_signed_scope_roster(self):
         from studio import media_authority as MA,department_graph as DG
-        for mode,n in ((R.SCENE_RUNTIME_CALIBRATION_MODE,2),(R.SCENE_RUNTIME_PHYSICAL_MODE,1),(R.SCENE_ACTOR_DRAWING_WORK_MODE,6),(R.SCENE_ACTOR_VIEW_WORK_MODE,2),(R.SCENE_DEPARTMENT_JOIN_MODE,8),(R.SCENE_ENVIRONMENT_VIEW_MODE,2),(R.SCENE_RUNTIME_SOUND_MODE,3),(R.SCENE_RUNTIME_MOTION_MODE,5),(R.SCENE_RUNTIME_CAMERA_MODE,5),(R.SCENE_ENVIRONMENT_MODE,3)):
+        for mode,n in ((R.SCENE_RUNTIME_CALIBRATION_MODE,2),(R.SCENE_RUNTIME_PHYSICAL_MODE,1),(R.SCENE_ACTOR_DRAWING_WORK_MODE,6),(R.SCENE_ACTOR_VIEW_WORK_MODE,2),(R.SCENE_DEPARTMENT_JOIN_MODE,9),(R.SCENE_ENVIRONMENT_VIEW_MODE,2),(R.SCENE_RUNTIME_SOUND_MODE,3),(R.SCENE_RUNTIME_MOTION_MODE,5),(R.SCENE_RUNTIME_CAMERA_MODE,5),(R.SCENE_ENVIRONMENT_MODE,3)):
             worker,_,outs=DG.declaration(mode,mode,dict(output_id=mode))
             s=dict(id=mode,run=['{py}',worker,mode],inputs=['in'+str(i) for i in range(n)],makes=outs,diagnostic=True)
             self.assertEqual(MA.roster({'stages':[s]},[mode],R.coordinator_mode,R.MEDIA_MODES)[0]['mode'],mode)

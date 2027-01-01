@@ -153,7 +153,7 @@ def validate(project,home,root,*,outputs=None,selected=None,guards=None):
                 sid=owners[r[k]][0];st=stages[sid]
                 need(st.get('run')==['{py}',mod.WORKER,mod.MODE] and st.get('makes')==[mod.declaration(r[k])] and st.get('diagnostic') is True,'exact local diagnostic department predecessor '+k)
                 src=set(typed_inputs(sid))
-                wanted={'motion':{'plan','stage'},'camera_world':{'plan','stage','motion'},'actor_drawing':{'plan','stage','motion'},'environment_views':{'camera_world'},'sound':{'plan','stage'},'physical':{'motion'}}[k]
+                wanted={'motion':{'plan','stage'},'camera_world':{'plan','stage','motion'},'actor_drawing':{'plan','stage','motion'},'environment_views':{'camera_world'},'sound':{'plan','stage'},'physical':{'motion'},'actor_view':{'actor_drawing','camera_world'}}[k]
                 need({r[q] for q in wanted}<=src,'foreign declared local runtime predecessor '+k)
         for mode in MR.MODES:
             if mode in kinds or s.get('run')==['{py}',MR.WORKER,mode]:

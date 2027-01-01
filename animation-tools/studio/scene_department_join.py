@@ -10,14 +10,14 @@ from collections import Counter
 from manifest import Manifest
 from motion import scene_runtime as RT,scene_runtime_motion as N,scene_runtime_camera as C,scene_runtime_physical_work as F,worker as W
 from world import scene_environment_views as E,precipitation_coordinator as TREE
-from assets import scene_actor_drawing_work as A
+from assets import scene_actor_drawing_work as A,scene_actor_view_work as V
 from finish import scene_runtime_sound as S,production_cels as PC,production_cel_worker as CW
 from studio import media_authority as MA,role_output as RO
 from grey3d.motion3_clock import MotionClock
-WORKER='studio/scene_department_join.py';KIND=MODE='typed-scene-runtime-department-join';RULES=KIND+'-1'
+WORKER='studio/scene_department_join.py';KIND=MODE='typed-scene-runtime-department-join';RULES=KIND+'-2'
 need=PC.need
-ROLES={'plan':RT.PLAN,'stage':RT.STAGE,'motion':N.KIND,'camera_world':C.KIND,'actor_drawing':A.KIND,'environment_views':E.KIND,'sound':S.KIND,'physical':F.KIND}
-DRAFTS={'motion':(N,'TSRM-01','TSRM-02'),'camera_world':(C,'TSCW-01','TSCW-02'),'actor_drawing':(A,'TSAW-01','TSAW-02'),'environment_views':(E,'TSVE-01','TSVE-02'),'sound':(S,'TSRS-01','TSRS-02'),'physical':(F,'TSRP-01','TSRP-02')}
+ROLES={'plan':RT.PLAN,'stage':RT.STAGE,'motion':N.KIND,'camera_world':C.KIND,'actor_drawing':A.KIND,'environment_views':E.KIND,'sound':S.KIND,'physical':F.KIND,'actor_view':V.KIND}
+DRAFTS={'motion':(N,'TSRM-01','TSRM-02'),'camera_world':(C,'TSCW-01','TSCW-02'),'actor_drawing':(A,'TSAW-01','TSAW-02'),'environment_views':(E,'TSVE-01','TSVE-02'),'sound':(S,'TSRS-01','TSRS-02'),'physical':(F,'TSRP-01','TSRP-02'),'actor_view':(V,'TSAV-01','TSAV-02')}
 def declaration(i):
     need(PC.AD.ident(i),'invalid exact scene department join output identity')
     return dict(id=i,kind=KIND,path=RO.scoped(i,KIND+'.json'))
@@ -31,17 +31,17 @@ def index(rows,key):
 def scope(d,pins):
     """Pure cross-department scope reconciliation, not signature evidence."""
     need(set(d)==set(pins)==set(ROLES) and all(pins[k]['kind']==v for k,v in ROLES.items()) and len({p['id'] for p in pins.values()})==len(pins),'missing, substituted or duplicated exact department role')
-    P,Z,N0,C0,A0,E0,S0,F0=(d[k] for k in ROLES);p=P['scope'];scene=p['scene'];event=p['source_event'];gf=p['global_frames'];go=p['local_native_range'];a,b=go;end=b-a
+    P,Z,N0,C0,A0,E0,S0,F0,V0=(d[k] for k in ROLES);p=P['scope'];scene=p['scene'];event=p['source_event'];gf=p['global_frames'];go=p['local_native_range'];a,b=go;end=b-a
     need(P['format']==RT.rules(RT.PLAN) and P['authority']=='CURRENT_SIGNED_SOURCE_LOCAL_RUNTIME_PLAN_ONLY' and Z['format']==RT.rules(RT.STAGE) and Z['plan']==pins['plan'],'exact current source-local plan/stage required')
-    need(all(q['scene']==scene and q['source_event']==event for q in (Z,N0,C0,A0,E0,S0,F0)),'mixed scene or original source event')
-    need(all(q['plan']==pins['plan'] and q['stage']==pins['stage'] for q in (N0,C0,A0,S0,F0)) and E0['runtime_plan']==pins['plan'] and E0['runtime_stage']==pins['stage'],'foreign current local plan/stage role')
+    need(all(q['scene']==scene and q['source_event']==event for q in (Z,N0,C0,A0,E0,S0,F0,V0)),'mixed scene or original source event')
+    need(all(q['plan']==pins['plan'] and q['stage']==pins['stage'] for q in (N0,C0,A0,S0,F0,V0)) and E0['runtime_plan']==pins['plan'] and E0['runtime_stage']==pins['stage'],'foreign current local plan/stage role')
     need(N0['metric_return']==Z['metric_return']==p['metric_return']==F0['metric_return']==S0['metric_return'],'foreign local documentary metric scope')
     need(N0['format']==N.RULES and N0['status']=='NUMERIC_CANDIDATE' and N0['motion'] is not None and not N0['refusals'] and not any(x['verdict']=='FAIL' for x in N0['checks']),'no current actual numerical native candidate')
-    need(C0['format']==C.RULES and C0['native']==pins['motion'] and A0['format']==A.RULES and A0['motion_candidate']==pins['motion'] and E0['format']==E.RULES and E0['native_candidate']==pins['motion'] and E0['camera_candidate']==pins['camera_world'] and S0['format']==S.RULES and F0['format']==F.RULES and F0['candidate']==pins['motion'],'mixed motion or camera department predecessor')
-    need(all(q.get('production_release') is False for q in d.values()) and all(q.get('production_ready') is False for q in (N0,C0,A0,F0)) and S0['production_blocking'] is True and E0['complete_layout'] is False,'department work cannot claim production readiness')
-    need(N0['physical_state_verified'] is False and C0['physical_state_verified'] is False and C0['actual_visibility_verified'] is False and E0['actual_visibility_verified'] is False and E0['physical_verified'] is False and E0['visual_verified'] is False and S0['actual_audio_verified'] is False and F0['physical_support_verified'] is False and A0['provider_authorized'] is False,'department work contains unauthorized physical, art or audio assertion')
+    need(C0['format']==C.RULES and C0['native']==pins['motion'] and A0['format']==A.RULES and A0['motion_candidate']==pins['motion'] and E0['format']==E.RULES and E0['native_candidate']==pins['motion'] and E0['camera_candidate']==pins['camera_world'] and S0['format']==S.RULES and F0['format']==F.RULES and F0['candidate']==pins['motion'] and V0['format']==V.RULES and V0['native']==pins['motion'] and V0['drawing_work']==pins['actor_drawing'] and V0['camera_candidate']==pins['camera_world'],'mixed motion or camera department predecessor')
+    need(all(q.get('production_release') is False for q in d.values()) and all(q.get('production_ready') is False for q in (N0,C0,A0,F0,V0)) and S0['production_blocking'] is True and E0['complete_layout'] is False,'department work cannot claim production readiness')
+    need(N0['physical_state_verified'] is False and C0['physical_state_verified'] is False and C0['actual_visibility_verified'] is False and E0['actual_visibility_verified'] is False and E0['physical_verified'] is False and E0['visual_verified'] is False and S0['actual_audio_verified'] is False and F0['physical_support_verified'] is False and A0['provider_authorized'] is False and all(V0[k] is False for k in ('chosen_exposures','art_approved','provider_authorized')),'department work contains unauthorized physical, art or audio assertion')
     clk=MotionClock.from_motion(N0['motion'])
-    need(clk.terminal_i==end and all(q['global_frames']==gf for q in (Z,N0,C0,A0,F0)) and Z['local_native_range']==N0['native_range']==C0['native_range']==A0['native_range']==E0['global_native_range']==S0['global_editorial_native_range']==go,'mixed global editorial/native scene interval')
+    need(clk.terminal_i==end and all(q['global_frames']==gf for q in (Z,N0,C0,A0,F0,V0)) and Z['local_native_range']==N0['native_range']==C0['native_range']==A0['native_range']==V0['native_range']==E0['global_native_range']==S0['global_editorial_native_range']==go,'mixed global editorial/native scene interval')
     need(E0['local_native_interval']==S0['local_native_range']==F0['native_i']==[0,end] and C0['world_timing']['native_terminal_i']==A0['clock']['terminal_i']==end and A0['motion_sha256']==sha(N0['motion']) and F0['motion_sha256']==sha(N0['motion']),'mixed local native terminal, actors or motion bytes')
     need(S0['global_samples']==[a*200,b*200] and S0['local_samples']==[0,end*200] and S0['source_units']==p['source_units'] and {x['event'] for x in S0['source_events']}==set(p['source_events']) and len(S0['source_events'])==len(p['source_events']),'foreign local sound source coverage or 48k clock')
     need(E0['source']==p['source'] and E0['reading']==p['reading'] and E0['location']==S0['location']==p['location'],'foreign original source/location')
@@ -51,26 +51,39 @@ def scope(d,pins):
         lo,hi=[x*10 for x in q['f']]
         need(ast[i]['native']==est[i]['local_native_half_open']==cst[i]['native_range']==[lo,hi] and ast[i]['source_units']==est[i]['source_units']==q['units'] and est[i]['global_native_half_open']==[a+lo,a+hi] and len(C0['camera']['samples'][i])==hi-lo,'local department shot/time/source mismatch')
     need(E0['delivery_rates']==[24,48,60] and set(A0['clock']['export_frames'])=={'24','48','60'},'all delivery rates required')
-    per_rate={}
+    per_rate={};guide_uses={}
     for rate in (24,48,60):
         h=clk.export_step(rate);ticks=list(clk.full_export(rate));need(a%h==0 and b%h==0,'global cut off requested rate grid')
         ar=A0['clock']['export_frames'][str(rate)];er=[q for q in E0['uses'] if q['rate']==rate]
         want=[(i,a+i,(a+i)//h,next(s for s,q in cst.items() if q['native_range'][0]<=i<q['native_range'][1])) for i in ticks]
         need([(q['native'],q['global_native'],q['frame'],q['shot']) for q in ar]==want and [(q['local_native_i'],q['global_native_i'],q['global_frame'],q['shot']) for q in er]==want,'local drawing/environment delivery frame coverage differs')
+        for i,gi,frame,sid in want:guide_uses.setdefault(i,[]).append(dict(rate=rate,frame=frame))
         per_rate[str(rate)]=dict(frames=len(ticks),global_frame_range=[a//h,b//h],local_native_ticks=ticks)
     actors={q['source_entity'] for q in A0['actors']};need(len(actors)==len(A0['actors']) and actors=={q['id'] for q in Z['stage']['people']}==set(F0['actor_scope'])==set(N0['motion']['skeletons']),'local actor drawing/physical roster differs')
+    guides=V0['guide_rows'];need([q['native'] for q in guides]==sorted(guide_uses) and V0['canvas']==E0['canvas'],'missing/extra actor view native export union or canvas')
+    for q in guides:
+        i=q['native'];sid=next(s for s,r in cst.items() if r['native_range'][0]<=i<r['native_range'][1]);lo=cst[sid]['native_range'][0]
+        need(q['global_native']==a+i and q['shot']==sid and q['export_uses']==guide_uses[i] and q['camera_sha256']==sha(C0['camera']['samples'][sid][i-lo]),'foreign actor view camera/scene/export use')
+        need({r['source_entity'] for r in q['actors']}==actors and len(q['actors'])==len(actors),'missing actor view scope')
+        for r in q['actors']:
+            who=r['source_entity'];ar=next(v for v in A0['actors'] if v['source_entity']==who)
+            need(r['pose_sha256']==ar['pose_ticks'][i]['pose_sha256'] and r['appearance_sha256']==ar['appearance_sha256'] and r['pack']==ar['pack'] and r['rig']==ar['rig'],'foreign actor view pose/appearance/rig')
+            need(r['geometry']['chosen_view'] is None and r['geometry']['actual_visibility'] is None and r['geometry']['occlusion_verified'] is False,'unapproved actor view or visibility')
+    need(set(V0['exposure_review'])==actors,'missing actor exposure review')
+    for i,review in V0['exposure_review'].items():
+        need(review==V.obligations(next(q for q in A0['actors'] if q['source_entity']==i),A0['shots'],clk),'actor exposure review differs from exact source boundaries/pose grid')
     need(set(F0['source_actions'])=={q['id'] for q in Z['stage']['requests']},'local source action physical work missing')
-    holds={k:d[k].get('holds') for k in ('motion','environment_views','actor_drawing','sound')}
+    holds={k:d[k].get('holds') for k in ('motion','environment_views','actor_drawing','actor_view','sound')}
     need(all(holds[k] for k in holds) and C0['world_timing']['holds'] and F0['status']=='HOLD_INDEPENDENT_LOCAL_PHYSICAL_CALIBRATION','missing explicit departmental hold')
     holds['camera_world']=C0['world_timing']['holds'];holds['physical']=dict(status=F0['status'],source_authority=F0['source_authority'],required={i:q['required'] for i,q in F0['source_actions'].items()})
     deps=[
         ('physical-source-calibration','physics',['motion','physical'],['CURRENT_INDEPENDENT_BODY_WORLD_MATERIAL_AND_CONTINUOUS_CONTACT_FORCE']),
         ('approved-native-motion','animation',['motion','physical'],['ACTUAL_SOURCE_CALIBRATED_NATIVE_MOTION_AND_CURRENT_INDEPENDENT_CHECKS']),
         ('approved-camera-world','camera',['camera_world','motion','physical'],['ACTUAL_SOURCE_CALIBRATED_CAMERA_AND_WORLD_STATE_VISIBILITY']),
-        ('actor-view-drawing-exposure','character-design',['actor_drawing','camera_world'],['EXACT_LOCAL_DIRECTIONAL_VIEW_AND_FULL_BODY_EXPOSURE_WORK','CURRENT_ART_AND_INDEPENDENT_ANATOMY_EXPRESSION_HAND_QA']),
+        ('actor-view-drawing-exposure','character-design',['actor_drawing','actor_view','camera_world'],['EXACT_LOCAL_DIRECTIONAL_VIEW_AND_FULL_BODY_EXPOSURE_REVIEW','CURRENT_ART_AND_INDEPENDENT_ANATOMY_EXPRESSION_HAND_QA']),
         ('environment-art-and-projection','background',['environment_views','camera_world'],['ACTUAL_SOURCE_APPROVED_PLATE_PROP_DEPTH_LIGHT_EFFECT_AND_OCCLUSION']),
         ('sound-assets-and-mix','sound',['sound','motion','physical'],['ACTUAL_SOURCE_AUTHORIZED_AUDIO_ASSETS_NARRATOR_CUE_CLOCK_MIX_LISTENING']),
-        ('render-and-final-review','finishing',['actor_drawing','environment_views','camera_world','sound','physical'],['ACTUAL_ALL_RATE_RENDER_DECODE_SEMANTIC_AND_OWNER_RELEASE'])]
+        ('render-and-final-review','finishing',['actor_drawing','actor_view','environment_views','camera_world','sound','physical'],['ACTUAL_ALL_RATE_RENDER_DECODE_SEMANTIC_AND_OWNER_RELEASE'])]
     jobs=[]
     for i,department,ks,req in deps:
         jobs.append(dict(job=scene+':'+i,department=department,selected_work=[pins[k] for k in ks],required_independent=req,state='HOLD_NOT_YET_APPROVED'))
