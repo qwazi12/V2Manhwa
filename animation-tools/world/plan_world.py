@@ -433,6 +433,12 @@ def compile_snapshot(snapshot,plan_id,stage_id,directives_id,motion_id=None,diag
 def serialized_outputs(out,emit='bundle'):
     """Standalone bundle is diagnostic fixture only. Registered spec production
     MUST be split and consume a separately registered typed roster parent."""
+    if emit=='actor-state-plan' and out.get('diagnostic') is True:
+        # Separate diagnostic actor lane. Missing independent air/material
+        # inventory cannot authorize film or erase actual actor/global holds.
+        need(out.get('actor_state_plan') is not None and not any(r.get('lane') in ('all','actor') for r in out.get('unresolved',[])),'diagnostic actor/source compile blocked')
+        need(not any(r.get('verdict')=='FAIL' for r in out.get('tracks',{}).get('actor_findings',[])),'native actor findings failed')
+        return {emit+'.json':canon(out['actor_state_plan'])+b'\n'}
     need(out['status']!='BLOCKED','world compile blocked; see unresolved report')
     need(all(out.get(k) is not None for k in ('actor_state_plan','air_roster','air_spec')),'world compile incomplete')
     names={'actor-state-plan':'actor_state_plan','air-roster':'air_roster','air-spec':'air_spec','world-compile':None}
@@ -456,7 +462,7 @@ def main():
             need(a.output is not None and a.emit is not None,'registered attempt output and explicit --emit required; sibling bundle forbidden')
             need((a.emit=='air-spec')==(a.roster is not None),'air-spec requires its exact registered roster parent, other emissions must omit it')
             out=compile_snapshot(a.inputs,a.plan,a.stage,a.directives,a.motion,a.diagnostic,roster_id=a.roster)
-            if out['status']=='BLOCKED':
+            if out['status']=='BLOCKED' and a.emit!='actor-state-plan':
                 sys.stdout.buffer.write(canon(out)+b'\n');return 2
             W.atomic_output(a.output,serialized_outputs(out,a.emit));return 0
         need(a.output is None and a.emit is None and a.roster is None,'raw CLI outputs report to stdout only')
