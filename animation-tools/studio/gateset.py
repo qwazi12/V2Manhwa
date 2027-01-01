@@ -125,7 +125,7 @@ from plan import story_scene_record as TSA,story_scene_jobs_record as TSJ,story_
 from series import scene_asset_source as TSAS,chapter_scene_asset_source as CSAS
 from assets import chapter_scene_design_dispatch as CSD,chapter_scene_actor_intrinsic as CSAI
 from plan import chapter_scene_metric_scope as CLMS
-from world import scene_prop_intrinsic as TSPI
+from world import scene_prop_intrinsic as TSPI,chapter_scene_prop_intrinsic as CSPI
 from assets import scene_actor_intrinsic as TSAI, scene_performance_work as TSPA, performance_reference_assets as PRA
 from plan import scene_intrinsic_binding as TSIB, scene_metric_work as TSLM
 from finish import scene_runtime_acoustic_work as TSRAW,scene_runtime_sound_roster as TSRSR,scene_runtime_sound as TSRS
@@ -850,6 +850,9 @@ ROUTES['design-art-job-set']['design-art-jobs']=(_ddfn,list(dict.fromkeys(_ddfil
 _csai_code=list(dict.fromkeys(ROUTES[CSD.REQUEST]['chapter-scene-design-request'][1]+ROUTES[TSAI.KIND]['actor-intrinsic-binding'][1]+[CSAI.WORKER,'assets/native_character_reuse.py','assets/pack_visual_review.py','assets/pack_gate.py','render/request.py','studio/art_terminal_verifier.py']))
 ROUTES[CSAI.REVIEW]={'chapter-actor-intrinsic-review':(CSAI.gate,_csai_code)}
 ROUTES[CSAI.BIND]={'chapter-actor-intrinsic-binding':(CSAI.gate,_csai_code)}
+_cspi_code=list(dict.fromkeys(ROUTES[CSAS.WORK]['chapter-scene-design-work'][1]+ROUTES[TSPI.REVIEW]['intrinsic-source-data'][1]+[CSPI.WORKER,'studio/scene_runtime_receipts.py','studio/media_authority.py','studio/art_terminal_verifier.py','world/precipitation_coordinator.py']))
+ROUTES[CSPI.REVIEW]={'chapter-prop-intrinsic-review':(CSPI.gate,_cspi_code)}
+ROUTES[CSPI.BIND]={'chapter-prop-intrinsic-binding':(CSPI.gate,_cspi_code)}
 def routed(kind,gate): return ROUTES.get(kind,{}).get(gate)
 def run_gates(m,i,policy,ctx):
     """answer every routed gate the policy requires of this file. Every gate is run every time: a verdict already on record is never taken

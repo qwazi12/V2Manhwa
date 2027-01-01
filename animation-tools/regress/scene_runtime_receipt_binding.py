@@ -17,6 +17,8 @@ import gateset as GS
 def h(s):return hashlib.sha256(s.encode()).hexdigest()
 def kinds(mode,n):
     return {
+        'chapter-scene-prop-geometry-review':['chapter-scene-design-work-orders']+['data']*(1+2*n),
+        'approved-chapter-scene-prop-intrinsic-binding':['chapter-scene-prop-geometry-review'],
         'typed-scene-local-finishing-work':['typed-scene-global-department-join','typed-scene-runtime-department-join'],
         'chapter-local-metric-scope':['chapter-scene-design-work-orders','chapter-native-schedule','chapter-coverage'],
         CSAI.REVIEW:['chapter-scene-design-work-orders']+list(CSAI.ROLES.values())*n,
@@ -65,6 +67,7 @@ class Case:
                 q.enter_context(patch.object(self.u.CW,'snapshot_same'))
                 self.m.path=self.root/'inert-manifest';self.m.trust=None
                 q.enter_context(patch.object(self.u,'Manifest',return_value=self.m))
+            elif worker==R.CHAPTER_PROP:q.enter_context(patch.object(self.u,'review' if mode==self.u.REVIEW else 'binding',return_value=fixture))
             elif mode=='chapter-local-metric-scope':q.enter_context(patch.object(self.u,'registered',return_value=fixture))
             else:q.enter_context(patch.object(self.u,'derive',return_value=fixture))
             kw={'mode':mode} if worker in R.MULTI_MODE_WORKERS else {}

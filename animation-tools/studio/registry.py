@@ -46,6 +46,8 @@ STUDIO = 'studio'                                       # applies_to for a rule 
 # Rule coverage still requires genuine current regression receipt evidence.
 SCENE_SOURCE_EMITTERS={
     'typed-scene-local-finishing-work/scene-finishing-work':('finish/scene_finishing_work.py',('TSFW-01','TSFW-02')),
+    'chapter-scene-prop-geometry-review/chapter-prop-intrinsic-review':('world/chapter_scene_prop_intrinsic.py',('CSPI-01',)),
+    'approved-chapter-scene-prop-intrinsic-binding/chapter-prop-intrinsic-binding':('world/chapter_scene_prop_intrinsic.py',('CSPI-02',)),
     'chapter-scene-actor-intrinsic-review/chapter-actor-intrinsic-review':('assets/chapter_scene_actor_intrinsic.py',('CSAI-01',)),
     'approved-chapter-scene-actor-intrinsic-binding/chapter-actor-intrinsic-binding':('assets/chapter_scene_actor_intrinsic.py',('CSAI-02',)),
     'chapter-scene-design-dispatch-request/chapter-scene-design-request':('assets/chapter_scene_design_dispatch.py',('CSD-01',)),
@@ -246,6 +248,7 @@ SUITES = {
     'chapter_scene_actor_intrinsic':'regress/chapter_scene_actor_intrinsic.py',
     'chapter_scene_design_dispatch':'regress/chapter_scene_design_dispatch.py',
     'chapter_scene_asset_source':'regress/chapter_scene_asset_source.py',
+    'chapter_scene_prop_intrinsic':'regress/chapter_scene_prop_intrinsic.py',
     'chapter_scene_metric_scope':'regress/chapter_scene_metric_scope.py',
     'chapter_actor_global_boundary':'regress/chapter_actor_global_boundary.py',
     'typed_scene_asset_source':'regress/typed_scene_asset_source.py',

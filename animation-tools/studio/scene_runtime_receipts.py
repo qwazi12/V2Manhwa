@@ -13,7 +13,8 @@ RT='motion/scene_runtime.py'
 CHAPTER_ASSET='series/chapter_scene_asset_source.py'
 CHAPTER_DESIGN='assets/chapter_scene_design_dispatch.py'
 CHAPTER_INTRINSIC='assets/chapter_scene_actor_intrinsic.py'
-MULTI_MODE_WORKERS=(RT,CHAPTER_ASSET,CHAPTER_DESIGN,CHAPTER_INTRINSIC)
+CHAPTER_PROP='world/chapter_scene_prop_intrinsic.py'
+MULTI_MODE_WORKERS=(RT,CHAPTER_ASSET,CHAPTER_DESIGN,CHAPTER_INTRINSIC,CHAPTER_PROP)
 MOTION='typed-scene-runtime-motion-candidate'
 CAMERA='typed-scene-runtime-camera-world-candidate'
 ENV='typed-scene-local-environment-input'
@@ -23,6 +24,8 @@ REVIEW='typed-scene-runtime-plan-review'
 PLAN='approved-typed-scene-runtime-plan'
 STAGE='approved-typed-scene-runtime-stage'
 SPECS={
+ 'chapter-scene-prop-geometry-review':(CHAPTER_PROP,False,()),
+ 'approved-chapter-scene-prop-intrinsic-binding':(CHAPTER_PROP,False,()),
  'typed-scene-local-finishing-work':('finish/scene_finishing_work.py',True,('typed-scene-global-department-join','typed-scene-runtime-department-join')),
  'chapter-scene-actor-intrinsic-review':(CHAPTER_INTRINSIC,False,()),
  'approved-chapter-scene-actor-intrinsic-binding':(CHAPTER_INTRINSIC,False,()),

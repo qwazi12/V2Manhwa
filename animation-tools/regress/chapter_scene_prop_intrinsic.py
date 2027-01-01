@@ -63,4 +63,30 @@ class Tests(unittest.TestCase):
                 c=NS(m=NS(d={'artifacts':{'x':dict(kind=mode,draft=False,version=1,fp='a'*64,sha256='b'*64)}}),id='x')
                 self.assertEqual(P.gate(c)[0]['verdict'],'NEEDS REVIEW');self.assertRaises(ValueError,P.stage_metadata,None,None,None,[],[],None,{},mode=mode,approved_media=True);read.assert_not_called();bind.assert_not_called()
         self.assertTrue(P.roles(P.REVIEW,[C.WORK,'data','data','data']));self.assertFalse(P.roles(P.REVIEW,['typed-scene-design-work-orders','data','data','data']))
+    def test_registered_prop_intrinsic_route_boundary(self):
+        from studio import run as RUN,department_graph as DG,policy as POL,scene_runtime_receipts as REC,media_authority as MA
+        import gateset as GS
+        with tempfile.TemporaryDirectory() as t:
+            h=Path(t).resolve();w=dict(id='chapter-work',run=['{py}',C.WORKER,C.WORK],inputs=['chapter-auth'],makes=[C.declaration(C.WORK,'chapter-work')])
+            data=[]
+            for i in ('geometry','measure','material'):
+                path=h/(i+'.json');path.write_text('{}');data.append(dict(id=i,kind='data',files=[str(path)]))
+            st=dict(id='chapter-review',needs=[w['id'],*[x['id'] for x in data]],inputs=['chapter-work',*[RUN.stage_artifact_ids(x,h)[0] for x in data]],run=['{py}',P.WORKER,P.REVIEW],makes=[P.declaration(P.REVIEW,'chapter-review')])
+            self.assertTrue(RUN.chapter_prop_intrinsic_inputs(st,[w,*data],st['inputs'],h))
+            st2=dict(id='chapter-bind',needs=['chapter-review'],inputs=['chapter-review'],run=['{py}',P.WORKER,P.BIND],makes=[P.declaration(P.BIND,'chapter-bind')])
+            self.assertTrue(RUN.chapter_prop_intrinsic_inputs(st2,[st],st2['inputs'],h))
+            for mode,stage in ((P.REVIEW,st),(P.BIND,st2)):
+                self.assertEqual(RUN.coordinator_mode(stage),mode);self.assertIn(mode,RUN.MEDIA_MODES);self.assertIn(mode,RUN.PRIVATE_GATE_READ_MODES);self.assertIn(mode,RUN.CODE_GUARD_MODES)
+                self.assertEqual(DG.declaration(mode,stage['id'],{'output_id':stage['id']}),(P.WORKER,'layout',stage['makes']))
+                gate='chapter-prop-intrinsic-review' if mode==P.REVIEW else 'chapter-prop-intrinsic-binding'
+                self.assertIs(GS.routed(mode,gate)[0],P.gate);self.assertIn('studio/scene_runtime_receipts.py',GS.routed(mode,gate)[1]);self.assertEqual(POL.POLICY['gates'][mode][gate],P.rules(mode))
+                self.assertRaises(ValueError,RUN.coordinator_mode,dict(stage,diagnostic=True));self.assertRaises(ValueError,RUN.coordinator_mode,dict(stage,guard_inputs=['extra']))
+                self.assertTrue(MA.roster({'stages':[stage]},[stage['id']],RUN.coordinator_mode,RUN.MEDIA_MODES))
+            self.assertRaises(ValueError,RUN.chapter_prop_intrinsic_inputs,st,[dict(w,diagnostic=True),*data],st['inputs'],h)
+            self.assertRaises(ValueError,RUN.chapter_prop_intrinsic_inputs,st,[dict(w,run=['{py}','fake.py','wrong']),*data],st['inputs'],h)
+            project=h/'project.json';project.write_bytes(W.canon(dict(name='private-prop',stages=[st2])))
+            with patch.object(RUN,'load',side_effect=AssertionError('private source read before signed grant')) as read:
+                for approved in (False,True):
+                    r,code=RUN.run(project,h/'out',approved_media=approved);self.assertEqual(code,3);self.assertEqual(r['release']['problems'][0]['code'],'MEDIA_AUTHORITY_BLOCKED')
+                read.assert_not_called()
 if __name__=='__main__':unittest.main(verbosity=2)
