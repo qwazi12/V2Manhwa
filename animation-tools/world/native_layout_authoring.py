@@ -11,7 +11,7 @@ from manifest import Manifest
 WORKER='world/native_layout_authoring.py';REQUEST='background-layout-authoring-request';RESULT='background-layout-authoring-result';MODES=(REQUEST,RESULT)
 RULES='native-layout-authoring-5';PACKET='native-layout-authoring-packet-1';OWNER='layout-authoring-owner';REVIEW='layout-source-review';OWNER_RULE=OWNER+'-1';REVIEW_RULE=REVIEW+'-1'
 CONTEXT_KINDS=('story-source','plan-2','stage','motion','camera','picture-plan','world-directives')
-SOURCE_KINDS=('original-story-source-record','chapter-source-record','typed-scene-asset-source-authority')
+SOURCE_KINDS=('original-story-source-record','chapter-source-record','typed-scene-asset-source-authority','chapter-scene-asset-source-authority')
 class Hold(ValueError):pass
 def need(ok,msg):
     if not ok:raise ValueError(msg)
@@ -70,7 +70,20 @@ def numeric_context(m,c,rec,selected,guards):
     # ancestor of both normalized story and current plan instead.
     a=rec[src][1];up=m._upstream(src)
     local=SP.local_plan_record(rec,plan);projection=None
-    if local:
+    if local and a['kind']=='chapter-scene-asset-source-authority':
+        from series import chapter_scene_asset_source as CA
+        from studio import chapter_scene_ordinary as CRO
+        from motion import chapter_scene_runtime as CRT
+        from gateset import Ctx
+        need(SP.local_runtime(rec,plan)[1]==CRT.PLAN and src in m._upstream(plan) and story in up and not a['draft'] and not [i for i in guards if rec[i][1]['kind']!='code'],'foreign or guard-only chapter scene asset authority')
+        with MA.stage_scope(m,c.project,CA.SOURCE,CA.declaration(CA.SOURCE,src)):
+            F=CA.gate(Ctx(c.root,c.project,rec[src][0],m=m,id=src));wait([x['verdict'] for x in F]==['PASS'],'current canonical chapter asset source held')
+            d=data(rec,src)
+        projection=SP.local_projection(c,m,rec,plan,story,d['reading']['id'])
+        need(d['format']==CA.SOURCE_RULE and d['normalized']==projection['source'] and d['reading']==projection['reading'] and d['source']==projection['chapter_source'] and d['chapter_record']==projection['chapter_record'] and d['source_event']==projection['source_event']==m.d['source']['event'],'foreign current canonical chapter source/reader/asset authority')
+        CRO.prior(c,m,rec,stage,CRO.STAGE)
+        need(plan in PC.selected(rec[stage][1]),'foreign exact chapter local stage')
+    elif local:
         from series import scene_asset_source as SA
         from gateset import Ctx
         wait(a['kind']==SA.SOURCE,'ordinary local source plan requires exact current original source scene authority, chapter ordinary route pending')
@@ -98,6 +111,16 @@ def numeric_context(m,c,rec,selected,guards):
     # Source analysis records must already be exact authorized ancestors,
     # not later generic files. One exact panel crop for each visible source.
     by=chapter_sources(m,rec,src,story,first) if a['kind']=='chapter-source-record' else {}
+    if projection and projection.get('origin')=='canonical-chapter-panels':
+        from motion import chapter_scene_runtime as CRT
+        from world import chapter_environment_native_material as EM
+        r=projection['chapter_record'];need(r['id'] in up and PC.pin(rec[r['id']][1])==r,'foreign current canonical chapter record')
+        by=chapter_sources(m,rec,r['id'],story,first)
+        roles={z['panel']:z for z in projection['source_panel_roles']}
+        need(set(by)==set(first) and set(z['panel_id'] for z in by.values())==set(projection['source_panels']) and all(z['panel_id'] in roles and z['record']['sha256']==roles[z['panel_id']]['analysis_sha256'] and z['panel']['sha256']==roles[z['panel_id']]['crop_sha256'] for z in by.values()),'foreign/omitted source-local chapter panel crop or analysis')
+        metric=CRT.read(rec,projection['metric_return']['id']);adoption=metric['proof']['environment_scope']
+        need(SP.digest(adoption)==projection['environment_material_scope_sha256'],'foreign chapter documentary material scope')
+        values['chapter_environment_materials']=EM.motion_material_scope(values['stage'],M,adoption)
     allowed=m._upstream(src)|m._upstream(story)
     for u in units.values():
         if u.get('kind')!='panel' or u['id'] not in first or u['id'] in by:continue
@@ -114,6 +137,7 @@ def request(m,c,rec,selected,guards):
         obligations=dict(lighting_transitions=source_light_transitions(values['plan'],clock),objects=[x['id'] for x in M['objects']],surfaces=[dict(id=x['id'],object=x['object'],material=x.get('material')) for x in M['surfaces']],shots=shots,units=[dict(id=i,first_native_i=first[i],panel_source=by.get(i)) for i in sorted(first)]),
         authority='CURRENT_AUTHORIZED_SOURCE_LAYOUT_AUTHORING_REQUEST_ONLY',production_release=False)
     if 'source_projection' in values:out['source_projection']=values['source_projection']
+    if 'chapter_environment_materials' in values:out['chapter_environment_materials']=values['chapter_environment_materials']
     return out
 def expected(layout,end,shots):
     """Compact state spans with actual whole exact per-tick typed values.
@@ -382,6 +406,9 @@ def approved_response(m,c,rec,request_id):
         from studio.reader_attestation import principal_identity
         need(principal_identity(ov['by'])==principal_identity(m.d['source']['by']) and ov['key_id']==m.d['source']['key_id'] and principal_identity(ov['by'])!=principal_identity(rv['by']),'source-local layout owner must be current source-grant owner, with distinct independent reviewer')
         loc=values['plan']['places'];need(len(loc)==1 and L['scene']==values['source_projection']['scene'] and {x['id'] for x in L['locations']}=={loc[0]['id']} and all(x['location']==loc[0]['id'] for x in L['objects']+L['shots']),'local native layout changed exact source scene/location')
+    if 'chapter_environment_materials' in values:
+        from world import chapter_environment_native_material as EM
+        EM.background_material_scope(L,values['plan']['places'][0]['id'],M,values['chapter_environment_materials'])
     source_locations(values['plan'],M,L,units,first,clock)
     source_weather(values['plan'],L,clock)
     light_transitions=source_lighting(values['plan'],L,clock)
@@ -390,6 +417,7 @@ def approved_response(m,c,rec,request_id):
     source_lighting_claims(L,light_transitions,rows)
     out=dict(format=RESULT+'-2',request=PC.pin(a),context=C,source_grant=req['source_grant'],layout=L,panel_units=by,claims=[rows[k] for k in sorted(rows)],owner_event=ov['event'],reviewer_event=rv['event'],packet_sha256=W.sha(W.canon(p)),authority='CURRENT_OWNER_AND_DISTINCT_REVIEWER_AUTHORED_LAYOUT_SOURCE_PROOF_ONLY',production_release=False)
     if 'source_projection' in values:out['source_projection']=values['source_projection']
+    if 'chapter_environment_materials' in values:out['chapter_environment_materials']=values['chapter_environment_materials']
     return out
 def result(m,c,rec,selected,guards):
     ids=[i for i in selected if rec[i][1]['kind']!='code'];ri=one(rec,ids,REQUEST);need(set(ids)=={ri},'exact selected current layout request only')
@@ -427,4 +455,4 @@ def gate(c):
     except (Hold,PC.Hold,SP.Hold,MA.Refused) as e:return row('NEEDS REVIEW',str(e)[:240])
     except Exception as e:return row('FAIL',str(e)[:240])
 
-REGISTRY=[dict(id=r,family='native-layout-authoring',department='background',purpose=p,applies_to=['studio'],checker=WORKER+':gate',inputs=list(CONTEXT_KINDS),unit='artifact',tolerance='exact current source permission and all authored native state/geometry claims; distinct owner/reviewer',tolerance_source='current registered immutable source and native request scope',severity='blocking',controls=[],no_control_reason='actual signed source and independent actual owner/reviewer not authorized; data-only controls not live evidence',faults=f) for r,p,f in [('NLA-01','exact current layout authoring request no source root renewal',['f_native_layout_authoring:test_native_profile_closed_mode_no_late_raw','f_native_layout_authoring:test_existing_source_scope_does_not_expand_with_derived_metadata','native_layout_local_source:test_two_actual_local_numeric_source_contexts','native_layout_local_source:test_exact_static_local_layout_roles','native_layout_local_source:test_no_local_scope_before_tree']),('NLA-02','exact signed current source layout response, complete scoped native field coverage',['f_native_layout_authoring:test_unknown_duplicate_and_omitted_claim','f_native_layout_authoring:test_native_state_span_future_and_gaps','f_native_layout_authoring:test_response_exact_review_identity_and_digest','f_native_layout_authoring:test_chapter_sentence_panel_exact_mapping','f_native_layout_authoring:test_chapter_panel_source_refs_bound','native_light_authoring:test_two_native_layouts_source_grant_lifecycle','native_light_authoring:test_named_room_transition_unresolved','native_layout_weather:test_two_source_weather_layout_states','native_layout_weather:test_opening_continuation_not_late_source_backdated_weather_or_light','native_layout_lighting:test_two_explicit_source_transitions_and_claims'])]]
+REGISTRY=[dict(id=r,family='native-layout-authoring',department='background',purpose=p,applies_to=['studio'],checker=WORKER+':gate',inputs=list(CONTEXT_KINDS),unit='artifact',tolerance='exact current source permission and all authored native state/geometry claims; distinct owner/reviewer',tolerance_source='current registered immutable source and native request scope',severity='blocking',controls=[],no_control_reason='actual signed source and independent actual owner/reviewer not authorized; data-only controls not live evidence',faults=f) for r,p,f in [('NLA-01','exact current layout authoring request no source root renewal',['f_native_layout_authoring:test_native_profile_closed_mode_no_late_raw','f_native_layout_authoring:test_existing_source_scope_does_not_expand_with_derived_metadata','native_layout_local_source:test_two_actual_local_numeric_source_contexts','native_layout_local_source:test_exact_static_local_layout_roles','native_layout_local_source:test_no_local_scope_before_tree','chapter_local_world_source:test_static_chapter_layout_roles','chapter_local_world_source:test_two_chapter_numeric_scopes']),('NLA-02','exact signed current source layout response, complete scoped native field coverage',['f_native_layout_authoring:test_unknown_duplicate_and_omitted_claim','f_native_layout_authoring:test_native_state_span_future_and_gaps','f_native_layout_authoring:test_response_exact_review_identity_and_digest','f_native_layout_authoring:test_chapter_sentence_panel_exact_mapping','f_native_layout_authoring:test_chapter_panel_source_refs_bound','native_light_authoring:test_two_native_layouts_source_grant_lifecycle','native_light_authoring:test_named_room_transition_unresolved','native_layout_weather:test_two_source_weather_layout_states','native_layout_weather:test_opening_continuation_not_late_source_backdated_weather_or_light','native_layout_lighting:test_two_explicit_source_transitions_and_claims'])]]

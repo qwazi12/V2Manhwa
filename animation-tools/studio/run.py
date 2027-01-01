@@ -223,7 +223,8 @@ def global_physical_work_inputs(st,stages,chosen):
 def native_layout_source_inputs(st,stages,chosen,home):
     from world import native_layout_authoring as NLA
     from series import scene_asset_source as SA
-    from studio import scene_ordinary_plan as OP
+    from studio import scene_ordinary_plan as OP,chapter_scene_ordinary as CRO
+    from series import chapter_scene_asset_source as CA
     from collections import Counter
     by={q['id']:q for q in stages if isinstance(q,dict) and 'id' in q};out={}
     for sid in st.get('needs',[]):
@@ -233,11 +234,13 @@ def native_layout_source_inputs(st,stages,chosen,home):
     # Existing legacy layout request is separately gated by exact role
     # identities; only the new source-local authority branch is constrained
     # to exact local ordinary provenance here (no generic producer alias).
-    if not any(k==SA.SOURCE or k=='plan-2' and coordinator_mode(q)==OP.MODE for k,q in out.values()):return True
-    need_roles=Counter(NLA.CONTEXT_KINDS+(SA.SOURCE,))
+    if not any(k in (SA.SOURCE,CA.SOURCE) or k=='plan-2' and coordinator_mode(q) in (OP.MODE,CRO.PLAN) for k,q in out.values()):return True
+    chapter=any(k==CA.SOURCE or k=='plan-2' and coordinator_mode(q)==CRO.PLAN for k,q in out.values())
+    source_kind=CA.SOURCE if chapter else SA.SOURCE
+    need_roles=Counter(NLA.CONTEXT_KINDS+(source_kind,))
     if len(out)!=len(chosen) or Counter(k for k,q in out.values())!=need_roles or st.get('guard_inputs'):raise ValueError('exact selected ordinary local NLA source/geometry roles')
     if any(q.get('diagnostic') for k,q in out.values()):raise ValueError('draft cannot supply source-local native layout')
-    for k,mode in ((SA.SOURCE,SA.SOURCE),('plan-2',OP.MODE),('stage',SCENE_ORDINARY_GEOMETRY_MODES[1])):
+    for k,mode in ((source_kind,source_kind),('plan-2',CRO.PLAN if chapter else OP.MODE),('stage',CRO.STAGE if chapter else SCENE_ORDINARY_GEOMETRY_MODES[1])):
         q=next(q for kk,q in out.values() if kk==k)
         if coordinator_mode(q)!=mode:raise ValueError('foreign current source-local native layout producer '+k)
     plan=next(i for i,(k,q) in out.items() if k=='plan-2');stage=next(q for k,q in out.values() if k=='stage')

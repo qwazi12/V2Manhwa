@@ -154,26 +154,76 @@ def context(ledger,rec,a,*,native_story=False):
     native_dependencies(C,rec)
     return numeric_context_values(values)
 
-def local_plan_record(rec,pi):
-    from motion import scene_runtime as RT
+def local_runtime(rec,pi):
+    from motion import scene_runtime as RT,chapter_scene_runtime as CRT
     from finish import production_cels as PC
     ids=[i for i in PC.selected(rec[pi][1]) if rec[i][1]['kind']!='code']
-    return len(ids)==1 and rec[ids[0]][1]['kind']==RT.PLAN
+    hits=[i for i in ids if rec[i][1]['kind'] in (RT.PLAN,CRT.PLAN)]
+    if hits:
+        need(len(ids)==len(hits)==1,'mixed or foreign source local runtime roles')
+        return hits[0],rec[hits[0]][1]['kind']
+    return None
+
+def local_plan_record(rec,pi):
+    return local_runtime(rec,pi) is not None
 
 def require_local_scope(m,project,ids):
-    """A local projection's private source gate must be in the actual signed
-    project scope before a downstream selected tree is opened. No media
-    authority is added to legacy single-source paths."""
-    from studio import scene_ordinary_plan as OP,media_authority as MA
-    producers=[o['id'] for st in project.get('stages',[]) if st.get('run')==['{py}',OP.WORKER,OP.MODE] for o in st.get('makes',[])]
+    """Check exact local private producer scopes before selected tree reads."""
+    from studio import scene_ordinary_plan as OP,chapter_scene_ordinary as CRO,media_authority as MA
+    producers=[]
+    for st in project.get('stages',[]):
+        for module,mode in ((OP,OP.MODE),(CRO,CRO.PLAN)):
+            if st.get('run')==['{py}',module.WORKER,mode]:
+                producers.extend((o['id'],module,mode,o) for o in st.get('makes',[]))
     if not producers:return
     selected_ids=set(ids)
     for i in ids:
         if i in m.d['artifacts']:selected_ids.update(m._upstream(i))
-    local=[i for i in producers if i in selected_ids]
+    local=[(i,mod,mode,o) for i,mod,mode,o in producers if i in selected_ids]
     if local:
         need(len(local)==1,'ambiguous source-local ordinary plan ancestry')
-        with MA.stage_scope(m,project,OP.MODE,OP.declaration(local[0])):MA.active(OP.MODE)
+        i,mod,mode,o=local[0]
+        want=mod.declaration(i) if mod is OP else mod.declaration(mode,i)
+        need(o==want,'wrong exact local source declaration')
+        with MA.stage_scope(m,project,mode,want):MA.active(mode)
+
+def chapter_projection_scope(r,runtime_pin,source,source_pin,reading_pin,plan,event):
+    """Pure post-gate scope. Original canonical panel identities and documentary
+    material scope are retained; projected reader is not a new reader."""
+    need(r['origin']=='canonical-chapter-panels' and r['source_event']==event and
+         r['normalized']==source_pin and r['reading']==reading_pin and
+         r['plan']==plan and r['projection_source']==plan['source'],
+         'foreign exact chapter runtime source/reader/plan')
+    ensure_subset(source,r['projection_source'],r['source_units'])
+    need(r['projected_reader']['recorded_as']=='fixture' and r['projected_reader']['review'] is None,
+         'chapter scene projection cannot impersonate live reader')
+    need(r['source_panels'] and len(set(r['source_panels']))==len(r['source_panels']) and
+         [x['panel'] for x in r['source_panel_roles']]==r['source_panels'],
+         'missing or foreign exact canonical chapter panel roster')
+    return dict(origin=r['origin'],runtime=runtime_pin,source=source_pin,reading=reading_pin,
+        chapter_source=r['source'],chapter_record=r['chapter_record'],work=r['work'],
+        metric_return=r['metric_return'],source_event=event,scene=r['scene'],
+        global_frames=r['global_frames'],global_native_range=r['local_native_range'],
+        source_units=r['source_units'],source_panels=r['source_panels'],
+        source_panel_roles=r['source_panel_roles'],source_action_map=r['source_action_map'],
+        environment_binding=r['environment_binding'],environment_material_scope_sha256=r['environment_material_scope_sha256'],
+        story=r['projection_source'])
+
+def chapter_local_projection(c,m,rec,pi,si,ri=None):
+    from studio import chapter_scene_ordinary as CRO,media_authority as MA
+    from motion import chapter_scene_runtime as CRT
+    from finish import production_cels as PC
+    rid,kind=local_runtime(rec,pi)
+    need(kind==CRT.PLAN and not rec[pi][1]['draft'],'exact approved chapter-local plan required')
+    CRO.producer(c,pi,CRO.PLAN)
+    with MA.stage_scope(m,c.project,CRO.PLAN,CRO.declaration(CRO.PLAN,pi)):
+        CRO.prior(c,m,rec,pi,CRO.PLAN)
+        r=CRT.read(rec,rid)['scope'];r0=r['reading']['id']
+        need(r['source_panel_coverage_verified'] is True and si==r['normalized']['id'] and (ri is None or ri==r0),
+             'missing current canonical chapter panel coverage or foreign normalized source')
+        for k in ('source','normalized','reading','chapter_record','work','metric_return','environment_binding'):
+            z=r[k];i=z['id'];need(i in rec and i in m._upstream(rid) and PC.pin(rec[i][1])==z and not rec[i][1]['draft'],'foreign current chapter projection role '+k)
+        return chapter_projection_scope(r,PC.pin(rec[rid][1]),CEL.read(rec[si][0]),PC.pin(rec[si][1]),PC.pin(rec[r0][1]),CEL.read(rec[pi][0]),m.d['source']['event'])
 
 def local_projection(c,m,rec,pi,si,ri=None):
     """Actual exact approved ordinary original source-local plan. The
@@ -185,7 +235,8 @@ def local_projection(c,m,rec,pi,si,ri=None):
     from finish import production_cels as PC
     from gateset import Ctx
     need(local_plan_record(rec,pi) and rec[pi][1]['draft'] is False,'current exact ordinary source-local plan required')
-    a=rec[pi][1];rid=next(i for i in PC.selected(a) if rec[i][1]['kind']==RT.PLAN)
+    a=rec[pi][1];rid,kind=local_runtime(rec,pi)
+    if kind!=RT.PLAN:return chapter_local_projection(c,m,rec,pi,si,ri)
     hits=[st for st in c.project.get('stages',[]) if st.get('run')==['{py}',OP.WORKER,OP.MODE] and st.get('makes')==[OP.declaration(pi)]]
     need(len(hits)==1 and not hits[0].get('diagnostic'),'generic or foreign source-local plan producer refused')
     with MA.stage_scope(m,c.project,OP.MODE,OP.declaration(pi)):
@@ -202,12 +253,15 @@ def continuity_projection(c,m,rec,pi,si=None,ri=None):
     from motion import scene_runtime as RT
     from finish import production_cels as PC
     need(local_plan_record(rec,pi),'no exact source-local ordinary plan')
-    rid=next(i for i in PC.selected(rec[pi][1]) if rec[i][1]['kind']==RT.PLAN)
-    r=RT.read(rec,rid)['scope']
-    source_i=r['source']['id'] if si is None else si
-    reading_i=r['reading']['id'] if ri is None else ri
-    q=local_projection(c,m,rec,pi,source_i,reading_i)
-    R=r['projected_reader'];P=CEL.read(rec[pi][0])
+    rid,kind=local_runtime(rec,pi)
+    from studio import scene_ordinary_plan as OP,chapter_scene_ordinary as CRO
+    mode,decl=(OP.MODE,OP.declaration(pi)) if kind==RT.PLAN else (CRO.PLAN,CRO.declaration(CRO.PLAN,pi))
+    with MA.stage_scope(m,c.project,mode,decl):
+        r=RT.read(rec,rid)['scope']
+        source_i=r['source' if kind==RT.PLAN else 'normalized']['id'] if si is None else si
+        reading_i=r['reading']['id'] if ri is None else ri
+        q=local_projection(c,m,rec,pi,source_i,reading_i)
+        R=r['projected_reader'];P=CEL.read(rec[pi][0])
     from plan import story
     need(not story.check_reading(R,q['story']) and story.ledger(R)==P['reader']['events'] and R.get('relations',[])==P['reader'].get('relations',[]),'foreign exact projected scene reader')
     # Its authority is the current global reader and exact OP replay above.

@@ -38,7 +38,10 @@ def local_claim_scope(ledger,layout,source_pin):
     need(rows and len({r['path'] for r in rows})==len(rows) and {r['path']:{k:r[k] for k in ('path','scope','value_sha256')} for r in rows}==wanted,'missing, stale or duplicate exact local state/material claim coverage')
     # The canonical state/material path names and scopes are validated by the
     # live NLA proof. No later source artifact or another scene can substitute.
-    need(all(r['evidence']['artifact']==source_pin and r['evidence']['unit'] in p['source_units'] for r in rows),'foreign exact local lighting/material provenance')
+    def authorized(r):
+        e=r['evidence'];u=e['unit'];panel=ledger.get('panel_units',{}).get(u)
+        return u in p['source_units'] and (e['artifact']==source_pin or (p.get('origin')=='canonical-chapter-panels' and r['relation']=='panel-description' and panel is not None and e['artifact']==panel['record']))
+    need(all(authorized(r) for r in rows),'foreign exact local lighting/material provenance')
     return dict(source_projection=p,source_claims_sha256=W.sha(W.canon(rows)),source_claim_count=len(rows))
 
 def local_layout_sources(m,c,rec,lid,src):

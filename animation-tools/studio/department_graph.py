@@ -1098,9 +1098,10 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from series import scene_asset_source as SA
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};counts=Counter(kinds[i] for i in selected)
-            from studio import scene_ordinary_plan as OP
-            if SA.SOURCE in counts or any(kinds[i]=='plan-2' and RUN.coordinator_mode(by[n])==OP.MODE for n in q['needs'] for i in selected if any(o['id']==i for o in out[n])):
-                need(counts==Counter(NLA.CONTEXT_KINDS+(SA.SOURCE,)) and set(selected)==available,'exact direct ordinary local NLA context roles')
+            from studio import scene_ordinary_plan as OP,chapter_scene_ordinary as CRO
+            from series import chapter_scene_asset_source as CA
+            if SA.SOURCE in counts or CA.SOURCE in counts or any(kinds[i]=='plan-2' and RUN.coordinator_mode(by[n]) in (OP.MODE,CRO.PLAN) for n in q['needs'] for i in selected if any(o['id']==i for o in out[n])):
+                need(set(selected)==available,'exact direct ordinary local NLA context roles')
                 fake=dict(id=sid,needs=q['needs'],run=['{py}',worker,mode],makes=makes,inputs=selected)
                 need(RUN.native_layout_source_inputs(fake,list(by.values()),selected,home),'ordinary local NLA producer mismatch')
         if mode==RUN.BACKGROUND_SEED_MODE:

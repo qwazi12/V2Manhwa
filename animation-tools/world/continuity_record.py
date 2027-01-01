@@ -28,10 +28,18 @@ def approved_requirements(m,c,rec,ids,guards):
     need(len(selected)==1 and rec[selected[0]][1]['kind']=='plan-2' and rec[selected[0]][1].get('draft') is False,'exact approved current plan-2 required')
     from studio import native_chapter_coverage as NC
     need(all(i in m.d['artifacts'] for i in guards),'unregistered source obligation guard')
-    NC.verify_guard(m,c,selected[0],guards)
     from world import source_proof as SP
-    if SP.local_plan_record(rec,selected[0]):
+    from motion import chapter_scene_runtime as CRT
+    local=SP.local_runtime(rec,selected[0])
+    if local and local[1]==CRT.PLAN:
+        # Distinct chapter scene proof comes from current canonical runtime
+        # and independently replayed full chapter panel coverage, not an
+        # old global plan or narration retime guard used as a local alias.
+        need(not [i for i in guards if rec[i][1]['kind']!='code'],'chapter-local continuity cannot substitute a global coverage guard')
         SP.continuity_projection(c,m,rec,selected[0])
+    else:
+        NC.verify_guard(m,c,selected[0],guards)
+        if local:SP.continuity_projection(c,m,rec,selected[0])
     PC.wait(m.source_ok(),'current source authorization required for obligations record')
     PC.approved(c,m,[*ids,*guards])
     p=WG.read(rec[selected[0]][0]);v=CO.derive(p)
