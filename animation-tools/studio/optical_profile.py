@@ -132,13 +132,13 @@ def add_light_roles(r,*,native=False,optional=False,package_role='optical-enviro
     r(SSV.KIND,'visual-qc',SSV.KIND,direct=(p,),any_=('optical-occlusion','optical-physical-light-proof',SSV.INTENT),many=True,optional=True,workers=(SSV.WORKER,),exact_parents=dict.fromkeys(SSV.ROLES,1))
 
 def add(r,rates,sound_mode,*,native=False,source_mode='typed-text',packs=(),rigs=(),audio_mode='wordless'):
-    p='render-request';b='layer-ledger'
+    p='render-request';b='layer-ledger';world_direct=('world-directive-evidence',) if native else ();world_any=() if native else ('world-source-evidence',)
     add_metric_roles(r,native=native,source_mode=source_mode)
     add_light_roles(r,native=native)
     r('optical-source-delivery','render',OP.DELIVERY,mode='supplied',many=True)
-    r('optical-source-frame','render',OP.RAW,direct=(p,b),any_=('world-source-evidence','optical-occlusion','optical-source-delivery'),many=True,workers=(WORKERS[OP.RAW],),exact_parents={'renderrequest':1,'bloodshotlayers':1,N.KIND:1,'world-source-evidence':1,OP.DELIVERY:1})
+    r('optical-source-frame','render',OP.RAW,direct=(p,b,*world_direct),any_=(*world_any,'optical-occlusion','optical-source-delivery'),many=True,workers=(WORKERS[OP.RAW],),exact_parents={'renderrequest':1,'bloodshotlayers':1,N.KIND:1,'world-source-evidence':1,OP.DELIVERY:1})
     r('optical-frame-attestation','quality',OP.INTENT,mode='supplied',many=True)
-    r('optical-source-proof','render',Q.SOURCE,direct=(p,b,'plan','shots','optical-occlusion','optical-physical-light-proof','optical-source-frame','optical-frame-attestation'),any_=('world-source-evidence',),workers=(WORKERS[Q.SOURCE],))
+    r('optical-source-proof','render',Q.SOURCE,direct=(p,b,'plan','shots','optical-occlusion','optical-physical-light-proof','optical-source-frame','optical-frame-attestation',*world_direct),any_=world_any,workers=(WORKERS[Q.SOURCE],))
     r('renderer-executable','render','bloodshot-executable',mode='supplied')
     r('optical-backend','render',OP.BACKEND,mode='supplied')
     r('optical-execution','render',Q.EXECUTION,direct=(p,'optical-source-proof','renderer-executable','optical-backend'),workers=(WORKERS[Q.EXECUTION],),exact_parents=dict.fromkeys(('renderrequest',Q.SOURCE,'bloodshot-executable',OP.BACKEND),1))
