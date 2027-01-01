@@ -976,6 +976,10 @@ _cgsa_code=list(dict.fromkeys([CGSA.WORKER,'world/chapter_recurrence_review.py',
 ROUTES[CGSA.KIND]={'chapter-global-state-admission':(CGSA.gate,_cgsa_code)}
 for _kind,_mux_gate in ((GMUX.ADMISSION,'global-av-mux-admission'),(GMUX.OUTPUT,'global-av-mux-output'),(GMUX.DECODED,'global-av-mux-decoded')):
     _fn,_files=ROUTES[_kind][_mux_gate];ROUTES[_kind][_mux_gate]=(_fn,list(dict.fromkeys(_files+_cgsa_code)))
+from studio import provider_readiness_stage as PRD
+for _ready_kind in PRD.KINDS:
+    ROUTES.setdefault(_ready_kind,{})[PRD.GATE]=(PRD.gate,list(dict.fromkeys(PRD.CODE+PDRCODE)))
+
 def routed(kind,gate): return ROUTES.get(kind,{}).get(gate)
 def run_gates(m,i,policy,ctx):
     """answer every routed gate the policy requires of this file. Every gate is run every time: a verdict already on record is never taken

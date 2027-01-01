@@ -316,7 +316,9 @@ def enrich(project,scope,req,graph,rows,*,manifest=None,home=None):
     for key,why in PF.faults(checked_req,checked_bound,graph,home):
         raise PC.ContractError(why)
     preflights={key for key,kind in kinds.items() if kind==PF.KIND}
-    supplied=sorted((kinds.keys() & bound.keys())-tools-requests-observations-positions-preflights)
+    from studio import provider_readiness_stage as RD
+    readiness={key for key,kind in kinds.items() if kind in RD.KINDS}
+    supplied=sorted((kinds.keys() & bound.keys())-tools-requests-observations-positions-preflights-readiness)
     if supplied:
         raise PC.ContractError('No supported provider binding in automatic setup for '+', '.join(supplied))
     result = []
@@ -373,4 +375,5 @@ def enrich(project,scope,req,graph,rows,*,manifest=None,home=None):
                     item.update(blocker='PROVIDER_REQUEST_SCOPE_REQUIRED',
                                 detail='Current exact approved job, ordered parents and independently verified tools required.')
         result.append(item)
-    return result+TD.offers(project,scope,checked_req,checked_bound,graph,home,manifest=manifest)
+    result.extend(TD.offers(project,scope,checked_req,checked_bound,graph,home,manifest=manifest))
+    return RD.enrich(project,scope,checked_req,checked_bound,graph,home,result,manifest=manifest)

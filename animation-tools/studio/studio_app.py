@@ -82,6 +82,11 @@ def verify_data_graph(project):
             try:need(TD.verify_declaration(project,st),'invalid shared design metadata')
             except (ValueError,KeyError,TypeError,IndexError,RUN.Invalid) as exc:
                 raise Held('current shared source design declaration required') from exc
+        elif mode==RUN.PROVIDER_READINESS_MODE:
+            from studio import provider_readiness_stage as RD
+            try:need(RD.verify_declaration(project,st),'invalid shared design readiness')
+            except (ValueError,KeyError,TypeError,IndexError,RUN.Invalid) as exc:
+                raise Held('current shared design readiness declaration required') from exc
         elif mode==RUN.PROVIDER_TOOL_MODE:
             from studio import provider_tool_validation as V
             try:V.validate_inputs(st,project['stages'],st['inputs'],None)
