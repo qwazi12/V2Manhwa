@@ -1,15 +1,9 @@
-"""Report the actual provider holds in an ordinary setup proposal.
-
-The current production roles cannot be filled by a given tool. A pre-existing
-owner-signed source declaration can be identified for diagnostics only. No
-provider file, request, historical document, config or ledger is opened here.
-This module has no producer, registration, signing or execution entry point.
-"""
+"""Declare validation of pinned tool roots. No execution, signing or lifecycle evidence."""
 import os
 import stat
 from pathlib import Path
 
-from studio import production_contract as PC, provider_doc_record as PDR
+from studio import production_contract as PC, provider_doc_record as PDR, provider_tool_validation as V
 
 REQUEST = 'provider-request'
 # Only these scopes are shared by the existing character, environment and cel
@@ -47,8 +41,10 @@ HOLDS = {
 
 def role_kinds(req):
     """Use only currently applicable canonical role output kinds."""
-    return {key:k for key,r in req.items() for k,n in r.kinds
-            if len(r.kinds)==1 and n==1 and (k in HOLDS or k in PDR.TOOL)}
+    kinds={key:k for key,r in req.items() for k,n in r.kinds
+           if len(r.kinds)==1 and n==1 and k in HOLDS}
+    kinds.update({k:v[1] for k,v in V.ROLES.items() if k in req})
+    return kinds
 
 
 def _candidate(scope,graph,rule,kind):
@@ -143,15 +139,52 @@ def _source_state(m,project,scope,graph,r,kind):
         return 'UNVERIFIED_DECLARATION'
 
 
-def enrich(project,scope,req,graph,rows,*,manifest=None):
-    """Explain actual holds without offering bindings, output proposals or authority."""
+def _proof(role, original, out):
+    sid='auto-'+role
+    source,=original
+    o,=out[source]
+    return dict(id=sid,mode=V.MODE,needs=[source],inputs=[o['id']],
+                params=dict(output_id=sid,role=role))
+
+
+def tool_faults(req,bound,by,out,selected,home):
+    """No generated placeholder, guard substitution or cross-department reuse."""
+    for key in sorted(V.ROLES.keys() & req.keys()):
+        original=key+'-input'
+        if original not in bound and key not in bound:continue
+        try:
+            src,=bound[original]
+            dept,kind=V.ROLES[key]
+            o,=out[src]
+            PC.need(o.get('source') and o['kind']==kind and by[src]['department']==dept
+                    and PC.hash_ok(o['hash']) and not selected[src], 'wrong provider input '+original)
+            q=_proof(key,[src],out)
+            worker,department,makes=V.dg_declaration(V.MODE,q['id'],q['params'])
+            if key in bound:
+                sid,=bound[key]
+                st=by[sid]
+                PC.need(st['makes'][0]['role']==key and st['needs']==[src]
+                        and st['inputs']==q['inputs'],'foreign provider validation '+key)
+                V.validate_inputs(st,by,selected[sid],home)
+            else:
+                # Check against the declared inputs even before proposing the proof.
+                st=dict(id=q['id'],department=department,run=['{py}',worker,V.MODE],
+                        needs=[src],inputs=q['inputs'],makes=makes)
+                V.validate_inputs(st,by,q['inputs'],home)
+        except (KeyError,AttributeError,ValueError,TypeError,IndexError):
+            yield key,'missing, aliased or substituted original input or validation '+key
+
+
+def enrich(project,scope,req,graph,rows,*,manifest=None,home=None):
+    """Plan validation only. All execution and lifecycle authority remains separate."""
+    from studio import department_graph as DG,run as RUN
+    by,out,_,_,selected,_=graph
     kinds = role_kinds(req)
     bound = scope['bindings']
-    # next_metadata omits bound roles. Never let a manually bound file or
-    # unknown command satisfy an unimplemented prerequisite by matching its kind.
-    # The two live workers (authorization and process start) both require
-    # unsupported upstream roles. A matching worker string is insufficient.
-    supplied = sorted(kinds.keys() & bound.keys())
+    tools = V.ROLES.keys() & req.keys()
+    for key,why in tool_faults(req,bound,by,out,selected,home):
+        raise PC.ContractError(why)
+    supplied=sorted((kinds.keys() & bound.keys())-tools)
     if supplied:
         raise PC.ContractError('No supported provider binding in automatic setup for '+', '.join(supplied))
     result = []
@@ -167,9 +200,20 @@ def enrich(project,scope,req,graph,rows,*,manifest=None):
                     proposal=None,provider_authorized=False,media_authorized=False,execution_authorized=False,
                     production_release=False)
         if kind in PDR.TOOL:
-            item.update(blocker='NO_EXECUTABLE_STAGE',
-                        detail='A typed tool file can be registered as a source. This production role requires a generated stage and has no registered producer.',
-                        source_state=_source_state(manifest,project,scope,graph,r,kind))
+            original=key+'-input'
+            if original not in bound:
+                item.update(blocker='NO_EXECUTABLE_STAGE',
+                            detail='An explicit original tool pin is required before its validation can be declared.',
+                            source_state=_source_state(manifest,project,scope,graph,r,kind))
+            else:
+                q=_proof(key,bound[original],out)
+                if manifest is not None:
+                    _signed_pin(manifest,project,scope,graph,out[q['needs'][0]][0])
+                actual=DG.extend(project,[q],home or PC.ROOT,render_mode=scope.get('render_mode'))['project']['stages'][-1]
+                PC.need(not RUN.media_stage(actual) and RUN.coordinator_mode(actual)==V.MODE,
+                        'provider validation must be metadata only')
+                item.update(status='DECLARATION_READY_NOT_APPROVED',proposal=q,
+                            source_state='SIGNED_DECLARATION_ONLY' if manifest is not None else 'UNVERIFIED_DECLARATION')
         else:
             item['blocker'],item['detail'] = HOLDS[kind]
         result.append(item)

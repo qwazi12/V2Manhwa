@@ -11,6 +11,8 @@ from finish import production_cels as PC,cel_independent_observer as IO,cel_on_r
 
 PAINT_ONLY=frozenset({'actor-raster','cel-raw','cel-delivery','cel-painted','cel-observed','cel-observer-capability','art-provider-request','art-executor-attestation','art-studio-readiness','art-budget','art-preflight','art-readiness','art-ledger','art-authorization','art-started','art-terminal-content','art-terminal','art-billing-record','art-billing-source','art-charge','art-settlement','art-provider-executable','art-provider-config','art-provider-command','art-provider-model','art-provider-auth-attestation','art-provider-billing-attestation','art-provider-quota-attestation'})
 
+PAINT_ONLY |= frozenset('art-provider-'+k+'-input' for k in ('executable','config','command','model'))
+
 def need(ok,msg):
     if not ok:raise ValueError(msg)
 

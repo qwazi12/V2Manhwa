@@ -606,6 +606,28 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         OPT.add_light_roles(r,native=native,optional=True,package_role='native-environment-surface-package')
     # No invented release stage. Actual last film gates and existing
     # studio/run.py --release are the only release boundary.
+    # The original tool remains selected. Its generated validation is a
+    # mandatory guard, never a proxy for the authenticated tool bytes.
+    from dataclasses import replace
+    from studio import provider_tool_validation as V
+    tools = V.ROLES.keys() & Q.keys()
+    for key,rule in list(Q.items()):
+        used = tuple(k for k in rule.direct if k in tools)
+        if not used:continue
+        need(not tools.intersection(rule.any_direct+rule.guard_direct),'ambiguous tool scope')
+        direct = tuple(k+'-input' if k in tools else k for k in rule.direct)
+        proof = used if rule.kinds==(('provider-request',1),) else ()
+        Q[key] = replace(rule,direct=direct,guard_direct=rule.guard_direct+proof)
+    for key in sorted(tools):
+        dept,kind=V.ROLES[key]
+        old=Q[key]
+        need(old.department==dept and old.kinds==((kind,1),) and old.mode=='production'
+             and not (old.many or old.workers or old.direct or old.guard_direct or old.any_direct
+                      or old.ancestors or old.any_ancestors or old.exact_parent_kinds)
+             and key+'-input' not in Q,'changed canonical tool role '+key)
+        original=r(key+'-input',dept,kind,mode='source',optional=old.optional)
+        r(key,dept,V.KIND,direct=(original,),workers=(V.WORKER,),
+          exact_parents={kind:1},optional=old.optional)
     # Check the canonical dependency graph itself for omissions/cycles.
     for v in Q.values():need(set(v.direct+v.ancestors+v.any_direct+v.any_ancestors+v.guard_direct)<=set(Q),'canonical role graph missing predecessor')
     closure(Q,{i:set(v.direct+v.ancestors+v.any_direct+v.any_ancestors+v.guard_direct) for i,v in Q.items()})
@@ -625,6 +647,7 @@ def closure(nodes,edges):
 # supplies. Removing an entire gate from policy is not a legitimate completion.
 GATE_FLOOR={
  'typed-audio-intent-check':{'typed-audio-intent-check'},
+ 'provider-tool-validation':{'provider-tool-validation'},
  'supplied-background-source':{'supplied-background-source'},'supplied-background-adoption-request':{'supplied-background-request','supplied-background-source-review','supplied-background-source-owner'},'supplied-background-source-observation':{'supplied-background-observation','supplied-background-observed-owner'},'supplied-background-adoption':{'supplied-background-adoption'},'supplied-background-projection-request':{'supplied-projection-request','supplied-projection-model-review','supplied-projection-model-owner'},'supplied-background-projection-candidate':{'supplied-projection-candidate','supplied-projection-target-review','supplied-projection-target-owner'},'supplied-background-projection-observation':{'supplied-projection-observation'},'supplied-background-frame-proof':{'supplied-background-frame-proof'},
  'ordinary-prop-playback-jobs':{'playback-jobs','ordinary-prop-audiovisual-review'},'ordinary-prop-playback-review':{'playback-review'},'ordinary-prop-owner-review-work-order':{'owner-review-preparation'},
  'ordinary-prop-master-intent':{'prop-master-intent','ordinary-prop-master-owner'},'ordinary-prop-mixed-master':{'prop-master-candidate'},'ordinary-prop-master-decoded':{'prop-master-decoded'},
@@ -849,6 +872,8 @@ def seat_diagnostic_shape(role,st,selected):
     except (ValueError,TypeError,KeyError,IndexError,StopIteration,AttributeError):return False
 
 def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',character_mode='supplied',source_mode='typed-text',render_mode='bloodshot',environment_mode=None):
+    from studio import provider_tool_validation as V
+    if role in V.ROLES:return V.MODE
     if environment_mode=='supplied-source':
         from studio import native_environment_contract as NEC
         from world import supplied_background_frame_proof as SBFP
@@ -1140,6 +1165,9 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
     for fault in CRS.issues(p,s,by,outs,selected,guards,bound,
                             root=root,current_manifest=current_manifest):
         issue(**fault)
+    from studio import provider_stage_requests as PS
+    for role,why in PS.tool_faults(req,bound,by,outs,selected,home):
+        issue('PROVIDER_TOOL_SCOPE',role,why)
     for role,v in req.items():
         for i in bound.get(role,[]):
             st=by[i];o=outs[i];ks=Counter(x['kind'] for x in o);expected=dict(v.kinds)

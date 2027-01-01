@@ -95,8 +95,10 @@ class ProviderMetadata(unittest.TestCase):
         rule = work['roles'][TOOL]
         self.assertFalse(work['provider_authorized'] or work['can_execute'])
         self.assertEqual(rule['mode'],'production')
-        self.assertFalse(rule['workers'])
-        self.assertIsNone(rule['coordinator'])
+        self.assertEqual(tuple(rule['workers']),(PS.V.WORKER,))
+        self.assertEqual(rule['coordinator'],PS.V.MODE)
+        self.assertEqual(tuple(rule['direct']),(TOOL+'-input',))
+        self.assertEqual(self.req[TOOL+'-input'].mode,'source')
         self.assertTrue(set(PS.PDR.TOOL)<=set(POLICY['given']))
         for k in (*PS.PDR.EVIDENCE,*PS.PDR.DOC,PS.REQUEST):
             self.assertIn(k,POLICY['internal'])
@@ -127,6 +129,50 @@ class ProviderMetadata(unittest.TestCase):
         with self.assertRaises(PC.ContractError):
             PS._candidate(self.s,self.graph(),self.req[TOOL],'provider-command')
         self.assertFalse((self.home/'tool').exists())
+
+    def test_metadata_proposes_only_validation_with_bound_original(self):
+        from studio import department_graph as DG
+        add_declaration(self.p,self.s,self.home)
+        self.s['bindings'][TOOL+'-input']=[self.s['auxiliary'].pop()]
+        def invoke(expected=0):
+            p,s = self.home/'project.json',self.home/'scope.json'
+            p.write_text(PC.canon(self.p).decode(),encoding='utf-8')
+            s.write_text(PC.canon(self.s).decode(),encoding='utf-8')
+            out,err = io.StringIO(),io.StringIO()
+            with contextlib.redirect_stdout(out),contextlib.redirect_stderr(err):
+                code = APP.main(['next-metadata','--project',str(p),'--project-sha256',PC.digest(self.p),
+                                  '--scope',str(s),'--scope-sha256',PC.digest(self.s)])
+            self.assertEqual(code,expected,err.getvalue())
+            if not expected:
+                data=json.loads(out.getvalue())
+                self.assertFalse(data['execution_authorized'] or data['media_authorized'] or data['release_authorized'])
+                return {r['role']:r for r in data['roles']}
+        rows=invoke()
+        r=rows[TOOL]
+        self.assertEqual(r['status'],'DECLARATION_READY_NOT_APPROVED')
+        self.assertEqual(r['source_state'],'UNVERIFIED_DECLARATION')
+        self.assertFalse(r['provider_authorized'] or r['execution_authorized'])
+        q=r['proposal']
+        self.assertEqual(q,dict(id='auto-'+TOOL,mode=PS.V.MODE,params=dict(output_id='auto-'+TOOL,role=TOOL),
+                                needs=['tool'],inputs=['provider-command:tool']))
+        self.p=DG.extend(self.p,[q],self.home)['project']
+        APP.verify_data_graph(self.p)
+        self.s['bindings'][TOOL]=[q['id']]
+        self.s['project_sha256']=PC.digest(self.p)
+        after=invoke()
+        self.assertNotIn(TOOL,after)
+        self.assert_held(after['design-provider-request@first'])
+        request=self.req['design-provider-request@first']
+        self.assertIn(TOOL,request.guard_direct)
+        self.assertIn(TOOL+'-input',request.direct)
+        self.assertNotIn(TOOL,request.direct)
+        self.assertFalse((self.home/'tool').exists())
+        self.s['bindings'][TOOL+'-input']=['src-story']
+        invoke(3)
+        self.s['bindings'][TOOL+'-input']=['tool']
+        self.p['stages'][-1]['makes'][0]['role']='art-provider-command'
+        self.s['project_sha256']=PC.digest(self.p)
+        invoke(3)
 
     def test_both_source_profiles_all_lifecycle_holds(self):
         for source in ('typed-text','chapter-package'):

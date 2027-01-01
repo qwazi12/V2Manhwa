@@ -76,7 +76,10 @@ class Tests(unittest.TestCase):
             reg('late-raw','data');self.assertNotEqual(m.source_scope(),before)
         for src,mode in (('typed-text','native-generated'),('chapter-package','native-generated'),('chapter-package','native-reuse')):
             roles=P.requirements(src,'wordless',['actor'],[24,48,60],character_mode=mode)
-            self.assertEqual(roles[N.INTENT].mode,'production');self.assertEqual(roles[N.INTENT].direct,(N.REQUEST,));self.assertIn('environment-tool-provider-command',roles[N.REQUEST].direct);self.assertNotIn('art-provider-command',roles[N.REQUEST].direct)
+            self.assertEqual(roles[N.INTENT].mode,'production');self.assertEqual(roles[N.INTENT].direct,(N.REQUEST,));self.assertIn('environment-tool-provider-command-input',roles[N.REQUEST].direct)
+            self.assertEqual(roles['environment-tool-provider-command'].direct,('environment-tool-provider-command-input',))
+            self.assertNotIn('art-provider-command-input',roles[N.REQUEST].direct)
+            self.assertNotIn('art-provider-command',roles[N.REQUEST].direct)
         for mode,n in ((N.REQUEST,5),(N.INTENT,1)):
             params=dict(output_id='out',**({'partition':self.p['partitions'][0]['id']} if mode==N.INTENT else {}))
             worker,department,outputs=DG.declaration(mode,'s',params);stage=dict(id='s',run=['{py}',worker,mode],inputs=[str(j) for j in range(n)],makes=outputs,department=department)
