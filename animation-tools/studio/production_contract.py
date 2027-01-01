@@ -561,7 +561,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('native-observed-mask','visual-qc','native-render-visible-mask',direct=('render-candidate',),any_=('native-visible-acquisition',),many=True,optional=True,workers=('render/native_render_media_worker.py',),exact_parents={'bloodshot-render-candidate':1,'native-render-visible-acquisition':1})
         r('native-amodal-job','visual-qc','native-render-amodal-job',direct=('render-candidate','motion','camera','picture','layer-ledger'),any_=('native-visible-acquisition',),many=True,optional=True,workers=('render/native_render_media_worker.py',),exact_parents={'bloodshot-render-candidate':1,'motion':1,'camera':1,'picture-plan':1,'bloodshotlayers':1,'native-render-visible-acquisition':1})
         r('native-amodal-mask','visual-qc','native-render-amodal-mask',direct=('render-candidate',),any_=('native-amodal-job',),many=True,optional=True,workers=('render/native_render_media_worker.py',),exact_parents={'bloodshot-render-candidate':1,'native-render-amodal-job':1})
-        r('native-observed-empty-plate','visual-qc','native-render-empty-plate',direct=('render-candidate','layer-ledger','motion','camera','picture','background-catalog'),any_=() if supplied_env else ('background-plates',),anc=('background-plates','supplied-background-donor-plate') if supplied_env else (),many=True,optional=True,workers=('render/native_render_media_worker.py',),exact_parents={'bloodshot-render-candidate':1,'bloodshotlayers':1,'motion':1,'camera':1,'picture-plan':1,'background-plate-catalog':1,'plate':1})
+        r('native-observed-empty-plate','visual-qc','native-render-empty-plate',direct=('render-candidate','layer-ledger','motion','camera','picture','background-catalog'),any_=() if supplied_env else ('background-plates',),anc=('background-plates','supplied-background-donor-plate') if supplied_env else (),many=True,optional=False,workers=('render/native_render_media_worker.py',),exact_parents={'bloodshot-render-candidate':1,'bloodshotlayers':1,'motion':1,'camera':1,'picture-plan':1,'background-plate-catalog':1,'plate':1})
         # Actual final mouth evidence is downstream of rendered frame observation.
         # Never promote speech/performance draft prerequisites or require future
         # final pictures before producing them. Narrator-only has zero diegetic
@@ -1168,6 +1168,18 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
                     selected_decl=[x for v in acqs for dep in by.values() for x in dep.get('makes',[]) if x['id']==v['id']]
                     if len(selected_decl)!=1 or any(selected_decl[0].get(k)!=own.get(k) for k in ('fps','shot','frames')):
                         issue('NATIVE_OBSERVATION_SCOPE',role,'exact one current matching rate/shot/tick acquisition required',i)
+                    # Match actual declared per-frame proof producers rather
+                    # than requiring a mask from some unrelated visible tick.
+                    # Runtime frame gate independently requires every owed
+                    # visible/amodal mask and the plate: absence is not a waiver.
+                    ms=('native-observed-mask','native-amodal-mask','native-observed-empty-plate')
+                    def mask_scope(x):return tuple(x.get(k) if k!='frames' else tuple(x.get(k) or []) for k in ('fps','shot','frames'))
+                    match={maskrole:{dep for dep in ids(maskrole) if any(mask_scope(x)==mask_scope(own) for x in by[dep].get('makes',[]))} for maskrole in ms}
+                    for maskrole in ms:
+                        got={dep for dep,x in selected[i].values() if dep in ids(maskrole)}
+                        if got!=match[maskrole]:issue('NATIVE_OBSERVATION_APPLICABILITY',role,'exact matching per-frame '+maskrole+' producers must be directly selected; no foreign tick or guard-only mask',i)
+                    if len(match['native-observed-empty-plate'])!=1:issue('NATIVE_OBSERVATION_APPLICABILITY',role,'exact one independently sourced plate required for every frame',i)
+
             elif character_mode!='supplied' and role in ('background-plates','environment-props','supplied-background-donor-plate'):
                 for x in st.get('makes',[]):
                     u=x.get('use',{})
@@ -1200,6 +1212,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
             for other in v.any_ancestors:
                 if ids(other) and not (anc[i]&ids(other)):issue('MISSING_SCOPED_ANCESTRY',role,'at least one upstream '+other+' stage required',i)
             for other in v.any_direct:
+                if role=='native-frame-observation' and other in ('native-observed-mask','native-amodal-mask','native-observed-empty-plate'):continue
                 if ids(other) and not (edges[i]&ids(other)):issue('MISSING_DIRECT_SCOPED_INPUT',role,'at least one exact direct '+other+' stage required',i)
             invalid=[j for j in anc[i] if j in mapped and role in role_anc[mapped[j]]]
             if invalid:issue('REVERSED_REQUIRED_DEPENDENCY',role,'depends on its own downstream result: '+', '.join(sorted(invalid)),i)

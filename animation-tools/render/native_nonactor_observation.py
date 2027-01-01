@@ -87,6 +87,17 @@ def occluded_by_body(mask,depth,body,cam,rays):
         if sure.any():ids.append(k);hidden[idx]|=sure
         uncertain[idx]|=v['hit']&(v['unknown']|((v['near']<=dep+EPS)&(v['far']>=dep-EPS)))
     return hidden,uncertain,ids
+def finite_polygon_out(M,points,w,h):
+    """Continuous perspective bounding evidence; sampled zero rays alone never
+    establish exclusion, including thin surfaces and grazing receivers."""
+    M=np.asarray(M,float);P=np.asarray(points,float)
+    if M.shape!=(3,4) or P.ndim!=2 or P.shape[1]!=3 or len(P)<3 or not np.isfinite(M).all() or not np.isfinite(P).all():return None
+    Q=(M@np.c_[P,np.ones(len(P))].T).T;z=Q[:,2]
+    if np.max(z)<.05:return dict(method='finite-polygon-behind-near-plane',depth_m=[float(np.min(z)),float(np.max(z))])
+    if np.min(z)<=.05:return None
+    uv=Q[:,:2]/z[:,None];lo=uv.min(0);hi=uv.max(0)
+    if hi[0]<0 or lo[0]>w or hi[1]<0 or lo[1]>h:return dict(method='finite-polygon-projection-bound',bounds_px=[lo.tolist(),hi.tolist()])
+    return None
 def geometry(scope,rec,plan,motion,camera):
     """Finite source geometry and source material. No candidate raster/labels
     read. Numeric expected masks derived independently of blind observation."""
@@ -104,6 +115,7 @@ def geometry(scope,rec,plan,motion,camera):
         mask=z['hit'];wait(not np.any(mask&dust),'overlapping exact dust sources ordinary semantic ownership unknown')
         dust|=mask;dustids[k]=mask
         g=dict(part='dust',side='C',joints={},runs=runs(mask),amodal=runs(mask),visible=runs(mask),state='visible' if mask.any() else 'out',occluded_by=[],unknown=None,colours=[list(reversed(p['rgba'][:3]))],source=s,material='dust',depth_m=[float(cam['M'][2]@np.r_[p['center'],1.])-p['radius'],float(cam['M'][2]@np.r_[p['center'],1.])+p['radius']])
+        if g['state']=='out':g['out_geometry']=RD.proven_camera_outside(cam['M'],p['center'],p['center'],2*p['radius'],w,h)
         if z['unknown'].any() or p['rgba'][3]!=255 or not meaningful_material(s['source_material']):g['unknown']='dust depth/opacity/material not independently resolved'
         geo[k]=g
     set_masks={}
@@ -119,6 +131,7 @@ def geometry(scope,rec,plan,motion,camera):
         uncertain=bool(np.any(am&(local_unknown|all_unknown|unknown))) or bool(np.any(am&~base)) # hidden by an unobserved static surface remains HOLD
         state='out' if not am.any() else 'occluded' if not visible.any() else 'visible' if np.array_equal(visible,am) else 'partial'
         g=dict(part=s['part'],side='C',joints={},runs=runs(visible),amodal=runs(am),visible=runs(visible),state=state,occluded_by=sorted(set(front+others)),unknown='static receiver/depth/hidden material unresolved' if uncertain or not meaningful_material(s['source_material']) else None,colours=[],source=s,material=label(s['source_material']) if meaningful_material(s['source_material']) else 'unknown')
+        if state=='out':g['out_geometry']=finite_polygon_out(cam['M'],OA.BG.polygon(surf[surface],surface)[0],w,h)
         # Approved independent same-view source plate, not candidate paint.
         source=d.get('source');need(source and source['plate']==RPV.pin(rec[source['plate']['id']][1]),'foreign same-view source plate')
         sources[k]=RPV.decode_image(RPV.stable(rec,source['plate']['id'],RP.MAX_PNG),[w,h],'plate')[:,:,:3]
@@ -135,6 +148,7 @@ def geometry(scope,rec,plan,motion,camera):
         visible=am&~hide
         state='out' if not am.any() else 'occluded' if not visible.any() else 'visible' if np.array_equal(visible,am) else 'partial'
         geo[k]=dict(part='shadow',side='C',joints={},runs=runs(visible),amodal=runs(am),visible=runs(visible),state=state,occluded_by=sorted(set(front+setfront+others)),unknown='shadow blend/depth/material not independently resolved' if np.any(am&(unknown|uncertain)) or style['rgba_u8'][3]!=255 or not meaningful_material(s['source_material']) else None,colours=[list(reversed(style['rgba_u8'][:3]))],source=s,material='shadow')
+        if state=='out':geo[k]['out_geometry']=finite_polygon_out(cam['M'],OA.BG.polygon(g0['surfaces'][g0['receiver']],g0['receiver'])[0],w,h)
     # Geometry metadata itself stays separate from image/palette arrays.
     return geo,sources,errs
 

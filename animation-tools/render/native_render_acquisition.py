@@ -17,7 +17,7 @@ import observer as OB
 import rendered as RD
 ROOT=Path(__file__).resolve().parents[1];WORKER='render/native_render_acquisition.py'
 CAP='native-render-observer-capability';ACQ='native-render-visible-acquisition';FRAME='native-render-frame-observation';MODES=(ACQ,FRAME)
-CAP_RULE=CAP+'-2';ACQ_RULE=ACQ+'-4';FRAME_RULE=FRAME+'-4'
+CAP_RULE=CAP+'-2';ACQ_RULE=ACQ+'-5';FRAME_RULE=FRAME+'-5'
 REVIEW='native-render-capability-review';REVIEW_RULE=REVIEW+'-2'
 ANSWER='native-render-blind-answer-2';CAPS=('visible-region','part-class','side','landmark','palette-sample','occlusion-order','nonactor-class','nonactor-source-colour','nonactor-occlusion','nonactor-material');ENROLLED=MappingProxyType({})
 # Internal provenance token (not serialized). Never accept supplied detached process identity.
@@ -109,7 +109,7 @@ def scope(c,m,rec,ids,d):
         for k,point in joints.items():
             u,v=map(round,point)
             if 0<=u<P.w and 0<=v<P.h and any(m[v,u] for m in dust_arrays.values()):covered_joints.append(k)
-        geoms[x]=dict(joints=joints,occluded_landmarks=covered_joints,part=p.get('name',x),side=p.get('side','C'),state=state,occluded_by=sorted(set(front)),runs=[] if g.get('out') or g.get('unknown') else PV.mask_runs(RD.stamp((P.h,P.w),g)),unknown=g.get('unknown'),colours=P.colours(x,i) or [],actor_palette=f.get('actor_palette',{}).get(x))
+        geoms[x]=dict(joints=joints,occluded_landmarks=covered_joints,part=p.get('name',x),side=p.get('side','C'),state=state,occluded_by=sorted(set(front)),runs=[] if g.get('out') or g.get('unknown') else PV.mask_runs(RD.stamp((P.h,P.w),g)),unknown=g.get('unknown'),out_geometry=g.get('out_geometry'),colours=P.colours(x,i) or [],actor_palette=f.get('actor_palette',{}).get(x))
     for k,g in ng.items():
         if k not in owed:owed.append(k)
         rows.append(dict(id=k,actor='set',side='C',name=k,state=g['state'],occluded_by=g['occluded_by']))
@@ -292,21 +292,46 @@ def by_mask(c,m,rec,j,scope,ids,kind):
         need(len(hit)==1 and hit[0] not in out,'foreign/duplicate typed observed mask')
         lid=hit[0];NA.check_scope(a,scope,kind,lid,set(ids),records=rec);out[lid]=dict(path=rec[i][0].relative_to(m.root).as_posix(),sha256=a['sha256'])
     return out
+def evidence_roster(j,acq,visible,amodal,plate_ids):
+    """Independent scope applicability, not a mask renderer or proof.
+    A fully hidden part owes its amodal evidence; visible or partial parts
+    owe both; only continuous finite exclusion removes both obligations.
+    Empty plate remains owed for every frame (including an empty cast).
+    """
+    rows=j['expected']['parts'];by={x['id']:x for x in rows};geo=j['geometry']
+    need(len(by)==len(rows) and set(by)==set(j['owed'])==set(geo),'incomplete or duplicate current expected part geometry roster')
+    need(not acq['faults'],'actual independent observed visible mask conflicts')
+    wait(not acq['unknown'] and not j.get('source_holds'),'independent source/visibility/geometry evidence unresolved')
+    vs=set();ams=set()
+    for lid,x in by.items():
+        g=geo[lid];state=x['state']
+        need(state in ('visible','partial','occluded','out') and g['state']==state,'wrong exact finite source state')
+        wait(not g.get('unknown'),'unknown source geometry: '+lid)
+        if state=='out':
+            # Scope geometry, not the plan or an empty sampled raster, is
+            # the authority for a genuinely absent/offscreen projection.
+            wait(isinstance(g.get('out_geometry'),dict) and bool(g['out_geometry'].get('method')) and not g.get('runs') and not g.get('amodal'),'source does not prove continuous exclusion: '+lid)
+            continue
+        wait(not g.get('out_geometry'),'declared in-frame source conflicts with finite exclusion: '+lid)
+        ams.add(lid)
+        if state in ('visible','partial'):vs.add(lid)
+    wait(set(acq['associated'])==vs,'independent association missing or unexpected for exact visible/partial source roster')
+    need(set(visible)==vs,'missing/extra actual associated visible mask')
+    wait(set(amodal)==ams,'complete independent amodal proof required for every in-frame part')
+    wait(len(plate_ids)==1,'one independently verified source empty plate is required for every frame')
+    return dict(visible=vs,amodal=ams)
 def derive_frame(c,m,rec,selected,guards,d,*,record=None,execute=False):
     ids=roles(rec,selected,FRAME);PC.approved(c,m,[*selected,*guards]);acq=read_current(c,m,rec,ids[ACQ][0]);j=scope(c,m,rec,ids,d)
     need(all(RP.exact(acq[x],j[x]) for x in ('clock','canvas','image','pixels_sha256','bound_to','expected','projection','owed')),'acquisition belongs to another actual native render scope')
     need(not acq['faults'],'actual independent observed visible mask conflicts')
     wait(not acq['unknown'],'independent observer left unresolved coverage, geometry, identity/semantic/color or occlusion: '+','.join(acq['unknown'])[:200])
     vi=by_mask(c,m,rec,j,j['scope'],ids.get(NA.VISIBLE,[]),NA.VISIBLE);am=by_mask(c,m,rec,j,j['scope'],ids.get(NA.AMODAL,[]),NA.AMODAL)
-    need(set(vi)==set(acq['associated']),'missing/extra actual associated visible mask')
+    plateids=ids.get(NA.PLATE,[]);evidence_roster(j,acq,vi,am,plateids)
     need(acq['nonactor_scope_sha256']==NNO.digest(j['nonactor_geometry']),'nonactor source geometry changed after acquisition')
     need(acq['actor_palette_sha256']==NNO.digest(j['scope'].get('actor_palette',{})),'exact source actor palette/lighting changed after acquisition')
-    asks={x['id'] for x in j['expected']['parts'] if x['state']!='out'}
-    wait(set(am)==asks,'complete independent amodal proof required for every in-frame part')
     # Empty plate independently rederived by the separate plate route. No
     # synthetic erased backdrop from the observed image. Its exact evidence
     # is passed only after that route is available and currently witnessed.
-    plateids=ids.get(NA.PLATE,[]);wait(len(plateids)==1,'one independently verified source empty plate is required')
     try:from render import native_render_evidence as NE
     except ImportError as e:raise Hold('independently verified native empty plate reference worker unavailable') from e
     plate=NE.plate_reference(c,m,rec,plateids[0],j['scope'],j)
@@ -365,3 +390,5 @@ REGISTRY=[dict(id=id,family='native-render-acquisition',purpose=purpose,applies_
 REGISTRY.append(dict(id='NNO-01',family='native-nonactor-observation',purpose='exact source-bound independent set/prop/effect/shadow frame measurement',applies_to=['studio'],inputs=['current native independent source-approved nonactor geometry and masks'],unit='record',tolerance='exact source identity/geometry, visible and amodal coverage and approved opaque RGB',tolerance_source='independent blind current observation and exact finite source',department='visual-qc',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='no actual independently enrolled visual observer or authorized media',faults=['native_nonactor_observation:test_masks_unknown','native_nonactor_observation:test_ambiguous_and_material']))
 next(x for x in REGISTRY if x['id']=='NRA-02')['faults'].extend(['f_actor_material_palette:test_actual_material_light_scope_two_contexts','f_actor_material_palette:test_overlapping_current_actor_identity_two_lighting_states','f_actor_material_palette:test_shared_approved_material_roles_not_false_hold'])
 if __name__=='__main__':raise SystemExit('trusted signed ordinary runner only')
+
+next(q for q in REGISTRY if q['id']=='NRA-03')['faults'].append('native_mask_applicability:test_only_proven_out_can_omit_masks')

@@ -11,7 +11,7 @@ from film import mux_coordinator as MC
 from render import native_layer_provenance as NL,native_render_assets as NA,proof_on_record as RPO
 from studio import media_authority as MA,semantic_witness as SW
 import rendered as RD
-MODE='observed-render';KIND='native-render-frame-observation';RULES='observed-render-4'
+MODE='observed-render';KIND='native-render-frame-observation';RULES='observed-render-5'
 def need(ok,msg):
     if not ok:raise ValueError(msg)
 def declaration(o):
@@ -78,6 +78,30 @@ def clip_declarations(c,m,rec,ids,ci):
         videos[r]=dict(path=rec[i][0].relative_to(m.root).as_posix(),sha256=a['sha256'])
     return videos
 
+def exact_frame_asset_roster(root,rec,frame_rows,aggregate_ids):
+    """Every observed frame already has its own independent gate. Aggregate
+    must directly select the SAME exact current mask/plate artifacts, not
+    rely on an ancestor or guard-only mask and not carry unused extras.
+    Metadata only; actual bytes/witness validation is separate and mandatory.
+    """
+    selected={i for i in aggregate_ids if rec[i][1]['kind'] in NA.KINDS};used=set()
+    for fid,f in frame_rows:
+        a=rec[fid][1];need(a['kind']==KIND and not a.get('draft'),'foreign/draft observed frame')
+        parent_masks={i for i in PC.selected(a) if rec[i][1]['kind'] in NA.KINDS};refs=[]
+        for p in f['observed']['parts']:
+            for field,kind in (('visible',NA.VISIBLE),('amodal',NA.AMODAL)):
+                if p.get(field) is not None:refs.append((kind,p[field]))
+        z=f.get('plate');need(isinstance(z,dict) and 'path' in z and 'sha256' in z,'independent empty plate owed on every observed frame')
+        refs.append((NA.PLATE,dict(path=z['path'],sha256=z['sha256'])))
+        found=set()
+        for kind,v in refs:
+            need(isinstance(v,dict) and set(v)=={'path','sha256'},'wrong exact independently observed asset reference')
+            hit=[i for i in parent_masks if rec[i][1]['kind']==kind and not rec[i][1].get('draft') and rec[i][1]['sha256']==v['sha256'] and rec[i][0].relative_to(root).as_posix()==v['path']]
+            need(len(hit)==1 and hit[0] not in found and hit[0] not in used,'missing, foreign or aliased native mask/plate frame parent')
+            found.add(hit[0])
+        need(found==parent_masks and found<=selected,'frame evidence missing/extra or absent from direct observed-render selection');used|=found
+    need(used==selected,'unused native mask/plate aggregate input')
+    return used
 def derive(c,m,rec,ids,guards):
     g=group(rec,ids);ci=g['bloodshot-render-candidate'][0];mouth=mouth_guard(m,rec,ci,guards);facehand=face_hand_guard(m,rec,ci,guards)
     PC.approved(c,m,[*ids,*guards]);read=lambda i:RPO.json_bytes(rec[i][0].read_bytes());C=read(ci)
@@ -92,7 +116,9 @@ def derive(c,m,rec,ids,guards):
     videos=clip_declarations(c,m,rec,g['video'],ci)
     pi,mi,ca,li=[g[k][0] for k in ('picture-plan','motion','camera','bloodshotlayers')]
     native=NL.live_scope(c,m,rec,[ci,mi,ca,pi,li],rec[pi][0],rec[mi][0],rec[ca][0])
-    return assemble(C,read(pi),read(mi),read(ca),[read(i) for i in g[KIND]],videos,rec[ci][0].parent.relative_to(m.root),native)
+    frame_rows=[(i,read(i)) for i in g[KIND]]
+    exact_frame_asset_roster(m.root,rec,frame_rows,ids)
+    return assemble(C,read(pi),read(mi),read(ca),[f for i,f in frame_rows],videos,rec[ci][0].parent.relative_to(m.root),native)
 def stage(m,root,project,selected,guards,output,declared,*,approved_media=False):
     MA.active(MODE);need(approved_media is True,'code-only hold')
     d=declaration(declared);p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
@@ -126,3 +152,5 @@ def check_native(c):
     F=gate(c)
     return F+bodies.pictures(c) if all(r['verdict']=='PASS' for r in F) else F
 REGISTRY=[dict(id='OR-01',family='observed-render',purpose='exact complete independently observed native frame roster',applies_to=['studio'],inputs=['rendered-2','native-render-frame-observation','video'],unit='record',tolerance='exact source and same process witness',tolerance_source='actual registered candidate and independent observation',department='visual-qc',severity='blocking',checker='render/observed_render.py:gate',controls=[],no_control_reason='production independent observer and masks not yet enrolled or authorized',faults=['visual_video:test_no_authority','visual_video:test_forged_observation'])]
+
+REGISTRY[0]['faults'].append('native_mask_applicability:test_aggregate_requires_exact_direct_frame_masks_and_plate')
