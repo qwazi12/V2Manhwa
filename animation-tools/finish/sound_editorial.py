@@ -13,7 +13,7 @@ from motion import worker as W
 from world import record_worker as REC,source_state_effects as SSE,state_gate as WG
 from finish import sound_world_events as SWORLD,sound_spatial_context as SSC
 import soundplan as SP,sound_worker as SW,shot_plan as SH
-RULES='sound-editorial-12';KIND='sound-editorial';FORMAT=KIND+'-1'
+RULES='sound-editorial-13';KIND='sound-editorial';FORMAT=KIND+'-1'
 FILENAME='sound-editorial.json'
 # Conservative semantic questions only, not sound profile assignment.
 FAMILIES={
@@ -182,6 +182,7 @@ def build_ledger(source,plan,reading,stage,motion,shots,intent,sound,motion_sha,
             key=f'{prop}:event:{j}';cp=byobj.get(key)
             props.append(dict(id=key,prop=prop,record=e,sample=sample(i),status='HOLD',**({'controlled_placement':cp['id']} if cp else {}),reason='controlled load transfer does not establish an impact; exact no-added-impact review only' if cp else 'object event has no canonical exact contact/event audio mapping; no derived audible impact'))
     env=[dict(id='acoustics:'+p['id'],field='place_acoustics',entity=p['id'],status='HOLD',reason='source place identity is not a measured room tone, exterior noise, reverb, listener or acoustic receiver; no generic ambience scheduled') for p in plan['places']]
+    if wind is None:env.append(dict(id='wind-field:unbound',field='wind_field_unbound',status='HOLD',cues=[],quiet_verified=False,automatic_sound=False,reason='no exact selected native wind field; no wind bed, calm, acoustic silence, material response or environmental approval inferred'))
     acoustic=acoustic_source_obligations(units,srcrows,shots['shots'])
     env.extend(acoustic)
     for x in srcrows:
@@ -206,12 +207,18 @@ def build_ledger(source,plan,reading,stage,motion,shots,intent,sound,motion_sha,
     return dict(format=FORMAT,version=RULES,source_binding=source_binding,authority='SOURCE_AND_NATIVE_EDITORIAL_WORK_ORDERS_ONLY',scope=[0,end],samples_per_channel=N,sample_rate=48000,rates=[24,48,60],source_events=srcrows,cues=cue_rows,unlinked_native_cues=[q['id'] for q in cue_rows if q['id'] not in linked],unheard=sound['unheard'],object_events=props,controlled_placements=controlled,grounded_landings=landings,relative_slides=slides,wind_timing=wind_timing,environment=env,voice_slots=slots,voice_status='HOLD_EXACT_SOURCE_VOICE_REQUIRED' if intent['narration']=='spoken' else 'DECLARED_WORDLESS_NO_VOICE',holds=holds,production_eligible=False,status='NEEDS REVIEW')
 
 ROLES={'source':(('data','story-source'),('story-source-1',)),'reading':(('data','reading','story-reading'),('reading-1','readings-compared-1')),'plan':(('plan-2',),('plan-2',)),'stage':(('stage',),('stage-1',)),'motion':(('motion',),('motion-3',)),'shots':(('shot-plan',),('shots-1',)),'intent':(('audio-intent',),('audio-intent-1',)),'sound':(('sound-plan',),('sound-plan-2',)),'wind_source':(('wind-source',),('wind-1',)),'wind_contract':(('wind-contract',),(SP.WA.CONTRACT,)),'wind_pin':(('wind-pin',),('wind-adapter-pin-1',)),'wind_field':(('wind-field',),(None,))}
+WIND_ROLES=('wind_source','wind_contract','wind_pin','wind_field')
+OPTIONAL_ROLES={'reading',*WIND_ROLES}
 def selected(entries):
-    pairs={r:REC.pick(entries,k,f,optional=r=='reading') for r,(k,f) in ROLES.items()}
+    pairs={r:REC.pick(entries,k,f,optional=r in OPTIONAL_ROLES) for r,(k,f) in ROLES.items()}
     ids={r:i for r,(i,_) in pairs.items() if i}; docs={r:d for r,(i,d) in pairs.items() if i}
     used=set(ids.values());need(len(used)==len(ids),'aliased role')
+    winds=[r for r in WIND_ROLES if r in ids];need(not winds or len(winds)==len(WIND_ROLES),'partial selected native wind contract')
+    # Absence is not a default calm field. An explicit but malformed/partial
+    # selected wind role cannot disappear into the no-field diagnostic.
+    need(all(r['kind'] not in ('wind-source','wind-contract','wind-pin','wind-field') or i in used for i,r in entries.items()),'malformed or foreign selected wind role')
     def anc(child,*parents):REC.require_ancestors(entries,ids[child],[ids[p] for p in parents])
-    anc('plan','source',*(['reading'] if 'reading' in ids else []));anc('stage','plan');anc('motion','stage');anc('shots','plan','stage','motion','intent');anc('sound','motion','shots','wind_source','wind_contract','wind_pin','wind_field')
+    anc('plan','source',*(['reading'] if 'reading' in ids else []));anc('stage','plan');anc('motion','stage');anc('shots','plan','stage','motion','intent');anc('sound','motion','shots',*winds)
     sk={}
     for actor,ref in docs['motion']['skeletons'].items():
         hit=[i for i,a in entries.items() if a['kind']=='skeleton' and a['sha256']==ref['sha256']]
@@ -222,7 +229,7 @@ def selected(entries):
     spec=[i for i,r in entries.items() if r['kind']==PRR.SPEC];tracks=[i for i,r in entries.items() if r['kind']==PRR.TRACK]
     need(len(spec)==len(tracks) and len(spec)<=1,'partial or ambiguous weather candidate data')
     if spec:
-        need('reading' in ids,'weather requires exact separate source reading')
+        need('reading' in ids and len(winds)==len(WIND_ROLES),'weather requires exact separate source reading and full wind contract')
         Wids=[ids[k] for k in ('source','reading','plan','motion','wind_source','wind_contract','wind_pin','wind_field')]+spec
         raw0,pins0,_=PRR.selected({i:entries[i] for i in Wids});REC.require_ancestors(entries,tracks[0],Wids)
         track,_raw=W.read_json(entries,tracks[0],{PRR.TRACK});weather=(raw0,pins0,track);used.update(spec+tracks)
@@ -230,11 +237,13 @@ def selected(entries):
     ambient,ambient_used=CC.selected_ambient(entries,ids)
     used.update(ambient_used)
     need(all(i in used or q['kind'] in ('code','report') for i,q in entries.items()),'unexpected selected data role')
-    _,raw=W.read_json(entries,ids['wind_source'],{'wind-source'})
-    p=docs['wind_pin']['pin'];s=entries[ids['wind_source']]
-    need(p['source']['id']==ids['wind_source'] and p['source']['version']==str(s['version']) and p['source']['sha256']==s['sha256'],'stale exact wind identity')
-    wind=dict(raw=raw,pin=p,contract=docs['wind_contract'])
-    need(same(SP.wind_field(docs['motion'],wind),docs['wind_field']),'registered wind field differs from replay')
+    wind=None
+    if winds:
+        _,raw=W.read_json(entries,ids['wind_source'],{'wind-source'})
+        p=docs['wind_pin']['pin'];s=entries[ids['wind_source']]
+        need(p['source']['id']==ids['wind_source'] and p['source']['version']==str(s['version']) and p['source']['sha256']==s['sha256'],'stale exact wind identity')
+        wind=dict(raw=raw,pin=p,contract=docs['wind_contract'])
+        need(same(SP.wind_field(docs['motion'],wind),docs['wind_field']),'registered wind field differs from replay')
     data=build_ledger(**{k:docs.get(k) for k in ('source','plan','reading','stage','motion','shots','intent','sound')},motion_sha=entries[ids['motion']]['sha256'],wind=wind,skeletons=sk,weather=weather,ambient=ambient)
     data['parents']={i:REC.pin(i,entries) for i in sorted(used)}
     return data
@@ -253,7 +262,7 @@ def gate(c):
         need(WG.snapshot(c)[1]==S,'parent changed during independent replay')
         return [row('SE-01','PASS',f"{len(D['source_events'])} exact source-event work orders and {len(D['cues'])} exact native candidate cues"),row('SE-02','NEEDS REVIEW',f"{len(D['holds'])} cue holds; {len(D['environment'])} environment and {len(D['object_events'])} object-event reviews; source, material, listening, voice and production acceptance separate")]
     except (Exception,SystemExit) as e:return [row('SE-01','FAIL',e)]
-REGISTRY=[dict(id=i,family='sound-editorial',department='sound',purpose=p,applies_to=['studio','sound-cue'],checker='finish/sound_editorial.py:gate',inputs=['story-source-1','plan-2','motion-3','shots-1','sound-plan-2'],unit='source-event',tolerance='exact source/native clock and candidate cue replay',tolerance_source='source action and native record; no measured acoustics',severity='blocking',controls=['sound_editorial:test_two_native','sound_world_events:test_two_actual_controlled_placements','sound_world_events:test_weather_two_unrelated_and_false_timing','sound_wind_clock:test_two_original_source_persistent_beds','sound_wind_clock:test_exact_voice_protection_and_no_quiet_claim','sound_acoustic_source:test_two_real_native_source_units'],faults=['sound_editorial:test_tamper','sound_editorial:test_deterministic_placeholder_title_only','sound_world_events:test_false_onset_material_or_load','sound_wind_clock:test_overlapping_wrong_source_clock_does_not_link','sound_acoustic_source:test_no_waiver_or_fabricated_timing']) for i,p in [('SE-01','complete exact source/native editorial cue inventory'),('SE-02','material, environment, voice and acoustic uncertainty remain explicit hold')]]
+REGISTRY=[dict(id=i,family='sound-editorial',department='sound',purpose=p,applies_to=['studio','sound-cue'],checker='finish/sound_editorial.py:gate',inputs=['story-source-1','plan-2','motion-3','shots-1','sound-plan-2'],unit='source-event',tolerance='exact source/native clock and candidate cue replay',tolerance_source='source action and native record; no measured acoustics',severity='blocking',controls=['sound_editorial:test_two_native','sound_world_events:test_two_actual_controlled_placements','sound_world_events:test_weather_two_unrelated_and_false_timing','sound_wind_clock:test_two_original_source_persistent_beds','sound_wind_clock:test_exact_voice_protection_and_no_quiet_claim','sound_acoustic_source:test_two_real_native_source_units','sound_editorial:test_two_actual_registered_no_wind_diagnostic'],faults=['sound_editorial:test_tamper','sound_editorial:test_deterministic_placeholder_title_only','sound_world_events:test_false_onset_material_or_load','sound_wind_clock:test_overlapping_wrong_source_clock_does_not_link','sound_acoustic_source:test_no_waiver_or_fabricated_timing','sound_editorial:test_two_actual_registered_no_wind_diagnostic']) for i,p in [('SE-01','complete exact source/native editorial cue inventory'),('SE-02','material, environment, voice and acoustic uncertainty remain explicit hold')]]
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--inputs',required=True);p.add_argument('--output',required=True);p.add_argument('--diagnostic',action='store_true');a=p.parse_args()
     try:

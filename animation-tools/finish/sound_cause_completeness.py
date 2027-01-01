@@ -15,7 +15,7 @@ def selected_ambient(entries,ids):
     air_ids=[i for i,r in entries.items() if r['kind'] in ('air-spec','air-tracks')]
     ari,ard=REC.pick(entries,('data',),(SAR.REQUEST,),optional=True)
     if not air_ids and not ari:return None,set()
-    need(len(air_ids)==2 and ari and 'reading' in ids,'partial exact source ambient role set')
+    need(len(air_ids)==2 and ari and {'reading','wind_source','wind_pin','wind_contract','wind_field'}<=set(ids),'partial exact source ambient role set or unbound wind')
     sar_ids=[ids[k] for k in ('source','reading','plan','motion','wind_source','wind_pin','wind_contract')]+air_ids+[ari]
     need(len(set(sar_ids))==len(sar_ids),'duplicate selected ambient role')
     receipt=SAR.build({i:entries[i] for i in sar_ids},diagnostic=True)

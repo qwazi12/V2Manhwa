@@ -67,7 +67,7 @@ def declared_alignment(raw,hashes,clock):
 
 def native_docs(snapshot):
     ed=E.selected(snapshot);need(set(ed['parents'])==set(snapshot),'unexpected native metadata inputs')
-    docs={r:REC.pick(snapshot,k,f,optional=r=='reading')[1] for r,(k,f) in E.ROLES.items()}
+    docs={r:REC.pick(snapshot,k,f,optional=r in E.OPTIONAL_ROLES)[1] for r,(k,f) in E.ROLES.items()}
     bound,_=E.equivalent_source(docs['source'],docs['plan']);units,events,actions,independent=E.SSE.event_map(bound,docs['plan'],docs['reading']);need(independent,'exact source reading required')
     obligations=E.SSE.compile_obligations(bound,docs['plan'],docs['reading']);return ed,docs,bound,units,events,actions,obligations
 

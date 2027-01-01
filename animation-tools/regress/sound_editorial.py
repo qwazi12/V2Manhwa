@@ -73,6 +73,50 @@ class Tests(unittest.TestCase):
         F['shots']['narration']=[dict(id='same-slot',text='first supplied text',i=[0,100]),dict(id='same-slot',text='second supplied text',i=[100,200])]
         F['sound']=E.SP.build(F['motion'],F['shots'],F['wind'],F['skeletons'],F['motion_sha'])
         with self.assertRaisesRegex(ValueError,'duplicate protected voice'):E.build_ledger(**F)
+    def test_two_actual_registered_no_wind_diagnostic(self):
+        from finish import source_acoustic_coverage as AC,reviewed_sound as RS
+        for k,F in enumerate(self.fixtures):
+            with self.subTest(source=k),tempfile.TemporaryDirectory() as d:
+                h=Path(d).resolve();m=Manifest(h/'manifest.json','original unbound wind diagnostic');ids=[]
+                def put(i,kind,o,parents=(),raw=None):
+                    p=h/(i+'.json');p.write_bytes(E.W.canon(o) if raw is None else raw)
+                    m.register(i,kind,p.name,parents=parents,draft=True);ids.append(i)
+                put('source','data',F['source']);put('plan','plan-2',F['plan'],['source'])
+                sk=self.h/('tall.json' if k==0 else 'small.json')
+                put('rig','skeleton',None,raw=sk.read_bytes());put('stage','stage',F['stage'],['plan'])
+                put('motion','motion',F['motion'],['stage','rig']);put('intent','audio-intent',F['intent'])
+                put('shots','shot-plan',F['shots'],['plan','stage','motion','intent'])
+                sound=E.SP.build(F['motion'],F['shots'],None,F['skeletons'],F['motion_sha'])
+                put('sound','sound-plan',sound,['motion','shots','rig'])
+                ctx=GS.Ctx(R,{},h/'sound.json',m=m,id='sound')
+                checks=E.SP.gate(ctx)
+                self.assertFalse(any(r['verdict']=='FAIL' for r in checks),checks)
+                self.assertTrue(any(r['rule']=='SP-03' and r['verdict']=='NEEDS REVIEW' and 'not evidence of calm' in r['observed'] for r in checks))
+                def snapshot():
+                    return {i:dict(path=str(m.file(i)),kind=a['kind'],version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],parents=a['parents'],draws=a.get('draws'),draft=bool(a.get('draft'))) for i,a in m.d['artifacts'].items() if i in ids}
+                entries=snapshot();D=E.selected(entries)
+                self.assertEqual(set(D['parents']),set(ids));self.assertEqual(D['status'],'NEEDS REVIEW');self.assertFalse(D['production_eligible'])
+                self.assertEqual(len(D['source_events']),len(F['plan']['reader']['events']))
+                self.assertEqual(len(D['cues']),len(sound['cues']));self.assertFalse(any(q['kind']=='wind' for q in D['cues']))
+                self.assertFalse(D['wind_timing']['quiet_verified']);self.assertEqual(D['voice_slots'],[])
+                hold=next(q for q in D['environment'] if q['field']=='wind_field_unbound')
+                self.assertEqual(hold['status'],'HOLD');self.assertFalse(hold['quiet_verified'])
+                self.assertFalse(hold['cues'])
+                tasks=RS.obligations(D,{},[dict(cue=c['id'],asset=None,status='HOLD_NO_EXACT_LOCAL_BINDING',reasons=['no actual asset']) for c in D['cues']])
+                task=next(q for q in tasks if q['id']=='environment:'+hold['id'])
+                self.assertEqual(task['allowed'],[])
+                ed,docs,source,units,events,actions,obligations=AC.native_docs(entries);self.assertEqual(ed,D);self.assertIsNone(docs['wind_field'])
+                coverage=AC.coverage(ed,docs,source,units,events,actions,obligations)
+                self.assertIn(task['id'],{q['id'] for q in coverage['existing_acoustic_tasks']});self.assertFalse(coverage['actual_silence_verified']);self.assertFalse(coverage['audio_bytes_read'])
+                self.assertEqual(E.build(entries,diagnostic=True)[E.FILENAME],E.W.canon(D)+b'\n')
+                root=h/E.FILENAME;root.write_bytes(E.W.canon(D));m.register('editorial',E.KIND,root.name,parents=ids,draft=True)
+                self.assertEqual([q['verdict'] for q in E.gate(GS.Ctx(R,{},root,m=m,id='editorial'))],['PASS','NEEDS REVIEW'])
+                # Partial explicit fields and malformed declarations can't
+                # silently fall back to the no-wind path.
+                put('wind-source','wind-source',None,['motion'],raw=F['wind']['raw'])
+                with self.assertRaisesRegex(ValueError,'partial selected native wind'):E.selected(snapshot())
+                (h/'wind-source.json').write_bytes(b'{"format":"foreign"}');m.register('wind-source','wind-source','wind-source.json',parents=['motion'],draft=True)
+                with self.assertRaisesRegex(ValueError,'malformed or foreign selected wind'):E.selected(snapshot())
     def test_registered_metadata_replay_and_guard_only_refusal(self):
         F=self.fixtures[0]
         with tempfile.TemporaryDirectory() as d:

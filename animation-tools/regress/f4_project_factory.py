@@ -104,6 +104,21 @@ class Tests(unittest.TestCase):
             self.assertIn('air-roster',spec['needs']);self.assertIn('--roster',spec['run'])
             prop=next(x for x in r['project']['stages'] if x['id']=='prop-continuity');self.assertTrue(prop['diagnostic']);self.assertIn('camera',prop['inputs']);self.assertIn('actor-tracks',prop['inputs'])
             self.assertIn('final',{x['stage'] for x in r['holds']})
+    def test_two_native_graphs_without_wind_keep_exact_draft_sound(self):
+        for k in (0,1):
+            h,s=self.fixture(k,full=False);r=self.build(h,s)
+            stages={x['id']:x for x in r['project']['stages']}
+            self.assertNotIn('wind-field',stages)
+            self.assertTrue({'sound','sound-editorial','shots'}<=set(stages))
+            for name in ('sound','sound-editorial'):
+                q=stages[name];self.assertTrue(q['diagnostic'])
+                self.assertFalse(any('wind-' in x for x in q['needs']+q['run']))
+            ed=stages['sound-editorial'];self.assertEqual(set(ed['inputs']),{'story-source','plan','metric-stage','motion','shots','audio-intent','soundplan','rig-'+('tall' if k==0 else 'small')})
+            self.assertIn('sound-wind-input',{x['stage'] for x in r['holds']})
+            self.assertTrue(r['production_blocking'])
+            # Actual ordinary runner parses the exact graph, no media/worker
+            # invocation; per-artifact independent replay is tested separately.
+            self.load(h,r)
     def test_02_missing_authored_inputs_omit_descendants(self):
         h,s=self.fixture(0);s.pop('metric_constraints');s.pop('audio_intent');r=self.build(h,s);self.load(h,r)
         self.assertNotIn('layout',r['stage_ids']);self.assertNotIn('motion',r['stage_ids']);self.assertNotIn('shots',r['stage_ids'])
