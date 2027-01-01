@@ -19,6 +19,21 @@ class Tests(unittest.TestCase):
         with self.assertRaises(R.Invalid):self.load(p)
         p=self.spec();p['stages'][0]['files']=[str(ROOT/'plan/chapter34.py')]
         with self.assertRaises(R.Invalid):self.load(p)
+    def test_historical_world_and_art_inputs_cannot_feed_ordinary_successor(self):
+        # Two historical source/worker paths independently rejected, even when
+        # the direct producer is diagnostic. A normal chapter number in an
+        # authorized external source filename is not itself a legacy script.
+        for path in ('world/ch34-courtyard.json','film/jobs.py'):
+            p=self.spec();p['stages'][0]['files']=[str(ROOT/path)]
+            with self.subTest(path=path),self.assertRaises(R.Invalid):self.load(p)
+        for path in ('world/world_ch34.py','finish/fixture_art.py'):
+            p=self.spec(path,True)
+            p['stages'].append(dict(id='normal',needs=['work'],run=['{py}','motion/worker.py'],makes=[dict(id='normal-result',kind='data',path='normal.json')]))
+            with self.subTest(path=path),self.assertRaises(R.Invalid):self.load(p)
+        for chapter in ('34','882'):
+            source=self.p/('chapter-'+chapter+'.txt');source.write_text('An original story fixture.')
+            p=self.spec();p['stages'][0]['files']=[str(source)];self.load(p)
+        self.assertFalse(self.out.exists())
     def test_direct_old_checker_without_flag_does_not_touch_sample(self):
         r=subprocess.run([sys.executable,str(ROOT/'studio/check.py'),'status'],capture_output=True,text=True)
         self.assertEqual(r.returncode,2);self.assertIn('LEGACY ONLY',r.stderr)
