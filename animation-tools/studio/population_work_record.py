@@ -88,9 +88,41 @@ def current(m,root,project):
         for o in st.get('makes',[]):
             i=o['id'];a=m.d['artifacts'].get(i)
             if not a:out.append(dict(artifact=i,state='PENDING_REGISTERED_SOURCE_WORK',jobs=[]));continue
-            ctx=Ctx(root,project,m.file(i),m=m,id=i);F=gate(ctx)
+            try:
+                from studio import lineage
+                need(a['kind']==KIND and a['draft'] is True and o==declaration(i) and lineage.proven(m,i,st),'population work is not exact current ordinary diagnostic output')
+                ctx=Ctx(root,project,m.file(i),m=m,id=i);F=gate(ctx)
+            except (Exception,SystemExit) as e:out.append(dict(artifact=i,state='STALE_OR_UNVERIFIED_POPULATION_WORK',jobs=[],hold=str(e)));continue
             if not F or any(q['verdict']!='PASS' for q in F):out.append(dict(artifact=i,state='STALE_OR_UNVERIFIED_POPULATION_WORK',jobs=[],hold=F));continue
             d=W.exact_json(m.file(i).read_bytes(),'population work');out.append(dict(artifact=i,state=d['population']['status'],jobs=d['population']['jobs'],unresolved_chapter_source=d['unresolved_chapter_source'],source_semantics_approved=False))
     return out
 
-REGISTRY=[dict(id='POPULATION-WORK-01',family='population-work',department='intake',purpose='exact current source crowd resolution work order replay without invented count or source approval',applies_to=['studio'],inputs=[RULES],unit='item',tolerance='exact registered current original source and optional independently replayed reader comparison; no source approval',tolerance_source='current authorized original source and exact source population work metadata',severity='blocking',checker=WORKER+':gate',controls=['population_work_routes:test_actual_original_and_chapter_source_work'],faults=['population_work_routes:test_actual_original_and_chapter_source_work'])]
+REGISTRY=[dict(id='POPULATION-WORK-01',family='population-work',department='intake',purpose='exact current source crowd resolution work order replay without invented count or source approval',applies_to=['studio'],inputs=[RULES],unit='item',tolerance='exact registered current original source and optional independently replayed reader comparison; no source approval',tolerance_source='current authorized original source and exact source population work metadata',severity='blocking',checker=WORKER+':gate',gate=GATE,controls=['population_work_routes:test_actual_original_and_chapter_source_work'],faults=['population_work_routes:test_actual_original_and_chapter_source_work'])]
+
+def metadata_witnesses(m,root,project,policy,registry,findings):
+    """Exact diagnostic artifact evidence identity only, not a scene entity.
+    Consume only an independently current actual PASS matching the registered
+    gate and exact raw row. Retain raw audit; never suppress any review/fail,
+    missing/stale/wrong evidence, or actual source population obligation.
+    """
+    import gateset as GS
+    from studio import lineage,run as RUN
+    from manifest import Manifest
+    out=[]
+    if policy.get('gates',{}).get(KIND)!={GATE:RULES}:return out
+    route=GS.routed(KIND,GATE)
+    if not route or route[0] is not GS.population_work_gate or WORKER not in route[1]:return out
+    rule=registry.qualify('POPULATION-WORK-01',GATE)
+    if rule is None or registry.by_id[rule].get('checker')!=WORKER+':gate':return out
+    for st in project.get('stages',[]):
+        try:
+            if RUN.coordinator_mode(st)!=MODE:continue
+            o=st['makes'][0];i=o['id'];a=m.d['artifacts'][i];need(a['kind']==KIND and a['draft'] is True and st.get('diagnostic') is True and o==declaration(i) and lineage.proven(m,i,st),'not exact current diagnostic work artifact')
+            need(set(st['inputs'])=={q['id'] for q in a['parents'] if m.d['artifacts'][q['id']]['kind']!='code'} and all(m.d['artifacts'][q['id']]['kind']=='code' for q in a.get('guard_parents',[])),'current selected source lineage differs')
+            matches=[f for f in findings if f.get('rule')=='POPULATION-WORK-01' and f.get('entity')==i];need(len(matches)==1,'missing or duplicate raw diagnostic population work evidence');f=matches[0]
+            need(f.get('gate')==GATE and f.get('verdict')=='PASS' and not f.get('not_run') and f.get('evidence',{}).get('kind')=='measured' and f.get('units')==[i],'only actual independent measured PASS is a metadata identity match')
+            witness=GS.witness_rows(m,i,a['version'],a['fp'],GATE,RULES);need(witness==[{k:v for k,v in f.items() if k not in ('gate','not_run')}],'stored or unrelated raw evidence is not a live machine witness')
+            c=GS.Ctx(root,project,m.file(i),m=m,id=i);replay=GS.shaped(route[0](c),dict(artifact=i,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']),route[1][0],RULES,allowed_checkers=route[1]);need(replay==witness and Manifest(m.path,m.project,trust=m.trust).d==m.d,'current exact diagnostic work replay changed')
+            d=W.exact_json(m.file(i).read_bytes(),'current population work');out.append(dict(artifact=i,raw=f,source_status=d['population']['status'],pending_source_mentions=len(d['population']['jobs']),authority='EXACT_DIAGNOSTIC_METADATA_IDENTITY_ONLY_NO_SOURCE_OBLIGATION_COVERED'))
+        except (Exception,SystemExit):continue
+    return out

@@ -1819,7 +1819,11 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
         for f in projection['policy_rows']:
             if f.get('key') in cc and f not in reconcile_rows:
                 reconcile_rows.append(f)
+        from studio import population_work_record as PW
+        population_meta=PW.metadata_witnesses(m,root,project,policy,registry,raw_findings)
+        reconcile_rows=[f for f in reconcile_rows if not any(f==x['raw'] for x in population_meta)]
         result = reconcile(plan, optical_coverage_findings(pack,reconcile_rows), registry, m.trust, m.ledger(), native_sound=native_sound_projection(m,pack,policy),native_motion=(ma,mc),native_semantic=(sa,sc),native_final=(fa,fc),native_chapter=(ca,cc))
+        result['source_population_work_metadata_identity']=population_meta # raw evidence retained, no source obligations replaced
         result['native_physical_absent_scopes']=mn
         if 'native_final_nonobligations' in plan:result['native_final_nonobligations']=plan['native_final_nonobligations']
         if 'native_chapter_source_projection' in plan:result['native_chapter_source_projection']=plan['native_chapter_source_projection']
