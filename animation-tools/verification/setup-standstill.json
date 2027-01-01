@@ -246,10 +246,6 @@
      "role": "component-settlement@aactor2"
     },
     {
-     "downstream": 178,
-     "role": "audio-intent"
-    },
-    {
      "downstream": 97,
      "role": "art-provider-config"
     },
@@ -392,7 +388,7 @@
    ],
    "counts": {
     "held_by_policy": 119,
-    "no_planner": 95,
+    "no_planner": 94,
     "not_reached": 1521,
     "outside_stage_1": 2,
     "planner_refused": 1
@@ -544,13 +540,6 @@
       "environment-billing-record",
       "environment-billing-source",
       "environment-charge"
-     ],
-     "state": "no_planner"
-    },
-    {
-     "reason": "EXACT_WORK_ORDER_OR_MANUAL_SCOPE_REQUIRED",
-     "roles": [
-      "audio-intent"
      ],
      "state": "no_planner"
     },
@@ -2264,6 +2253,7 @@
     }
    ],
    "inputs": [
+    "audio-intent",
     "original-design-choices",
     "preview-request@24:drawing",
     "preview-request@24:physical",
@@ -2282,6 +2272,7 @@
    ],
    "missing_orders": 0,
    "offered": [
+    "audio-intent",
     "original-design-choices",
     "preview-request@24:drawing",
     "preview-request@24:physical",
@@ -2303,7 +2294,8 @@
     "reader-work-orders",
     "reading-comparison",
     "source",
-    "source-normalized"
+    "source-normalized",
+    "typed-audio-intent-check"
    ],
    "rates": [
     24,
@@ -2448,10 +2440,6 @@
      "role": "component-settlement@aactor1"
     },
     {
-     "downstream": 178,
-     "role": "audio-intent"
-    },
-    {
      "downstream": 97,
      "role": "art-provider-config"
     },
@@ -2590,12 +2578,16 @@
     {
      "downstream": 54,
      "role": "art-settlement"
+    },
+    {
+     "downstream": 49,
+     "role": "source-performance-requirements"
     }
    ],
    "counts": {
     "held_by_policy": 70,
     "no_planner": 69,
-    "not_reached": 848,
+    "not_reached": 847,
     "outside_stage_1": 2,
     "planner_refused": 0
    },
@@ -2697,7 +2689,7 @@
     {
      "reason": "EXACT_WORK_ORDER_OR_MANUAL_SCOPE_REQUIRED",
      "roles": [
-      "audio-intent"
+      "source-performance-requirements"
      ],
      "state": "no_planner"
     },
@@ -2975,7 +2967,6 @@
       "sound-master",
       "sound-plan",
       "sound-worker",
-      "source-performance-requirements",
       "world-source-evidence"
      ],
      "state": "not_reached"
@@ -3705,6 +3696,7 @@
     }
    ],
    "inputs": [
+    "audio-intent",
     "design-selection",
     "design-work-intent",
     "original-design-choices",
@@ -3726,6 +3718,7 @@
    "missing_orders": 0,
    "offered": [
     "approved-source-continuity",
+    "audio-intent",
     "character-source-context",
     "design-selection",
     "design-work-intent",
@@ -3755,7 +3748,8 @@
     "reading-comparison",
     "source",
     "source-continuity-requirements",
-    "source-normalized"
+    "source-normalized",
+    "typed-audio-intent-check"
    ],
    "rates": [
     24,
