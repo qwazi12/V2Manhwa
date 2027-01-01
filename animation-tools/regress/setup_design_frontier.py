@@ -74,7 +74,7 @@ def _roles(test,project,scope,added,graph,multi):
     billing = PBS.roles(TD.ROLE)
     shared = {TD.ROLE,*(TD.PREFIX+k for k in PA.KINDS),*TD.POSITIONS,TD.PREFLIGHT,*readiness,auth,started,*terminal,*billing}
     actual = [a for a in added if a['role'] in shared]
-    test.assertCountEqual([a['role'] for a in actual],shared if multi else [])
+    test.assertCountEqual([a['role'] for a in actual],shared)
     test.assertTrue(shared.isdisjoint(bound))
     if multi:
         test.assertTrue({'plan','original-plan',TS.CONTEXT,'original-design-intent',

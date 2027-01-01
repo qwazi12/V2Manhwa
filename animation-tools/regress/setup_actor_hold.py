@@ -32,7 +32,7 @@ class Tests(unittest.TestCase):
         observed = DF.observe(self,h,project,scope,products,result['added'])
         self.assertEqual(observed['actor_hold'],DF.MISSING)
         self.assertFalse(observed['continuation_requests'] or observed['actual_approval_verified'])
-        self.assertEqual(bool(observed['auxiliary_design_roles']),scenes==F.A)
+        self.assertTrue(observed['auxiliary_design_roles'])
         rows = {r['role']:r for r in result['remaining']}
         if scenes==F.A:
             self.assertEqual(rows['plan']['status'],'WAIT_LOCAL_PLAN')

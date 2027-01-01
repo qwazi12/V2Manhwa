@@ -87,15 +87,14 @@ class Tests(unittest.TestCase):
             self.assertNotIn(r['output_id'],graph[0])
         self.assertCountEqual([i for r in targets for i in r['jobs'].values()],
                               [j['id'] for j in jobs['jobs']])
-        if multi:
-            recovered = TA.runtime_scope(project,home)
-            checks,bound = TD.context(project,recovered,{},graph,home)
-            self.assertEqual(recovered['project_sha256'],result['project_sha256'])
-            self.assertEqual(recovered['cast'],scope['cast'])
-            self.assertIn(TD.ROLE,bound)
-            pending, = TR.offers(project,recovered,checks,bound,graph,home)
-            self.assertEqual((pending['role'],pending['blocker'],pending['proposal']),
-                             (TR.SOURCE,'CURRENT_SETTLED_DESIGN_REQUIRED',None))
+        recovered = TA.runtime_scope(project,home)
+        checks,bound = TD.context(project,recovered,{},graph,home)
+        self.assertEqual(recovered['project_sha256'],result['project_sha256'])
+        self.assertEqual(recovered['cast'],scope['cast'])
+        self.assertIn(TD.ROLE,bound)
+        pending, = TR.offers(project,recovered,checks,bound,graph,home)
+        self.assertEqual((pending['role'],pending['blocker'],pending['proposal']),
+                         (TR.SOURCE,'CURRENT_SETTLED_DESIGN_REQUIRED',None))
         # A full set of target roles cannot satisfy the real adoption and
         # articulation selector used in the signed continuation.
         self.assertTrue(TMD.applies(project))
