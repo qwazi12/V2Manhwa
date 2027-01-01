@@ -130,7 +130,13 @@ PERFCODE=['finish/performance_record.py','finish/performance_exposure.py','finis
 NOCCODE=['render/native_occlusion_record.py','render/native_occlusion.py','render/environment_recipe.py','render/environment_visual.py','render/native_raster_worker.py','render/native_raster_materialize.py','render/raster_provenance.py','render/proof_on_record.py','studio/observer.py','studio/signer.py','finish/background_observation.py','studio/manifest.py']+PRODUCTIONCEL
 DRCCODE=['render/depth_rank_consumer.py']+NOCCODE
 LSPCODE=['finish/local_sfx_package.py','finish/local_sfx_mix.py','finish/sound_assets.py','finish/sound_editorial.py','finish/sound_worker.py','finish/sound_master.py','studio/manifest.py','studio/signer.py','gates/soundtrack.py']
+CCCODE=['assets/component_catalog.py','assets/component_jobs.py','assets/design_adoption.py','assets/design_returns.py','assets/design_dispatch.py','studio/source_routes.py']+PRODUCTIONCEL+PACK+CSRCODE
 ROUTES={
+ 'component-art-observation':{'component-observation-data':(CSR.component_observation_gate,CCCODE)},
+ 'component-catalog-recipe':{'component-catalog-recipe':(CSR.component_recipe_gate,CCCODE)},
+ 'component-materialized':{'component-materialized':(CSR.component_materialized_gate,CCCODE)},
+ 'multiview-component-catalog':{'multiview-component-data':(CSR.component_multiview_gate,CCCODE)},
+ 'approved-multiview-asset-pack':{'approved-multiview-link':(CSR.component_link_gate,CCCODE)},
  DRC.KIND:{'rank-ledger':(DRC.gate,DRCCODE)},
  DRC.RASTER:{'rank-raster':(DRC.rank_gate,DRCCODE)},
  LSP.PCM:{'pcm':(LSP.pcm_gate,LSPCODE)},
@@ -158,7 +164,7 @@ ROUTES={
  'original-story-source-record':{'source-context':(CSR.original_source_gate,['series/original_source_record.py','assets/design_jobs.py','studio/source_routes.py','studio/project_factory.py','studio/signer.py','studio/manifest.py']+SNCODE)},
  'character-design-observation':{'design-observation-data':(CSR.design_observation_gate,['assets/design_adoption.py','assets/design_returns.py','assets/design_dispatch.py','studio/source_routes.py']+PRODUCTIONCEL+PACK+CSRCODE)},
  'character-sheet-recipe':{'design-recipe':(CSR.design_recipe_gate,['assets/design_adoption.py','assets/design_returns.py','character/sheet.py','studio/source_routes.py']+PRODUCTIONCEL+PACK+CSRCODE)},
- 'candidate-design-adoption':{'design-adoption':(CSR.design_adoption_gate,['assets/design_adoption.py','assets/design_returns.py','character/sheet.py','studio/source_routes.py']+PRODUCTIONCEL+PACK+CSRCODE)},
+ 'candidate-design-adoption':{'design-adoption':(CSR.design_adoption_gate,['assets/design_adoption.py','assets/component_catalog.py','assets/design_returns.py','character/sheet.py','studio/source_routes.py']+PRODUCTIONCEL+PACK+CSRCODE)},
  'chapter-source-record':{'source-context':(CSR.csr_gate,CSRCODE)},
  'design-job-set':{'design-jobs':(CSR.design_gate,['assets/design_jobs.py','assets/original_authoring.py','series/original_source_record.py','assets/design_job_worker.py','finish/performance_exposure.py','studio/source_routes.py','assets/pack_gate.py','character/sheet.py','character/skeleton.py']+CSRCODE)},
  IB.EXE_KIND:{'source-record':(IB.executable_gate,BSCODE)},

@@ -16,7 +16,12 @@ ODI_OWNER='original-design-authority'
 ODI_OWNER_RULE='owner-original-design-intent-1'
 CDO_RULE='character-design-observation-1'
 CDR_RULE='character-sheet-recipe-1'
-CDA_RULE='candidate-design-adoption-1'
+CDA_RULE='candidate-design-adoption-2'
+CCO_RULE='component-art-observation-1'
+CCR_RULE='component-catalog-recipe-1'
+CCM_RULE='component-materialized-1'
+CCV_RULE='multiview-component-catalog-1'
+CCL_RULE='approved-multiview-asset-pack-1'
 def need(ok,msg):
     if not ok:raise ValueError(msg)
 def csr_gate(c):
@@ -55,6 +60,26 @@ def original_source_gate(c):
     from series import original_source_record as OS
     need(OS.RULES==OSR_RULE,'original source rule drift')
     return OS.gate(c)
+def component_observation_gate(c):
+    from assets import component_catalog as CC
+    need(CC.OBS_RULE==CCO_RULE,'component observation rule drift')
+    return CC.observation_gate(c)
+def component_recipe_gate(c):
+    from assets import component_catalog as CC
+    need(CC.RECIPE==CCR_RULE,'component recipe rule drift')
+    return CC.recipe_gate(c)
+def component_materialized_gate(c):
+    from assets import component_catalog as CC
+    need(CC.MAT_RULE==CCM_RULE,'component materialization rule drift')
+    return CC.materialized_gate(c)
+def component_multiview_gate(c):
+    from assets import component_catalog as CC
+    need(CC.MULTI==CCV_RULE,'multiview component rule drift')
+    return CC.multiview_gate(c)
+def component_link_gate(c):
+    from assets import component_catalog as CC
+    need(CC.LINK==CCL_RULE,'multiview link rule drift')
+    return CC.link_gate(c)
 def design_observation_gate(c):
     from assets import design_adoption as DA
     need(DA.OBS_RULES==CDO_RULE,'design observation rule drift')
