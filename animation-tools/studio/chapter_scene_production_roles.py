@@ -33,7 +33,7 @@ def _work_scope(m,files,D,wi,wit,require_lineage):
     scenes=[]
     for s in want:
         j,l=LM.local_scope(q,src,rd,d,s)
-        scenes.append(dict(id=s,location=j['canonical_location'],global_frames=j['global_frames'],window={'native_range':j['local_native_range']},source_units=j['source_units'],source_events=j['source_events'],source_panels=j['source_panels'],plan=l['plan']))
+        scenes.append(dict(id=s,location=j['canonical_location'],global_frames=j['global_frames'],window={'native_range':[x*10 for x in j['global_frames']],'local_native_range':j['local_native_range']},source_units=j['source_units'],source_events=j['source_events'],source_panels=j['source_panels'],plan=l['plan']))
     a=dict(origin=ORIGIN,clock=d['clock'],scenes=scenes,schedule_sha256=d['schedule_sha256'])
     return wp,d,src,rd,a,q
 
@@ -52,7 +52,7 @@ def _runtime_lane(m,files,D,ri,wit,require_lineage,project):
     with (MA.stage_scope(m,project,LM.RETURN,LM.declaration(LM.RETURN,mi)) if require_lineage else nullcontext()):metric=S.read(m,mi)
     P=OP.plan_scope(q,src,rd,work,wp,metric,mp,d,rp,m.d['source']['event'])
     need(r['source_panel_coverage_verified'] is True,'chapter local panel coverage not independently current')
-    return dict(origin=ORIGIN,runtime=rp,metric_work=wp,metric_return=mp,scene=r['scene'],source=work['normalized'],reading=work['reading'],chapter_source=work['source'],chapter_record=work['chapter_record'],source_event=r['source_event'],source_units=r['source_units'],source_panels=r['source_panels'],source_events=r['source_events'],source_action_map=r['source_action_map'],source_panel_roles=r['source_panel_roles'],global_frames=r['global_frames'],global_native_range=r['local_native_range'],projected_source=r['projection_source'],projected_reading=r['projected_reader'],plan_sha256=P['plan_sha256'],plan_raw_sha256=W.sha(W.canon(P)),clock=a['clock'])
+    return dict(origin=ORIGIN,runtime=rp,metric_work=wp,metric_return=mp,scene=r['scene'],source=work['normalized'],reading=work['reading'],chapter_source=work['source'],chapter_record=work['chapter_record'],source_event=r['source_event'],source_units=r['source_units'],source_panels=r['source_panels'],source_events=r['source_events'],source_action_map=r['source_action_map'],source_panel_roles=r['source_panel_roles'],global_frames=r['global_frames'],global_native_range=[x*10 for x in r['global_frames']],local_native_range=r['local_native_range'],projected_source=r['projection_source'],projected_reading=r['projected_reader'],plan_sha256=P['plan_sha256'],plan_raw_sha256=W.sha(W.canon(P)),clock=a['clock'])
 
 # Closed source-documentary constructors before the ordinary local plan
 # exists. Earlier draft chapter inventory remains a separate planner route.

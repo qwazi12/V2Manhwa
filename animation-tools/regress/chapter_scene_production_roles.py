@@ -62,7 +62,7 @@ class Tests(unittest.TestCase):
                         self.assertEqual(RUN.coordinator_mode(s),CH.OP.LAYOUT)
                         z=S.select(m,P,OB.files_now(m),inputs=s['inputs'],guards=[],construction=CH.OP.LAYOUT,stage_id=s['id'],witness=lambda *x:True)
                         self.assertEqual(z['scope'],'local-construction',z['problems'])
-                        self.assertEqual(z['origin'],CH.ORIGIN);self.assertEqual(z['scene'],j['scene']);self.assertEqual(z['roles']['plan'],f'plan-{n}')
+                        self.assertEqual(z['origin'],CH.ORIGIN);self.assertEqual(z['scene'],j['scene']);self.assertEqual(z['roles']['plan'],f'plan-{n}');self.assertEqual(z['local_global_native_range'],[v*10 for v in j['global_frames']])
                         self.assertEqual(z['local_story_authority']['source_panels'],j['source_panels']);self.assertEqual(z['local_story_authority']['chapter_source'],w['source'])
                         self.assertFalse(z['global_composition_verified']);self.assertFalse(z['production_release'])
                         # Existing real gate/receipt path must not adopt
