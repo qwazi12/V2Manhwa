@@ -250,6 +250,8 @@ SUITES = {
     'f_character_state_compatibility':'regress/f_character_state_compatibility.py','f_source_palette':'regress/f_source_palette.py','f_source_identity':'regress/f_source_identity.py','f_adopted_actor_binding':'regress/f_adopted_actor_binding.py','f_adopted_performance_identity':'regress/f_adopted_performance_identity.py','f_cel_performance_binding':'regress/f_cel_performance_binding.py','f_cel_appearance':'regress/f_cel_appearance.py','f_xsheet_semantic':'regress/f_xsheet_semantic.py','f_semantic_raster_binding':'regress/f_semantic_raster_binding.py',
     'adaptive_supported_surfaces':'regress/adaptive_supported_surfaces.py',
     'f_body_topology':'regress/f_body_topology.py',
+    'f_rendered_visible_ownership':'regress/f_rendered_visible_ownership.py',
+    'f_rendered_cut_continuity':'regress/f_rendered_cut_continuity.py',
     'data_worker_review':'regress/data_worker_review.py',
     'optical_review_identity':'regress/optical_review_identity.py',
     'source_review_identity':'regress/source_review_identity.py',
