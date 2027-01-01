@@ -1,5 +1,5 @@
 """Real native two-source collector+exposure mapped to exact SSE obligations."""
-import copy,json,sys,tempfile,unittest
+import copy,json,sys,tempfile,unittest,subprocess
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT/'regress'),str(ROOT/'studio'),str(ROOT)]
 from world import source_weather_evidence as W,record_worker as REC,source_state_effects as S,precipitation_exposure as PPE
@@ -20,7 +20,9 @@ class Cases(unittest.TestCase):
     def tearDownClass(cls):cls.tmp.cleanup()
     def test_actual_source_candidate_binding(self):
         for k,(m,ids,p,scope) in enumerate(self.f):
-            raw=REC.build(entries(m,scope),'source-state',diagnostic=True)['source-state-effects.json'];f=m.root/'source-weather.json';f.write_bytes(raw);m.register('sse',S.KIND,f.name,scope,draft=True)
+            snap=m.root/'weather-sse-inputs.json';snap.write_bytes(REC.W.canon(entries(m,scope)));out=m.root/'source-weather-output'
+            r=subprocess.run([sys.executable,str(ROOT/'world/record_worker.py'),'--inputs',str(snap),'--mode','source-state','--output',str(out),'--diagnostic'],cwd=ROOT,capture_output=True,text=True,timeout=180);self.assertEqual(r.returncode,0,r.stdout+r.stderr)
+            f=out/'source-state-effects.json';raw=f.read_bytes();m.register('sse',S.KIND,str(f.relative_to(m.root)),scope,draft=True)
             result=GS.run_gates(m,'sse',PL.POLICY,GS.Ctx(ROOT,{},f,m=m,id='sse'));self.assertEqual(result['source-state-effects'],'NEEDS REVIEW',m.verdict('sse','source-state-effects')['evidence'])
             v=m.verdict('sse','source-state-effects')['evidence'];self.assertTrue(any(x['rule']=='SSE-05' and x['verdict']=='PASS' for x in v))
             q=json.loads(raw);w=q['weather_evidence'];self.assertFalse(w['production_eligible'])
