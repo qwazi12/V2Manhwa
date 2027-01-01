@@ -30,9 +30,9 @@ def frame_record(L,shot,i):
 def roles(rec,a,*,native=False):
     direct=PC.noncode(a,rec)
     need(len(direct)==len(PC.selected(a)),'implementation code must be guard-only')
-    result={k:[i for i in direct if rec[i][1]['kind']==k] for k in ('renderrequest','background-layout','background-plate-catalog',PROP_KIND,'panel','data',*(('character-sheet','asset-catalog') if native else ())) }
+    result={k:[i for i in direct if rec[i][1]['kind']==k] for k in ('renderrequest','background-layout','background-plate-catalog',PROP_KIND,'panel','data','optical-metric-observation-intent',*(('character-sheet','asset-catalog') if native else ())) }
     need(all(len(result[k])==1 for k in ('renderrequest','background-layout','background-plate-catalog')),'exact selected request/layout/catalog required')
-    need(len(direct)==sum(map(len,result.values())),'foreign selected package kind')
+    need(len(direct)==sum(map(len,result.values())) and len(result['optical-metric-observation-intent'])<=1,'foreign selected package kind')
     need(result['panel'] or result['data'] or (native and (result['character-sheet'] or result['asset-catalog'])),'missing selected source evidence')
     need(all(rec[i][1].get('draft') is False for i in direct),'draft source cannot supply environment recipe')
     return result
@@ -142,7 +142,13 @@ def load(c):
         if kind=='plate':
             z=catalog[j]
             need((row['shot'],row['i'],row['location'],row['state']['id'])==(z['guide_shot'],z['guide_i'],z['location'],z['state']) and set(row['surface_ids'])<=set(z['surfaces']),'foreign source plate camera/surface')
-            if not native:need(reviewer!=z['approval']['key_id'],'reviewer cannot independently observe own approved plate')
+            if not native:
+                if z['approval'].get('format')=='environment-native-owner-plate-1':
+                    from world import environment_art_returns as EAR
+                    from studio.art_terminal_verifier import signed
+                    owner_key=signed(m,b,EAR.OWNER,EAR.OWNER_RULE,'owner')['key_id']
+                else:owner_key=z['approval']['key_id']
+                need(reviewer!=owner_key,'reviewer cannot independently observe own approved plate')
         L=layout_at(row['rate']);sf=frame_record(L,row['shot'],row['i'])
         raw=RPV.stable(rec,j,P.MAX_PNG);rgba=RPV.decode_image(raw,[L.w,L.h],'plate' if kind=='plate' else 'raster')[:,:,[2,1,0,3]].copy()
         ob,ff=decode_observation(L,sf,row,rgba,kind)

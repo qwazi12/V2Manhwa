@@ -254,6 +254,10 @@ def environment_matches(st,w,files):
         from finish import native_effect_work as NEW,native_effect_geometry as NEG
         from render import native_optical_recipe as NOR,native_optical_proof as NOP,optical_successor as OSP
         o=st['makes'][0];f=files[o['path']];mode=st['run'][2]
+        from render import optical_metric_worker as OMW
+        if mode in OMW.MODES:
+            OMW.declaration(mode,o);OMW.roles(mode,[p['kind'] for p in w['selected']])
+            return not st.get('diagnostic') and w['format']==OMW.RULES and w['mode']==mode and w['production_eligible'] is False and w['authority']=='EXACT_NUMERIC_OR_INDEPENDENT_INPUT_WRITER_ONLY' and [p['id'] for p in w['selected']]==st['inputs'] and w['output']==o|{'sha256':f['sha256']}
         if mode=='production-optical-master-intent':
             from film import optical_master as OM
             OM.declaration(mode,o);OM.typed_roles([p['kind'] for p in w['selected']],mode)

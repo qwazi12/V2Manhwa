@@ -79,6 +79,14 @@ def declaration(mode,sid,params):
         from render import native_environment_package as EP
         need(set(params)=={'output_id'},'exact native environment package request')
         return RUN.ENV_PACKAGE_WORKER,'background',[EP.declaration(params['output_id'])]
+    if mode in RUN.OPTICAL_METRIC_MODES:
+        from render import optical_metric_worker as M
+        need(set(params)==({'output_id'} if mode==M.ER.KIND else {'output_id','fps','shot','i','logical'}),'exact optical metric declaration params')
+        id=params['output_id'];o=dict(id=id,kind=mode,path=f'optical-metric/{id}'+('.png' if mode==M.EV.RAW_KIND else '.json'))
+        if mode!=M.ER.KIND:o.update(fps=params['fps'],shot=params['shot'],frames=[params['i'],params['i']],logical=params['logical'])
+        M.declaration(mode,o)
+        return M.WORKER,'background' if mode in (M.ER.KIND,M.EV.RAW_KIND) else 'visual-qc',[o]
+
     if mode in RUN.OPTICAL_PARTS_MODES:
         from render import optical_parts as OPART
         if mode in (OPART.PLATE,OPART.VIDEO):
@@ -375,6 +383,11 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from film import optical_master as OM
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};OM.typed_roles([kinds[i] for i in selected],mode)
             rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates];need(makes[0]['fps'] in rates,'optical master rate outside project')
+        if mode in RUN.OPTICAL_METRIC_MODES:
+            from render import optical_metric_worker as M
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};M.roles(mode,[kinds[i] for i in selected])
+            rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates]
+            need('fps' not in makes[0] or makes[0]['fps'] in rates,'optical metric rate outside project')
         if mode in RUN.OPTICAL_PARTS_MODES:
             rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates];need('fps' not in makes[0] or makes[0]['fps'] in rates,'optical part evidence rate outside project')
             from render import optical_parts as OPART

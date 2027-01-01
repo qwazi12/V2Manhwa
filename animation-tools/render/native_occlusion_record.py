@@ -111,7 +111,9 @@ def inputs(c):
         need(np.array_equal(actual,M.pixels(ss['recipe'],src,q['size'])),'actor raster differs from exact approved returned cel')
         actual=actual[:,:,[2,1,0,3]].copy()
         plan_id=q['inputs']['layerplan']['id']
-        need(set(PC.noncode(ca,rec))=={qid,ri,plan_id} and set(PC.noncode(da,rec))=={qid,ri,ci},'actor observation lacks exact selected native scope and separate coverage')
+        def base(a):
+            p=set(PC.noncode(a,rec));intent={j for j in p if rec[j][1]['kind']=='optical-metric-observation-intent'};pkg={j for j in p if rec[j][1]['kind']==ER.KIND};need(len(intent)<=1 and (not intent and not pkg or len(intent)==1 and pkg=={pid}),'duplicate/foreign metric intent receiver');return p-intent-pkg
+        need(base(ca)=={qid,ri,plan_id} and base(da)=={qid,ri,ci},'actor observation lacks exact selected native scope and separate coverage')
         need(all(b.get('shot')==d['shot'] and b.get('frames')==a['frames'] for b in (ca,da)),'actor evidence artifact scope differs')
         common=dict(request=d['request'],raster=row['raster'],cel=source,rate=d['rate'],shot=d['shot'],i=d['i'],layer=k,scope_sha256=B.digest(scope))
         cd=RPV.jd(rec,ci)
@@ -219,8 +221,8 @@ def support_gate(c,rule,expected_kind):
     try:
         m=G.Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=G.closure(m,c.id,G.declared_paths(c));p,a=rec[c.id];kind=a['kind']
         need(kind==expected_kind and kind in (COVER,DEPTH) and p==Path(c.file).resolve() and all(c.m.d['artifacts'].get(i)==b for i,(_,b) in rec.items()),'wrong/stale actor observation')
-        selected=PC.noncode(a,rec);need(len(selected)==len(PC.selected(a)) and len(selected)==3,'exact selected actor measurement parents required')
-        by={rec[i][1]['kind']:i for i in selected}
+        selected=PC.noncode(a,rec);intent=[i for i in selected if rec[i][1]['kind']=='optical-metric-observation-intent'];pkg=[i for i in selected if rec[i][1]['kind']==ER.KIND];need(len(selected)==len(PC.selected(a)) and len(intent)==len(pkg)<=1 and len(selected)-len(intent)-len(pkg)==3,'exact selected actor measurement parents required')
+        by={rec[i][1]['kind']:i for i in selected if i not in intent+pkg}
         need(set(by)=={'renderrequest','bloodshot-raster','picture-plan' if kind==COVER else COVER},'foreign selected actor measurement role')
         qid,ri=by['renderrequest'],by['bloodshot-raster'];ra=rec[ri][1]
         PC.approved(c,m,[qid,ri]);q=RPV.jd(rec,qid);F={k:RPV.jd(rec,q['inputs'][k]['id']) for k in RQ.ROLES}

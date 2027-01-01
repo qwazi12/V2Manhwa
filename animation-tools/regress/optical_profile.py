@@ -18,7 +18,7 @@ class T(Base):
         import re
         by_role={v[0]:k for k,v in self.scope['bindings'].items()}
         repl={};new=[];artifact={}
-        scoped_supplied={'optical-source-delivery','optical-frame-attestation','optical-mask-delivery','optical-plate-intent'}
+        scoped_supplied={'optical-source-delivery','optical-frame-attestation','optical-mask-delivery','optical-plate-intent','optical-environment-measurement-intent','optical-actor-coverage-intent','optical-actor-depth-intent'}
         for st0 in self.project['stages']:
             role=by_role[st0['id']]
             split=role in scoped_supplied or any(o['kind'] in OPT.SCOPED for o in st0.get('makes',[]))
@@ -35,6 +35,7 @@ class T(Base):
                             params=dict(output_id=o['id']+suffix,fps=rate,shot=o['shot'],i=0)
                             if mode==OPT.O.MASK:params['draws']=o['draws']
                             if mode==OPT.O.PLATE:params['frame']=0
+                            if mode in OPT.M.MODES:params['logical']=o['logical']
                             st['makes']=DG.declaration(mode,st['id'],params)[2]
                         else:
                             for o in st['makes']:o['id']+=suffix;o['path']=st['id']+'/'+Path(o['path']).name;o['fps']=rate
@@ -57,7 +58,7 @@ class T(Base):
             self.assertTrue(r['shape_complete'],r['structural_faults']);self.assertFalse(r['production_ready']);self.assertFalse(r['executable_scope_complete'])
             self.assertNotIn('render-candidate',self.req);self.assertIn('optical-parts',self.req);self.assertIn('layer-ledger',self.req)
             self.has(r,'OPTICAL_PRODUCTION_LAYERPLAN_HELD','optical-source-proof',held=True)
-            self.has(r,'OPTICAL_MEASUREMENT_WRITER_HELD','optical-occlusion',held=True)
+            self.has(r,'OPTICAL_MEASUREMENT_PROOF_HELD','optical-occlusion',held=True)
             self.assertFalse(any(x['code']=='STALE_GATE_VERSION' and x['role'].startswith('optical-') and 'not-built' not in x['detail'] for x in r['holds']),r['holds'])
     def test_gate_removal_and_scope(self):
         with self.assertRaises(P.ContractError):P.requirements('typed-text','wordless',['clerk'],[24],render_mode='optical')

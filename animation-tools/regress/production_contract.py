@@ -61,6 +61,7 @@ class Tests(unittest.TestCase):
                             params.update(fps=rates[0],shot='sample',i=0)
                             if mode==OPT.O.MASK:params['draws']=dict(actor=cast[0],side='C',part='head',item='f'*64)
                             if mode==OPT.O.PLATE:params['frame']=0
+                            if mode in OPT.M.MODES:params['logical']='all' if mode in (OPT.EV.KIND,OPT.N.KIND) else 'part' if mode in (OPT.N.COVER,OPT.N.DEPTH) else '__background__'
                         worker,dept,st['makes']=DG.declaration(mode,i,params)
                     elif mode in ('narration-set','reviewed-narration-timing','reviewed-narration-plan'):
 
@@ -115,7 +116,14 @@ class Tests(unittest.TestCase):
                             guardids.update(o['id'] for o in allout if o['kind']=='soundtrack' or (o['kind'] in ('sound-worker-pcm','local-sfx-stem-pcm') and not o['path'].endswith('/mix.wav')))
                         if render_mode=='optical' and mode in OPT.WORKERS:
                             orders={OPT.OP.RAW:['renderrequest','bloodshotlayers',OPT.N.KIND,'world-source-evidence',OPT.OP.DELIVERY],OPT.Q.SOURCE:['renderrequest','bloodshotlayers','plan-2','shot-plan','world-source-evidence',OPT.N.KIND,OPT.OP.RAW,OPT.OP.INTENT],OPT.Q.EXECUTION:['renderrequest',OPT.Q.SOURCE,'bloodshot-executable',OPT.OP.BACKEND],OPT.Q.REVIEW:OPT.OR.ROLES,OPT.Q.KIND:OPT.Q.ROLES,OPT.OR.ADMISSION:OPT.OR.ADMISSION_ROLES,OPT.O.KIND:OPT.O.BASE_ROLES+[OPT.O.MASK,OPT.O.PLATE,OPT.O.VIDEO],OPT.O.MASK:['renderrequest','bloodshotlayers',OPT.Q.EXECUTION,OPT.O.DELIVERY],OPT.O.PLATE:OPT.A.roles(OPT.O.PLATE),OPT.O.VIDEO:OPT.A.roles(OPT.O.VIDEO),OPT.OM.INTENT:[OPT.OR.ADMISSION, 'local-sfx-master' if sound_mode=='local-sfx' else 'sound-master'],OPT.OM.MASTER:[OPT.OM.INTENT,OPT.OR.ADMISSION,'local-sfx-master' if sound_mode=='local-sfx' else 'sound-master']}
+                            if mode in OPT.M.MODES:
+                                if mode==OPT.ER.KIND:
+                                    base=['renderrequest','background-layout','background-plate-catalog','data','panel',OPT.ER.PROP_KIND,OPT.M.INTENT]
+                                else:
+                                    base={OPT.EV.RAW_KIND:['renderrequest',OPT.ER.KIND],OPT.EV.OBS_KIND:['renderrequest',OPT.ER.KIND,OPT.EV.RAW_KIND,OPT.M.INTENT],OPT.EV.KIND:['renderrequest',OPT.ER.KIND,OPT.EV.RAW_KIND,OPT.EV.OBS_KIND],OPT.N.COVER:['renderrequest','bloodshot-raster','picture-plan',OPT.ER.KIND,OPT.M.INTENT],OPT.N.DEPTH:['renderrequest','bloodshot-raster',OPT.N.COVER,OPT.ER.KIND,OPT.M.INTENT],OPT.N.KIND:['renderrequest',OPT.ER.KIND,OPT.EV.KIND,'bloodshot-raster',OPT.N.COVER,OPT.N.DEPTH]}[mode]
+                                orders[mode]=base
                             allout.sort(key=lambda x:orders[mode].index(x['kind']))
+
                         st['inputs']=[o['id'] for o in allout if o['id'] not in guardids]
                         if guardids:st['guard_inputs']=sorted(guardids)
             stages.append(st)

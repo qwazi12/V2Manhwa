@@ -134,7 +134,8 @@ def inspect(c):
         seen_raw.add(ri);seen_meas.add(mi)
         ra,ma=rec[ri][1],rec[mi][1]
         for b in (ra,ma):need(b.get('shot')==d['shot'] and b.get('frames')==a.get('frames'),'layer evidence wrong native scope')
-        need(set(PC.noncode(ra,rec))=={pkg,req} and set(PC.noncode(ma,rec))=={pkg,req,ri},'measurement lacks exact raw layer and authorized source ancestry')
+        mp=set(PC.noncode(ma,rec));mi_intent={j for j in mp if rec[j][1]['kind']=='optical-metric-observation-intent'}
+        need(set(PC.noncode(ra,rec))=={pkg,req} and mp-mi_intent=={pkg,req,ri} and len(mi_intent)<=1,'measurement lacks exact raw layer and authorized source ancestry')
         v=RPV.jd(rec,mi);keys(v,'format raster package request surface rate shot i expected_scope geometry observer depth_observation','observed layer')
         need(v['format']==MEAS and v['raster']==r['raster'] and v['package']==d['package'] and v['request']==d['request'] and (v['surface'],v['rate'],v['shot'],v['i'])==(sid,d['rate'],d['shot'],d['i']) and v['expected_scope']==B.digest(receipt),'measurement changed exact expected source scope')
         b=RPV.stable(rec,ri,P.MAX_PNG);rgba=RPV.decode_image(b,[L.w,L.h],'raster')[:,:,[2,1,0,3]].copy()
