@@ -18,6 +18,7 @@ from studio import media_authority as MA, signer as SG
 KIND='optical-physical-light-proof';INTENT='optical-physical-light-intent';RULES='optical-physical-light-1';WORKER='render/optical_physical_light.py'
 # Real independently validated instrument adapter only; unavailable today.
 CAPABILITIES=MappingProxyType({})
+REQUEST='optical-physical-light-request'
 BASE=['renderrequest',ER.KIND,EV.KIND,N.KIND,'camera',E.LIGHT]
 need=PC.need
 EPS=1e-8
@@ -149,7 +150,7 @@ def declaration(o):
     return o
 
 def roles(kinds):
-    need(kinds[:6]==BASE and kinds[-1:]==[INTENT] and all(k==CA.REF for k in kinds[6:-1]),'exact independent receiver, depth, camera, light and calibrated posed surfaces')
+    need(kinds[:6]==BASE and kinds[-1:] in ([INTENT],[REQUEST]) and all(k==CA.REF for k in kinds[6:-1]),'exact independent receiver, depth, camera, light and calibrated posed surfaces')
 
 def facts(m,d,role):
     p=d['inputs'][0]
@@ -199,7 +200,14 @@ def exact_frame_sources(m,c,rec,ids,o):
 
 def qualify(m,c,rec,ids,o):
     j=ids[-1];pin=lambda x:PC.pin(rec[x][1]);read=lambda x:RPV.jd(rec,x)
-    d=read(j);intent_shape(d,o,[pin(x) for x in ids[:-1]]);OP.signatures(m,d,facts)
+    if rec[j][1]['kind']==REQUEST:
+        from render import optical_light_request as R
+        d=R.response(m,c,rec,ids,o)
+    else:
+        # Legacy detached inputs cannot be used after native layout adoption.
+        from render import native_light_authoring as NL
+        light=read(ids[5]);need(light.get('format')!=NL.FORMAT,'late native physical-light request required')
+        d=read(j);intent_shape(d,o,[pin(x) for x in ids[:-1]]);OP.signatures(m,d,facts)
     # Enrollment is intentionally empty: no provided numbers, signed prose,
     # image observer or renderer may masquerade as radiometric instrument.
     cap=CAPABILITIES.get(d['capability']);PC.wait(cap is not None,'actual independent calibrated radiometric/material instrument not enrolled')
