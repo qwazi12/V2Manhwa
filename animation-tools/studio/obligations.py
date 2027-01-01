@@ -353,7 +353,7 @@ class Entities:
 
 KNOWN_PLAN = {'beats', 'panels', 'actions', 'excluded', 'dialogue', 'narration', 'cast', 'shots', 'states', 'events', 'forces', 'contacts', 'relations', 'poses', 'transitions', 'entities',
               'source_cast', 'anchors', 'name', 'title', 'about', 'format', 'fps', 'seconds', 'version', 'notes'}
-KNOWN_PACK = {'name', 'story', 'plan', 'movement', 'world', 'assets', 'layers', 'exposures', 'sound', 'export', 'parts', 'waivers', 'artifacts', 'files'}
+KNOWN_PACK = {'native_role_selection', 'name', 'story', 'plan', 'movement', 'world', 'assets', 'layers', 'exposures', 'sound', 'export', 'parts', 'waivers', 'artifacts', 'files'}
 
 
 def native_plan_view(raw,movement):
@@ -391,7 +391,7 @@ def generate(pack, registry=None):
         for k in sorted(set(part) - known):
             if part[k]:
                 bad.append(problem('UNREAD PART', k, 'the project has a part this module does not read, so nothing in it would be checked'))
-    if not any(pack.get(k) for k in KNOWN_PACK - {'name', 'story', 'parts', 'waivers', 'artifacts', 'files'}):
+    if not any(pack.get(k) for k in KNOWN_PACK - {'native_role_selection', 'name', 'story', 'parts', 'waivers', 'artifacts', 'files'}):
         bad.append(problem('EMPTY PROJECT', pack.get('name') or 'project', 'there is nothing in it. Nothing to check is not a pass'))
         return dict(name=pack.get('name'), entities=[], obligations=[], problems=bad, files={}, artifacts={}, seen={}, waivers=listed(pack.get('waivers')))
     files, artifacts = pack.get('files') or {}, check_files(pack, bad)
@@ -1287,7 +1287,7 @@ def one_role(m, i):
     return FORMAT_OF.get(said) if isinstance(said, str) else None
 
 
-def pack_from_run(m, project, root):
+def pack_from_run(m, project, root, *, direct_inputs=None, construction=None, role_witness=None):
     """the evidence pack of a run: m is the runner's Manifest, project the project file as a dict, root the tools folder. Everything in it comes from
     files on record, of the right kind, as they are now; what the project names and the record does not hold is a problem (`found`), and is not read.
     project['coverage'] is a JSON file, registered like any other, with the parts no artifact holds: EXTRA"""
@@ -1307,6 +1307,22 @@ def pack_from_run(m, project, root):
             d=json.loads(m.file(i).read_text())
             if not isinstance(d,dict) or d.get('format')!=source_meta[files[i]['kind']] or files[i]['kind'] in ('reader-commitment-set','reader-reveal-set') and d.get('kind')!=files[i]['kind']:pack['found'].append(problem('WRONG KIND',i,'typed source/research/reader protocol has wrong canonical metadata format or kind','story'))
     roles.pop(None, None)
+    from studio import native_role_selection as NRS
+    selection=NRS.select(m,project,files,inputs=direct_inputs,construction=construction,witness=role_witness)
+    if selection['applicable']:
+        # Native declarations replace ambiguity only by exact current
+        # independent evidence. Never permit legacy first/only-file fallback.
+        pack['native_role_selection']=selection
+        for role in ('plan','film','soundtrack'):
+            roles.pop(role,None)
+            if role in selection['roles']:roles[role]=[selection['roles'][role]]
+        pack['found']+=selection['problems']
+        if direct_inputs is None and construction is None:
+            # Aggregate/final reconciliation owes all declared rates, even
+            # when the chosen legacy projection is already current.
+            for r in selection['pending_roles']:
+                role='plan' if r in ('plan','final-plan') else 'film'
+                pack['found'].append(problem('NOT ON RECORD',r,'exact declared native output still pending independent current evidence',role))
     held = pack['artifacts']
     for role, found in roles.items():
         if len(found) > 1 and role != 'story':
@@ -1323,18 +1339,21 @@ def pack_from_run(m, project, root):
     pack.update({role: read(held[role]) for role in ('movement', 'world') if role in held})
     if 'pictures' in held:
         i=held['pictures'];kind=files[i]['kind']
-        if kind=='production-optical-part-observation':
+        if selection['applicable'] and selection['projection_rate'] is None:
+            # No export clock has been independently witnessed yet.
+            pack['parts']=[]
+        elif kind=='production-optical-part-observation':
             # Current independent optical scope witness, exact immutable
             # version, not the flattened execution/admission's labels.
-            from studio import gateset,policy
+            import gateset,policy
             a=m.d['artifacts'][i];rv=policy.POLICY['gates'][kind].get('optical-part-scope')
             rows=gateset.witness_rows(m,i,a['version'],a['fp'],'optical-part-scope',rv)
             rndver=policy.POLICY['gates'][kind].get('optical-rnd');rnd=gateset.witness_rows(m,i,a['version'],a['fp'],'optical-rnd',rndver)
             if a.get('draft') or files[i]['stale'] or not rows or not all(x['verdict']=='PASS' for x in rows) or not rnd or any(x['verdict'] not in ('PASS','NOT APPLICABLE') for x in rnd):
                 pack['found'].append(problem('BAD PICTURE RECORD',i,'actual current independent optical part scope not witnessed','pictures'))
             else:
-                d=read(i);pack['parts']=[dict(r,held_in=i) for r in optical_picture_records(d,project)]
-        else:pack['parts']=[dict(r,held_in=i) for r in picture_records(read(i))]
+                d=read(i);pack['parts']=[dict(r,held_in=i) for r in optical_picture_records(d,project,selection['projection_rate'])]
+        else:pack['parts']=[dict(r,held_in=i) for r in picture_records(read(i),selection['projection_rate'])]
     if 'plan' in held:
         pack['plan'] = read_plan(m.file(held['plan']))
         if files[held['plan']]['kind']=='plan-2' and (not isinstance(pack['plan'],dict) or pack['plan'].get('format')!='plan-2'):
@@ -1342,12 +1361,19 @@ def pack_from_run(m, project, root):
         named = (Path(root) / project['plan']).resolve() if project.get('plan') else None
         if named and (not named.is_file() or sha(named) != files[held['plan']]['sha256']):
             miss('plan', 'the plan file the project names, which gates read, does not hold the same bytes as the plan on record')
-    elif 'plan' not in roles:
+    elif 'plan' not in roles and not selection['applicable']:
         miss('plan', "no plan is on record: a file of kind 'plan', not one read on the side")
     # Native expected scope is created from exact independently current
     # department records. No hand-written coverage file can overwrite it.
     typed=[i for i,x in files.items() if x['kind']=='native-obligation-intent']
-    if typed:
+    if selection['applicable']:
+        if project.get('coverage'):miss('coverage','native expected obligation intent cannot be combined with manual coverage')
+        i=selection['source_roles'].get('native-obligation-intent')
+        if i and selection['projection_rate'] is not None:
+            d=read(i);cov=d.get('coverage',{})
+            if set(cov)!=set(('exposures','layers','sound','export')):miss('coverage','native obligation intent wrong declared scope')
+            else:pack.update(cov)
+    elif typed:
         if project.get('coverage'):miss('coverage','native expected obligation intent cannot be combined with manual coverage')
         if len(typed)!=1:miss('coverage','ambiguous current native obligation intent')
         else:
@@ -1359,7 +1385,7 @@ def pack_from_run(m, project, root):
                 d=read(i);cov=d.get('coverage',{})
                 if d.get('authority')!='NATIVE_EXPECTED_OBLIGATIONS_ONLY_NOT_MEASURED_OUTPUT' or set(cov)!=set(('exposures','layers','sound','export')):miss('coverage','native obligation intent wrong declared scope')
                 else:pack.update(cov)
-    if project.get('coverage') and not typed:
+    if project.get('coverage') and not typed and not selection['applicable']:
         path = (Path(root) / project['coverage']).resolve()
         ids = [i for i in files if m.file(i).resolve() == path and files[i]['kind'] in ('coverage', 'data') and not files[i]['stale']]
         if not ids:
@@ -1372,18 +1398,18 @@ def pack_from_run(m, project, root):
     return pack
 
 
-def picture_records(held):
+def picture_records(held,projection_rate=None):
     """the parts-2 records in a file of pictures: a list of them, or rendered-2 at the lowest rate it holds"""
     if isinstance(held, dict) and isinstance(held.get('rates'), dict) and held['rates']:
-        held = (held['rates'][min(held['rates'], key=lambda k: Fraction(str(k)))] or {}).get('frames')
+        held = (held['rates'].get(str(projection_rate) if projection_rate is not None else min(held['rates'], key=lambda k: Fraction(str(k)))) or {}).get('frames')
     return [r for r in (held if isinstance(held, list) else [held]) if isinstance(r, dict) and r.get('format') == 'parts-2']
 
 
-def optical_picture_records(d,project):
+def optical_picture_records(d,project,projection_rate=None):
     """Use exact project delivery rate for OBL frame numbering. Never
     splice different native rates or treat an admission as parts evidence."""
     if not isinstance(d,dict) or d.get('format')!='production-optical-part-observation-1' or d.get('authority')!='INDEPENDENT_ACTUAL_OPTICAL_PART_OBSERVATION_ONLY':return []
-    rate=project.get('fps',24);rates=rate if isinstance(rate,list) else [rate];r=str(min(rates))
+    rate=project.get('fps',24);rates=rate if isinstance(rate,list) else [rate];r=str(projection_rate if projection_rate is not None else min(rates))
     rows=d.get('rates',{}).get(r,{}).get('frames',[])
     if not isinstance(rows,list) or any(x.get('format')!='optical-parts-1' or x.get('rate')!=r or x.get('frame')!=n or x.get('fps')!=[int(r),1] for n,x in enumerate(rows)):raise ValueError('foreign optical coverage frame/rate')
     return rows
@@ -1710,7 +1736,7 @@ def bootstrap_reading_obligation(problem,pack,construction,inputs):
     if problem.get('code')!='STORY NOT READ' or problem.get('about')!='story' or problem.get('detail')!='no list of what happens (reading-1, made from this story) is on record, so actions the plan drops would not be missed':return False
     return not any(isinstance(d,dict) and d.get('format')=='reading-1' for d in pack.get('story',[]))
 
-def run_problems(m, project, root, policy, inputs=None, registry=None, witness=None, construction=None):
+def run_problems(m, project, root, policy, inputs=None, registry=None, witness=None, construction=None, direct_inputs=None):
     """for studio/run.py: (what is still owed, in the form Manifest.problems uses, and the whole result).
     With `inputs` (what a stage is about to use): what is owed on those files, on every file they were made from however far back, and on whatever should have
     been made before them. What can only be judged on something made later is left for later: the film as a whole cannot be complete while it is being made.
@@ -1720,7 +1746,7 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
         if registry is None:
             _REGISTRY[:] = _REGISTRY or [REG.Registry()]
             registry = _REGISTRY[0]
-        pack = pack_from_run(m, project, root)
+        pack = pack_from_run(m, project, root, direct_inputs=direct_inputs, construction=construction)
         from studio import native_asset_coverage as N
         projection = N.project(m,project,root,policy,pack,findings_from_run(m,policy,witness),registry,inputs=inputs,construction=construction,witness=witness)
         pack = projection['pack']
@@ -1742,7 +1768,8 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
     # source-only artifact. Keep them in result (including all failures),
     # and never defer on full-film, motion, picture or release work.
     ks={m.d['artifacts'][i]['kind'] for i in far if i in m.d['artifacts']}
-    source_only=native_source_only_construction(construction,inputs,ks)
+    pre=pack.get('native_role_selection',{}).get('pre_retime')
+    source_only=native_source_only_construction(construction,inputs,ks) or bool(pre and inputs is not None and pre['mode']==construction and not ks&{'motion','bake','rendered','film','video','soundtrack'})
     owing = [o for o in result['obligations'] if o['state'] not in (MET, EXCUSED) and (due(o['role']) or o['artifact'] in far) and not N.defer(o,projection) and not (source_only and o['state']!=FAILED and o.get('role') in ('story','plan','asset'))]
     out = [row(p['code'], p['about'], p['detail']) for p in result['problems'] if due(p['role']) and not bootstrap_reading_obligation(p,pack,construction,inputs) and not (source_only and typed_current_source_artifact_finding(p,pack))]
     out += [row(p['code'],p.get('artifact','project'),p.get('detail',''),p.get('gate','coverage')) for p in projection['policy_blockers']]

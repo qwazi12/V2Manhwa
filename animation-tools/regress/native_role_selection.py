@@ -33,7 +33,7 @@ class Tests(unittest.TestCase):
             out('timing','reviewed-narration-timing','reviewed-narration-timing.json',S.TIMING_WORKER,tuple(refs.values()),t);live.add(('timing','reviewed-timing'))
             out(final,'plan-2','reviewed-narration-plan.json',S.PLAN_WORKERS[1],('story','reading','timing'),Q);live.add((final,'plan'))
         out('motion','motion','motion.json',('fixture',),(final,));out('exposure','xsheet','xsheet.json',('fixture',),('motion',));out('picture','picture-plan','picture.json',('fixture',),('exposure','motion'));out('sound','sound-plan','sound-plan.json',('fixture',),('motion',))
-        n=dict(format='native-obligation-intent-1',roles={k:S.pin(m.d['artifacts'][i]) for k,i in dict(plan=final,motion='motion',exposure='exposure',picture='picture',sound='sound').items()},rates={str(r):dict(fps=r,frames=2*r,clock_sha256='a'*64) for r in p['fps']},coverage={'export':dict(fps=projection,frames=2*projection)},authority='NATIVE_EXPECTED_OBLIGATIONS_ONLY_NOT_MEASURED_OUTPUT',production_release=False)
+        n=dict(format='native-obligation-intent-1',roles={k:S.pin(m.d['artifacts'][i]) for k,i in dict(plan=final,motion='motion',exposure='exposure',picture='picture',sound='sound').items()},rates={str(r):dict(fps=r,frames=2*r,clock_sha256='a'*64) for r in p['fps']},coverage=dict(export=dict(fps=projection,frames=2*projection),exposures=[],layers=[],sound=[]),authority='NATIVE_EXPECTED_OBLIGATIONS_ONLY_NOT_MEASURED_OUTPUT',production_release=False)
         out('noi','native-obligation-intent','native-obligation-intent.json',S.NOI_WORKER,(final,'motion','exposure','picture','sound'),n);live.add(('noi','native-obligations'))
         if profile=='bloodshot':
             for r in p['fps']:
@@ -94,6 +94,34 @@ class Tests(unittest.TestCase):
             self.assertNotIn('plan',select(inputs=final,construction='native-obligation-intent')['roles'])
             live.remove(('timing','reviewed-timing'));self.assertNotIn('plan',select(inputs=final,construction='reviewed-narration-plan')['roles']);live.add(('timing','reviewed-timing'))
             m.source('revoked',False);self.assertNotIn('plan',select(inputs=final,construction='reviewed-narration-plan')['roles'])
+    def test_pack_actual_registered_projection_and_pending_rate(self):
+        from unittest.mock import patch
+        for profile,rate in [('bloodshot',48),('optical',60)]:
+            m,p,live,_=self.fixture(profile,True,rate)
+            with patch.object(S,'witness_default',side_effect=lambda m,i,g:(i,g) in live):
+                pack=O.pack_from_run(m,p,R)
+                self.assertEqual(pack['artifacts']['plan'],'final-plan');self.assertEqual(pack['artifacts']['film'],f'master-{rate}');self.assertEqual(pack['export']['fps'],rate)
+                self.assertFalse(any(x['code']=='MORE THAN ONE' and x['role'] in ('plan','film') for x in pack['found']))
+                # Missing other rate must still block aggregate coverage.
+                m.file('master-24').unlink();pack=O.pack_from_run(m,p,R)
+                self.assertEqual(pack['artifacts']['film'],f'master-{rate}');self.assertTrue(any(x['about']=='film@24' and x['role']=='film' for x in pack['found']))
+                # Same stage while constructing current output: later pending
+                # rates are not artificially due, but an already failed
+                # current rate remains an explicit independent defect.
+                q=O.pack_from_run(m,p,R,direct_inputs=['motion','sound'],construction='master')
+                self.assertFalse(any(x['about']=='film@24' and 'still pending' in x['detail'] for x in q['found']))
+                m.file(f'master-{rate}').write_bytes(b'bad');q=O.pack_from_run(m,p,R)
+                self.assertNotIn('film',q['artifacts']);self.assertTrue(any(x['about']==f'film@{rate}' for x in q['found']))
+    def test_pack_pre_retime_only_and_explicit_picture_clock(self):
+        from unittest.mock import patch
+        m,p,live,_=self.fixture('bloodshot',True,48)
+        with patch.object(S,'witness_default',side_effect=lambda m,i,g:(i,g) in live):
+            ids=next(x for x in p['stages'] if x['id']=='worker-final-plan')['inputs'];m.file('final-plan').unlink()
+            pack=O.pack_from_run(m,p,R,direct_inputs=ids,construction='reviewed-narration-plan')
+            self.assertEqual(pack['artifacts']['plan'],'base-plan');self.assertNotIn('film',pack['artifacts']);self.assertNotIn('export',pack)
+            q=O.pack_from_run(m,p,R);self.assertNotIn('plan',q['artifacts']);self.assertNotIn('film',q['artifacts'])
+        rows={'rates':{'24':{'frames':[dict(format='parts-2',id='low')]},'48':{'frames':[dict(format='parts-2',id='target')]}}}
+        self.assertEqual(O.picture_records(rows,48)[0]['id'],'target');self.assertEqual(O.picture_records(rows,60),[]);self.assertEqual(O.picture_records(rows)[0]['id'],'low')
     def test_current_actual_witness_required_not_mocked_by_default(self):
         m,p,live,_=self.fixture('bloodshot',False,24);q=S.select(m,p,O.files_now(m));self.assertNotIn('plan',q['roles']);self.assertNotIn('film',q['roles'])
 if __name__=='__main__':unittest.main(verbosity=2)
