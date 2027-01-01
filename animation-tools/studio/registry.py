@@ -171,6 +171,7 @@ SUITES = {
     'typed_scene_asset_source':'regress/typed_scene_asset_source.py',
     'scene_actor_intrinsic':'regress/scene_actor_intrinsic.py',
     'typed_scene_prop_intrinsic':'regress/typed_scene_prop_intrinsic.py',
+    'scene_local_metric':'regress/scene_local_metric.py',
     'scene_metric_work':'regress/scene_metric_work.py',
     'scene_intrinsic_binding':'regress/scene_intrinsic_binding.py',
     'scene_design_intent_live':'regress/scene_design_intent_live.py',
