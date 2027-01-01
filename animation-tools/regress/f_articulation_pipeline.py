@@ -20,6 +20,51 @@ class Tests(unittest.TestCase):
         J=A.jobs(*self.args);self.assertEqual(len(J['items']),45);self.assertFalse(J['articulation_ready']);self.assertFalse(J['provider_authorized']);self.assertEqual(len({x['job'] for x in J['items']}),45)
         for p in J['items']:
             self.assertEqual({(x['side'],x['part']) for x in p['layers']},set(PT.BODY));self.assertEqual(len(p['layers']),len(PT.BODY));L=next(x for x in p['layers'] if x['side']=='L' and x['part']=='hand');self.assertTrue(any('Lindex' in x['role'] for x in L['source_components']));self.assertFalse(any('Rindex' in x['role'] for x in L['source_components']))
+    def test_distinct_source_speech_roles_not_static_pose(self):
+        from assets import component_jobs as CJ,component_catalog as CC,design_dispatch as DD,design_returns as DR,design_adoption as DA
+        from character import skeleton as SK,fixture as FX
+        from finish import mouth_source_requirements as MS
+        from f_component_jobs import data,pin
+        from types import SimpleNamespace as NS
+        from plan import schema as X
+        for text,shape,local,expression,phone in (('Welcome to the station','tall','conductor','neutral','AI'),('The tea is ready','small','server','relief','O')):
+            S,K,D,O,asof,I,pins,refs=data();entity='original:'+('a' if shape=='tall' else 'b')*32+':'+local;actor=DA.stable_actor(entity)
+            base,*_=RigFixture().args();S=dict(base,**S);O['character_sheet']=S
+            S['character']=D['subject']=O['actor']=actor;O['canonical_entity']=entity;b=FX.BODIES[shape];S.update(height=b['height'],offsets=FX.offsets(b),widths=FX.widths(b))
+            if expression!='neutral':
+                d=dict(id=expression,role='expression:'+expression,sha256='9'*64);D['assets'].append(d);refs.append(pin('img-'+expression,DD.RAW_KIND,d['sha256']))
+            ip=dict(id='owner-intent',kind='original-design-intent',version=1,fingerprint='4'*64,sha256='5'*64);src=dict(id='source',kind='typed-scene-asset-source-authority',version=1,fingerprint='6'*64,sha256='7'*64)
+            original=dict(intent=ip,source_record=src,subjects=[dict(plan_subject=local,canonical_entity=entity,kind='character',state=O['state'],height_m=S['height'],metric={'height_m':S['height']},palette=copy.deepcopy(S['palette']['neutral']),hair={'status':'absent','description':'shaved head'})])
+            for x in D['assets']+S['hands']:x['authored']=dict(intent=ip,source_record=src)
+            I['hair']['source_fact']=ip['id'];pins['sheet']['kind']='character-sheet';pins['skeleton']['kind']='skeleton';pins['mouth_source']=pin('mouth',MS.KIND);K=SK.build(S,pins['sheet']['sha256'],1)
+            p={'characters':[{'id':local},{'id':'other-'+local}]};e=dict(event='speak-'+local,actor=local,action='speak',unit='u',shot='s',source={'quote':text},frame_window=[0,24],phones=[dict(viseme=phone)])
+            t=dict(mode='diegetic_dialogue',events=[{k:v for k,v in e.items() if k!='phones'}]);view=NS(state_at=lambda f:{'people':{local:{'expression':X.LEX['expressions']['relieved'] if expression!='neutral' else 'at rest','present':True}}},order=[],after={},T={})
+            req=MS.requirements(p,t,[e],view=view);d=dict(format=MS.RULES,requirements=req,provider_authorized=False,art_approved=False,production_release=False)
+            J=CJ.recipe(S,K,D,O,{},I,pins,refs,original=original,mouth=d);self.assertEqual(J['component_basis']['mouth_source']['source_actor'],local)
+            pp=dict(pins,jobs=pin('jobs',DD.JOB_KIND),pack=pin('candidate-pack',DR.PACK_KIND));items=[];obs=[];components={}
+            for n,j in enumerate(J['jobs']):
+                raw=pin('raw-'+str(n),DD.RAW_KIND,sha=f'{n+1000:064x}');pix=f'{n+2000:064x}';items.append(dict(job=j['id'],subject=j['subject'],role=j['role'],state=j['state'],raw=raw,measurement=dict(sha256=raw['sha256'],decoded_pixel_sha256=pix,canvas=j['canvas'],channels=4,visible_pixels=100)))
+                obs.append(dict(job=j['id'],raw=raw,role=j['role'],side=j['side'],view=j['view'],decoded_pixel_sha256=pix,anchor_xy=[10,10],reason='inert role fixture only',source_roles=j['component']['source_roles']))
+                components[j['id']]=pin('component-'+str(n),'component-materialized',sha=raw['sha256'])
+            d=CC.recipe(J,dict(format=DR.PACK_FORMAT,job_set=pp['jobs'],items=items,art_approved=False),dict(format=CC.OBS,pack=pp['pack'],job_set=pp['jobs'],items=obs),S,K,D,pp)
+            pack=d['base_catalog'];multi=d['multiview'];orders=R.work_orders(S,K,pins['sheet'],pins['skeleton']);arg=[S,K,orders,multi,pack,dict(pins,orders=pin('orders'),pack=pin('pack'),multiview=pin('multi'),link=pin('link')),components]
+            actual=A.jobs(*arg,component_work=J);self.assertEqual(len(actual['items']),45);self.assertFalse(actual['speech_articulation_verified']);self.assertEqual(len(actual['source_speech_components']),3);self.assertTrue(all(x['source_actor']==local and x['expression']==expression and x['viseme']==phone for x in actual['source_speech_components']))
+            self.assertTrue(all(not x['role'].startswith('mouth:') for item in actual['items'] for layer in item['layers'] for x in layer['source_components']))
+            with self.assertRaises(ValueError):A.jobs(*arg)
+            for mode in ('missing','alias','state','head','side','job','event','not-requested'):
+                a=copy.deepcopy(arg);work=copy.deepcopy(J);e=next(x for x in a[3]['entries'] if x['role'].startswith('mouth:'))
+                if mode=='missing':a[3]['entries'].remove(e);a[6].pop(e['job'])
+                elif mode=='alias':a[6][e['job']]['sha256']='f'*64
+                elif mode=='state':e['state']='foreign'
+                elif mode=='head':e['component']['part']='torso'
+                elif mode=='side':e['side']='L'
+                elif mode=='job':next(x for x in work['jobs'] if x['id']==e['job'])['subject']['actor']='foreign'
+                elif mode=='event':e['component']['mouth']['events']=[]
+                elif mode=='not-requested':work['component_basis'].pop('mouth_source')
+                with self.subTest(source=local,fault=mode):
+                    with self.assertRaises(ValueError):A.jobs(*a,component_work=work)
+            wrong=copy.deepcopy(original);wrong['subjects'][0]['plan_subject']='unregistered-source-actor'
+            with self.assertRaises(ValueError):CJ.recipe(S,K,D,O,{},I,pins,refs,original=wrong,mouth=dict(format=MS.RULES,requirements=req,provider_authorized=False,art_approved=False,production_release=False))
     def test_wrong_layer_group(self):
         J=A.jobs(*self.args);p=J['items'][0];rows=[dict(id='layer-'+str(n),kind=A.LAYER,draft=False,version=1,fp='4'*64,sha256='%064x'%(n+50),draws=dict(actor=x['actor'],side=x['side'],part=x['part'],item=x['job']),shot=None,frames=None) for n,x in enumerate(p['layers'])];self.assertEqual(len(A.layer_roster(p,rows)),len(PT.BODY))
         for mutate in (lambda a:a.pop(),lambda a:a[0]['draws'].update(side='R'),lambda a:a[0].update(kind='cel'),lambda a:a[0]['draws'].update(item=J['items'][1]['layers'][0]['job'])):

@@ -75,10 +75,19 @@ def recipe(S,K,D,observed,asof,intent,pins,refs,*,original=None,historical=False
     if mouth is not None:
         from finish import mouth_source_requirements as MS,speech_performance as SP
         need(type(mouth) is dict and mouth.get('format')==MS.RULES and mouth['provider_authorized'] is mouth['art_approved'] is mouth['production_release'] is False and W.ishex(pins['mouth_source']['sha256']),'current typed mouth source requirements needed')
-        spec=mouth['requirements'];need(spec['authority']=='SOURCE_MOUTH_WORK_ONLY_NOT_ART_GEOMETRY_OR_APPROVAL' and spec['views']==list(MS.VIEWS) and actor in spec['actors'],'foreign mouth source actor/view roster')
-        rr=spec['actors'][actor];need(type(rr) is list and len(rr)==len({z['role'] for z in rr}),'duplicate exact source mouth role')
+        spec=mouth['requirements'];source_actor=actor
+        if original is not None:
+            from assets import design_adoption as DA
+            # Plan-local source identity and reusable asset actor ID are not
+            # interchangeable. Only exact current approved owner intent can
+            # bind them; never match by name, shape or other nearby actor.
+            hits=[x for x in original['subjects'] if x['kind']=='character' and x['canonical_entity']==entity and x['state']==state]
+            need(len(hits)==1 and actor==DA.stable_actor(entity) and isinstance(hits[0].get('plan_subject'),str) and sum(x.get('plan_subject')==hits[0]['plan_subject'] for x in original['subjects'])==1,'ambiguous or foreign source actor design equivalence for speech')
+            source_actor=hits[0]['plan_subject']
+        need(spec['authority']=='SOURCE_MOUTH_WORK_ONLY_NOT_ART_GEOMETRY_OR_APPROVAL' and spec['views']==list(MS.VIEWS) and source_actor in spec['actors'],'foreign mouth source actor/view roster')
+        rr=spec['actors'][source_actor];need(type(rr) is list and len(rr)==len({z['role'] for z in rr}),'duplicate exact source mouth role')
         need(spec['mode']=='diegetic_dialogue' or not rr,'narrator/no-source speech cannot acquire actor mouth components')
-        mouth_basis=dict(requirements=pins['mouth_source'],roles=sorted(z['role'] for z in rr),authority='SOURCE_BOUND_COMPONENT_CANDIDATES_ONLY')
+        mouth_basis=dict(requirements=pins['mouth_source'],source_actor=source_actor,roles=sorted(z['role'] for z in rr),authority='SOURCE_BOUND_COMPONENT_CANDIDATES_ONLY')
         for row in rr:
             need(set(row)=={'role','view','expression','viseme','events'} and row['view'] in MS.VIEWS and row['viseme'] in set(SP.PHONE.values()) and row['role']=='mouth:'+row['view']+':'+row['expression']+':'+row['viseme'] and row['events'] and len(row['events'])==len(set(row['events'])),'wrong exact required mouth component role')
             v=row['view'];ex=[i for i,z in have.items() if z.get('role')=='expression:'+row['expression']]

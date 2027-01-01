@@ -12,7 +12,7 @@ from finish import production_cels as PC,production_cel_worker as CW
 from motion import worker as W
 from studio import role_output as RO
 from manifest import Manifest
-JOBS='articulation-assembly-jobs';JOBS_RULES='articulation-assembly-jobs-1';EVIDENCE='articulation-pose-evidence';EV_RULES='articulation-pose-evidence-2';FINAL='articulation';FINAL_MODE='articulation-adopt';FMT='articulation-2';FINAL_RULES='articulation-2-proof-1'
+JOBS='articulation-assembly-jobs';JOBS_RULES='articulation-assembly-jobs-2';EVIDENCE='articulation-pose-evidence';EV_RULES='articulation-pose-evidence-2';FINAL='articulation';FINAL_MODE='articulation-adopt';FMT='articulation-2';FINAL_RULES='articulation-2-proof-1'
 LAYER='articulation-pose-layer';PICTURE='articulation-pose-picture';MASK='articulation-pose-mask';MEDIA=(LAYER,PICTURE,MASK);OBS='articulation-pose-observation'
 def need(ok,msg):
     if not ok:raise ValueError(msg)
@@ -31,7 +31,40 @@ def group(role,S):
     if kind=='component-prop':return None # pose suite tests body grip, not arbitrary story prop geometry
     raise ValueError('unknown approved directional component role')
 
-def jobs(S,K,orders,multi,pack,pins,components):
+def speech_components(S,K,multi,components,component_work):
+    """Separately owed source mouth variants, never extra static head layers.
+
+    The standard 45 poses establish intrinsic articulation, not dialogue
+    performance. No mouth shape or expression is selected for those poses.
+    Future speech work must independently calibrate and observe the source-
+    timed mouth roles. An unexplained extension is a hard failure.
+    """
+    from finish import mouth_source_requirements as MS,speech_performance as SP
+    from assets import component_jobs as CJ,design_dispatch as DD
+    entries=[e for e in multi['entries'] if e['role'].startswith('mouth:')]
+    if component_work is None:
+        need(not entries,'mouth component requires exact current source work roster')
+        return []
+    J=component_work
+    need(J['format'] in (DD.FORMAT,CJ.HISTORICAL_FORMAT) and J['provider_authorized'] is J['art_approved'] is J['production_release'] is False,'wrong current approved directional component work metadata')
+    basis=J['component_basis'];need(basis['sheet']==multi['sheet'] and basis['skeleton']==multi['skeleton'] and basis['state']==multi['state'],'wrong component source actor rig/state')
+    source=basis.get('mouth_source');rows=[j for j in J['jobs'] if j['role'].startswith('mouth:')]
+    if source is None:
+        need(not rows and not entries,'mouth role without current source obligation')
+        return []
+    need(set(source)=={'requirements','roles','source_actor','authority'} and isinstance(source['source_actor'],str) and bool(source['source_actor']) and source['authority']=='SOURCE_BOUND_COMPONENT_CANDIDATES_ONLY' and source['requirements']['kind']==MS.KIND,'wrong source speech work basis')
+    roles=source['roles'];need(type(roles) is list and roles==sorted(set(roles)) and {j['role'] for j in rows}==set(roles)=={e['role'] for e in entries} and len(rows)==len(entries)==len(roles),'missing extra or duplicate independently owed mouth component')
+    wanted={j['id']:j for j in rows};need(len(wanted)==len(rows),'duplicated mouth work identity')
+    out=[]
+    for e in sorted(entries,key=lambda x:x['role']):
+        j=wanted.get(e['job']);c=e['component'];q=components[e['job']];mm=c.get('mouth')
+        need(j is not None and j['role']==e['role'] and j['component']==c and j['side']==e['side']=='C' and j['view']==e['view'] and j['state']==e['state']==multi['state'] and j['subject']['actor']==S['character'],'foreign mouth view, source actor, state or component job')
+        need(mm is not None and mm['view'] in MS.VIEWS and e['view']==mm['view'] and mm['viseme'] in set(SP.PHONE.values()) and e['role']=='mouth:'+mm['view']+':'+mm['expression']+':'+mm['viseme'] and mm['events'] and len(set(mm['events']))==len(mm['events']),'wrong exact source mouth expression/view/viseme/event')
+        need(c['part']=='head' and c['socket']=='head' and c['geometry']==K['parts']['head'] and c['material']==P.material('head',S) and q['kind']=='component-materialized' and q['sha256']==e['art']['sha256'],'wrong source head envelope, palette or component bytes')
+        out.append(dict(role=e['role'],job=e['job'],art=q,source_requirements=source['requirements'],source_actor=source['source_actor'],view=mm['view'],expression=mm['expression'],viseme=mm['viseme'],events=mm['events'],source_roles=c['source_roles'],authority='SEPARATE_SOURCE_SPEECH_COMPONENT_NOT_STATIC_POSE_OR_LIP_GEOMETRY_APPROVAL'))
+    return out
+
+def jobs(S,K,orders,multi,pack,pins,components,*,component_work=None):
     need(orders['format']==RS.ORDER_RULES and orders['actor']==S['character']==K['character']==multi['actor']==pack['actor'] and orders['sheet']==pins['sheet'] and orders['skeleton']==pins['skeleton'] and not orders['articulation_ready'] and K==RS.skeleton(S,pins['sheet']),'wrong current canonical character/pose scope')
     need(multi['sheet']==pins['sheet'] and multi['skeleton']==pins['skeleton'] and pack['active_state']==multi['state'],'wrong directional pack state')
     groups={key:[] for key in list(PT.BODY)+[(c['side'],c['name']) for c in S['costume']]};entries={e['job']:e for e in multi['entries']}
@@ -40,9 +73,13 @@ def jobs(S,K,orders,multi,pack,pins,components):
     active=[x for x in pack['states'] if x['id']==pack['active_state']];need(len(active)==1,'ambiguous active approved C3 costume state')
     if active[0]['hair']['status']=='present':expected|={f'component-hair:{v}' for v in directions}
     expected|={f'component-prop:{x["id"]}:{v}' for x in pack['props'] for v in directions}
+    speech=speech_components(S,K,multi,components,component_work)
+    expected|={x['role'] for x in speech}
     need({e['role'] for e in entries.values()}==expected and len(entries)==len(expected),'missing or duplicate individual native directional component')
     for id,e in sorted(entries.items()):
-        q=components[id];need(q['sha256']==e['art']['sha256'] and q['kind']=='component-materialized','source is not exact registered approved directional art');g=group(e['role'],S)
+        q=components[id];need(q['sha256']==e['art']['sha256'] and q['kind']=='component-materialized','source is not exact registered approved directional art')
+        if e['role'].startswith('mouth:'):continue # exact separate source speech roster above; not a static head layer
+        g=group(e['role'],S)
         if g is None:continue
         need(g in groups,'unregistered costume/part group');groups[g].append(dict(role=e['role'],view=e['view'],side=e['side'],art=q,geometry=e['component']['geometry'],anchor_xy=e['anchor_xy']))
     for g,x in groups.items():
@@ -55,7 +92,7 @@ def jobs(S,K,orders,multi,pack,pins,components):
             x['job']=digest(x);layers.append(x)
         q=dict(item=o['key'],pose_binding=o['binding'],clock=clock,pose=o['pose'],camera=o['camera'],joints=o['joints'],facing=o['facing'],layers=layers,numeric_faults=o['pose_faults'],numeric_reviews=o['pose_reviews'],solver_problem=o['solver_problem']);q['job']=digest(q);out.append(q)
     need(len(out)==len(orders['items']) and len({x['job'] for x in out})==len(out),'duplicate pose jobs')
-    return dict(format=JOBS_RULES,authority='POSE_ASSEMBLY_WORK_ORDERS_ONLY_NO_RENDER_OR_ART_APPROVAL',actor=S['character'],size=orders['size'],roles=pins,items=out,articulation_ready=False,provider_authorized=False,production_release=False)
+    return dict(format=JOBS_RULES,authority='POSE_ASSEMBLY_WORK_ORDERS_ONLY_NO_RENDER_OR_ART_APPROVAL',actor=S['character'],size=orders['size'],roles=pins,items=out,source_speech_components=speech,speech_articulation_verified=False,articulation_ready=False,provider_authorized=False,production_release=False)
 
 def read(c,rec,i):return DA._read(rec,i)
 def roles(m,c,rec,selected,guards):
@@ -69,7 +106,22 @@ def derive_jobs(m,c,rec,selected,guards):
     for e in M['entries']:
         p=resolve(m.root,e['art']['file']);hit=[i for i in sel if i in rec and rec[i][0]==p and rec[i][1]['kind']=='component-materialized' and rec[i][1]['sha256']==e['art']['sha256']]
         need(len(hit)==1 and DA.approved_live(m,hit[0],'component-materialized') and e['raw']['id'] in m._upstream(hit[0]),'directional source not exact current typed component');comp[e['job']]=PC.pin(rec[hit[0]][1])
-    return jobs(read(c,rec,pins['sheet']['id']),read(c,rec,pins['skeleton']['id']),read(c,rec,pins['orders']['id']),M,read(c,rec,pins['pack']['id']),pins,comp)
+    # Re-read the exact registered work that generated every directional
+    # entry. Historical geometry uses the same source-role contract but never
+    # a provider work order. This prevents a dropped mouth role from being
+    # accepted by merely counting whatever catalogue entries remain.
+    from assets import design_dispatch as DD,historical_character_observation as HCO
+    from finish import mouth_source_requirements as MS
+    ji=M['job_set']['id'];need(ji in sel and ji in rec and PC.pin(rec[ji][1])==M['job_set'],'exact selected directional component work lineage missing')
+    kind=rec[ji][1]['kind'];gate={DD.JOB_KIND:'design-art-jobs',HCO.GEOM:'historical-component-geometry'}.get(kind)
+    need(gate is not None and DA.approved_live(m,ji,gate),'current actual directional component work unavailable')
+    J=read(c,rec,ji);basis=J['component_basis'].get('mouth_source')
+    if basis is not None:
+        mi=basis['requirements']['id'];need(mi in PC.selected(rec[ji][1]) and mi in rec and PC.pin(rec[mi][1])==basis['requirements'] and rec[mi][1]['kind']==MS.KIND and DA.approved_live(m,mi,'mouth-source-requirements'),'current exact selected independent source mouth obligation absent')
+        src=read(c,rec,mi);requirements=src['requirements'];rr=requirements['actors'].get(basis['source_actor']);need(src['format']==MS.RULES and rr is not None and sorted(x['role'] for x in rr)==basis['roles'],'source mouth requirements changed or wrong actor')
+        actual={x['role']:x['component']['mouth'] for x in J['jobs'] if x['role'].startswith('mouth:')}
+        need(len(actual)==len(rr) and all(x['role'] in actual and all(actual[x['role']][k]==x[k] for k in ('view','expression','viseme','events')) for x in rr),'source mouth event/expression/viseme scope changed')
+    return jobs(read(c,rec,pins['sheet']['id']),read(c,rec,pins['skeleton']['id']),read(c,rec,pins['orders']['id']),M,read(c,rec,pins['pack']['id']),pins,comp,component_work=J)
 
 def item(J,job):
     hit=[x for x in J['items'] if x['job']==job];need(len(hit)==1,'unknown/duplicate exact articulation pose job');return hit[0]
@@ -183,4 +235,4 @@ def readiness_gate(c):
         return result
     except (Exception,SystemExit):return row(c,'AFA-01',FINAL_RULES,'FAIL','exact current registered independently judged articulation-2 pose/evidence chain refused')
 
-REGISTRY=[dict(id=id,family='articulation-evidence',purpose=purpose,applies_to=['studio'],inputs=([JOBS,'character-sheet','skeleton','asset-pack',CC.MULTI_KIND] if id=='AAJ-01' else [EVIDENCE,JOBS,*MEDIA,OBS] if id=='APE-01' else [FINAL,EVIDENCE,JOBS,'character-sheet','skeleton']),unit='item',tolerance='exact current pose/part/pixel lineage',tolerance_source='approved canonical rig/registered component and independent observer',department='character',severity='blocking',checker='assets/articulation_pipeline.py:'+fn,controls=['f_articulation_pipeline:test_job_groups'] if id=='AAJ-01' else [],faults=['f_articulation_pipeline:test_wrong_layer_group'] if id=='AAJ-01' else ['f_articulation_pipeline:test_exact_evidence_metadata_refuses_wrong_clock_or_mask'] if id=='APE-01' else ['articulation_routes:test_bnd_new_format_branches_only_exact'],note='Actual assembled picture positive proof deferred until guarded pose media workers, enrolled image-only observer and independent amodal witness; metadata tests never substitute' if id!='AAJ-01' else 'Numeric metadata only') for id,purpose,fn in [('AAJ-01','exact complete pose assembly job roster','jobs_gate'),('APE-01','independent actual registered assembled pose evidence','pose_gate'),('AFA-01','complete current actual registered articulation suite','readiness_gate')]]
+REGISTRY=[dict(id=id,family='articulation-evidence',purpose=purpose,applies_to=['studio'],inputs=([JOBS,'character-sheet','skeleton','asset-pack',CC.MULTI_KIND] if id=='AAJ-01' else [EVIDENCE,JOBS,*MEDIA,OBS] if id=='APE-01' else [FINAL,EVIDENCE,JOBS,'character-sheet','skeleton']),unit='item',tolerance='exact current pose/part/pixel lineage',tolerance_source='approved canonical rig/registered component and independent observer',department='character',severity='blocking',checker='assets/articulation_pipeline.py:'+fn,controls=['f_articulation_pipeline:test_job_groups','f_articulation_pipeline:test_distinct_source_speech_roles_not_static_pose'] if id=='AAJ-01' else [],faults=['f_articulation_pipeline:test_wrong_layer_group','f_articulation_pipeline:test_distinct_source_speech_roles_not_static_pose'] if id=='AAJ-01' else ['f_articulation_pipeline:test_exact_evidence_metadata_refuses_wrong_clock_or_mask'] if id=='APE-01' else ['articulation_routes:test_bnd_new_format_branches_only_exact'],note='Actual assembled picture positive proof deferred until guarded pose media workers, enrolled image-only observer and independent amodal witness; metadata tests never substitute' if id!='AAJ-01' else 'Numeric metadata only') for id,purpose,fn in [('AAJ-01','exact complete pose assembly job roster','jobs_gate'),('APE-01','independent actual registered assembled pose evidence','pose_gate'),('AFA-01','complete current actual registered articulation suite','readiness_gate')]]

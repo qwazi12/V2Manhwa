@@ -566,7 +566,7 @@ ROUTES={
  'character-design-observation':{'design-observation-data':(CSR.design_observation_gate,['assets/design_adoption.py','assets/design_jobs.py','assets/generated_design_observation.py','assets/design_returns.py','assets/design_dispatch.py','studio/source_routes.py']+PRODUCTIONCEL+PACK+CSRCODE)},
  'character-sheet-recipe':{'design-recipe':(CSR.design_recipe_gate,['assets/design_adoption.py','assets/design_jobs.py','assets/generated_design_observation.py','assets/design_returns.py','character/sheet.py','studio/source_routes.py']+PRODUCTIONCEL+PACK+CSRCODE)},
  'articulation-work-orders':{'articulation-work-orders':(CSR.articulation_orders_gate,['assets/rig_successors.py','studio/source_routes.py','character/articulation.py','character/skeleton.py']+PACK+CSRCODE)},
- 'articulation-assembly-jobs':{'assembly-jobs':(CSR.articulation_assembly_jobs_gate,ARTPOSE+PACK+CSRCODE)},
+ 'articulation-assembly-jobs':{'assembly-jobs':(CSR.articulation_assembly_jobs_gate,ARTPOSE+PACK+CSRCODE+['assets/design_dispatch.py','finish/speech_performance.py'])},
  'articulation-pose-evidence':{'pose-evidence':(CSR.articulation_pose_evidence_gate,ARTPOSE+PACK+CSRCODE)},
  **{k:{g:(CSR.articulation_amodal_intake_gate,ARTPOSE+PACK+CSRCODE)} for k,g in (('articulation-independent-amodal-source','amodal-intake-source'),('articulation-pose-amodal-mask','amodal-intake-mask'))},
  **{k:{g:(CSR.articulation_acquisition_gate,ARTPOSE+PACK+CSRCODE)} for k,g in (('articulation-observer-acquisition','acquisition'),('articulation-pose-visible-mask','visible-acquisition'),('articulation-observer-response-source','response-acquisition'))},
