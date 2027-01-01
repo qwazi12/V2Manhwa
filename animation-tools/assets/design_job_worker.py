@@ -30,14 +30,15 @@ def select(m,selected,guards,rec):
         except ValueError:continue
         if type(d) is dict and d.get('format')==D.SELECTION:found.append((i,d))
     need(len(found)==1,'exactly one selected design role descriptor required')
-    i,d=found[0];need(set(d)=={'format','source_mode','roles'} and d['source_mode']=='chapter-package','non-draft design work needs current chapter source authority')
-    r=d['roles'];need(type(r) is dict and set(r)=={'plan','source','source_record','readers','candidates','intent'},'exact source/design role set required')
+    i,d=found[0];need(set(d)=={'format','source_mode','roles'} and d['source_mode'] in ('chapter-package','typed-text'),'non-draft design work needs current chapter source authority')
+    r=d['roles'];need(type(r) is dict and set(r) in ({'plan','source','source_record','readers','candidates','intent'},{'plan','source','source_record','readers','candidates','intent','original_intent'}),'exact source/design role set required')
     need(type(r['readers']) is list and len(r['readers']) in (3,4) and type(r['candidates']) is list,'two independent reader records and register required')
     need(all(type(r[k]) is str and r[k] for k in ('plan','source','source_record','intent')),'missing current source, plan or future tool/model intent')
     ids=[i,r['plan'],r['source'],r['source_record'],*r['readers'],*r['candidates'],r['intent']]
+    if r.get('original_intent'):ids.append(r['original_intent'])
     need(len(ids)==len(set(ids)) and set(ids)=={j for j in selected if rec[j][1]['kind']!='code'},'selected design roles incomplete, duplicated or substituted')
     need(not (set(ids)&set(guards)),'guard-only input cannot act as selected design role')
-    need(rec[r['plan']][1]['kind']=='plan-2' and rec[r['source_record']][1]['kind']=='chapter-source-record' and all(rec[j][1]['kind']=='asset-pack' for j in r['candidates']),'wrong typed role kind')
+    need(rec[r['plan']][1]['kind']=='plan-2' and rec[r['source_record']][1]['kind']==('chapter-source-record' if d['source_mode']=='chapter-package' else 'original-story-source-record') and all(rec[j][1]['kind']=='asset-pack' for j in r['candidates']),'wrong typed role kind')
     return i,d
 
 def prepare(m,root,project,selected,guards):
@@ -45,7 +46,7 @@ def prepare(m,root,project,selected,guards):
     need(all(not a.get('draft') for _,a in rec.values()),'draft ancestor cannot become approved work-order metadata')
     i,s=select(live,selected,guards,rec);r=s['roles']
     PC.approved(c,live,[*selected,*guards])
-    doc=D.build(live,r['plan'],r['source'],source_mode=s['source_mode'],source_record_id=r['source_record'],reader_ids=r['readers'],candidate_ids=r['candidates'],intent_id=r['intent'],selection_id=i,guard_ids=guards)
+    doc=D.build(live,r['plan'],r['source'],source_mode=s['source_mode'],source_record_id=r['source_record'],reader_ids=r['readers'],candidate_ids=r['candidates'],intent_id=r['intent'],selection_id=i,guard_ids=guards,original_intent_id=r.get('original_intent'))
     need(doc['source_authorized'] and doc['plan_reviewed'] and doc['jobs'],'current independent source and reading approval absent')
     need({x['id'] for x in doc['inputs']}=={j for j in selected if rec[j][1]['kind']!='code'} and {x['id'] for x in doc['guard_inputs']}==set(guards),'work order selected/guard source roster differs')
     CW.snapshot_same(live,c,rec,selected,guards)

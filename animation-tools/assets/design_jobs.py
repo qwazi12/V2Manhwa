@@ -18,7 +18,7 @@ from series import reader_bridge as RB
 from assets import pack as PACK
 from character import sheet as SH,skeleton as SK
 
-FORMAT='design-job-set-1';RULES='design-job-set-5';INTENT='design-authoring-intent-1';SELECTION='design-job-selection-1'
+FORMAT='design-job-set-1';RULES='design-job-set-6';INTENT='design-authoring-intent-1';SELECTION='design-job-selection-1'
 KIND='design-job-set'
 class Invalid(ValueError):pass
 def need(ok,msg):
@@ -120,12 +120,13 @@ def _reusable(m,ids,entity,statefacts,asof,req):
         matches.append(p)
     return (matches[0],None) if len(matches)==1 else (None,'NO_UNIQUE_CURRENT_APPROVED_PACK')
 
-def build(m,plan_id,source_id,*,source_mode,source_record_id=None,reader_ids=(),candidate_ids=(),intent_id=None,selection_id=None,guard_ids=()):
+def build(m,plan_id,source_id,*,source_mode,source_record_id=None,reader_ids=(),candidate_ids=(),intent_id=None,selection_id=None,guard_ids=(),original_intent_id=None):
     from studio.manifest import Manifest
     need(Manifest(m.path,project=m.project,trust=m.trust).d==m.d,'manifest changed before design planning')
     pp,pr=pin(m,plan_id);sp,sr=pin(m,source_id);need(pp['kind']=='plan-2' and sp['kind']=='data','wrong plan/source role')
     refs=[pp,sp];pair=None
     roles=dict(plan=plan_id,source=source_id,source_record=source_record_id,readers=list(reader_ids),candidates=list(candidate_ids),intent=intent_id)
+    if original_intent_id:roles['original_intent']=original_intent_id
     if selection_id:
         sel,raw=pin(m,selection_id);need(sel['kind']=='data' and not m.d['artifacts'][selection_id]['draft'],'invalid selected design role descriptor');refs.append(sel)
         need(W.exact_json(raw,'design selection')==dict(format=SELECTION,source_mode=source_mode,roles=roles),'selected role descriptor differs')
@@ -148,7 +149,18 @@ def build(m,plan_id,source_id,*,source_mode,source_record_id=None,reader_ids=(),
             cp,cr=pin(m,source_record_id);refs.append(cp);d=W.exact_json(cr,'source replay')
             need(cp['kind']=='chapter-source-record' and d.get('format')=='chapter-source-record-1' and d.get('package')=={k:sp[k] for k in ('id','version','fingerprint','sha256')} and d.get('request_sha256')==q['request_sha256'] and d.get('as_of_sha256')==asof.get('answer_sha256'),'wrong chapter replay binding')
             authorized=live(m,source_record_id,'source-context')
-    else:need(source_record_id is None,'typed story cannot claim chapter source record')
+    elif source_mode=='typed-text' and source_record_id:
+        cp,cr=pin(m,source_record_id);refs.append(cp);d=W.exact_json(cr,'original story source authority')
+        need(cp['kind']=='original-story-source-record' and d.get('format')=='original-story-source-record-1' and d.get('authority')=='ORIGINAL_TYPED_TEXT_SOURCE_ONLY' and d.get('source_artwork') is False and d.get('source')==sp and d.get('plan')==pp and d.get('reader_pair')==[pin(m,i)[0] for i in reader_ids],'wrong original text source binding')
+        authorized=live(m,source_record_id,'source-context') and m.source_ok()
+    from assets import original_authoring as OA
+    original=None;original_pin=None
+    if original_intent_id:
+        need(source_mode=='typed-text' and source_record_id is not None,'original creative intent cannot replace chapter artwork')
+        op,oraw=pin(m,original_intent_id);need(op['kind']==OA.KIND,'wrong original creative intent kind');refs.append(op)
+        intentdoc=W.exact_json(oraw,'original design intent');need(intentdoc['plan']==pp,'original intent wrong plan')
+        authors=OA.validate(intentdoc,P,sp,cp);original_pin=op
+        if authorized and OA.authorized(m,original_intent_id):original=authors
     tools=None
     if intent_id:
         ip,raw=pin(m,intent_id);need(ip['kind']=='data','wrong authoring intent kind');refs.append(ip);tools=intent(raw)
@@ -160,17 +172,23 @@ def build(m,plan_id,source_id,*,source_mode,source_record_id=None,reader_ids=(),
         ident=row['id'];need(ident not in used,'duplicate design subject');used.add(ident)
         spans=_source_spans(row,P,ctx);possible,entity=identities(row,kind,ctx,spans);facts=_state_facts(entity,asof)
         req=_requirements(kind,row,P,entity,facts)
+        if ctx is None and authorized and spans:entity=OA.entity(sp['sha256'],ident);possible=[entity]
+        authored=original.get(ident) if original else None
+        if authored:
+            req['original_authoring']=dict(intent=original_pin,subject=authored,authority='OWNER_AUTHORED_NOT_CANON_OR_SOURCE_IMAGE')
+            if kind=='character':req['costume_variants']=[dict(fact_id=authored['state'],value_sha256=W.sha(W.canon(authored['costume'])),source_spans=spans)]
         scope=dict(series_id=(ctx or {}).get('series_id'),chapter=(ctx or {}).get('chapter'),plan_subject=ident,canonical_entity=entity,kind=kind)
         status='NEW_DESIGN_REQUIRED';holds=[]
         if not spans:holds.append('MISSING_EXACT_SOURCE_ROLE')
         if ctx is not None and not entity:holds.append('AMBIGUOUS_OR_UNKNOWN_CANONICAL_IDENTITY')
         if ctx is not None and not authorized:holds.append('CURRENT_SOURCE_AUTHORITY_NOT_WITNESSED')
-        if ctx is None:holds.append('TYPED_STORY_SOURCE_AUTHORITY_NOT_ENROLLED')
-        if kind=='character' and not any(f['field'] in ('state','costume') for f in facts):holds.append('COSTUME_STATE_UNRESOLVED')
+        if ctx is None and not authorized:holds.append('TYPED_STORY_SOURCE_AUTHORITY_NOT_ENROLLED')
+        if ctx is None and not authored:holds.append('EXPLICIT_OWNER_ORIGINAL_STYLE_SCALE_PALETTE_REQUIRED')
+        if kind=='character' and not authored and not any(f['field'] in ('state','costume') for f in facts):holds.append('COSTUME_STATE_UNRESOLVED')
         if kind=='character' and req['unresolved_expression_roles']:holds.append('UNMAPPED_SOURCE_EXPRESSION_ROLE')
         if any(x.get('subject')==entity for x in asof.get('conflicts',[])):holds.append('CANON_CONFLICT')
         reuse=None
-        if kind=='character' and entity and authorized and not holds:
+        if ctx is not None and kind=='character' and entity and authorized and not holds:
             reuse,why=_reusable(m,candidate_ids,entity,facts,asof,req)
             if reuse:status='REUSE_APPROVED_EXACT_PACK'
             elif why:holds.append(why);status='DESIGN_OR_REUSE_REVIEW'
@@ -211,9 +229,9 @@ def gate(c):
         return [dict(rule='DJ-01',verdict=v,entity=c.id,shot='all',unit='item',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=why,expected='exact design obligations from selected independently grounded source and plan; no dispatch or artwork claim',evidence=dict(kind='measured',source='registered design work-order replay',checker='assets/design_jobs.py',checker_version=RULES,artifact=c.id,sha256=a['sha256'],version=a['version'],fingerprint=a['fp']))]
     try:
         m,S=snapshot(c);d=W.exact_json(c.file.read_bytes(),'design job set');a=S[c.id][0];need(a['kind']==KIND,'wrong job set kind')
-        r=d['roles'];ids={r['plan'],r['source'],*r['readers'],*r['candidates']}|{i for i in (r['source_record'],r['intent'],r['selection']) if i};guards=[p['id'] for p in a.get('guard_parents',[])]
+        r=d['roles'];ids={r['plan'],r['source'],*r['readers'],*r['candidates']}|{i for i in (r['source_record'],r['intent'],r['selection'],r.get('original_intent')) if i};guards=[p['id'] for p in a.get('guard_parents',[])]
         need({p['id'] for p in a['parents'] if S[p['id']][0]['kind']!='code'}==ids,'selected job role closure differs')
-        wanted=build(m,r['plan'],r['source'],source_mode=d['source_mode'],source_record_id=r['source_record'],reader_ids=r['readers'],candidate_ids=r['candidates'],intent_id=r['intent'],selection_id=r['selection'],guard_ids=guards)
+        wanted=build(m,r['plan'],r['source'],source_mode=d['source_mode'],source_record_id=r['source_record'],reader_ids=r['readers'],candidate_ids=r['candidates'],intent_id=r['intent'],selection_id=r['selection'],guard_ids=guards,original_intent_id=r.get('original_intent'))
         need(d==wanted,'design jobs differ from source obligations/current eligibility')
         if not a['draft']:
             from finish import production_cels as PC

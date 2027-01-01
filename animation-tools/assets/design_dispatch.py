@@ -33,7 +33,13 @@ def recipe(d,workpin,intent,intentpin,references):
         j=by.get(i);need(j is not None,'foreign source design work ID')
         need(j['status'] in ('NEW_DESIGN_REQUIRED','DESIGN_OR_REUSE_REVIEW') and not j['reusable_pack'],'no drawing for unresolved identity or exact reusable pack')
         need(set(j['holds'])<= {'STATE_OR_AUTHORIZED_PACK_UNKNOWN','NO_UNIQUE_CURRENT_APPROVED_PACK'} and j['scope']['canonical_entity'] and j['source_spans'],'source identity, state or scope unresolved')
-        crops={x.get('crop_sha256') for x in j['source_spans']};need(crops and all(W.ishex(x) for x in crops),'exact authorized source crop required for design candidate');wanted_sources.update(crops)
+        if d.get('source_mode')=='typed-text':
+            author=j['requirements'].get('original_authoring')
+            need(type(author) is dict and author.get('authority')=='OWNER_AUTHORED_NOT_CANON_OR_SOURCE_IMAGE' and author['subject']['canonical_entity']==j['scope']['canonical_entity'],'explicit approved original creative intent required')
+            src=[x for x in d['inputs'] if x['id']==d['roles']['source']];need(len(src)==1,'original typed text source pin absent')
+            wanted_sources.update({src[0]['sha256'],author['intent']['sha256']})
+        else:
+            crops={x.get('crop_sha256') for x in j['source_spans']};need(crops and all(W.ishex(x) for x in crops),'exact authorized source crop required for design candidate');wanted_sources.update(crops)
         model=intent['model'];tool=j['future_authoring'];need(type(tool) is dict and tool['tool']==model['tool'] and tool['model']==model['model'] and tool['tool_sha256']==model['executable_sha256'],'distinct provider model/tool not authorized for this work')
         req=j['requirements'];kind=j['scope']['kind'];roles=[]
         if kind=='character':
@@ -55,7 +61,7 @@ def recipe(d,workpin,intent,intentpin,references):
             item=dict(work_job=i,subject=j['scope'],source_spans=j['source_spans'],requirements_sha256=W.sha(W.canon(req)),role=r['role'],state=r['state'],canvas=intent['canvas'],disposition='PAINT_CANDIDATE')
             item['id']=AD.digest(item);jobs.append(item)
     need(jobs and len({j['id'] for j in jobs})==len(jobs),'empty/duplicate candidate raster roster')
-    need(type(references) is list and len(references)==len(wanted_sources) and {x['sha256'] for x in references}==wanted_sources and len({x['id'] for x in references})==len(references) and all(x['kind'] in ('data','panel') for x in references),'exact complete selected original design crop roster required')
+    need(type(references) is list and len(references)==len(wanted_sources) and {x['sha256'] for x in references}==wanted_sources and len({x['id'] for x in references})==len(references) and all(x['kind'] in (('data','original-design-intent') if d.get('source_mode')=='typed-text' else ('data','panel')) for x in references),'exact complete selected original design crop roster required')
     out=dict(format=FORMAT,version=RULES,authority='DESIGN_CANDIDATE_WORK_ORDER_ONLY',work_order=workpin,intent=intentpin,model=intent['model'],references=sorted(references,key=lambda x:x['id']),jobs=sorted(jobs,key=lambda x:x['id']),provider_authorized=False,art_approved=False,production_release=False)
     out['jobs_sha256']=AD.digest(out);return out
 
