@@ -239,6 +239,10 @@ def environment_matches(st,w,files):
         from finish import native_effect_work as NEW,native_effect_geometry as NEG
         from render import native_optical_recipe as NOR,native_optical_proof as NOP,optical_successor as OSP
         o=st['makes'][0];f=files[o['path']];mode=st['run'][2]
+        if mode=='production-optical-qualification':
+            from render import optical_qualification as OQ
+            OQ.declaration(o)
+            return not st.get('diagnostic') and w['format']==OQ.RULES and w['mode']==mode and w['production_eligible'] is False and w['authority']=='QUALIFIED_CURRENT_APPROVED_INPUT_TECHNICAL_SOURCE_ONLY' and [p['id'] for p in w['selected']]==st['inputs'] and [p['kind'] for p in w['selected']]==OQ.ROLES and w['output']=={k:o[k] for k in ('id','kind','path')}|{'sha256':f['sha256']}
         if mode in (OSP.REVIEW,OSP.MODE):
             roles=[p['kind'] for p in w['selected']]
             if mode==OSP.REVIEW:

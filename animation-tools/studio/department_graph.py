@@ -70,6 +70,9 @@ SINGLE={
  'sound-procurement':(RUN.SOUND_WORKER,'sound','sound-procurement-draft','sound-procurement.json'),
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 def declaration(mode,sid,params):
+    if mode==RUN.OPTICAL_QUALIFICATION_MODE:
+        from render import optical_qualification as OQ
+        need(set(params)=={'output_id'},'exact optical qualification output');o=dict(id=params['output_id'],kind=OQ.KIND,path=OQ.PATH);OQ.declaration(o);return RUN.OPTICAL_QUALIFICATION_WORKER,'render',[o]
     if mode=='optical-candidate':
         from render import optical_candidate as OC
         need(set(params)=={'output_id'},'exact optical candidate output ID');o=dict(id=params['output_id'],kind=OC.KIND,path=OC.PATH);OC.declaration(o)
@@ -267,6 +270,9 @@ def extend(project,requests,home,*,root=ROOT,policy=None):
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need(sorted(kinds[i] for i in selected)==sorted(['plan-2','audio-intent','narration','reviewed-narration-timing']),'exact narrator body candidate source roles required')
         if mode==RUN.NARRATOR_BODY_MODE:
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need(sorted(kinds[i] for i in selected)==sorted(['plan-2','audio-intent','narration','reviewed-narration-timing','narrator-body-review']),'exact narrator source and independent body selected roles required')
+        if mode==RUN.OPTICAL_QUALIFICATION_MODE:
+            from render import optical_qualification as OQ
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need([kinds[i] for i in selected]==OQ.ROLES,'exact approved-only optical qualification roles required')
         if mode in RUN.OPTICAL_SUCCESSOR_MODES:
             from render import optical_successor as OSP
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};roles=[kinds[i] for i in selected]

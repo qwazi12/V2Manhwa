@@ -143,7 +143,7 @@ NEGCODE=list(dict.fromkeys(['finish/native_effect_geometry.py','studio/signer.py
 NORCODE=list(dict.fromkeys(['render/native_optical_recipe.py','studio/media_authority.py']+NEGCODE+ERLCODE))
 NOPCODE=list(dict.fromkeys(['render/native_optical_proof.py','render/native_optical_consumer.py','studio/observer.py','studio/signer.py']+NORCODE))
 NCRCODE=list(dict.fromkeys(['render/native_optical_consumer.py']+NOPCODE+NORCODE))
-from render import optical_candidate as OC
+from render import optical_candidate as OC,optical_qualification as OQ
 OSPCODE=list(dict.fromkeys(['render/optical_successor.py','render/ranked_candidate.py','render/bloodshot_scene.py','studio/lineage.py','studio/observer.py']+NCRCODE))
 ERCCODE=['render/environment_rank_consumer.py','studio/media_authority.py']+ERLCODE
 RCCODE=['render/ranked_candidate.py','render/candidate_coordinator.py','render/isolated_backend.py','render/worker.py','render/bloodshot_scene.py']+DRCCODE
@@ -196,6 +196,7 @@ ROUTES={
  NEG.STYLE:{'effect-style':(NEG.style_gate,NEGCODE)},
  OSP.INTENT:{'optical-pixel-review-intent':(OSP.intent_gate,OSPCODE)},
  OSP.REVIEW:{'independent-optical-pixel-review':(OSP.review_gate,OSPCODE)},
+ OQ.KIND:{'optical-qualification':(OQ.gate,['render/optical_qualification.py','film/semantic_on_record.py','film/semantic_frame_scope.py']+OSPCODE)},
  OC.BACKEND:{'optical-backend-intent':(OC.backend_gate,['render/optical_candidate.py']+OSPCODE)},
  OC.KIND:{'optical-candidate-execution':(OC.gate,['render/optical_candidate.py']+OSPCODE)},
  OSP.KIND:{'optical-successor-provider':(OSP.gate,OSPCODE)},
