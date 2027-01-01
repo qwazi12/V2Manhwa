@@ -5,7 +5,7 @@ from pathlib import Path
 from plan import schema as X,planner as PP,chapter_intent as CI
 from motion import worker as W
 from studio import source_normalization as SN
-RULES='approved-plan-compilation-1';MODE='compile-plan';KIND='plan-2';PATH='plan.json'
+RULES='approved-plan-compilation-2';MODE='compile-plan';KIND='plan-2';PATH='plan.json'
 def need(ok,why):
     if not ok:raise ValueError(why)
 def rates(project):
@@ -22,6 +22,9 @@ def compile_semantics(src,R,project,chapter=None):
     fresh={k:X.sha(W.exact_json((Path(X.HERE)/(k+'.json')).read_bytes(),'current '+k+' library')) for k in ('actions','camera','lexicon')}
     need(fresh==X.library_sha(),'planner semantic and camera library changed in this process')
     need(not R['unresolved'],'source reading unresolved')
+    if chapter is None and src.get('kind')=='text':
+        from plan import story_scene_assembly as SA
+        need(not SA.requires_scene_assembly(R),'multiple source locations require exact separate typed-story scene assembly; no global physical teleport')
     p=PP.make(src,reading=R,delivery_rates=r)
     need(not p['unresolved'] and p['status']=='COMPLETE','source semantic/action plan remains unresolved; no guessed choreography')
     if chapter is not None:

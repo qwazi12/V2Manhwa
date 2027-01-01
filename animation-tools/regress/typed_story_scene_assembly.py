@@ -70,6 +70,11 @@ class Tests(unittest.TestCase):
                 for i,b in ss.items():path=h/(i+'.json');path.write_bytes(b);paths[i]=path
                 motion,cam,why=SOL.solve_bundle(stage,paths,width=160,height=120);self.assertIsNotNone(motion,why);self.assertIsNotNone(cam,why)
                 self.assertEqual(set(motion['samples'][0]['actors']),{c['id'] for c in p['characters']});self.assertTrue(cam['diagnostic_only'])
+    def test_global_native_compiler_refuses_cross_location_teleport(self):
+        from studio import plan_compilation as AP
+        for source in (A,B):
+            s,r,*_=pair(source)
+            with self.assertRaisesRegex(ValueError,'multiple source locations require exact separate'):AP.compile_semantics(s,r,{'fps':[24,48,60]})
     def test_unknown_actor_or_cross_scene_physical_relation_holds(self):
         S,R,C,_,_=pair(UNKNOWN);self.assertFalse(R['unresolved'],C);self.assertRaisesRegex(ValueError,'unlocated new actor',SA.compile,S,R)
         S,R,C,_,_=pair(MULTI);self.assertFalse(R['unresolved'],C);self.assertRaisesRegex(ValueError,'uncued new actor',SA.compile,S,R)

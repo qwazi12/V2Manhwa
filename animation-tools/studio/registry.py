@@ -88,6 +88,8 @@ SUITES = {
     'sound_relative_slide':'regress/sound_relative_slide.py',
     'f6_gait_terminal_candidate':'regress/f6_gait_terminal_candidate.py',
     'native_obligation_intent':'regress/native_obligation_intent.py',
+    'typed_story_scene_assembly':'regress/typed_story_scene_assembly.py',
+    'typed_story_scene_record':'regress/typed_story_scene_record.py',
     'environment_reuse_catalog':'regress/environment_reuse_catalog.py',
     'world_geometry_routes':'regress/world_geometry_routes.py',
     'world_geometry_roles':'regress/world_geometry_roles.py',

@@ -65,8 +65,28 @@ def declared_for(c,m,id,mode):
     o=HA.require_read_scope(m,c.project,id,WORKER,mode)
     need(o==declaration(mode,id,o['fps']),'foreign exact signed prop mixed-master declaration');return o
 
+def sound_sibling_guards(project,rec,g,guards):
+    # An existing sound-worker makes report and several PCM files in one
+    # atomic stage. Only the report + actual mix are selected. Its exact
+    # immutable effects/voice/descriptor siblings remain guard-only, never
+    # alternate source inputs. Reject unrelated guard aliases at live replay.
+    live={i for i in guards if rec[i][1]['kind']!='code'}
+    pair={g['report'],g['mix']}
+    producers=[st for st in project.get('stages',[]) if pair<={o['id'] for o in st.get('makes',[])}]
+    if not producers:
+        need(not live,'foreign non-code sound sibling guards');return
+    need(len(producers)==1,'ambiguous producer of source mix/report')
+    siblings={o['id']:o for o in producers[0]['makes'] if o['id'] not in pair}
+    local=rec[g['mix']][1]['kind']==LOCAL['mix']
+    want_count=2 if local else 3
+    need(set(siblings)==live and len(live)==want_count,'exact current sound worker sibling guards required')
+    kinds=[rec[i][1]['kind'] for i in live]
+    need(kinds.count(LOCAL['mix'] if local else PROCEDURAL['mix'])==2 and (local or kinds.count('soundtrack')==1),'foreign current sound worker sibling kind')
+    need(all(rec[i][1]['kind']==siblings[i]['kind'] for i in live),'foreign exact declared sound sibling')
+    for i in live:
+        a=rec[i][1];need(not a['draft'],'draft exact sound worker sibling')
 def prepare(c,m,rec,selected,guards,o,mode):
-    MA.active(mode);need(o==declaration(mode,o['id'],o['fps']),'wrong exact mixed-master output');g=roles(rec,selected,mode)
+    MA.active(mode);need(o==declaration(mode,o['id'],o['fps']),'wrong exact mixed-master output');g=roles(rec,selected,mode);sound_sibling_guards(c.project,rec,g,guards)
     PC.approved(c,m,[*selected,*guards]);a=rec[g['visual']][1]
     HA.require_read_scope(m,c.project,g['visual'],B.WORKER,B.RENDERED);B.live_gate(m,rec,g['visual'],'scene-rendered',B.RULES,['OPS-03'])
     # exact current live independent actor and whole visual story review;
