@@ -6,7 +6,7 @@ current asset gates, scope, authorized catalog pin and ancestry agree. Legacy
 geometry-only reuse never certifies full identity/art. Unknown visual details
 are obligations, not guessed palette, geometry or mirrored parts.
 """
-import sys
+import sys,re
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 for p in (ROOT,ROOT/'studio',ROOT/'gates'):
@@ -18,7 +18,7 @@ from series import reader_bridge as RB
 from assets import pack as PACK
 from character import sheet as SH,skeleton as SK
 
-FORMAT='design-job-set-1';RULES='design-job-set-4';INTENT='design-authoring-intent-1';SELECTION='design-job-selection-1'
+FORMAT='design-job-set-1';RULES='design-job-set-5';INTENT='design-authoring-intent-1';SELECTION='design-job-selection-1'
 KIND='design-job-set'
 class Invalid(ValueError):pass
 def need(ok,msg):
@@ -110,11 +110,12 @@ def _reusable(m,ids,entity,statefacts,asof,req):
         matching=[x for x in assets if x['sha256']==p['sha256']]
         if len(matching)!=1:continue
         d=W.exact_json(raw,'registered asset pack')
-        if d.get('format')!=PACK.PACK or d.get('actor')!=entity or d.get('active_state') not in states:continue
+        if d.get('format')!=PACK.PACK or d.get('actor') not in ({entity} if re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,63}',entity or '') else set())|{'actor-'+W.sha(entity.encode())[:40]} or d.get('active_state') not in states:continue
         source=d.get('source_views') or {}
         if not set(req['expressions'])<=set(source.get('expressions') or {}):continue
         import gateset as GS,policy as PL
-        if m.d['artifacts'][i]['draft'] or not live(m,i,'pack') or not live(m,i,'visual-art'):continue
+        from assets.design_adoption import approved_live
+        if m.d['artifacts'][i]['draft'] or not approved_live(m,i,'pack') or not approved_live(m,i,'visual-art'):continue
         if m.problems([i],PL.POLICY) or m.unwitnessed([i],PL.POLICY,GS.witness(m)):continue
         matches.append(p)
     return (matches[0],None) if len(matches)==1 else (None,'NO_UNIQUE_CURRENT_APPROVED_PACK')
