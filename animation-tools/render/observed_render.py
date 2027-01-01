@@ -1,0 +1,87 @@
+"""Assemble exact independently observed native parts-2 frames.
+No observer is manufactured by assembly, and no renderer labels are accepted.
+Actual acquisition remains separately held until an independent enrolled observer
+and independently registered mask/plate sources exist.
+"""
+from pathlib import Path
+from fractions import Fraction
+from finish import production_cels as PC,production_cel_worker as CW
+from film import mux_coordinator as MC
+from render import native_layer_provenance as NL,native_render_assets as NA,proof_on_record as RPO
+from studio import media_authority as MA,semantic_witness as SW
+import rendered as RD
+MODE='observed-render';KIND='native-render-frame-observation';RULES='observed-render-1'
+def need(ok,msg):
+    if not ok:raise ValueError(msg)
+def declaration(o):
+    need(o==dict(id=o.get('id'),kind='rendered',path='observed-render.json'),'exact observed-render output');return o
+def group(rec,ids):
+    D={}
+    for i in ids:D.setdefault(rec[i][1]['kind'],[]).append(i)
+    required={'bloodshot-render-candidate','motion','camera','picture-plan','bloodshotlayers','video',KIND}
+    need(required<=set(D)<=required|set(NA.KINDS),'exact observed render selected scope')
+    need(all(len(D[k])==1 for k in required-{'video',KIND}),'duplicate selected role')
+    return D
+def assemble(candidate,plan,motion,camera,frames,videos,candidate_folder):
+    P=RD.Plan(plan,motion,camera);rate_keys={str(RD.rate_of(r)) for r in plan['fps']}
+    need(set(candidate['rates'])==rate_keys==set(videos),'incomplete/foreign visual clips')
+    out={r:dict(frames=[],video=videos[r]) for r in rate_keys}
+    fs={}
+    for f in frames:
+        rate=str(RD.rate_of(f['fps']));n=f['frame'];need(type(n) is int and (rate,n) not in fs,'duplicate or invalid observation frame');fs[rate,n]=f
+    for r in sorted(rate_keys):
+        step=P.hz/Fraction(r);need(step.denominator==1,'off native grid')
+        N=int(Fraction(P.last)/step)
+        need(len(candidate['rates'][r])==N,'candidate frame roster mismatch')
+        for n,z in enumerate(candidate['rates'][r]):
+            f=fs.pop((r,n),None);i=n*int(step);shot=P.shot(i)['id'];need(f is not None and f['format']=='parts-2' and f['i']==i and f['shot']==shot and z['n']==n and z['i']==i and z['shot']==shot,'missing/foreign native observed frame')
+            image=dict(path=(candidate_folder/r/f'f{n}.png').as_posix(),sha256=z['image_sha256'],width=z['width'],height=z['height'])
+            need(f['image']==image and f['observed'].get('source')=='observer','observation is not independently bound to actual candidate frame')
+            owed=[u for u in P.parts if P.actor[u]=='set' or not P.absent(P.actor[u],i)]
+            bound=f['bound_to'];clock=dict(shot=shot,frame=n,i=i,fps=[int(r),1])
+            ok,why=SW.current_trust(f['observed'],dict(picture_sha256=image['sha256'],pixels_sha256=z['decoded_bgr_sha256']),clock,bound,owed)
+            if not ok:raise PC.Hold('actual independent native observation missing: '+why)
+            out[r]['frames'].append(f)
+    need(not fs,'foreign observation frames')
+    return dict(format='rendered-2',path_scope=NA.SCOPE,rates=out)
+def derive(c,m,rec,ids,guards):
+    g=group(rec,ids);PC.approved(c,m,[*ids,*guards]);read=lambda i:RPO.json_bytes(rec[i][0].read_bytes())
+    ci=g['bloodshot-render-candidate'][0];C=read(ci)
+    videos={}
+    for i in g['video']:
+        a=rec[i][1];ds=[o for s in c.project['stages'] for o in s['makes'] if o['id']==i];need(len(ds)==1,'missing clip declaration');r=str(ds[0]['fps']);need(r not in videos and ci in PC.selected(a),'foreign/duplicate visual clip')
+        videos[r]=dict(path=rec[i][0].relative_to(m.root).as_posix(),sha256=a['sha256'])
+    return assemble(C,read(g['picture-plan'][0]),read(g['motion'][0]),read(g['camera'][0]),[read(i) for i in g[KIND]],videos,rec[ci][0].parent.relative_to(m.root))
+def stage(m,root,project,selected,guards,output,declared,*,approved_media=False):
+    MA.active(MODE);need(approved_media is True,'code-only hold')
+    d=declaration(declared);p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
+    result=derive(c,live,rec,selected,guards)
+    CW.snapshot_same(live,c,rec,selected,guards);MA.active(MODE)
+    out=MC.target(p,d);raw=RPO.canonical(result)
+    with out.open('xb') as f:f.write(raw)
+    MC.assert_only(p,out)
+    return dict(format=RULES,mode=MODE,release=False,provider_authorized=False,selected=MC.selected_pins(rec,selected),guards=MC.selected_pins(rec,guards),output=dict(declared,sha256=RPO.sha(raw),bytes=len(raw)))
+def gate(c):
+    a=c.m.d['artifacts'][c.id];art=(c.id,a['sha256'],a['version'],a['fp'])
+    def row(v,msg,kind='measured'):
+        return RD.finding('OR-01',v,msg,'exact complete native independent observation and clip roster',entity=c.id,artifact=art,units=[c.id] if v=='PASS' else [],required=[c.id],unit='record',checker=('render/observed_render.py',RULES),kind=kind)
+    try:
+        MA.active(MODE)
+        from gateset import Ctx
+        rec=PC.exact(c.m,c,c.id);ids=[i for i in PC.selected(a) if rec[i][1]['kind']!='code'];gs=PC.guarded(a)
+        want=derive(c,c.m,rec,ids,gs);need(RPO.exact(want,RPO.json_bytes(c.file.read_bytes())),'observed render aggregate changed')
+        # final independent RND/BND gates separately check full native raster and mask scope.
+        return [row('PASS','complete current independently witnessed native observations and visual-only videos')]
+    except Exception as e:return [row('NEEDS REVIEW' if isinstance(e,PC.Hold) or 'authorized' in str(e) else 'FAIL',str(e),'declared' if isinstance(e,PC.Hold) or 'authorized' in str(e) else 'measured')]
+if __name__=='__main__':raise SystemExit('trusted signed ordinary runner only')
+
+def check_native(c):
+    # Legacy rendered-2 stays on its own compatibility route; exact native
+    # lineage cannot opt out of the registered successor.
+    import bodies
+    A=c.m.d['artifacts'];a=A[c.id]
+    native=any(A[i]['kind']=='bloodshot-render-candidate' for i in PC.selected(a) if i in A)
+    if not native:return bodies.pictures(c)
+    F=gate(c)
+    return F+bodies.pictures(c) if all(r['verdict']=='PASS' for r in F) else F
+REGISTRY=[dict(id='OR-01',family='observed-render',purpose='exact complete independently observed native frame roster',applies_to=['studio'],inputs=['rendered-2','native-render-frame-observation','video'],unit='record',tolerance='exact source and same process witness',tolerance_source='actual registered candidate and independent observation',department='visual-qc',severity='blocking',checker='render/observed_render.py:gate',controls=[],no_control_reason='production independent observer and masks not yet enrolled or authorized',faults=['visual_video:test_no_authority','visual_video:test_forged_observation'])]

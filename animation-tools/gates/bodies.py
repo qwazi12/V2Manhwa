@@ -397,7 +397,7 @@ def pictures(c):
                 bound['layers']=row['layers'] if native is not None else declared
                 if actual!=bound:continue
                 extra={'registered_masks':native_assets['visible'][(str(rate),n)]} if native is not None else {}
-                observe.settle(c.m,f,c.m.root if native is not None else c.file.parent,c.id,bound=bound,units=owed,clock=dict(shot=shot,frame=n,i=i,fps=[fps.numerator,fps.denominator]),**extra)
+                if native is None:observe.settle(c.m,f,c.file.parent,c.id,bound=bound,units=owed,clock=dict(shot=shot,frame=n,i=i,fps=[fps.numerator,fps.denominator]),**extra)
     except (RD.Bad,ValueError,TypeError,KeyError,AttributeError):
         pass  # no witness; RD.check keeps independent findings blocked/review
     return RD.check(d, P[1], M[1], C[1], Path(c.file).resolve().parent, hashes=dict(plan=sha(P[0]), motion=sha(M[0]), camera=sha(C[0])), layers={i: dict(version=a['version'], fingerprint=a['fp'], sha256=a['sha256']) for i, a in upstream(c).items()}, artifact=me, reviews=RD.reviews_of(c), trust=c.m.trust, project=c.m.project,native_layers=native,native_assets=native_assets) + (native_layer_lines(c,d,native) if native is not None else layer_lines(c, every))

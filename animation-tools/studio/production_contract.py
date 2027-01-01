@@ -262,8 +262,12 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     r('render-candidate','render','bloodshot-render-candidate',direct=('render-request','layer-ledger'),guards=('renderer-backend',),workers=('render/candidate_coordinator.py',),exact_parents={'renderrequest':1,'bloodshotlayers':1})
     videos=[]
     for f in rates:
-        videos.append(r(f'visual-video@{f}','render','video',direct=('render-candidate','motion','shots'),rate=f))
-    r('observed-render','visual-qc','rendered',direct=('render-candidate','motion','camera','picture','layer-ledger',*videos),workers=())
+        videos.append(r(f'visual-video@{f}','render','video',direct=('render-candidate','motion','shots'),rate=f,workers=('film/visual_video.py',)))
+    r('native-frame-observation','visual-qc','native-render-frame-observation',direct=('render-candidate','motion','camera','picture','layer-ledger'),many=True,workers=())
+    r('native-observed-mask','visual-qc','native-render-visible-mask',direct=('render-candidate',),many=True,optional=True,workers=())
+    r('native-amodal-mask','visual-qc','native-render-amodal-mask',direct=('render-candidate',),many=True,optional=True,workers=())
+    r('native-observed-empty-plate','visual-qc','native-render-empty-plate',direct=('render-candidate','layer-ledger'),many=True,optional=True,workers=())
+    r('observed-render','visual-qc','rendered',direct=('render-candidate','motion','camera','picture','layer-ledger','native-frame-observation','native-observed-mask','native-amodal-mask','native-observed-empty-plate',*videos),workers=('render/observed_render.py',))
     for f in rates:
         parents=('motion','shots','render-request','render-candidate','observed-render','sound-plan','sound-worker','sound-master')
         # Need 9 exact roles. sound-worker contributes report+mix only, NOT
@@ -315,7 +319,7 @@ GATE_FLOOR={
  'sound-procurement-draft':{'procurement','source-asset-clearance'},'reviewed-sfx-binding':{'reviewed-binding'},'local-sfx-mix-plan':{'mix-intent'},'local-sfx-source':{'source','source-rights','source-listening','rights-listening'},'local-sfx-stem-pcm':{'pcm'},'local-sfx-stem-report':{'package','listening'},'local-sfx-master':{'master'},
  'sound-plan':{'soundplan'},'sound-worker-pcm':{'sound-worker-pcm'},'sound-worker-report':{'sound-worker-report','listening'},'sound-master':{'sound-master'},'soundtrack':{'soundtrack'},
  'renderrequest':{'request','render'},'bloodshot-executable':{'source-record'},'bloodshot-backend':{'backend','bloodshot-isolation','bloodshot-execute'},'bloodshot-raster':{'bloodshot-raster'},'bloodshotlayers':{'bloodshot-pixels','bloodshot-art','raster-provenance'},'bloodshot-render-candidate':{'bloodshot-render-worker','render-proof','render-raster-provenance','isolated-execution'},
- 'video':{'delivered'},'rendered':{'rendered'},'final-mux-intent':{'master-intent','master-mux'},'film':{'timeline','final-decoded','sequence','shot','playback'},
+ 'video':{'delivered'},'rendered':{'rendered'},'native-render-frame-observation':{'independent-observation'},'native-render-visible-mask':{'observer-delivery'},'native-render-amodal-mask':{'independent-amodal'},'native-render-empty-plate':{'plate-replay'},'final-mux-intent':{'master-intent','master-mux'},'film':{'timeline','final-decoded','sequence','shot','playback'},
  'coverage':{'coverage-file'},
 }
 from studio import native_character_contract as NC
@@ -326,14 +330,16 @@ def finishing_gate_versions():
     """Use actual shipped implementations, not old hardcoded rule strings.
     Static scope still cannot confer machine/reviewer/owner approval."""
     from render import worker as RW,raster_provenance as RPV,proof_on_record as RPO,bloodshot_layers as BL,isolated_backend as IB,candidate_coordinator as CC
-    from film import mux_coordinator as MC
+    from film import mux_coordinator as MC,visual_video as VV
+    from render import observed_render as OBR
     import final_on_record as FIN
+    import bodies,rendered,timeline
     return {'bloodshot-executable':{'source-record':IB.RULES},
         'bloodshot-backend':{'backend':IB.RULES,IB.REVIEW:IB.REVIEW_RULE,IB.OWNER:IB.OWNER_RULE},
         'bloodshot-raster':{'bloodshot-raster':BL.RASTER_RULES},
         'bloodshotlayers':{'bloodshot-pixels':BL.RULES,'raster-provenance':RPV.RULES,'bloodshot-art':'owner-art-1'},
         'bloodshot-render-candidate':{'bloodshot-render-worker':RW.RULES,'render-proof':RPO.RULES,'render-raster-provenance':RPV.RULES,'isolated-execution':CC.RULES},
-        'final-mux-intent':{'master-intent':MC.MW.RULES,'master-mux':'owner-master-1'},'film':{'final-decoded':FIN.RULES}}
+        'video':{'delivered':timeline.RULES+'+'+VV.RULES},'rendered':{'rendered':rendered.RULES+'+'+bodies.RULES+'+'+OBR.RULES},'final-mux-intent':{'master-intent':MC.MW.RULES,'master-mux':'owner-master-1'},'film':{'final-decoded':FIN.RULES}}
 
 def scope_data(raw,pin,project_raw,project):
     need(isinstance(raw,bytes) and hash_ok(pin) and sha(raw)==pin,'independently pinned production scope required')
@@ -416,6 +422,8 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
         name=role.split('@',1)[0]
         if name=='character-source-context' and source_mode=='chapter-package':return None
         if name in NC.MODES:return NC.MODES[name]
+    if role.startswith('visual-video@'):return 'visual-video'
+    if role=='observed-render':return 'observed-render'
     if role=='narration':return 'narration-set'
     if role=='reviewed-narration-timing':return role
     if role=='plan' and audio_mode=='spoken':return 'reviewed-narration-plan'

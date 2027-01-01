@@ -78,6 +78,8 @@ class Tests(unittest.TestCase):
                             name=next(names) if a['kind']=='local-sfx-stem-pcm' else 'local-sfx-stem-report.json'
                             a['path']='sound/local-stems/'+name
                     elif mode=='local-master':o['path']='sound/local-master/local-sfx-master.json'
+                    elif mode=='visual-video':o['path']=f'visual-{v.rate}.mov'
+                    elif mode=='observed-render':o['path']='observed-render.json'
                     elif mode=='intent':o['path']=f'mux-intents/{v.rate}/final-mux-intent.json'
                     elif mode=='master':o['path']=f'masters/{v.rate}/master.mov'
                     if mode not in ('jobs','returns'):

@@ -160,6 +160,8 @@ CONT_CODE=['world/continuity_record.py','world/continuity_adoption.py','world/co
 from motion import preview_technical as PVT,preview_execution as PVX
 PREVIEWTECH=['motion/preview_visual.py','motion/preview_execution.py','motion/preview_child.py','motion/preview_technical.py','motion/preview_alignment.py','motion/blender_preview_worker.py','motion/preview_proof.py','finish/native_guide_worker.py','finish/native_guides.py','finish/production_cels.py','finish/production_cel_worker.py','studio/media_authority.py','studio/manifest.py','studio/signer.py']
 from motion import preview_visual as PVO
+from film import visual_video as VV
+from render import observed_render as OBR
 PREVIEWVISUAL=['motion/preview_visual.py','motion/preview_alignment.py','observer/preview_regions.py','studio/observer.py','studio/media_authority.py','studio/signer.py','studio/manifest.py','motion/preview_technical.py','finish/production_cels.py','finish/production_cel_worker.py','finish/native_guides.py']
 ROUTES={
  SERSEARCH.KIND:{'series-research':(SERSEARCH.gate,['series/research_record.py','series/chapter_source_record.py','series/source_text.py','plan/chapter_intent.py','world/state_gate.py']+CSRCODE)},
@@ -358,7 +360,7 @@ ROUTES={
  'world':{'world':(g_world,['world/qa.py','world/engine.py'])},
  'design':{'sheetdata':(g_sheetdata,['gates/rigcontract.py'])},
  'rig':{'rig':(g_rig,['gates/rigcontract.py'])},
- 'rendered':{'rendered':(bodies.pictures,['gates/rendered.py','render/native_layer_provenance.py','render/native_render_assets.py','render/raster_provenance.py','render/proof_on_record.py','render/bloodshot_layers.py','finish/xsheet.py','finish/layerplan.py','finish/exposure.py','gates/bodies.py','studio/observe.py','studio/observer.py'])},
+ 'rendered':{'rendered':(OBR.check_native,['render/observed_render.py','film/visual_video.py','studio/semantic_witness.py','studio/media_authority.py','gates/rendered.py','render/native_layer_provenance.py','render/native_render_assets.py','render/raster_provenance.py','render/proof_on_record.py','render/bloodshot_layers.py','finish/xsheet.py','finish/layerplan.py','finish/exposure.py','gates/bodies.py','studio/observe.py','studio/observer.py'])},
  'character-sheet':{'character-sheet':(bodies.character_sheet,['character/sheet.py']+CHAR+ORIG)},
  'skeleton':{'skeleton':(bodies.skeleton,CHAR)},
  'articulation':{'articulation':(bodies.articulation,['character/articulation.py','character/assembly.py','character/sheet.py']+CHAR+ORIG+ARTPOSE+PACK+CSRCODE)},
@@ -369,7 +371,7 @@ ROUTES={
            'bound':(bodies.bound,['gates/bodies.py'])},
  'drawings':{'assembly':(bodies.drawings,['character/assembly.py']+CHAR)},
  'art-records':{'actors':(art_on_record.gate,['finish/art_on_record.py','finish/art_actors.py','finish/guides.py','finish/fixture_art.py','grey3d/cam.py'])},
- 'video':{'delivered':(bodies.delivered,['gates/timeline.py','gates/bodies.py'])},
+ 'video':{'delivered':(VV.delivered,['film/visual_video.py','film/mux_coordinator.py','film/final_on_record.py','studio/media_authority.py','render/proof_on_record.py','gates/timeline.py','gates/bodies.py'])},
  'film':{'timeline':(bodies.delivered,['gates/timeline.py','gates/bodies.py']), 'final-decoded':(FIN.gate,['film/final_on_record.py','film/mux_worker.py','film/local_sound_mux.py','finish/local_sfx_package.py','finish/local_sfx_mix.py','finish/sound_review_handoff.py','finish/reviewed_sound.py','finish/sound_assets.py','finish/sound_editorial.py','finish/sound_world_events.py','finish/narrator_inputs.py','finish/sound_master.py','gates/rendered.py','gates/timeline.py','grey3d/motion3_clock.py','studio/manifest.py','studio/policy.py']), 'sequence':(SEM.sequence,['film/semantic_on_record.py','film/semantic_frame_scope.py','studio/semantic_witness.py','film/final_on_record.py','world/state_gate.py','plan/schema.py','grey3d/motion3_clock.py']), 'shot':(SEM.shot,['film/semantic_on_record.py','film/semantic_frame_scope.py','studio/semantic_witness.py','film/final_on_record.py','world/state_gate.py','plan/schema.py','grey3d/motion3_clock.py'])},
  'coverage':{'coverage-file':(g_coverage,['studio/obligations.py'])},
  'audio-intent':{'audio-intent':(voice.intent,['gates/voice.py'])},

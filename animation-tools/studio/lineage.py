@@ -320,12 +320,22 @@ def preview_visual_matches(st,w,files):
         return mode!=PV.OBS or PV.hx(w.get('observer_receipt_sha256')) and PV.hx(w.get('supervision_sha256'))
     except (KeyError,TypeError,ValueError,AttributeError):return False
 
+def visual_finish_matches(st,w,files):
+    try:
+        o=st['makes'][0];mode=st['run'][2]
+        from film import visual_video as VV
+        from render import observed_render as OR
+        (VV if mode=='visual-video' else OR).declaration(o)
+        return w['mode']==mode and w['release'] is False and w['provider_authorized'] is False and w['output']['id']==o['id'] and w['output']['kind']==o['kind'] and w['output']['path']==o['path'] and w['output']['sha256']==files[o['path']]['sha256'] and set(files)=={o['path']}
+    except (KeyError,TypeError,ValueError):return False
+
 def write_receipt(m,st,key,run,attempt,inputs,folder,command,started,guard_ids=(),execution='subprocess',worker_proof=None):
     """for studio/run.py, inside its transaction, after the inputs were compared and before the folder is published. -> the hash that goes on record"""
-    if execution not in ('in-process-preview-visual','in-process-preview-media','subprocess','in-process-metadata','in-process-raster','in-process-render','in-process-mux','in-process-sound','in-process-design-return','in-process-component-materialization','in-process-design-view','in-process-depth-rank','in-process-environment-metadata'):raise ValueError('unknown execution receipt')
+    if execution not in ('in-process-visual-finish','in-process-preview-visual','in-process-preview-media','subprocess','in-process-metadata','in-process-raster','in-process-render','in-process-mux','in-process-sound','in-process-design-return','in-process-component-materialization','in-process-design-view','in-process-depth-rank','in-process-environment-metadata'):raise ValueError('unknown execution receipt')
     A=m.d['artifacts']; o=dict(format='receipt-1',execution=execution,project=m.project,run=run,stage=st['id'],attempt=attempt,key=key,command=st['run'],ran=[str(x) for x in command],cwd=st.get('cwd','.'),python=sys.version.split()[0],makes=st['makes'],
         inputs=[{k:A[i][k] for k in('id','kind','version','fp','sha256')} for i in sorted(inputs)],files=files_in(folder),runner=OB.code_of(HERE/'run.py'),checks=checks_of(st),started=started,ended=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))
     if worker_proof is not None:o['worker_proof']=worker_proof
+    if execution=='in-process-visual-finish' and not visual_finish_matches(st,worker_proof,o['files']):raise ValueError('exact visual finish receipt missing or wrong')
     if execution=='in-process-preview-visual' and not preview_visual_matches(st,worker_proof,o['files']):raise ValueError('exact independent preview visual receipt missing or wrong')
     if execution=='in-process-preview-media' and not preview_media_matches(st,worker_proof,o['files']):raise ValueError('exact private preview media receipt missing or wrong')
     if execution=='in-process-raster' and (not isinstance(worker_proof,dict) or not isinstance(worker_proof.get('recipe_hash'),str) or not re.fullmatch('[a-f0-9]{64}',worker_proof['recipe_hash'])):raise ValueError('exact native raster recipe receipt missing')
@@ -358,6 +368,7 @@ def broken(m,i,st):
     mode=RUN.coordinator_mode(st);expected=RUN.coordinator_execution(mode)
     if r.get('execution','subprocess')!=expected:return 'broken','receipt execution mode differs from declared worker'
     if mode and r.get('ran')!=['in-process',st['run'][1],mode]:return 'broken','internal worker identity differs'
+    if expected=='in-process-visual-finish' and not visual_finish_matches(st,r.get('worker_proof'),r.get('files',{})):return 'broken','exact visual finish receipt missing or wrong'
     if expected=='in-process-preview-visual' and not preview_visual_matches(st,r.get('worker_proof'),r.get('files',{})):return 'broken','exact independent preview visual receipt missing or wrong'
     if expected=='in-process-preview-media' and not preview_media_matches(st,r.get('worker_proof'),r.get('files',{})):return 'broken','exact private preview media receipt missing or wrong'
     if expected=='in-process-raster' and (not isinstance(r.get('worker_proof'),dict) or not isinstance(r['worker_proof'].get('recipe_hash'),str) or not re.fullmatch('[a-f0-9]{64}',r['worker_proof']['recipe_hash'])):return 'broken','native raster recipe receipt missing'

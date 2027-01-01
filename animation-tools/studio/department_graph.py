@@ -92,6 +92,14 @@ def declaration(mode,sid,params):
         from render import optical_candidate as OC
         need(set(params)=={'output_id'},'exact optical candidate output ID');o=dict(id=params['output_id'],kind=OC.KIND,path=OC.PATH);OC.declaration(o)
         return RUN.OPTICAL_CANDIDATE_WORKER,'render',[o]
+    if mode=='visual-video':
+        from film import visual_video as VV
+        need(set(params)=={'output_id','fps'},'exact visual clip rate')
+        o=dict(id=params['output_id'],kind='video',path=f"visual-{params['fps']}.mov",fps=params['fps']);VV.declaration(o);return RUN.VISUAL_VIDEO_WORKER,'render',[o]
+    if mode=='observed-render':
+        from render import observed_render as OR
+        need(set(params)=={'output_id'},'exact observed render output')
+        o=dict(id=params['output_id'],kind='rendered',path='observed-render.json');OR.declaration(o);return RUN.OBSERVED_RENDER_WORKER,'visual-qc',[o]
     if mode in RUN.PREVIEW_VISUAL_MODES:
         from motion import preview_visual as PV
         from studio import role_output as RO

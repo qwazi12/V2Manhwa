@@ -709,6 +709,15 @@ class Judge:
         if not ref: say('NEEDS REVIEW',0,'no delivered video is named, so these frames are not tied to what is delivered',kind='declared'); return
         f=s.path(ref,'the delivered video'); z=s.P.w*s.P.h*3
         if not f.is_file() or sha(f)!=ref.get('sha256'): say('FAIL',0,'the delivered video is missing or is not the file on record'); return
+        if s.native_layers is not None:
+            # Native clips were independently decoded exactly by the typed
+            # visual-video gate. The current scope resolver rechecks that
+            # witness and exact candidate ancestry, never a record assertion.
+            if (str(r),ref['path'],ref['sha256']) not in (s.native_assets or {}).get('verified_videos',set()):
+                say('NEEDS REVIEW',0,'current independent lossless visual clip witness missing','declared');return
+            for n in range(N):
+                if (r,n) in s.images:s.done['RND-12',r,'film'].add(n)
+            return
         p=subprocess.run(['ffmpeg','-v','error','-i',str(f),'-map','0:v:0','-fps_mode','passthrough','-f','rawvideo','-pix_fmt','bgr24','-'],capture_output=True)
         q=json.loads(subprocess.run(['ffprobe','-v','error','-select_streams','v:0','-show_entries','stream=width,height,time_base:frame=best_effort_timestamp','-of','json',str(f)],capture_output=True,text=True).stdout or '{}'); V=(q.get('streams') or [{}])[0]; got=len(p.stdout)//z
         if p.returncode or (V.get('width'),V.get('height'))!=(s.P.w,s.P.h) or got!=N: say('FAIL',0,f"the delivered video decodes to {got} frames of {V.get('width')}x{V.get('height')}; {N} of {s.P.w}x{s.P.h} were expected"); return
