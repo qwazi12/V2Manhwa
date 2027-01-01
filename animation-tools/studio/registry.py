@@ -150,6 +150,7 @@ def chapter_ordinary_delegate(pair,fn,files):
 
 # Which file holds the tests a `controls` or `faults` entry names, written suite:TEST-ID.
 SUITES = {
+    'f5_weather_subject':'regress/f5_weather_subject.py',
     'receipt_binding':'regress/receipt_binding.py',
     'scene_runtime_receipt_binding':'regress/scene_runtime_receipt_binding.py',
     'scene_source_registry_scope':'regress/scene_source_registry_scope.py',
@@ -956,6 +957,8 @@ def collect(root=R):
             if rel=='studio/lineage.py' and row['id']=='LIN-06' and (root/'regress/scene_runtime_receipt_binding.py').is_file():
                 row['controls']=[*row['controls'],'scene_runtime_receipt_binding:test_actual_worker_receipt_writer_readback']
                 row['faults']=[*row['faults'],'scene_runtime_receipt_binding:test_exact_receipt_faults_rejected']
+            if rel=='plan/schema.py' and row['id']=='PLN-21' and (root/'regress/f5_weather_subject.py').is_file():
+                row['controls']=list(dict.fromkeys([*row['controls'],'f5_weather_subject:test_exact_world_subjects_and_readable_locative_source']))
             if rel=='plan/schema.py' and row['id'] in ('PLN-02','PLN-21') and (root/'regress/f5_passive_placement.py').is_file():
                 row['controls']=[*row['controls'],'f5_passive_placement:test_two_unrelated_source_contexts_and_sequence']
                 row['faults']=[*row['faults'],'f5_passive_placement:test_ambiguity_negative_temporal_or_wrong_support_hold']

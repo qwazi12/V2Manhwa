@@ -932,6 +932,10 @@ for _routes in ROUTES.values():
         if any(p in _files for p in ('motion/approved_native.py','motion/scene_ordinary_motion.py','finish/cel_on_record.py','finish/scene_ordinary_visual_scope.py')) and CSOA.WORKER not in _files:
             _routes[_name]=(_fn,list(dict.fromkeys(_files+_csoa_code)))
 
+for _routes in ROUTES.values():
+    for _gate_name,(_fn,_files) in list(_routes.items()):
+        if 'plan/readings.py' in _files and 'plan/weather_subject.py' not in _files:
+            _routes[_gate_name]=(_fn,[*_files,'plan/weather_subject.py'])
 def routed(kind,gate): return ROUTES.get(kind,{}).get(gate)
 def run_gates(m,i,policy,ctx):
     """answer every routed gate the policy requires of this file. Every gate is run every time: a verdict already on record is never taken

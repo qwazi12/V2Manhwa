@@ -54,8 +54,8 @@ to one person or one model, or reword a copy. The register shows only what was e
 like a new one unless its last hash was kept elsewhere. Two honest readers can make the same mistake. That is why a person still signs."""
 import datetime, hashlib, itertools, json, re, sys, uuid
 from pathlib import Path
-try: from . import schema as X, story, grounding_guard as GG, passive_placement as PS, source_population as POP, source_elapsed as EL, source_causal_order as CL
-except ImportError: import schema as X, story, grounding_guard as GG, passive_placement as PS, source_population as POP, source_elapsed as EL, source_causal_order as CL
+try: from . import schema as X, story, grounding_guard as GG, passive_placement as PS, source_population as POP, source_elapsed as EL, source_causal_order as CL, weather_subject as WS
+except ImportError: import schema as X, story, grounding_guard as GG, passive_placement as PS, source_population as POP, source_elapsed as EL, source_causal_order as CL, weather_subject as WS
 FORMAT = 'story-reading-1'; REGISTER = 'reading-register-1'; WORKER = 'compared-readings'; KINDS = ('person', 'model', 'offline')
 ID, IDS, WORDS, TEXT, FLAG, PLACES = 'id', 'ids', 'words', 'text', 'flag', 'places'
 FIELDS = dict(
@@ -393,10 +393,10 @@ def ground(records, text,chapter_request=None):
             prefix=line[max(0,v-64):v]
             if re.search(r'\b(?:rain|snow|precipitation)\s+(?:has\s+|had\s+|is\s+|was\s+)?$',prefix):
                 bad(e,'event','precipitation cessation is not wind calm; use a source-grounded rain_stop or leave unresolved',bind=True)
-        if e['verb']=='rain_stop' and not re.search(r'\b(?:rain|snow|precipitation|downpour)\b',line):
-            bad(e,'event','precipitation cessation names no exact precipitation source',bind=True)
-        if e['verb']=='runoff' and not re.search(r'\b(?:water|rain|runoff|puddle|drops)\b',line):
-            bad(e,'event','residual water motion lacks explicit water/precipitation evidence',bind=True)
+        if e['verb']=='rain_stop' and WS.exact(units[u],e) is None:
+            bad(e,'event','precipitation cessation lacks exact independently quoted precipitation subject and predicate',bind=True)
+        if e['verb']=='runoff' and WS.exact(units[u],e) is None:
+            bad(e,'event','residual water motion lacks exact independently quoted water subject and predicate',bind=True)
         if e['verb']=='forced_release':
             if not re.search(r'\b(?:grip|grasp|hold|hand|fingers|clutch|release)\w*\b',line):
                 bad(e,'event','forced grip loss lacks a source gripping/release relation',bind=True)
@@ -678,10 +678,14 @@ class Account:
                         self.put(u,t,'named',entity=i)
     def fill(self, facts):
         T = {u['id']: story.tokens(u['text']) for u in self.units}; within = lambda r: [t for t in T[r['unit']] if r['span'][0] <= t.s and t.e <= r['span'][1]]; E = self.E
+        lines={u['id']:u['text'] for u in self.units}
         for e in of(self.records, 'event'):
+            weather=WS.exact(lines[e['unit']],e)
             for t in within(e):
                 if t.k == 'q': continue
-                if e['verb'] in X.VERB_FORMS.get(t.l, ()) or len([x for x in within(e) if x.k == 'w']) == 1: self.put(e['unit'], t, 'verb', e['id'])
+                if weather is not None and [t.s,t.e]==weather['subject']:
+                    self.put(e['unit'],t,'actor',e['id'],'world');continue
+                if (weather is not None and [t.s,t.e] in weather['predicate']) or e['verb'] in X.VERB_FORMS.get(t.l, ()) or len([x for x in within(e) if x.k == 'w']) == 1: self.put(e['unit'], t, 'verb', e['id'])
             if not any((e['unit'], t.s) in self.held for t in within(e)) and within(e): self.put(e['unit'], within(e)[0], 'verb', e['id'])          # a word the library does not have: the first of the quote
             for t in T[e['unit']]:
                 if t.l in [w.lower() for w in e['how']]: self.put(e['unit'], t, 'manner', e['id'])
