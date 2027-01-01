@@ -67,4 +67,37 @@ class Test(unittest.TestCase):
         with patch.object(R.CW,'selected_tree') as worker,patch.object(R.N,'inputs') as n:
             with self.assertRaises(MA.Refused):R.authorized_prepare(None,None,None,[],[],{})
             worker.assert_not_called();n.assert_not_called()
+    def test_actual_route_scope(self):
+        from studio import run as RUN,department_graph as D,studio_app as APP,lineage as L,policy as P,gateset as G,registry as REG
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            ids=['request','geometry','noc','environment'];roles=['renderrequest','native-effect-geometry','native-occlusion-observation','environment-rank-layer-plan']
+            p=dict(name='original',fps=24,stages=[dict(id=i,department='planning',diagnostic=True,run=['{py}','motion/worker.py'],makes=[dict(id=i,kind=k,path=i+'.json')]) for i,k in zip(ids,roles)])
+            r=dict(id='recipe',mode=R.MODE,needs=ids,inputs=ids,params=dict(output_id='recipe',shot='s',i=0,fps=24))
+            q=D.extend(p,[r],Path(tmp))['project'];st=q['stages'][-1];o=st['makes'][0]
+            self.assertEqual(RUN.coordinator_mode(st),R.MODE);self.assertTrue(RUN.media_stage(st))
+            self.assertEqual(MA.roster(q,['recipe'],RUN.coordinator_mode,RUN.MEDIA_MODES)[0]['mode'],R.MODE)
+            with self.assertRaises(ValueError):APP.verify_data_graph({'stages':[st]})
+            with self.assertRaises(ValueError):RUN.coordinator_mode(dict(st,diagnostic=False))
+            with self.assertRaises(ValueError):D.extend(p,[dict(r,inputs=ids[::-1])],Path(tmp))
+            with self.assertRaises(MA.Refused):RUN.coordinator_call(R.MODE,None,q,ids,[],None,declared=o,approved_media=True)
+            with self.assertRaises(ValueError):RUN.coordinator_call(R.MODE,None,q,ids,[],None,declared=o)
+            w=dict(format=R.RULES,mode=R.MODE,must_register_draft=True,production_eligible=False,authority='PRIVATE_FINITE_OPTICAL_RECIPE_METADATA_ONLY',scope=dict(rate='24',shot='s',frames=[0,0]),selected=[dict(id=i,kind=k) for i,k in zip(ids,roles)],output={k:o[k] for k in ('id','kind','path')}|{'sha256':'a'*64})
+            f={o['path']:{'sha256':'a'*64}};self.assertTrue(L.environment_matches(st,w,f));self.assertFalse(L.environment_matches(st,dict(w,selected=w['selected'][::-1]),f))
+            self.assertEqual(G.ROUTES[R.KIND]['native-optical-recipe'][0],R.gate);self.assertEqual(P.POLICY['gates'][R.KIND]['rank-consumer'],'not-built')
+            for z in R.REGISTRY:self.assertFalse(REG.checker_problem(z))
+    def test_registered_no_scope(self):
+        from manifest import Manifest
+        from gateset import Ctx
+        from studio import gateset as G,policy as P
+        from world import background_gate as BG
+        import tempfile
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp);f=p/'recipe.json';f.write_text('{}');m=Manifest(p/'manifest.json',project='fixture');m.register('recipe',R.KIND,f.name,draft=True,shot='s',frames=[0,0])
+            c=Ctx(ROOT,dict(name='fixture',stages=[]),f,m=m,id='recipe')
+            with patch.object(BG,'closure') as closure,patch.object(R.N,'inputs') as receiver:
+                r=G.run_gates(m,'recipe',P.POLICY,c);self.assertEqual(r['native-optical-recipe'],'NEEDS REVIEW')
+                closure.assert_not_called();receiver.assert_not_called()
+            self.assertEqual(m.verdict('recipe','native-optical-recipe',R.RULES)['verdict'],'NEEDS REVIEW')
 if __name__=='__main__':unittest.main()

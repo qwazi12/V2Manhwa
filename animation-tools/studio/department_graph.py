@@ -67,6 +67,11 @@ SINGLE={
  'candidate':(RUN.CANDIDATE_WORKER,'render','bloodshot-render-candidate','candidate/render-candidate.json'),
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 def declaration(mode,sid,params):
+    if mode==RUN.OPTICAL_RECIPE_MODE:
+        from render import native_optical_recipe as NOR
+        need(set(params)=={'output_id','shot','i','fps'},'exact optical recipe rate/native tick required')
+        o=dict(id=params['output_id'],kind=NOR.KIND,path=f"native-optical-recipes/{params['output_id']}-{params['fps']}-{params['i']}.json",shot=params['shot'],frames=[params['i'],params['i']],fps=params['fps'])
+        NOR.declaration(o);return RUN.OPTICAL_RECIPE_WORKER,'effects',[o]
     if mode in RUN.EFFECT_GEOMETRY_MODES:
         from finish import native_effect_geometry as NEG
         need(set(params)=={'output_id','shot','i','fps'},'exact effect geometry/style rate and native tick required')
@@ -205,6 +210,9 @@ def extend(project,requests,home,*,root=ROOT,policy=None):
         need(all(o['kind'] in policy['gates'] for o in makes),'typed actual gate not registered yet')
         if mode==RUN.NARRATOR_BODY_MODE:
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need(sorted(kinds[i] for i in selected)==sorted(['plan-2','audio-intent','narration','reviewed-narration-timing','narrator-body-review']),'exact narrator source and independent body selected roles required')
+        if mode==RUN.OPTICAL_RECIPE_MODE:
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};need([kinds[i] for i in selected]==['renderrequest','native-effect-geometry','native-occlusion-observation','environment-rank-layer-plan'],'exact optical recipe request, geometry, NOC, receiver roles required')
+            rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates];need(makes[0]['fps'] in rates,'native optical recipe rate outside project')
         if mode in RUN.ENV_RANK_MEDIA:
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};roles=[kinds[i] for i in selected]
             if mode=='environment-rank-raster':need(roles==['renderrequest','environment-rank-layer-plan'],'exact environment rank selected request and plan required')
@@ -241,7 +249,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None):
             rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates]
             need(makes[0]['fps'] in rates,'requested output rate outside project scope')
         st=dict(id=sid,department=dept,needs=list(q['needs']),inputs=list(selected),guard_inputs=sorted(available-set(selected)),run=['{py}',worker,'plan' if mode=='local-sfx-plan' else 'build' if mode in ('reviewed-sfx-binding',RUN.NARRATOR_BODY_MODE) else mode],makes=makes,retries=0)
-        if mode in RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.ENV_RANK_MEDIA+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
+        if mode in RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
         need(RUN.coordinator_mode(st)==mode,'declaration does not match actual trusted runner')
         doc['stages'].append(st)
         PC.project_structure(doc,policy,Path(root).resolve(),Path(home).resolve())

@@ -228,3 +228,30 @@ def stage(m,root,project,selected,guards,output,declared,*,approved_media=False)
         # not registered; ordinary coordinator reconciles immutable staging.
         raise
     return dict(format=RULES,mode=MODE,output=dict(id=declared['id'],kind=KIND,path=declared['path'],sha256=P.sha(raw)),scope=dict(rate=str(declared['fps']),shot=declared['shot'],frames=declared['frames']),selected=[PC.pin(m.d['artifacts'][i]) for i in selected],guards=[PC.pin(m.d['artifacts'][i]) for i in guards],must_register_draft=True,production_eligible=False,authority='PRIVATE_FINITE_OPTICAL_RECIPE_METADATA_ONLY')
+
+RULE='NOR-01';HOLD='NOR-02'
+
+def finding(c,rule,v,msg):
+    a=c.m.d['artifacts'][c.id]
+    return dict(rule=rule,verdict=v,entity=c.id,unit='environment-frame',shot=a.get('shot') or 'all',frames=a.get('frames'),units=[c.id] if v=='PASS' else [],missing=[] if v=='PASS' else [c.id],observed=msg,expected='exact numerical optical recipe and independently replayed receivers; no physical or raster approval',evidence=dict(kind='measured' if v!='NEEDS REVIEW' else 'declared',source='current signed native style, finite geometry and measured receiver records',artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],checker='render/native_optical_recipe.py',checker_version=RULES))
+
+def gate(c):
+    try:
+        # Scope first: no selected ancestry or even artifact bytes are opened
+        # in the independent replay unless the live owner token covers this
+        # exact declaration. Gate shape metadata itself remains read-only.
+        MA.active(MODE)
+        hits=[o for s in c.project['stages'] if s.get('diagnostic') is True for o in s.get('makes',[]) if o['id']==c.id]
+        need(len(hits)==1,'missing exact original optical recipe stage');o=declaration(hits[0]);MA.require(c.m,c.project,MODE,o)
+        from world import background_gate as G
+        m=G.Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=G.closure(m,c.id,G.declared_paths(c));p,a=rec[c.id]
+        need(a['kind']==KIND and a.get('draft') is True and a.get('shot')==o['shot'] and a.get('frames')==o['frames'] and p==Path(c.file).resolve() and all(c.m.d['artifacts'].get(i)==z for i,(_,z) in rec.items()),'stale/wrong optical recipe scope')
+        d=authorized_prepare(m,c.root,c.project,PC.selected(a),PC.guarded(a),o);MA.active(MODE);MA.require(m,c.project,MODE,o)
+        need(PC.same(d,RPV.jd(rec,c.id)) and G.closure(G.Manifest(m.path,project=m.project,trust=m.trust),c.id,G.declared_paths(c))==rec,'optical recipe differs from independent source replay')
+        return [finding(c,RULE,'PASS','exact finite proxy ray intervals and source-qualified rank support only'),finding(c,HOLD,'NEEDS REVIEW','; '.join(d['holds']+d['receiver_holds'])[:500])]
+    except (PC.Hold,MA.Refused) as e:return [finding(c,HOLD,'NEEDS REVIEW',str(e))]
+    except (Exception,SystemExit) as e:return [finding(c,RULE,'FAIL',str(e)[:300])]
+
+REGISTRY=[
+ dict(id=RULE,token='RULE',family='world',department='effects',purpose='exact finite candidate optical ray-depth support and ordered numeric rank recipe',applies_to=['environment','frame'],checker='render/native_optical_recipe.py:gate',inputs=[KIND,'renderrequest',NEG.KIND,N.KIND,ERL.KIND],unit='environment-frame',tolerance='exact finite proxy ray intervals, receiver masks and camera/native scope',tolerance_source='registered signed geometry and independent native source receiver',severity='blocking',controls=['native_optical_recipe:test_two_layouts_and_unknown','native_optical_recipe:test_ordered_two_rank_recipe'],faults=['native_optical_recipe:test_effect_overlap_and_wrong_camera','native_optical_recipe:test_registered_no_scope']),
+ dict(id=HOLD,token='HOLD',family='world',department='effects',purpose='actor depth, hidden underpaint, full optical art and renderer remain unresolved',applies_to=['environment','frame'],checker='render/native_optical_recipe.py:gate',inputs=[KIND],unit='environment-frame',tolerance='strict no unauthorized raster read or visual claim',tolerance_source='exact owner authorization, independent geometry and source coverage',severity='blocking',controls=['native_optical_recipe:test_two_layouts_and_unknown'],faults=['native_optical_recipe:test_registered_no_scope','native_optical_recipe:test_effect_overlap_and_wrong_camera'])]
