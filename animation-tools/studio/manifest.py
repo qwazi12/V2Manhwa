@@ -511,10 +511,11 @@ def guard(m,ids,policy,mode,witness=None):
         if not P:
             # Source-specific force evidence belongs to the selected release
             # graph, not to some unrelated artifact elsewhere in the project.
-            from motion import grounded_turn_force_authority as GTRF
             selected=list(dict.fromkeys([*ids,*sorted(set().union(*(m._upstream(i) for i in ids)))])) if ids else []
             scope=list(dict.fromkeys([*ids,*sorted(set().union(*(m._all_upstream(i) for i in ids)))])) if ids else []
-            if any(m.d['artifacts'].get(i,{}).get('kind')=='motion' for i in selected):P+=GTRF.production_hold(m,selected,['film'],qualification_scope=scope)
+            if any(m.d['artifacts'].get(i,{}).get('kind')=='motion' for i in selected):
+                from motion import grounded_turn_force_authority as GTRF
+                P+=GTRF.production_hold(m,selected,['film'],qualification_scope=scope)
         if P: raise Blocked(P)
     return P
 def promote(m,i,policy,dest,witness=None):
