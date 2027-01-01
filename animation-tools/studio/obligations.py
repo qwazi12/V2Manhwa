@@ -1061,11 +1061,12 @@ def not_current(f, o, rule, files):
     return ''
 
 
-def reconcile(plan, findings, registry=None, trust=None, ledger=None, *, native_sound=None, native_motion=None):
+def reconcile(plan, findings, registry=None, trust=None, ledger=None, *, native_sound=None, native_motion=None, native_semantic=None):
     """OBL-02: hold findings to the obligations of generate(). Every obligation comes back with a state, its units and the reasons"""
     registry = registry or REG.Registry()
     answers,consumed,cue_ids=native_sound or ({},{},set());motion_answers,motion_consumed=native_motion or ({},{});used_consumed=set()
-    consumed={**(consumed if isinstance(consumed,dict) else {}),**motion_consumed}
+    semantic_answers,semantic_consumed=native_semantic or ({},{})
+    consumed={**(consumed if isinstance(consumed,dict) else {}),**motion_consumed,**semantic_consumed}
     excused, accepted, refused = apply_waivers(plan, trust, ledger)
     problems = [problem('REGISTRY FAULT', f['entity'], f"{f['code']}: {f['observed']}") for f in registry.faults] + list(plan['problems']) + refused
     ids = {e['id'] for e in plan['entities']}
@@ -1090,7 +1091,7 @@ def reconcile(plan, findings, registry=None, trust=None, ledger=None, *, native_
             problems.append(problem('UNREADABLE FINDING', str(f)[:60], 'it is not a record with one rule, one entity, and a verdict of PASS, FAIL or NEEDS REVIEW'))
             continue
         original=consumed.get(f['key']) if isinstance(consumed,dict) and isinstance(f.get('key'),str) else None
-        if original is not None and f.get('gate')==('actor-art' if f['rule'].startswith('ACT-ART') else {'SML':'listening','TMP':'temporal','SUP':'support','GRP':'grasp','ACT':'actors','WREC':'actors'}.get(f['rule'].split('-')[0],'soundtrack')) and not f.get('not_run') and f['verdict']!='FAIL' and {k:v for k,v in f.items() if k not in ('gate','not_run')}==original and f['key'] not in used_consumed:
+        if original is not None and f.get('gate')==('actor-art' if f['rule'].startswith('ACT-ART') else {'SEM-SEQ':'sequence','SEM-SHOT':'shot'}.get(f['rule']) if f['rule'] in ('SEM-SEQ','SEM-SHOT') else {'SML':'listening','TMP':'temporal','SUP':'support','GRP':'grasp','ACT':'actors','WREC':'actors'}.get(f['rule'].split('-')[0],'soundtrack')) and not f.get('not_run') and f['verdict']!='FAIL' and {k:v for k,v in f.items() if k not in ('gate','not_run')}==original and f['key'] not in used_consumed:
             used_consumed.add(f['key']);continue
         said, who, label = f['verdict'], f.get('entity'), f"{f.get('rule')} on {f.get('entity')}"
         rule = registry.qualify(f.get('rule'), f.get('gate'))
@@ -1130,6 +1131,12 @@ def reconcile(plan, findings, registry=None, trust=None, ledger=None, *, native_
     rows=[]
     for o in plan['obligations']:
         key=(o['rule'],o['entity']);ordinary=given.get(key,[])
+        if o.get('native_semantic_scope'):
+            a=semantic_answers.get(key)
+            if a and not ordinary and set(a['original_keys'])<=used_consumed:
+                met=a['reviewed'] and a['state']==MET and not o['gaps']
+                rows.append(dict(o,state=MET if met else REVIEW,judged=int(met),reviewed=int(met),excused=0,missing=[] if met else packed(o['units']),extra=[],duplicate=[],why=list(o['gaps']) or [a['why']],original_keys=a['original_keys']));continue
+            rows.append(dict(o,state=FAILED if any(f['verdict']=='FAIL' for f in ordinary) else REVIEW if ordinary else MISSING,judged=0,reviewed=0,excused=0,missing=packed(o['units']),extra=[],duplicate=[],why=list(o['gaps']) or ['exact current independently signed final semantic scope absent']));continue
         if o.get('native_actor_scope'):
             a=motion_answers.get(key)
             if a and not ordinary and set(a['original_keys'])<=used_consumed:
@@ -1782,7 +1789,9 @@ def run_problems(m, project, root, policy, inputs=None, registry=None, witness=N
         plan,ma,mc,mn=NM.current(m,project,pack,plan,registry,policy,projection['findings'])
         from studio import native_actor_coverage as NAC
         plan,aa,ac=NAC.current(m,project,pack,plan,registry,policy,projection['findings']);ma.update(aa);mc.update(ac)
-        result = reconcile(plan, optical_coverage_findings(pack, projection['findings']), registry, m.trust, m.ledger(), native_sound=native_sound_projection(m,pack,policy),native_motion=(ma,mc))
+        from studio import native_semantic_coverage as NSC
+        plan,sa,sc=NSC.current(m,project,root,pack,plan,registry,policy,projection['findings'])
+        result = reconcile(plan, optical_coverage_findings(pack, projection['findings']), registry, m.trust, m.ledger(), native_sound=native_sound_projection(m,pack,policy),native_motion=(ma,mc),native_semantic=(sa,sc))
         result['native_physical_absent_scopes']=mn
         if 'native_role_selection' in pack:result['native_role_selection']=pack['native_role_selection']
         result['native_policy_evidence'] = projection['policy_rows']
