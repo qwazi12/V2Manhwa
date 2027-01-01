@@ -47,6 +47,7 @@ SUITES = {
     'action_specialization':'regress/action_specialization.py','run_source':'regress/run_source.py',
     'world_identity':'regress/world_identity.py',
     'f_camera_legacy_numeric':'regress/f_camera_legacy_numeric.py',
+    'f_legacy_balance_joint_source':'regress/f_legacy_balance_joint_source.py',
     'continuity_authority':'regress/continuity_authority.py',
     'approved_symbolic_continuity':'regress/approved_symbolic_continuity.py',
     'approved_continuity_compile':'regress/approved_continuity_compile.py',
@@ -339,7 +340,7 @@ BLOCKING = family('blocking', 'gates/blocking.py', 'check', ['character'], ['bak
     rule('BLK-03', 'no body passes through another', 'm', 'in checker', f'reg:REG-06#{UNTOUCHED}', 'reg:REG-06', applies_to=['collision']),
     rule('BLK-04', 'no position jump', 'm per frame', 'in checker', 'm2:BLK-PART', 'm2:BLK-PART reg:REG-04'),
     rule('BLK-05', 'planted feet do not slide', 'm per frame', 'in checker; per frame, so a slow slide passes', 'm0:PHY-00', 'm0:PHY-08 m0:PHY-10 m0:PHY-11 m0:PHY-12', applies_to=['support']),
-    rule('BLK-06', 'standing still, the hips stay over the feet', 'm', '0.42', applies_to=['support']),
+    rule('BLK-06', 'slow unheld standing pelvis stays within a horizontal proxy distance of ankle midpoint; excess requires review', 'm', '0.42', 'f_legacy_balance_joint_source:test_balance', 'f_legacy_balance_joint_source:test_balance', applies_to=['support']),
     rule('BLK-07', 'no jerk at the keys of a ground path', 'm/s^2', '7', 'm2:PATH-05', 'm2:PATH-05', at='gates/blocking.py:paths'),
     rule('BLK-08', 'no limb inside another person', 'm', 'trunk .06 fail / .10 review, head .07 / .11', 'm2:BLK-08a', 'm2:BLK-08a m2:BLK-08b reg:REG-10', applies_to=['collision']),
     rule('FRC-04', 'a body off the ground falls', 'm/s^2', 'at least 5 downward', 'm0:PHY-14 m0:PHY-16', 'm0:PHY-13 m0:PHY-15', applies_to=['force']),
@@ -537,8 +538,8 @@ CAMERA = family('camera', 'grey3d/camera_gate.py', 'run', ['camera-position'], [
 ])
 
 JOINTS = family('joints', 'grey3d/joint_check.py', 'measure', ['joint'], ['bake'], 'animation', gate='joints', rules=[
-    rule('JNT', 'every joint is inside human range', 'deg', 'elbow 155, knee 155, hip 180 and others, in the checker', token='', tolerance_source='range chart in the checker',
-         note='regress/run.py REG-08 and REG-09 would be the faults, but they skip: the saved movement file they need is not in the repository'),
+    rule('JNT', 'measured elbow and knee bend, and hip bend/knee direction where chest direction exists, are within the legacy hard angle chart', 'deg', 'elbow 155, knee 155, hip flexion 180/extension 66, wrong-way knee 1', 'f_legacy_balance_joint_source:test_joint', 'f_legacy_balance_joint_source:test_joint', token='', tolerance_source='range chart in the checker',
+         note='Numeric bend proxy only; not all anatomical degrees of freedom or art. Legacy chart stretch may be reported without FAIL.'),
 ])
 
 
@@ -567,9 +568,9 @@ WORLD = family('world', 'world/qa.py', 'check', ['environment'], ['world file'],
 
 STUDIO_RULES = [
     *family('gateset', 'studio/gateset.py', 'g_source', ['asset'], ['artifact'], 'studio', tolerance_source=LOGIC, rules=[
-        rule('SRC-01', 'the file on record is exactly what its inputs produce', 'file', 'same SHA-256', note='exercised inside the runner tests, but no test plants a fault for it by name'),
+        rule('SRC-01', 'file on record matches bytes produced by supplied independent rerun', 'file', 'same SHA-256', 'f_legacy_balance_joint_source:test_source_exact_bytes', 'f_legacy_balance_joint_source:test_source_exact_bytes'),
         rule('COV-FILE', 'coverage record contains only allowed independent ledger fields', 'file', 'exact allowed keys', 'f_routes:test_exact_coverage_file_schema', 'f_routes:test_exact_coverage_file_schema', at='studio/gateset.py:g_coverage',gate='coverage-file',applies_to=[STUDIO]),
-        rule('SHEET-01', 'model sheet data is complete and well formed', 'field', 'none wrong', 'm1:RIGW-01', at='studio/gateset.py:g_sheetdata', applies_to=['character']),
+        rule('SHEET-01', 'numeric model sheet schema and fixture draft status are consistent, not design approval', 'field', 'none wrong', 'm1:RIGW-01 f_legacy_balance_joint_source:test_sheet', 'f_legacy_balance_joint_source:test_sheet', at='studio/gateset.py:g_sheetdata', applies_to=['character']),
         rule('RIG-01', 'a rig contract is, number for number, a model sheet on record', 'number', 'exact', 'm1:RIGW-01', 'm1:RIGW-03', at='studio/gateset.py:g_rig', applies_to=['character', 'joint']),
     ]),
     *family('runner', 'studio/run.py', 'run', [STUDIO], ['project file'], 'studio', tolerance_source=LOGIC, rules=[
