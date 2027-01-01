@@ -15,8 +15,8 @@ from regress.scene_intrinsic_binding import fixture,pin
 from regress.typed_story_scene_assembly import A,B,pair
 from regress.layout_requirements import fixture as metric_fixture
 
-def complete(text,home):
-    source,reading,*_=pair(text);wk,wp0,actor,ap,prop,prp=fixture(text,source,reading);sp=pin('story-source','story-source');rp=pin('story-reading','story-reading');wk.update(normalized=sp,reading=rp)
+def complete(text,home,source_pair=None):
+    source,reading,*_=pair(text) if source_pair is None else source_pair;wk,wp0,actor,ap,prop,prp=fixture(text,source,reading);sp=pin('story-source','story-source');rp=pin('story-reading','story-reading');wk.update(normalized=sp,reading=rp)
     assembly=SA.compile(source,reading);fixtures=[];rig={};pr={}
     for j,s in enumerate(assembly['scenes']):
         h=home/str(j);h.mkdir();K,B0,Pr,ss=metric_fixture(s['plan'],h);fixtures.append((s,K,B0,Pr,ss))
@@ -43,6 +43,18 @@ def complete(text,home):
         rigs={q['id']:ss[q['skeleton']] for q in stage['stage']['people']};c=C.scope(p,pp,stage,stp,n,np,rigs,[160,120]);v=V.prepare(e,ep,c,pin('camera-'+str(j),C.KIND),n,np,p,stage,met);vp=pin('view-'+str(j),V.KIND)
         envs.append((ep,e));views.append((vp,v))
     return [work,wp,source,reading,envs,views]
+def single_source():
+    from plan import readings as RD,story
+    from regress.typed_story_scene_assembly import T as STAMP
+    text='In a conservatory, Ivo waits. Ivo looks at a clock.'
+    raws=[];reg=RD.new_register(text)
+    for p in ('a','b'):
+        def row(i,t,u,q,**kw):return dict(id=p+i,type=t,unit=f'000_{u:03d}',quote=q,**kw)
+        rows=[row('place','entity',1,'a conservatory',what='place',name='conservatory'),row('ivo','entity',1,'Ivo',what='person',name='Ivo'),row('wait','event',1,'waits',actor=p+'ivo',verb='wait',places=[['in',p+'place']]),row('ref','reference',2,'Ivo',means=[p+'ivo'],among=[p+'ivo']),row('clock','entity',2,'a clock',what='thing',name='clock'),row('look','event',2,'looks',actor=p+'ivo',verb='look',target=p+'clock',places=[['at',p+'clock']])]
+        raw=W.canon(dict(format=RD.FORMAT,reader='fixture-reader-'+p,kind='person',recorded_as='live',made_at=STAMP,source_sha256=W.sha(text.encode()),records=rows));RD.register(reg,raw,text,STAMP);raws.append(raw)
+    compared=RD.compare(text,raws,reg);assert not compared['reading']['unresolved'] and not compared['disagreements'] and not compared['ungrounded'],compared
+    return text,story.text_source(text,'typed story'),compared['reading']
+
 class Tests(unittest.TestCase):
     def test_two_complete_source_environments(self):
         with tempfile.TemporaryDirectory() as t:
@@ -53,6 +65,7 @@ class Tests(unittest.TestCase):
                 for rate,n in d['clock']['exports'].items():self.assertEqual([x['global_frame'] for x in d['delivery_uses'] if x['rate']==int(rate)],list(range(n)))
                 refs=d['reference_groups'];self.assertTrue(all(not q['art_reuse_authorized'] and not q['cross_scene_reuse_authorized'] for q in refs));self.assertEqual(len({q['id'] for q in refs}),len(refs));self.assertEqual(d['counts']['finite-source-face-material'],sum(len(z['surfaces']) for _,z in args[4]))
                 material=[q for q in refs if q['role']=='finite-source-face-material'];self.assertEqual(len(material),2);self.assertNotEqual(material[0]['id'],material[1]['id']);self.assertNotEqual(material[0]['canonical_location'],material[1]['canonical_location']);self.assertTrue(any(len(q['dependent_work_ids'])>1 for q in material));self.assertEqual(G.scope(*args),d)
+                single=copy.deepcopy(args);single[4].pop();single[5].pop();self.assertTrue(G.roles([M.KIND,E.KIND,V.KIND]));self.assertRaises(ValueError,G.scope,*single)
                 z=copy.deepcopy(args);z[4].reverse();z[5].reverse();self.assertEqual(G.scope(*z),d) # selected order does not change the original source order
                 for fault in ('missing-env','missing-view','duplicate-scene','foreign-work','foreign-location','foreign-view','source-event','foreign-source','global-use','early-clock','unknown-state','cross-scene-art'):
                     z=copy.deepcopy(args)
@@ -70,15 +83,32 @@ class Tests(unittest.TestCase):
                     elif fault=='cross-scene-art':z[5][1][1]['visual_verified']=True
                     with self.subTest(story=k,fault=fault):self.assertRaises(ValueError,G.scope,*z)
                 print('SOURCE ENV',k,len(d['scenes']),len(d['requirements']),len(d['reference_groups']),len(d['delivery_uses']))
+    def test_single_canonical_source_environment(self):
+        text,source,reading=single_source()
+        self.assertFalse(SA.requires_scene_assembly(reading)) # no forced legacy routing
+        with tempfile.TemporaryDirectory() as t:
+            args=complete(text,Path(t),[source,reading]);d=G.scope(*args)
+            self.assertEqual(len(d['scenes']),1);self.assertEqual(d['cuts'],[]);self.assertEqual(d['scenes'][0]['global_native_range'],[0,d['clock']['native_samples']-1]);self.assertEqual(d['scenes'][0]['source_units'],[x['id'] for x in source['units']]);self.assertFalse(d['physical_verified']);self.assertFalse(d['actual_plate_verified']);self.assertFalse(d['production_release']);self.assertFalse(d['actual_visibility_verified'])
+            for rate,n in d['clock']['exports'].items():self.assertEqual([x['global_frame'] for x in d['delivery_uses'] if x['rate']==int(rate)],list(range(n)))
+            for which in (4,5):
+                z=copy.deepcopy(args);z[which]=[]
+                with self.subTest(missing=which),self.assertRaises(ValueError):G.scope(*z)
+            z=copy.deepcopy(args);z[4].append((pin('foreign-env',E.KIND),{**z[4][0][1],'scene':'foreign'}));z[5].append((pin('foreign-view',V.KIND),{**z[5][0][1],'scene':'foreign'}))
+            self.assertRaises(ValueError,G.scope,*z)
+            print('SINGLE SOURCE ENV',len(d['scenes']),len(d['requirements']),len(d['reference_groups']),len(d['delivery_uses']))
+
     def test_declared_route_and_no_scope(self):
         from studio import run as RUN,department_graph as DG,media_authority as MA,studio_app as APP,policy as PL,gateset as GS
         from regress.scene_environment_graph import graph
-        self.assertTrue(G.roles([M.KIND,E.KIND,V.KIND,E.KIND,V.KIND]));self.assertFalse(G.roles([M.KIND,E.KIND,V.KIND,E.KIND,E.KIND]));self.assertFalse(G.roles([E.KIND,V.KIND,E.KIND,V.KIND]))
+        self.assertTrue(G.roles([M.KIND,E.KIND,V.KIND]));self.assertTrue(G.roles([M.KIND,E.KIND,V.KIND,E.KIND,V.KIND]));self.assertFalse(G.roles([M.KIND,E.KIND,V.KIND,E.KIND,E.KIND]));self.assertFalse(G.roles([E.KIND,V.KIND,E.KIND,V.KIND]))
         sel=['metric-work','first-env','first-views','other-env','other-views'];st=dict(id='env-roster',run=['{py}',G.WORKER,G.MODE],inputs=sel,needs=sel,makes=[G.declaration('env-roster')],diagnostic=True)
         self.assertEqual(RUN.coordinator_mode(st),G.MODE);self.assertTrue(RUN.media_stage(st));self.assertIn(G.MODE,RUN.PRIVATE_GATE_READ_MODES);self.assertIn(G.MODE,RUN.CODE_GUARD_MODES);self.assertIs(GS.ROUTES[G.KIND]['scene-environment-roster'][0],G.gate);self.assertIn(G.KIND,PL.POLICY['internal']);self.assertEqual(DG.declaration(G.MODE,'env-roster',{'output_id':'env-roster'})[2],st['makes'])
         for bad in (dict(st,diagnostic=False),dict(st,guard_inputs=['other-env']),dict(st,inputs=sel[:-1]),dict(st,inputs=sel[:-1]+[sel[0]])):self.assertRaises(ValueError,RUN.coordinator_mode,bad)
         with tempfile.TemporaryDirectory() as tmp:
             h=Path(tmp).resolve();q=graph(h,A);q['stages'].append(st);path=h/'project.json';path.write_bytes(W.canon(q));self.assertEqual(RUN.load(path,h/'out')[0],q)
+            # Static one-pair route is structurally valid; a true multi-source
+            # omission still fails the independent live source roster below.
+            one=copy.deepcopy(q);one['stages'][-1]['inputs']=sel[:3];one['stages'][-1]['needs']=sel[:3];self.assertEqual(RUN.coordinator_mode(one['stages'][-1]),G.MODE);path.write_bytes(W.canon(one));self.assertEqual(RUN.load(path,h/'out')[0],one)
             bad=copy.deepcopy(q);bad['stages'][-1]['run']=['{py}','regress/scene_environment_roster.py'];path.write_bytes(W.canon(bad));self.assertRaises(RUN.Invalid,RUN.load,path,h/'out')
             # Exact producer with same-kind but foreign M identity is not the
             # selected current global metric work of ENV first/other branches.

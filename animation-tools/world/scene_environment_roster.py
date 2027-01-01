@@ -15,13 +15,13 @@ from world import scene_environment_input as E,scene_environment_views as V,scen
 from finish import production_cels as PC,production_cel_worker as CW
 from studio import media_authority as MA,role_output as RO
 from grey3d.motion3_clock import MotionClock,exact_index,rational
-KIND=MODE='typed-scene-local-environment-roster';RULES=KIND+'-1';WORKER='world/scene_environment_roster.py'
+KIND=MODE='typed-scene-local-environment-roster';RULES=KIND+'-2';WORKER='world/scene_environment_roster.py'
 need=PC.need;wait=PC.wait
 
 def declaration(i):
     need(PC.AD.ident(i),'invalid complete source-local environment roster id');return dict(id=i,kind=KIND,path=RO.scoped(i,KIND+'.json'))
 def roles(kinds):
-    c=Counter(kinds);n=c.pop(E.KIND,0);return n>=2 and c==Counter({M.KIND:1,V.KIND:n})
+    c=Counter(kinds);n=c.pop(E.KIND,0);return n>=1 and c==Counter({M.KIND:1,V.KIND:n})
 def pin(rec,i):return PC.pin(rec[i][1])
 def read(rec,i):return W.exact_json(rec[i][0].read_bytes(),'exact source environment roster record')
 def digest(d):return W.sha(W.canon(d))
@@ -31,7 +31,7 @@ def scope(work,wp,source,reading,envs,views):
     count, scene label or time. Source-approved appearance is not present."""
     need(work['format']==M.RULES and work==SA.seal({k:v for k,v in work.items() if k!='work_sha256'},'work_sha256') and wp['kind']==M.KIND and work['production_release'] is False and work['physical_state_verified'] is False,'foreign/stale whole-source metric work')
     assembly=SA.compile(source,reading);need(assembly['assembly_sha256']==work['assembly_sha256'] and assembly['clock']==work['clock'],'current independently compared source assembly differs')
-    scenes=work['scenes'];clock=work['clock'];want=assembly['scenes'];need(len(want)==len(scenes)>=2,'complete separate source scene metric roster required')
+    scenes=work['scenes'];clock=work['clock'];want=assembly['scenes'];need(len(want)==len(scenes)>=1,'complete source scene metric roster required')
     def index(records,kind):
         need(type(records) is list and len(records)==len(scenes) and len({p['id'] for p,d in records})==len(records) and all(p['kind']==kind for p,d in records),'missing or duplicate actual local environment record')
         by={d['scene']:(p,d) for p,d in records};need(len(by)==len(records) and set(by)=={j['scene'] for j in scenes},'missing, foreign or duplicate source-local scene')
@@ -124,4 +124,4 @@ def gate(c):
         return [row('TSER-01','PASS','exact full source environment per-scene evidence requirement and delivery roster'),row('TSER-02','NEEDS REVIEW',d['holds'])]
     except (PC.Hold,MA.Refused) as e:return [row('TSER-01','NEEDS REVIEW',e)]
     except (Exception,SystemExit) as e:return [row('TSER-01','FAIL',e)]
-REGISTRY=[dict(id=i,family='typed-scene-environment-roster',department='background',purpose=p,applies_to=['studio'],inputs=[M.KIND,E.KIND,V.KIND,KIND],unit='artifact',tolerance='exact independent original source scene roster, source-local material/appearance work and all delivery clocks; no cross-scene state or art approval',tolerance_source='current exact local source and independently replayed view work plus whole-source metric assembly',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='actual approved private original source/art/material/receiver authority unavailable; numerical fixtures are not live approval',faults=['scene_environment_roster:test_two_complete_source_environments','scene_environment_roster:test_declared_route_and_no_scope']) for i,p in [('TSER-01','complete original source environment work roster'),('TSER-02','approved material, state, source art and actual physical/visual work held')]]
+REGISTRY=[dict(id=i,family='typed-scene-environment-roster',department='background',purpose=p,applies_to=['studio'],inputs=[M.KIND,E.KIND,V.KIND,KIND],unit='artifact',tolerance='exact independent original source scene roster, source-local material/appearance work and all delivery clocks; no cross-scene state or art approval',tolerance_source='current exact local source and independently replayed view work plus whole-source metric assembly',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='actual approved private original source/art/material/receiver authority unavailable; numerical fixtures are not live approval',faults=['scene_environment_roster:test_two_complete_source_environments','scene_environment_roster:test_single_canonical_source_environment','scene_environment_roster:test_declared_route_and_no_scope']) for i,p in [('TSER-01','complete original source environment work roster'),('TSER-02','approved material, state, source art and actual physical/visual work held')]]
