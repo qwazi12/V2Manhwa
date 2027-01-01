@@ -1752,7 +1752,7 @@ def pre_retime_missing_timing(o,pre):
     """Only legacy original-plan metadata timing work not yet measured.
     Never suppress REVIEW, FAIL, no-checker/unknown-rule/entity problems,
     non-timing source obligations or any downstream evaluated artifact."""
-    return bool(pre and o.get('state')==MISSING and o.get('role')=='plan' and o.get('artifact')==pre.get('original_plan') and o.get('kind')=='shot' and o.get('unit')=='item' and o.get('rule') in {'TL-03','TL-05','COV-07'} and not o.get('gaps'))
+    return bool(pre and o.get('state')==MISSING and o.get('role')=='plan' and o.get('artifact')==pre.get('original_plan') and o.get('kind')=='shot' and o.get('unit')=='item' and o.get('rule') in {'TL-03','TL-05','COV-07','timeline/TL-03','timeline/TL-05','coverage/COV-07'} and not o.get('gaps'))
 
 def run_problems(m, project, root, policy, inputs=None, registry=None, witness=None, construction=None, direct_inputs=None):
     """for studio/run.py: (what is still owed, in the form Manifest.problems uses, and the whole result).

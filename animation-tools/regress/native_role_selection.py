@@ -124,7 +124,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(O.picture_records(rows,48)[0]['id'],'target');self.assertEqual(O.picture_records(rows,60),[]);self.assertEqual(O.picture_records(rows)[0]['id'],'low')
     def test_pre_retime_defers_only_missing_known_original_timing(self):
         pre=dict(original_plan='base-plan');row=dict(state=O.MISSING,role='plan',artifact='base-plan',kind='shot',unit='item',rule='TL-03',gaps=[])
-        self.assertTrue(O.pre_retime_missing_timing(row,pre))
+        self.assertTrue(O.pre_retime_missing_timing(row,pre));self.assertTrue(O.pre_retime_missing_timing(dict(row,rule='timeline/TL-03'),pre))
         for change in (dict(state=O.REVIEW),dict(state=O.FAILED),dict(rule=None),dict(rule='UNKNOWN'),dict(rule='COV-01'),dict(gaps=['NO CHECKER']),dict(artifact='another-plan'),dict(role='asset'),dict(kind='beat'),dict(unit='sample')):
             self.assertFalse(O.pre_retime_missing_timing(dict(row,**change),pre),change)
         self.assertFalse(O.pre_retime_missing_timing(row,None))
