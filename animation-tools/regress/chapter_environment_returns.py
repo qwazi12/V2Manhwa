@@ -41,7 +41,15 @@ def fixture(home,scene):
                 ('background_layout_result',NLA.RESULT)]:
         z[i] = slot(i,k)
     sources = [slot('analysis','data'),slot('source','panel')]
-    tools = [slot('tool-'+str(n),k) for n,k in enumerate(NEI.TOOL)]
+    from studio import provider_tool_inputs as PTI
+    tools = []
+    for kind,key in PTI.environment_roles().items():
+        f = str(Path(home).resolve()/(key+'.txt'))
+        i = kind+':'+key
+        stages.append(dict(id=PTI.ROOTS[key],department=PTI.V.ROLES[key][0],kind=kind,files=[f],
+                           assets={f:{'is':'exact caller-pinned '+key+'-input','sha256':PC.digest(i)}}))
+        pins[i] = pin(i,kind,PC.digest(i))
+        tools.append(i)
     for label,k in DR.EVIDENCE.items():
         if k!=DD.JOB_KIND:
             for part in ('0','1'):slot(label+part,k)
@@ -82,6 +90,41 @@ class EnvironmentReturns(unittest.TestCase):
         b = ER._Batch(self.doc,self.home)
         req = b.add(NEI.REQUEST,['work',*self.tools])
         return b,req
+
+    def test_intent_requires_all_exact_environment_validation_guards(self):
+        from studio import provider_tool_inputs as PTI
+        from unittest.mock import patch
+        batch,req=self.request()
+        p=batch.finish()
+        by,owners,selected,guards=FR._graph(p,self.home)
+        self.assertEqual(list(selected[req]),['work',*self.tools])
+        self.assertEqual(len(guards[req]),4)
+        self.assertEqual(ER._Batch(p,self.home).add(NEI.REQUEST,['work',*self.tools]),req)
+        docs,records={},{}
+        tools={self.pins[i]['kind']:self.pins[i] for i in self.tools}
+        for i,(sid,o) in guards[req].items():
+            self.assertEqual(RUN.coordinator_mode(by[sid]),PTI.V.MODE)
+            src,=selected[sid]
+            t=self.pins[src]
+            declared,=by[sid]['makes']
+            self.assertEqual(o['kind'],PTI.V.KIND)
+            self.assertEqual(declared,PTI.V.declaration(i,PTI.environment_roles()[t['kind']]))
+            docs[i]=dict(format=PTI.V.RULES,role=declared['role'],tool=t,provider_authorized=False,production_release=False)
+            records[i]=(None,dict(kind=PTI.V.KIND,parents=[dict(id=src)]))
+        with patch.object(NEI,'data',side_effect=lambda rec,i:docs[i]):
+            NEI.require_validations(records,list(docs),tools)
+            for i in docs:
+                with self.assertRaises(ValueError):
+                    NEI.require_validations(records,[k for k in docs if k!=i],tools)
+                with patch.dict(docs[i],tool=dict(docs[i]['tool'],version=2)),self.assertRaises(ValueError):
+                    NEI.require_validations(records,list(docs),tools)
+                with self.assertRaises(ValueError):
+                    NEI.require_validations(records,[*docs,i],tools)
+        wrong=copy.deepcopy(p)
+        intent=next(s for s in wrong['stages'] if s['id']==req)
+        intent['needs'].remove(owners[intent['guard_inputs'].pop()][0])
+        with self.assertRaises(ValueError):
+            ER._Batch(wrong,self.home).add(NEI.REQUEST,['work',*self.tools])
 
     def prepare(self,split=False):
         b,req = self.request()

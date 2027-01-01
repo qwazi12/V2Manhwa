@@ -204,8 +204,12 @@ def chapter_tools(by,owners,pins,home,*,current=None):
     return found
 
 
-def environment_tools(scoped):
+def environment_roles():
     from world import native_environment_intent as NEI
-    need(scoped and set(scoped)==set(ROOTS),'original environment tool roles required')
-    return {k:scoped[('art-' if k in ('provider-executable','provider-config') else 'environment-tool-')+k]
+    return {k:('art-' if k in ('provider-executable','provider-config') else 'environment-tool-')+k
             for k in NEI.TOOL}
+
+
+def environment_tools(scoped):
+    need(scoped and set(scoped)==set(ROOTS),'original environment tool roles required')
+    return {k:scoped[v] for k,v in environment_roles().items()}

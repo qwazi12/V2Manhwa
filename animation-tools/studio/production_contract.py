@@ -615,7 +615,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         if not used:continue
         need(not tools.intersection(rule.any_direct+rule.guard_direct),'ambiguous tool scope')
         direct = tuple(k+'-input' if k in tools else k for k in rule.direct)
-        proof = used if rule.kinds==(('provider-request',1),) else ()
+        proof = used if rule.kinds in ((('provider-request',1),),(('environment-art-intent-request',1),)) else ()
         if rule.kinds==(('provider-request',1),):
             from studio import provider_request_stage as PRQ
             need(not rule.workers and set(proof)==set(PRQ.profile(key).tools),'unexpected provider request scope')
