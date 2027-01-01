@@ -71,9 +71,10 @@ def prepared_scope(project_raw, work, home):
 
 def propose(project_raw,scope_raw,scope_sha,home,*,manifest=None):
     p=PC.strict(project_raw);s=PC.scope_data(scope_raw,scope_sha,project_raw,p)
-    home=Path(home).resolve();by,out,edges,anc,_,_=PC.project_structure(p,PL.POLICY,ROOT,home)
+    home=Path(home).resolve();graph=PC.project_structure(p,PL.POLICY,ROOT,home)
+    by,out,edges,anc,_,_=graph
     ctx=(s['source_mode'],s['audio_mode'],s['cast'],s['rates'],s.get('sound_mode','procedural'),s.get('character_mode','supplied'),s.get('render_mode','bloodshot'))
-    req=PC.requirements(*ctx);bound=s['bindings'];seen=set()
+    req=PC.requirements(*ctx,environment_mode=s.get('environment_mode'));bound=s['bindings'];seen=set()
     need(set(bound)<=set(req),'unknown canonical role binding')
     for role,ids in bound.items():
         need(isinstance(ids,list) and ids and (req[role].many or len(ids)==1) and not seen.intersection(ids) and all(i in by for i in ids),'duplicate or foreign role/stage binding')
@@ -104,7 +105,7 @@ def propose(project_raw,scope_raw,scope_sha,home,*,manifest=None):
     rows=[]
     for role,r in req.items():
         if role in bound or r.optional:continue
-        mode=PC.expected_coordinator(role,ctx[4],ctx[1],ctx[5],ctx[0],ctx[6])
+        mode=PC.expected_coordinator(role,ctx[4],ctx[1],ctx[5],ctx[0],ctx[6],s.get('environment_mode'))
         row=dict(role=role,department=r.department,missing=[],status='',proposal=None)
         if native_reader and role in protected:
             row.update(status='SOURCE_OR_REVIEW_REQUIRED',detail='Current independent reader evidence required')
@@ -144,6 +145,8 @@ def propose(project_raw,scope_raw,scope_sha,home,*,manifest=None):
     rows=TS.enrich(p,s,home,rows,req,manifest=manifest)
     from studio import design_work_inputs as DWI
     DWI.verify(p,s,home,by,out,manifest=manifest)
+    from studio import provider_stage_requests as PS
+    rows=PS.enrich(p,s,req,graph,rows,manifest=manifest)
     return dict(format=RULES,project_sha256=PC.sha(project_raw),scope_sha256=scope_sha,roles=rows,authority='DECLARATION_ONLY_REPIN_AND_USE_CURRENT_RUNNER_GATES',media_authorized=False,execution_authorized=False,release_authorized=False)
 
 def compose_ready(project_raw,scope_raw,scope_sha,home,*,limit=32,manifest=None):
