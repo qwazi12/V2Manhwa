@@ -199,6 +199,10 @@ def declaration(mode,sid,params):
         from narration import scene_narration_review as T
         need(set(params)=={'output_id'},'exact private global narrator review identity')
         return T.WORKER,'sound',[T.declaration(params['output_id'])]
+    if mode==RUN.SCENE_NARRATION_PRE_NATIVE_MODE:
+        from narration import scene_narration_pre_native as T
+        need(set(params)=={'output_id'},'exact pre-native source narrator identity')
+        return T.WORKER,'sound',[T.declaration(params['output_id'])]
     if mode==RUN.SCENE_NARRATION_MODE:
         from narration import scene_narration_record as T
         need(set(params)=={'output_id'},'exact narration review requirements identity')
@@ -945,7 +949,13 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
             need(T.roles(kinds[i] for i in selected) and set(selected)==available,'exact scene narrator requirements and one original audio source')
             producers={o['id']:by[n] for n in q['needs'] for o in out[n]}
-            need(RUN.coordinator_mode(producers[selected[0]])==RUN.SCENE_NARRATION_MODE and producers[selected[1]].get('kind')==T.AUDIO and 'run' not in producers[selected[1]],'exact trusted original narrator audio and review requirements producers')
+            need(RUN.coordinator_mode(producers[selected[0]])==T.requirement_module(kinds[selected[0]]).MODE and producers[selected[1]].get('kind')==T.AUDIO and 'run' not in producers[selected[1]],'exact trusted original narrator audio and review requirements producers')
+        if mode==RUN.SCENE_NARRATION_PRE_NATIVE_MODE:
+            from narration import scene_narration_pre_native as T
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            need(T.roles(kinds[i] for i in selected) and set(selected)==available,'exact source join, original narrator alignment metadata and global audio intent')
+            producers={o['id']:by[n] for n in q['needs'] for o in out[n]}
+            need(RUN.coordinator_mode(producers[selected[0]])==RUN.TYPED_STORY_JOIN_MODE and producers[selected[1]].get('kind')==T.R.SOURCE and 'run' not in producers[selected[1]] and producers[selected[2]].get('kind')=='audio-intent' and 'run' not in producers[selected[2]],'exact trusted pre-native source join and original narrator metadata/intent producers required')
         if mode==RUN.SCENE_NARRATION_MODE:
             from narration import scene_narration_record as T
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
@@ -1320,7 +1330,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
 
         if mode==RUN.SEMANTIC_REVIEW_MODE:
             need(roles==['film'],'exact selected film for independent review roster');st['diagnostic']=True
-        if mode in (RUN.POPULATION_MODE,RUN.RENDERER_ADVICE_MODE,RUN.DEPARTMENT_ROSTER_MODE,RUN.WORLD_GEOMETRY_ROLE_MODE,RUN.FINITE_OCCLUSION_MODE,RUN.TYPED_STORY_JOBS_MODE,RUN.TYPED_STORY_JOIN_MODE,RUN.TYPED_STORY_SOUND_MODE,RUN.SCENE_NARRATION_MODE,RUN.SCENE_NARRATION_REVIEW_MODE,RUN.SCENE_LOCAL_NARRATION_MODE,RUN.TYPED_STORY_NATIVE_MODE,RUN.TYPED_STORY_ASSET_MODE,RUN.BACKGROUND_SEED_MODE,RUN.FINITE_FRACTURE_MODE,getattr(RUN,'TYPED_STORY_SCENE_MODE','typed-story-scene-assembly')):st['diagnostic']=True
+        if mode in (RUN.POPULATION_MODE,RUN.RENDERER_ADVICE_MODE,RUN.DEPARTMENT_ROSTER_MODE,RUN.WORLD_GEOMETRY_ROLE_MODE,RUN.FINITE_OCCLUSION_MODE,RUN.TYPED_STORY_JOBS_MODE,RUN.TYPED_STORY_JOIN_MODE,RUN.TYPED_STORY_SOUND_MODE,RUN.SCENE_NARRATION_MODE,RUN.SCENE_NARRATION_PRE_NATIVE_MODE,RUN.SCENE_NARRATION_REVIEW_MODE,RUN.SCENE_LOCAL_NARRATION_MODE,RUN.TYPED_STORY_NATIVE_MODE,RUN.TYPED_STORY_ASSET_MODE,RUN.BACKGROUND_SEED_MODE,RUN.FINITE_FRACTURE_MODE,getattr(RUN,'TYPED_STORY_SCENE_MODE','typed-story-scene-assembly')):st['diagnostic']=True
         if mode not in RUN.CONTINUITY_APPROVED_MODES and mode in (RUN.GROUND_JUMP_DIAG_MODE,RUN.GROUND_JUMP_FORCE_MODES[2])+RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','sound-delivery-credit-work',RUN.DUCK_MODE,RUN.QUAL_PRECIP_MODE,RUN.PRECIP_RETENTION_MODE,RUN.SOURCE_INTEGRITY_MODE,RUN.APERTURE_MODE,RUN.APERTURE_ADAPTER_MODE,RUN.COUPLED_APERTURE_MODE,'environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
         legacy=mode in ('prop-continuity-production','source-ambient-response','precipitation-contact-budget','terminal-diagnostic-stage','terminal-route-proposal','terminal-route-proof','grounded-turn-proof','head-action-proof','hand-wave-proof','standing-bow-proof','hand-point-proof','passive-support-proof','elevated-step-proof','seat-cycle-proof','seat-diagnostic-stage','seat-diagnostic-motion')
         if legacy:

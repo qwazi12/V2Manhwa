@@ -160,6 +160,7 @@ SUITES = {
     'scene_local_timing_route':'regress/scene_local_timing_route.py',
     'scene_narration_review':'regress/scene_narration_review.py',
     'scene_narration_review_route':'regress/scene_narration_review_route.py',
+    'scene_narration_pre_native':'regress/scene_narration_pre_native.py',
     'scene_narration_record':'regress/scene_narration_record.py',
     'scene_narration_projection':'regress/scene_narration_projection.py',
     'source_scene_sound_record':'regress/source_scene_sound_record.py',

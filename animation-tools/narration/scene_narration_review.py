@@ -26,7 +26,13 @@ need=PC.need
 def declaration(i):
     need(PC.AD.ident(i),'invalid reviewed global narrator identity')
     return dict(id=i,kind=KIND,path=RO.scoped(i,KIND+'.json'))
-def roles(kinds):return list(kinds)==[R.KIND,AUDIO]
+def roles(kinds):
+    from narration import scene_narration_pre_native as PN
+    return list(kinds) in ([R.KIND,AUDIO],[PN.KIND,AUDIO])
+def requirement_module(kind):
+    from narration import scene_narration_pre_native as PN
+    need(kind in (R.KIND,PN.KIND),'foreign global narration requirements kind')
+    return R if kind==R.KIND else PN
 
 def measurement(Q,pcm):
     """Pure numeric contract. Supplied numbers do not prove original PCM."""
@@ -49,8 +55,13 @@ def reviewer_row(requirements,req_pin,audio_pin,text,pcm,review,speaker):
     need(type(text) is str and W.sha(text.encode())==Q['input_sha256']['text'],'foreign original transcript text')
     for pin in (req_pin,audio_pin):
         need(type(pin) is dict and set(pin)=={'id','kind','version','fp','sha256'} and PC.AD.ident(pin['id']) and type(pin['version']) is int and pin['version']>0 and W.ishex(pin['fp']) and W.ishex(pin['sha256']),'wrong exact global review input pin')
-    need(req_pin['kind']==R.KIND and audio_pin['kind']==AUDIO and audio_pin['sha256']==Q['input_sha256']['audio'],'foreign exact review artifact/source pin')
-    need(requirements['format']==R.RULES and requirements['production_blocking'] is True and requirements['projection']['independent_review_verified'] is False,'wrong original review requirements; cannot use previously approved/relabelled descriptor')
+    mod=requirement_module(req_pin['kind'])
+    need(audio_pin['kind']==AUDIO and audio_pin['sha256']==Q['input_sha256']['audio'],'foreign exact review artifact/source pin')
+    need(requirements['format']==mod.RULES and requirements['production_blocking'] is True,'wrong original review requirements; cannot use previously approved/relabelled descriptor')
+    if mod is R:need(requirements['projection']['independent_review_verified'] is False and 'source_only' not in requirements,'wrong native-dependent reviewer scope')
+    else:
+        need('scene_sound' not in requirements and 'projection' not in requirements and requirements['source_only']['format']==mod.RULES+'-source-scope' and requirements['source_only']['review_scope']==Q and requirements['source_only']['actual_pcm_verified'] is False and requirements['source_only']['native_scene_results_required'] is False and requirements['source_only']['production_blocking'] is True,'wrong pre-native source-only reviewer scope')
+
     need(type(speaker) is dict and set(speaker)=={'decision','observed'} and speaker['decision']=='INDEPENDENTLY_CONFIRMED_NON_DIEGETIC_NARRATOR_ONLY','actual narrator versus diegetic speech requires explicit independent treatment')
     SR.statement(speaker['observed'])
     witness=P.review_scope(Q,text,review)
@@ -106,7 +117,8 @@ def derive(m,c,rec,selected,guards,declared):
     authorized(m,c.project,declared,ids)
     need(roles(rec[i][1]['kind'] for i in ids) and not [i for i in guards if rec[i][1]['kind']!='code'] and len(ids)==len(set(ids)),'exact selected global narrator requirements and original audio only')
     ri,ai=ids
-    R.S.gate_rows(c,m,rec,ri,R.gate,[('SNR-03','PASS'),('SNR-04','NEEDS REVIEW')])
+    mod=requirement_module(rec[ri][1]['kind']);R.S.gate_rows(c,m,rec,ri,mod.gate,[('SNR-03','PASS'),('SNR-04','NEEDS REVIEW')] if mod is R else [('SNP-01','PASS'),('SNP-02','NEEDS REVIEW')])
+    need(len([s for s in c.project['stages'] if s.get('run')==['{py}',WORKER,MODE]])==1,'one exact global original narrator review stage required')
     d=R.S.doc(rec,ri);Q=d['review_scope'];md=R.source_doc(c,m,rec,d['original_metadata']['id'])
     v=m.verdict(ri,REVIEW,RULES)
     need(v is not None and v['verdict']=='PASS' and len(v['evidence'])==1,'missing current independent global narration review; no audio inspection')
@@ -120,15 +132,29 @@ def derive(m,c,rec,selected,guards,declared):
     # Reproject the exact approved word/gap/source disposition. Pure
     # projection remains HOLD by itself; this outer sealed successor records
     # only what the actual independent reviewer and PCM check establish.
-    work=R.S.doc(rec,d['scene_sound']['id']);link=R.S.doc(rec,work['join']['id']);src=R.S.doc(rec,link['source']['id']);reading=R.S.doc(rec,link['reading']['id']);assembly=R.S.doc(rec,link['assembly']['id'])['assembly'];roster=R.S.doc(rec,link['jobs']['id'])['roster']
-    projection=P.project(src,reading,assembly,roster,link['join'],md['alignment'],md['text'],work['work'],w['word_gap_source_meaning'])
+    extra={}
+    if mod is R:
+        work=R.S.doc(rec,d['scene_sound']['id']);link=R.S.doc(rec,work['join']['id'])
+    else:
+        need(d['join']==R.S.pin(rec,d['join']['id']),'foreign pre-native source join pin')
+        link=R.S.doc(rec,d['join']['id']);need(d['jobs']==link['jobs'],'foreign pre-native source jobs')
+    src=R.S.doc(rec,link['source']['id']);reading=R.S.doc(rec,link['reading']['id']);assembly=R.S.doc(rec,link['assembly']['id'])['assembly'];roster=R.S.doc(rec,link['jobs']['id'])['roster']
+    if mod is R:
+        projection=P.project(src,reading,assembly,roster,link['join'],md['alignment'],md['text'],work['work'],w['word_gap_source_meaning'])
+    else:
+        from narration import scene_local_timing as L
+        intent=R.S.doc(rec,d['global_audio_intent']['id'])
+        need(d['source_only']==mod.requirements(src,reading,assembly,roster,link['join'],md,intent),'stale exact pre-native source scope')
+        projection=L.source_projection(src,reading,assembly,roster,link['join'],Q,md['alignment'],md['text'],w['word_gap_source_meaning'],intent)
+        extra=dict(source_mode='PRE_NATIVE_SOURCE_ONLY',source_join=d['join'],source_jobs=d['jobs'],native_motion_verified=False,scene_sound_work_verified=False)
+
     MA.active(MODE)
     return dict(format=RULES,source_event=d['source_event'],source_scope_sha256=d['source_scope_sha256'],requirements=rp,original_audio=ap,original_metadata=d['original_metadata'],
        independent_review=dict(event=v['event'],by=v['by'],key_id=v['key_id'],evidence_sha256=W.sha(W.canon(expected)),original_pcm=pcm,scope='CURRENT_GLOBAL_NARRATION_WORD_GAP_SOURCE_MEANING_AND_NON_DIEGETIC_TREATMENT'),
        projection=projection,reviewed_global_original_clock=True,actual_pcm_identity_replayed=True,actual_mix_verified=False,retimed=False,actual_voice_slices_written=False,
        visual_carry=[z for z in w['word_gap_source_meaning']['review']['source_dispositions'] if z['decision']=='VISUAL_CARRY_REQUIRED'],
-       holds=['DRAFT_SOURCE_JOIN_AND_NATIVE_SCENE_ANCESTRY_NOT_PRODUCTION_ADOPTED','EXACT_SOURCE_CHARACTER_DIALOGUE_NATIVE_ACTING_AND_VISUAL_CARRY_SEPARATE','ACTUAL_PCM_SLICE_STEMS_SOURCE_RIGHTS_MIX_AND_INDEPENDENT_LISTENING_REQUIRED','FINAL_AUDIOVISUAL_SEQUENCE_REVIEW_AND_OWNER_RELEASE_REQUIRED'],
-       production_blocking=True,production_release=False)
+       holds=['DRAFT_SOURCE_JOIN_AND_NATIVE_SCENE_ANCESTRY_NOT_PRODUCTION_ADOPTED' if mod is R else 'DRAFT_SOURCE_JOIN_AND_NATIVE_SCENE_SOUND_AND_MOTION_NOT_BUILT','EXACT_SOURCE_CHARACTER_DIALOGUE_NATIVE_ACTING_AND_VISUAL_CARRY_SEPARATE','ACTUAL_PCM_SLICE_STEMS_SOURCE_RIGHTS_MIX_AND_INDEPENDENT_LISTENING_REQUIRED','FINAL_AUDIOVISUAL_SEQUENCE_REVIEW_AND_OWNER_RELEASE_REQUIRED'],
+       production_blocking=True,production_release=False,**extra)
 
 def declared_scope(project,o,s,g,rec):
     need(RO.matches(o,declaration(o['id'])),'wrong reviewed narrator output declaration')
@@ -137,7 +163,7 @@ def declared_scope(project,o,s,g,rec):
     need(len(hit)==1 and hit[0].get('diagnostic') is True and hit[0]['inputs']==ids and not hit[0].get('guard_inputs') and not [i for i in g if rec[i][1]['kind']!='code'] and roles(rec[i][1]['kind'] for i in ids),'exact private diagnostic original narrator review roles')
     from studio import run as RUN
     owners=[z for z in project['stages'] if ids[0] in [v['id'] for v in z.get('makes',[])]]
-    need(len(owners)==1 and RUN.coordinator_mode(owners[0])==R.MODE,'exact trusted narrator review requirements producer required')
+    need(len(owners)==1 and RUN.coordinator_mode(owners[0])==requirement_module(rec[ids[0]][1]['kind']).MODE,'exact trusted narrator review requirements producer required')
     return hit[0]
 
 def stage_metadata(m,root,project,selected,guards,output,declared,*,mode=MODE,diagnostic=True,code_only=True):
@@ -183,4 +209,4 @@ def gate(c):
         return [row('SNRG-01','PASS','exact original PCM identity, current independently signed global narrator word/gap/source review and editorial sample projection'),row('SNRG-02','NEEDS REVIEW','draft native/scene ancestry, actual audio slices, local source material, mix/listening and visual carry remain held')]
     except (Exception,SystemExit) as e:return [row('SNRG-01','FAIL',e)]
 
-REGISTRY=[dict(id=i,family='scene-narration',department='sound',purpose=p,applies_to=['studio'],inputs=[R.KIND,AUDIO],unit='artifact',tolerance='exact current scoped original PCM identity and separately signed independent narrator witness',tolerance_source='current owner private read scope, original audio, independent enrolled reviewer',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='actual independent reviewer and authorized original PCM read unavailable; metadata-only tests do not prove media',faults=['scene_narration_review:test_no_scope_before_access']) for i,p in [('SNRG-01','exact global independent narrator proof'),('SNRG-02','actual scene-local audio/mix/visual and production review outstanding')]]
+REGISTRY=[dict(id=i,family='scene-narration',department='sound',purpose=p,applies_to=['studio'],inputs=[R.KIND,'scene-narration-pre-native-requirements',AUDIO],unit='artifact',tolerance='exact current scoped original PCM identity and separately signed independent narrator witness',tolerance_source='current owner private read scope, original audio, independent enrolled reviewer',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='actual independent reviewer and authorized original PCM read unavailable; metadata-only tests do not prove media',faults=['scene_narration_review:test_no_scope_before_access']) for i,p in [('SNRG-01','exact global independent narrator proof'),('SNRG-02','actual scene-local audio/mix/visual and production review outstanding')]]

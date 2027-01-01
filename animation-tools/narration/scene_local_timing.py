@@ -102,21 +102,31 @@ def derive(m,c,rec,selected,guards,declared):
     glob=read(gi);ri=glob['requirements']['id'];req=read(ri)
     need(rec[gi][1]['draft'] and glob['format']==G.RULES and glob['production_blocking'] is True and glob['production_release'] is False and glob['reviewed_global_original_clock'] is True and glob['actual_pcm_identity_replayed'] is True,'foreign/relabelled global reviewer successor')
     need(glob['source_event']==req['source_event']==m.d['source']['event'] and glob['source_scope_sha256']==req['source_scope_sha256']==W.sha(W.canon(m.source_scope())),'stale global source approval')
-    sw=read(req['scene_sound']['id']);link=read(sw['join']['id']);j=read(ji);need(link['jobs']==pin(ji) and j['source_event']==glob['source_event'] and all(link[k]==j[k] for k in ('source','reading','assembly')),'foreign selected local source jobs')
+    mod=G.requirement_module(rec[ri][1]['kind'])
+    if mod is G.R:
+        need('source_mode' not in glob,'foreign global review branch')
+        sw=read(req['scene_sound']['id']);link=read(sw['join']['id']);intent=read(sw['global_audio_intent']['id'])
+    else:
+        need(glob['source_mode']=='PRE_NATIVE_SOURCE_ONLY' and glob['source_join']==req['join'] and glob['source_jobs']==req['jobs']==pin(ji) and glob['native_motion_verified'] is False and glob['scene_sound_work_verified'] is False,'foreign pre-native source review branch')
+        link=read(req['join']['id']);intent=read(req['global_audio_intent']['id'])
+    j=read(ji);need(link['jobs']==pin(ji) and j['source_event']==glob['source_event'] and all(link[k]==j[k] for k in ('source','reading','assembly')),'foreign selected local source jobs')
+
     assembly=read(j['assembly']['id'])['assembly'];src=read(j['source']['id']);reading=read(j['reading']['id']);Q=req['review_scope'];md=read(req['original_metadata']['id'])
     need(Q==P.request(src,reading,assembly,j['roster'],link['join'],md['alignment'],md['text']),'foreign current exact global source/narration scope')
     v=m.verdict(ri,G.REVIEW,G.RULES);need(v and v['verdict']=='PASS' and glob['independent_review']['event']==v['event'] and glob['independent_review']['evidence_sha256']==W.sha(W.canon(v['evidence'][0])),'stale reviewed global independent evidence')
-    witness=v['evidence'][0]['witness']['word_gap_source_meaning'];intent=read(sw['global_audio_intent']['id'])
+    witness=v['evidence'][0]['witness']['word_gap_source_meaning']
     local=source_projection(src,reading,assembly,j['roster'],link['join'],Q,md['alignment'],md['text'],witness,intent)
     # Exact correspondence to already independently replayed global projection,
     # not arbitrary derived local word timings or a second narrator.
-    prior=glob['projection']['scenes'];need(len(prior)==len(local['scenes']),'missing prior reviewed global local projection')
-    for a,b in zip(prior,local['scenes']):
-        need(all(a[k]==b[k] for k in ('scene','location','job_sha256','original_samples','local_samples','source_tasks','source_dispositions')) and len(a['fragments'])==len(b['original_narrator_fragments']),'local projection differs from current global narrator')
-        for x,y in zip(a['fragments'],b['original_narrator_fragments']):
-            need(all(x[k]==y[k] for k in ('original','original_samples','local_samples')) and x['shot']==y['global_shot'] and x['local_source_ids']==y['source_ids'],'local narrator interval changed')
+    if mod is not G.R:need(glob['projection']==local,'pre-native source-local original review projection changed')
+    else:
+        prior=glob['projection']['scenes'];need(len(prior)==len(local['scenes']),'missing prior reviewed global local projection')
+        for a,b in zip(prior,local['scenes']):
+            need(all(a[k]==b[k] for k in ('scene','location','job_sha256','original_samples','local_samples','source_tasks','source_dispositions')) and len(a['fragments'])==len(b['original_narrator_fragments']),'local projection differs from current global narrator')
+            for x,y in zip(a['fragments'],b['original_narrator_fragments']):
+                need(all(x[k]==y[k] for k in ('original','original_samples','local_samples')) and x['shot']==y['global_shot'] and x['local_source_ids']==y['source_ids'],'local narrator interval changed')
     return dict(format=RULES,reviewed_global=pin(gi),local_source_jobs=pin(ji),source_event=glob['source_event'],source_scope_sha256=glob['source_scope_sha256'],source_timing=local,independent_global_narrator_review_replayed=True,
-       holds=['DRAFT_NATIVE_AND_SOURCE_JOIN_ANCESTRY_NOT_ADOPTED','ORIGINAL_GLOBAL_NARRATOR_NOT_DIEGETIC_SPEAKER','NO_ACTUAL_LOCAL_PCM_SLICE_WRITTEN','SEPARATE_SOURCE_SPEAKER_WORD_PHONE_NATIVE_ACTION_AND_VISUAL_APPROVAL_REQUIRED','PRE_NATIVE_GLOBAL_REVIEW_ROUTE_STILL_REQUIRED_FOR_UNSUPPORTED_SOURCE_ACTIONS'],production_blocking=True,production_release=False)
+       holds=['DRAFT_NATIVE_AND_SOURCE_JOIN_ANCESTRY_NOT_ADOPTED','ORIGINAL_GLOBAL_NARRATOR_NOT_DIEGETIC_SPEAKER','NO_ACTUAL_LOCAL_PCM_SLICE_WRITTEN','SEPARATE_SOURCE_SPEAKER_WORD_PHONE_NATIVE_ACTION_AND_VISUAL_APPROVAL_REQUIRED','SOURCE_SPEECH_NATIVE_ACTION_APPROVAL_STILL_REQUIRED'],production_blocking=True,production_release=False)
 
 def stage_metadata(m,root,project,selected,guards,output,declared,*,mode=MODE,diagnostic=True,code_only=True):
     need(mode==MODE and diagnostic is True and type(code_only) is bool,'only diagnostic scene-local narrator metadata allowed')

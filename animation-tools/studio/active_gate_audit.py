@@ -57,6 +57,7 @@ LOCALIZED={
     'scene-narration-alignment-metadata/scene-narration-alignment-metadata':('narration/scene_narration_record.py',('SNR-01','SNR-02')),
     'scene-local-narration-timing/scene-local-narration-timing':('narration/scene_local_timing.py',('SNL-01','SNL-02')),
     'scene-narration-reviewed-global/scene-narration-reviewed-global':('narration/scene_narration_review.py',('SNRG-01','SNRG-02')),
+    'scene-narration-pre-native-requirements/scene-narration-pre-native-requirements':('narration/scene_narration_pre_native.py',('SNP-01','SNP-02')),
     'scene-narration-review-requirements/scene-narration-review-requirements':('narration/scene_narration_record.py',('SNR-03','SNR-04')),
     'typed-story-scene-sound-work/typed-story-scene-sound-work':('finish/source_scene_sound_record.py',('TSSW-01','TSSW-02')),
     'typed-story-scene-join/typed-story-scene-join':('plan/story_scene_join_record.py',('TSC-01','TSC-02')),
