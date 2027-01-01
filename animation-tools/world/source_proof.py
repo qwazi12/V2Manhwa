@@ -500,6 +500,11 @@ def authored(c,m,rec,a,p):
         require_direct(a,[C['plan']['id'],C['stage']['id']],'authored world source roots')
     if a['kind']=='world-directives':
         from world import approved_continuity_compile as ACC
+        if out['ledger']['format']==NATIVE_FORMAT:
+            from world import approved_world_directives as AWD
+            hits=[st for st in c.project.get('stages',[]) if a['id'] in [o['id'] for o in st.get('makes',[])]]
+            need(len(hits)==1 and hits[0].get('diagnostic',False) is False and hits[0].get('run')==['{py}',AWD.WORKER,AWD.MODE] and hits[0]['makes']==[AWD.declaration(AWD.MODE,a['id'])],'exact native approved directive adoption coordinator required')
+            need('motion' in C and direct(a,C['motion']['id']),'native world directive must select exact signed motion')
         ACC.check_directives(c,m,rec,a,p)
     if a['kind']=='background-layout':
         need('motion' in C,'background layout must bind exact numeric motion')
