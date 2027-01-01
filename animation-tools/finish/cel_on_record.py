@@ -105,6 +105,22 @@ def actor_scope(c,m,rec,mid,motion):
     from motion import layout_approved as AAG
     from finish import production_cels as PC
     lids=direct(rec[mid][1],rec,'metric-layout')
+    # Current approved ordinary source-local geometry has a separate
+    # canonical actor successor, not an AAG global constraint. It must
+    # never fall back to the legacy plan-name == stable-design-name path.
+    from motion import scene_runtime as RT,scene_local_metric as LM
+    from assets import scene_ordinary_actor_binding as OA
+    parents=PC.selected(rec[mid][1]);local=False
+    for i in parents:
+        k=rec[i][1]['kind']
+        if k not in ('plan-2','metric-layout','stage'):continue
+        prior={rec[p['id']][1]['kind'] for p in rec[i][1].get('parents',[]) if p['id'] in rec}
+        if (k=='plan-2' and RT.PLAN in prior) or (k=='metric-layout' and LM.RETURN in prior) or (k=='stage' and RT.STAGE in prior):local=True
+    source_bindings=[i for i in parents if rec[i][1]['kind']==OA.KIND]
+    if local or source_bindings:
+        need(local and len(source_bindings)==1,'ordinary local motion lacks exact selected source actor binding; no legacy identity fallback')
+        need(not any(rec[i][1]['kind']==AAG.REVIEW for i in m._upstream(mid) if i in rec),'mixed global adaptive and source-local actor review')
+        return OA.consumer_scope(c,m,rec,mid,motion)
     reviews=[i for i in m._upstream(mid) if i in rec and rec[i][1]['kind']==AAG.REVIEW]
     if not reviews:
         # A canonical studio layout cannot silently fall back to name match.
@@ -129,7 +145,7 @@ def asset_actor(actor,identity):
 
 def match_adopted_pack(actor,identity,pack,pack_pin,rig_pin,adoption):
     r=identity[actor]
-    need(adoption['asset_pack']==pack_pin and r['rig']==rig_pin and pack.get('active_state')==r['state'] and pack.get('actor')==r['asset_actor'],'pack differs from exact reviewed stable adopted asset/state/rig')
+    need(adoption['asset_pack']==pack_pin and ('pack' not in r or r['pack']==pack_pin) and r['rig']==rig_pin and pack.get('active_state')==r['state'] and pack.get('actor')==r['asset_actor'],'pack differs from exact reviewed stable adopted asset/state/rig')
 def available_packs(c,m,a,rec,motion,identity=None):
     from gateset import Ctx
     identity=identity or {}
