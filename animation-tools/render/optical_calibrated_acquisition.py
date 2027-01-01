@@ -19,6 +19,7 @@ from motion import worker as MW
 from studio import media_authority as MA,observer as OB,signer as SG
 WORKER='render/optical_calibrated_acquisition.py';RULES='optical-calibrated-acquisition-1'
 JOB='optical-calibrated-view-job';VIEW='optical-calibrated-pose-view';REF=MP.REFERENCE
+CAMERA_REQUEST='optical-calibrated-camera-request'
 CAMERA_INTENT='optical-calibrated-camera-intent';DELIVERY='optical-calibrated-view-delivery';VIEW_INTENT='optical-calibrated-view-intent';REF_INTENT='optical-calibrated-reference-intent'
 MODES=(JOB,VIEW,REF);GIVEN=(CAMERA_INTENT,DELIVERY,VIEW_INTENT,REF_INTENT)
 CAPABILITIES=MappingProxyType({});AUTH='INDEPENDENT_CALIBRATED_MULTIVIEW_SOURCE_ONLY'
@@ -36,7 +37,7 @@ def declaration(mode,o):
     return o
 
 def roles(mode,kinds):
-    if mode==JOB:need(kinds[:6]==BASE and kinds[6:] in (['asset-pack','background-layout',CAMERA_INTENT],['approved-multiview-asset-pack','background-layout',CAMERA_INTENT]),'exact current native actor pack and world controls required')
+    if mode==JOB:need(kinds[:6]==BASE and kinds[6:] in ([k,'background-layout',j] for k in ('asset-pack','approved-multiview-asset-pack') for j in (CAMERA_INTENT,CAMERA_REQUEST)),'exact current native actor pack and world controls required')
     elif mode==VIEW:need(kinds==[JOB,DELIVERY,VIEW_INTENT],'exact approved calibrated job/delivery/observed pose intent')
     elif mode==REF:need(kinds[:6]==BASE and 2<=len(kinds[6:-1])<=16 and all(k==VIEW for k in kinds[6:-1]) and kinds[-1]==REF_INTENT,'exact current native part and 2–16 calibrated independent source views')
     else:raise ValueError('unsupported calibrated source mode')
@@ -59,7 +60,7 @@ def world_controls(L,shot,i):
     for k,s in sorted(g.items()):
         # Explicit approved stationary finite environment material controls,
         # not skeleton joints, prop proxy, renderer pixels or invented target.
-        if s['role']=='prop':continue
+        if s['role']!='set-static':continue
         for j,p in enumerate(s['world']):items[f'{k}:{j}']=[float(x) for x in p]
     return items
 
@@ -84,10 +85,20 @@ def base_scope(m,c,rec,ids,o):
     return refs,cl,job,target,q,F
 
 def job_doc(m,c,rec,ids,o):
-    base,cl,j,target,q,F=base_scope(m,c,rec,ids,o);pack,layout,intent=ids[6:]
+    pack,layout,intent=ids[6:];pi=ids[1]
+    from render import native_environment_package as NEP
+    if NEP.source_scope(m,c,pi):
+        from render import optical_calibrated_camera_request as CR
+        need(rec[intent][1]['kind']==CAMERA_REQUEST,'native calibrated camera requires exact current derived request')
+        p=CR.response(m,c,rec,ids,o)
+    else:
+        need(rec[intent][1]['kind']==CAMERA_INTENT,'legacy calibrated camera requires legacy independently supplied camera intent')
+        d=read(rec,intent);p=intent_shape(d,CAMERA_INTENT,o,[ref(rec,i) for i in ids[:-1]]);OP.signatures(m,d,signatures)
+    # Actual source art replay remains required, and is reached only after
+    # exact current intended pose/camera/source role and signed response.
+    base,cl,j,target,q,F=base_scope(m,c,rec,ids,o)
     need(j['design']==ref(rec,pack),'foreign approved source actor design pack')
-    pi=ids[1];need(layout in PC.selected(rec[pi][1]),'foreign independent environment layout')
-    d=read(rec,intent);p=intent_shape(d,CAMERA_INTENT,o,[ref(rec,i) for i in ids[:-1]]);OP.signatures(m,d,signatures)
+    need(layout in PC.selected(rec[pi][1]),'foreign independent environment layout')
     from gateset import Ctx
     loaded=ER.load(Ctx(c.root,c.project,rec[pi][0],m=m,id=pi));L=loaded[4](str(o['fps']))
     camera=propose_camera(p,world_controls(L,o['shot'],o['frames'][0]))
