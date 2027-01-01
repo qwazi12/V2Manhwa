@@ -106,8 +106,10 @@ class EnvironmentReturns(unittest.TestCase):
             self.assertEqual(RUN.coordinator_mode(by[sid]),PTI.V.MODE)
             src,=selected[sid]
             t=self.pins[src]
-            self.assertEqual(o['role'],PTI.environment_roles()[t['kind']])
-            docs[i]=dict(format=PTI.V.RULES,role=o['role'],tool=t,provider_authorized=False,production_release=False)
+            declared,=by[sid]['makes']
+            self.assertEqual(o['kind'],PTI.V.KIND)
+            self.assertEqual(declared,PTI.V.declaration(i,PTI.environment_roles()[t['kind']]))
+            docs[i]=dict(format=PTI.V.RULES,role=declared['role'],tool=t,provider_authorized=False,production_release=False)
             records[i]=(None,dict(kind=PTI.V.KIND,parents=[dict(id=src)]))
         with patch.object(NEI,'data',side_effect=lambda rec,i:docs[i]):
             NEI.require_validations(records,list(docs),tools)
