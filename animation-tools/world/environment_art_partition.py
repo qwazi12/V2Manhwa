@@ -23,7 +23,7 @@ def source_view(scope):
     # Stable content identity, not registration alias/version/fingerprint or
     # delivery rate. An unchanged old source restored under a new registration
     # must not authorize a second charge for the exact same artwork.
-    refs=scope['source_refs'];need(type(refs) is list and all(type(r) is dict and r.get('kind') in ('data','panel','character-sheet','asset-catalog') and W.ishex(r.get('sha256')) for r in refs),'invalid exact independent source content pins')
+    refs=scope['source_refs'];need(type(refs) is list and all(type(r) is dict and r.get('kind') in ('data','panel','character-sheet','asset-catalog','story-source') and W.ishex(r.get('sha256')) for r in refs),'invalid exact independent source content pins')
     normalized={**scope,'source_refs':[dict(kind=k,sha256=h) for k,h in sorted({(r['kind'],r['sha256']) for r in refs})]}
     return W.sha(W.canon(dict(format=FORMAT,scope=normalized)))
 def rows(work,jobs):

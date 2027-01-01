@@ -1,30 +1,21 @@
 """Source-bound native environment production roles. One shared transport,
 no implicit dispatch, no generated source permission or live enrollment."""
 WORKER='world/environment_art_jobs.py';RET='world/environment_art_returns.py'
-MODES={'background-layout':'background-layout-adopt','environment-art-work-orders':'environment-art-work-orders','environment-art-jobs':'design-art-jobs','environment-art-observation':'environment-art-observation','background-plates':'environment-plate-materialize','environment-props':'environment-prop-materialize','background-catalog':'environment-plate-catalog','environment-return-bytes':'design-art-return-bytes','environment-raw':'design-art-raw','environment-batch':'design-candidate-batch','environment-pack':'design-candidate-pack'}
+MODES={'background-layout-authoring-request':'background-layout-authoring-request','background-layout-authoring-result':'background-layout-authoring-result','background-layout':'background-layout-adopt','environment-art-work-orders':'environment-art-work-orders','environment-art-jobs':'design-art-jobs','environment-art-observation':'environment-art-observation','background-plates':'environment-plate-materialize','environment-props':'environment-prop-materialize','background-catalog':'environment-plate-catalog','environment-return-bytes':'design-art-return-bytes','environment-raw':'design-art-raw','environment-batch':'design-candidate-batch','environment-pack':'design-candidate-pack'}
 def counts(*k):
     from collections import Counter
     return dict(Counter(k))
 def build(r,source_mode,tools,attests):
     def v(n,k,**kw):return r(n,'background',k,**kw)
     def t(n,k,**kw):return v('environment-'+n,k,**kw)
-    v('background-layout-input','data',mode='source')
-    # Source proof raw is independently reviewed world evidence. It must
-    # name exactly this layout raw plus the current stage/story/clock.
-    v('background-layout','background-layout',direct=('motion','camera','picture','background-layout-input'),any_=('world-source-evidence',),anc=('world-directives',),workers=(WORKER,),exact_parents=counts('motion','camera','picture-plan','data','world-source-evidence'))
-    work=t('art-work-orders','environment-art-work-orders',direct=('background-layout','motion','camera','picture','stage','actor-tracks'),any_=('world-source-evidence',),workers=(WORKER,),exact_parents=counts('background-layout','motion','camera','picture-plan','stage','actor-state-tracks','world-source-evidence'))
+    request=v('background-layout-authoring-request','background-layout-authoring-request',direct=('source-normalized','character-source-context','plan','stage','motion','camera','picture','world-directives'),workers=('world/native_layout_authoring.py',),exact_parents=counts('story-source','original-story-source-record' if source_mode=='typed-text' else 'chapter-source-record','plan-2','stage','motion','camera','picture-plan','world-directives'))
+    result=v('background-layout-authoring-result','background-layout-authoring-result',direct=(request,),workers=('world/native_layout_authoring.py',),exact_parents=counts('background-layout-authoring-request'))
+    v('background-layout','background-layout',direct=('motion','camera','picture',request,result),anc=('world-directives',),workers=(WORKER,),exact_parents=counts('motion','camera','picture-plan','background-layout-authoring-request','background-layout-authoring-result'))
+    work=t('art-work-orders','environment-art-work-orders',direct=('background-layout','motion','camera','picture','stage','actor-tracks',result),workers=(WORKER,),exact_parents=counts('background-layout','motion','camera','picture-plan','stage','actor-state-tracks','background-layout-authoring-result'))
     intent=t('art-dispatch-intent','data',mode='source',many=True)
-    # Independent ledger's relevant references are selected from its actual
-    # ancestry; source role count is story-dependent, never guessed.
-    refs=('source-normalized','reader-first','reader-second','reader-register','reader-review')
-    if source_mode=='chapter-package':refs+=('chapter-panels',)
-    # Explicit scope for independent owner-authored source assumptions. These
-    # are not raw artwork and must also be exact selected WSP evidence.
-    support=t('source-evidence','data',mode='source',many=True,optional=True)
-    refs+= (support,)
-    # Any_ means at least one direct stage for each role, not arbitrary OR; an
-    # exact source-derived count cannot be imposed statically. Worker requires
-    # all and only actual approved refs; static contract requires ancestry.
+    # All source refs are exact existing authorized normalized story/panel
+    # analysis ancestry selected by the actual work-order worker. No new
+    # generic evidence root is introduced for the native layout.
     jobs=t('art-jobs','design-art-job-set',direct=(work,),any_=(intent,),anc=('background-layout',),many=True,workers=('assets/design_dispatch.py',))
     pr=t('provider-request','provider-request',direct=(work,*tools),any_=(jobs,intent),many=True)
     ex=t('executor','provider-executor-attestation',any_anc=(pr,),many=True)

@@ -26,7 +26,16 @@ def declaration(mode,id):
     kind,name=('background-layout','background-layout.json') if mode==LAYOUT_MODE else (KIND,KIND+'.json')
     return dict(id=id,kind=kind,path=RO.scoped(id,name))
 def layout_adopt(m,c,rec,selected,guards):
-    s=[i for i in selected if rec[i][1]['kind']!='code'];ids={k:one(rec,s,k) for k in ('motion','camera','picture-plan','world-source-evidence','data')}
+    s=[i for i in selected if rec[i][1]['kind']!='code']
+    from world import native_layout_authoring as NLA
+    if any(rec[i][1]['kind']==NLA.RESULT for i in s):
+        ids={k:one(rec,s,k) for k in ('motion','camera','picture-plan',NLA.REQUEST,NLA.RESULT)}
+        need(set(s)==set(ids.values()),'exact derived reviewed layout/request adopted geometry only')
+        PC.approved(c,m,[*selected,*guards]);out=NLA.proof(c,m,rec,ids[NLA.RESULT]);d=out['ledger']
+        need(d['request']==PC.pin(rec[ids[NLA.REQUEST]][1]),'foreign native layout authoring request')
+        need(d['layout']['parents']=={k:BC.G.pin(rec[ids[v]][1]) for k,v in (('motion','motion'),('camera','camera'),('plan','picture-plan'))},'changed exact adopted native layout geometry')
+        return B.canon(d['layout'])
+    ids={k:one(rec,s,k) for k in ('motion','camera','picture-plan','world-source-evidence','data')}
     need(set(s)==set(ids.values()),'exact independent layout source/direct geometry only')
     PC.approved(c,m,[*selected,*guards]);from gateset import Ctx
     li=ids['world-source-evidence'];proof=SP.ledger_inspect(Ctx(c.root,c.project,rec[li][0],m=m,id=li));wait(not proof['missing'],'independent layout authored source evidence incomplete')
@@ -101,14 +110,16 @@ def recipe(M,C,P,L,proof,pins,*,stage=None,tracks=None):
     d=dict(format=FORMAT,version=RULES,inputs=pins,rates=[str(r) for r in rates],jobs=rows,uses_n=uses_n,authority='SOURCE_GEOMETRY_ART_WORK_ONLY_NO_ART_OR_PROVIDER_APPROVAL',production_release=False)
     d['jobs_sha256']=W.sha(W.canon(d));return d
 def derive(m,c,rec,selected,guards):
-    s=[i for i in selected if rec[i][1]['kind']!='code'];ids={k:one(rec,s,k) for k in ('background-layout','motion','camera','picture-plan','world-source-evidence')}
+    s=[i for i in selected if rec[i][1]['kind']!='code'];from world import native_layout_authoring as NLA
+    source_kind=NLA.RESULT if any(rec[i][1]['kind']==NLA.RESULT for i in s) else 'world-source-evidence'
+    ids={k:one(rec,s,k) for k in ('background-layout','motion','camera','picture-plan',source_kind)}
     extras=set(s)-set(ids.values());props={}
     if extras:
         need(len(extras)==2,'prop work needs exact stage and state tracks pair')
         props={k:one(rec,list(extras),k) for k in ('stage','actor-state-tracks')}
     PC.approved(c,m,[*selected,*guards]);from gateset import Ctx
     li=ids['background-layout'];proof=SP.authored(Ctx(c.root,c.project,rec[li][0],m=m,id=li),m,rec,rec[li][1],rec[li][0]);wait(not proof['missing'],'current source proof is incomplete')
-    need(ids['world-source-evidence'] in PC.selected(rec[li][1]) and proof['ledger']==data(rec,ids['world-source-evidence']),'foreign selected independent layout evidence')
+    need(ids[source_kind] in PC.selected(rec[li][1]) and proof['ledger']==data(rec,ids[source_kind]),'foreign selected independent layout evidence')
     # For chapter units, exact authorized actual source crop must be a
     # selected ancestor of the actual reviewed analysis record. Never infer
     # a crop from names or substitute a text summary for visual source.

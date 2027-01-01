@@ -166,7 +166,10 @@ def native_bg_obs_gate(c):
 def native_bg_source_gate(c):
     from world import native_background_coverage as N
     return N.gate(c)
-ENVART=['world/environment_art_partition.py','world/native_background_coverage.py','render/native_environment_package.py','render/environment_recipe.py','render/environment_raster.py','render/raster_provenance.py','world/environment_art_jobs.py','world/environment_art_dispatch.py','world/environment_art_returns.py','world/source_proof.py','world/background_plan.py','world/background_contracts.py','finish/background_observation.py','studio/art_terminal_verifier.py','studio/media_authority.py']
+def native_layout_author_gate(c):
+    from world import native_layout_authoring as NLA
+    return NLA.gate(c)
+ENVART=['world/native_layout_authoring.py','world/environment_art_partition.py','world/native_background_coverage.py','render/native_environment_package.py','render/environment_recipe.py','render/environment_raster.py','render/raster_provenance.py','world/environment_art_jobs.py','world/environment_art_dispatch.py','world/environment_art_returns.py','world/source_proof.py','world/background_plan.py','world/background_contracts.py','finish/background_observation.py','studio/art_terminal_verifier.py','studio/media_authority.py']
 PRODUCTIONCEL=ENVART+['motion/preview_technical.py',*CEL_OBSERVER_CODE,'finish/production_cel_delivery.py','finish/cel_picture_observation.py','motion/preview_alignment.py','finish/production_cels.py','finish/art_authority_shape.py','assets/design_dispatch.py']+CELCODE+['finish/cel_visual_review.py','finish/cel_geometry_qc.py','finish/cel_join_qc.py','finish/art_dispatch.py','finish/art_execution.py','finish/art_dispatch_store.py','studio/art_executor_runtime.py','studio/art_terminal_verifier.py','studio/provider_guard.py','studio/manifest.py']
 BLOOD=['render/ordinary_auxiliary.py','render/bloodshot_layers.py','render/bloodshot_scene.py','render/request.py','gates/rendered.py']
 PDRCODE=['studio/provider_doc_record.py','studio/provider_source_record.py','studio/provider_guard.py','studio/manifest.py','studio/signer.py','assets/pack_gate.py','finish/art_dispatch.py']
@@ -335,6 +338,8 @@ ROUTES={
  'sheet':{'sheet':(LEG.artifact,LEGCODE)},
  'cel':{'cel':(LEG.artifact,LEGCODE)},
  'plate':{'plate':(environment_plate_gate,LEGCODE+ENVART+PRODUCTIONCEL),'migration':(environment_return_gate,ENVART+PRODUCTIONCEL)},
+ 'background-layout-authoring-request':{'layout-authoring-request':(native_layout_author_gate,ENVART+PRODUCTIONCEL)},
+ 'background-layout-authoring-result':{'layout-authoring-result':(native_layout_author_gate,ENVART+PRODUCTIONCEL)},
  'environment-art-work-orders':{'environment-art-jobs':(environment_jobs_gate,ENVART+PRODUCTIONCEL)},
  'environment-art-observation':{'environment-art-observation':(environment_return_gate,ENVART+PRODUCTIONCEL)},
  'environment-prop-rgba':{'source-art':(environment_return_gate,ENVART+PRODUCTIONCEL)},
@@ -359,7 +364,7 @@ ROUTES={
  'prop-continuity':{'prop-continuity':(PCW.gate,['world/prop_continuity.py','world/record_worker.py','world/actor_state.py','world/motion3_air.py','world/background_gate.py','world/background_plan.py','motion/stage.py','plan/schema.py','character/skeleton.py'])},
  'actor-state-tracks':{'actors':(WG.actors,['world/state_gate.py','world/actor_state.py','motion/living_continuity.py','world/motion3_air.py','world/visibility_worker.py','grey3d/motion3_clock.py']),'actor-art':(APERF.gate,['world/actor_performance.py','world/state_gate.py','world/actor_state.py','world/visibility_worker.py','world/source_proof.py','grey3d/motion3_clock.py','plan/schema.py'])},
  'air-tracks':{'air':(WG.air,['world/state_gate.py','world/actor_state.py','world/motion3_air.py','grey3d/motion3_clock.py']),'physical-air':(AINV.gate,['world/air_invariants.py','world/state_gate.py','world/motion3_air.py','world/source_proof.py','grey3d/motion3_clock.py'])},
- 'background-layout':{'layout':(BGC.layout,['world/background_contracts.py','world/background_gate.py','world/background_plan.py','grey3d/motion3_clock.py','character/common.py']),'source-proof':(WSP.gate,WSPCODE)},
+ 'background-layout':{'layout':(BGC.layout,ENVART+PRODUCTIONCEL+['world/background_contracts.py','world/background_gate.py','world/background_plan.py','grey3d/motion3_clock.py','character/common.py']),'source-proof':(WSP.gate,WSPCODE+ENVART+PRODUCTIONCEL)},
  'background-plate-catalog':{'catalog':(BGC.catalog,ENVART+PRODUCTIONCEL+['world/background_gate.py','grey3d/motion3_clock.py','character/common.py']),'visual-art':(environment_catalog_visual_gate,ENVART+PRODUCTIONCEL)},
  'background-observation':{'background-observation':(native_bg_obs_gate,ENVART+PRODUCTIONCEL+['finish/background_observation.py','world/background_gate.py','world/background_plan.py','studio/signer.py']),'production-visual':(native_bg_source_gate,ENVART+PRODUCTIONCEL)},
  'background-projection-preflight':{'background-projection-preflight':(BPP.gate,['finish/background_projection_preflight.py','finish/background_observation.py','world/background_gate.py','world/background_plan.py','world/background_contracts.py','studio/manifest.py'])},

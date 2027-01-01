@@ -30,10 +30,10 @@ def frame_record(L,shot,i):
 def roles(rec,a,*,native=False):
     direct=PC.noncode(a,rec)
     need(len(direct)==len(PC.selected(a)),'implementation code must be guard-only')
-    result={k:[i for i in direct if rec[i][1]['kind']==k] for k in ('renderrequest','background-layout','background-plate-catalog',PROP_KIND,'panel','data','optical-metric-observation-intent',*(('character-sheet','asset-catalog') if native else ())) }
+    result={k:[i for i in direct if rec[i][1]['kind']==k] for k in ('renderrequest','background-layout','background-plate-catalog',PROP_KIND,'panel','data','optical-metric-observation-intent',*(('character-sheet','asset-catalog','story-source') if native else ())) }
     need(all(len(result[k])==1 for k in ('renderrequest','background-layout','background-plate-catalog')),'exact selected request/layout/catalog required')
     need(len(direct)==sum(map(len,result.values())) and len(result['optical-metric-observation-intent'])<=1,'foreign selected package kind')
-    need(result['panel'] or result['data'] or (native and (result['character-sheet'] or result['asset-catalog'])),'missing selected source evidence')
+    need(result['panel'] or result['data'] or (native and (result['character-sheet'] or result['asset-catalog'] or result['story-source'])),'missing selected source evidence')
     need(all(rec[i][1].get('draft') is False for i in direct),'draft source cannot supply environment recipe')
     return result
 

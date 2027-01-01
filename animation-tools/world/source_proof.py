@@ -95,10 +95,10 @@ def data_format(a,rec,fmt,kinds=None):
     need(len(found)==1,'exact one direct '+fmt+' data input required')
     return found[0]
 
-def context(ledger,rec,a):
+def context(ledger,rec,a,*,native_story=False):
     C=ledger['context'];need(set(C) in ({'story','plan','stage'},{'story','plan','stage','motion'}),'bad source context fields')
     values={}
-    for role,kinds in (('story',{'data'}),('plan',{'plan-2'}),('stage',{'stage'}),('motion',{'motion'})):
+    for role,kinds in (('story',{'story-source'} if native_story else {'data'}),('plan',{'plan-2'}),('stage',{'stage'}),('motion',{'motion'})):
         if role not in C:continue
         p,b=selected(rec,C[role],kinds,role);require_direct(a,[b['id']],'ledger context');values[role]=CEL.read(p)
     story,P,S=values['story'],values['plan'],values['stage']
@@ -361,6 +361,9 @@ def ledger_inspect(c):
     return dict(ledger=d,raw=rawa,expected=expected,claims=claims,missing=missing,source_count=len(source_pins),owner_required=owner)
 
 def authored(c,m,rec,a,p):
+    if a['kind']=='background-layout' and any(rec[q['id']][1]['kind']=='background-layout-authoring-result' for q in a['parents']):
+        from world import native_layout_authoring as NLA
+        return NLA.authored(c,m,rec,a,p)
     ids=[q['id'] for q in a['parents'] if rec[q['id']][1]['kind']==KIND]
     if not ids:raise Hold('missing independent signed world-source-evidence ledger')
     need(len(ids)==1,'ambiguous authored source proof ledger')

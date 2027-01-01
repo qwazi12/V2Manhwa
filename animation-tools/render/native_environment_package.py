@@ -11,7 +11,7 @@ from studio import media_authority as MA,role_output as RO
 from manifest import Manifest
 MODE='native-environment-surface-package';WORKER='render/native_environment_package.py'
 FORMAT='environment-surface-package-2';AUTH='CURRENT_MANIFEST_OWNER_AND_INDEPENDENT_ART_OBSERVATION_ONLY'
-SOURCE_KINDS=('panel','data','character-sheet','asset-catalog')
+SOURCE_KINDS=('panel','data','character-sheet','asset-catalog','story-source')
 need=PC.need
 def declaration(id):return dict(id=id,kind=E.KIND,path=RO.scoped(id,'environment-surface-package.json'))
 def source_scope(m,c,asset):

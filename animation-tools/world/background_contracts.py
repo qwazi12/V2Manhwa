@@ -39,7 +39,7 @@ def layout(c):
         # Existing source-proof remains independently required. For exact
         # typed current WSP-approved raw adoption only, geometry is a
         # technical PASS; no visual/art approval claim.
-        native=not a.get('draft') and any(D[i][1]['kind']=='world-source-evidence' for i in [x['id'] for x in a['parents']])
+        native=not a.get('draft') and any(D[i][1]['kind'] in ('world-source-evidence','background-layout-authoring-result') for i in [x['id'] for x in a['parents']])
         if native:
             from world import source_proof as SP
             F=SP.gate(c);native=bool(F) and all(x['verdict']=='PASS' for x in F)
