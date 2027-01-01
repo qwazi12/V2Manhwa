@@ -11,7 +11,7 @@ ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT),str(ROOT/'studi
 from finish import native_guides as NG,planar_shadow as S,background_observation as V,production_cels as PC,production_cel_worker as CW
 from render import environment_frame_plan as E,environment_recipe as ER,depth_rank_consumer as D,environment_rank_layers as EL,raster_provenance as RPV
 from world import background_plan as B,background_gate as G
-RULES='actor-shadow-geometry-1'
+RULES='actor-shadow-geometry-2'
 KIND='actor-shadow-geometry'
 need=PC.need
 EPS=1e-7
@@ -74,7 +74,7 @@ def geometry(g,known,light,body):
     v=np.asarray(light['toward_world'],float);need(v.shape==(3,) and np.isfinite(v).all() and abs(np.linalg.norm(v)-1)<1e-8,'invalid light direction')
     receivers=light['receivers'];casters={sid:r['opacity'] for sid,r in light['casters'].items()}
     need(receivers and len(receivers)==len(set(receivers)) and set(receivers)<=set(g['geometry']) and set(casters)==set(g['geometry']) and all(x in ('opaque','nonblocking','unknown') for x in casters.values()),'foreign receiver/caster')
-    labels=['receiver','body_hit','new_actor_only','static_blocked','geometry_unknown','source_unknown','camera_hidden_proxy','camera_visible_world','camera_unknown','no_proxy_hit']
+    labels=['receiver','body_hit','new_actor_only','static_blocked','geometry_unknown','source_unknown','camera_hidden_proxy','camera_visible_world','camera_unknown','camera_material_unknown','no_proxy_hit']
     out={k:np.zeros(shape,bool) for k in labels};parts={k:np.zeros(shape,bool) for k in body}
     # Finite light ray length sufficient to cover every actual capsule, not a
     # physical far plane: maximum projected endpoint plus radius per receiver.
@@ -102,13 +102,24 @@ def geometry(g,known,light,body):
             parts[pid].ravel()[idx]=h;hit|=h;edge|=e
             dist=distances(np.broadcast_to(eye,points.shape),cd,a,b,np.maximum(0,length-EPS))
             camera_hidden|=dist<r-EPS;camera_edge|=abs(dist-r)<=EPS
-        world_visible=g['front'].ravel()[idx]==j
+        world_front=g['front'].ravel()[idx]
+        world_visible=world_front==j
+        # Nearest finite polygon is only a geometric ordering, not proof
+        # of opaque camera interception. Directional nonblocking or unknown
+        # material provides no calibrated camera transmittance/reflectance.
+        # Keep a separate abstention on the affected receiver pixels; do not
+        # turn it into either visibility or definite hidden shadow credit.
+        material_unknown=np.zeros(n,bool)
+        for k,opacity in casters.items():
+            if k!=sid and opacity!='opaque':
+                material_unknown|=world_front==g['ids'].index(k)
         out['body_hit'].ravel()[idx]=hit
         out['static_blocked'].ravel()[idx]=static
         out['geometry_unknown'].ravel()[idx]=edge|uncertain
         out['new_actor_only'].ravel()[idx]=hit&~static&~(edge|uncertain)
         out['camera_hidden_proxy'].ravel()[idx]=camera_hidden
-        out['camera_unknown'].ravel()[idx]=camera_edge
+        out['camera_material_unknown'].ravel()[idx]=material_unknown
+        out['camera_unknown'].ravel()[idx]=camera_edge|material_unknown
         out['camera_visible_world'].ravel()[idx]=world_visible
         out['no_proxy_hit'].ravel()[idx]=~hit&~edge
     # Capsule-only result is never an artwork matte: source costume,
@@ -124,7 +135,7 @@ def record(g,known,light,frame,motion):
         physical_pose_sha256=B.digest(frame['physical_actors']),drawing_pose_ticks=held,
         parts={pid:dict(actor=body[pid][0],hit_pixels=int(x.sum()),hit_sha256=V.digest(x)) for pid,x in parts.items()},
         masks=rows,contact_sha256=B.digest(frame['recorded_contacts']),attachments_world_sha256=B.digest(frame['objects']),
-        production_eligible=False,authority='BODY_CAPSULE_SHADOW_GEOMETRY_ONLY',holds=['body capsule does not establish costume/hair/cloth or alpha silhouette','native finite attached/prop surfaces only; unknown occluders retained','held drawing pose may differ from physical tick; no physical shadow can be painted onto a held exposure automatically','source receiver may already have incident lighting or hidden clean underpaint','no physical light calibration, actual actor matte or production shadow consumer'])
+        production_eligible=False,authority='BODY_CAPSULE_SHADOW_GEOMETRY_ONLY',holds=['body capsule does not establish costume/hair/cloth or alpha silhouette','native finite attached/prop surfaces only; nonopaque/unknown intervening camera material retained as uncertainty','held drawing pose may differ from physical tick; no physical shadow can be painted onto a held exposure automatically','source receiver may already have incident lighting or hidden clean underpaint','no physical light calibration, actual actor matte or production shadow consumer'])
 
 def derive(m,root,project,selected,guards,rate,shot,i):
     """Exact current native guide + EFP + request. Reads existing source only
@@ -203,5 +214,5 @@ def gate(c):
     except (Exception,SystemExit) as e:return [finding(c,RULE,'FAIL',str(e)[:300])]
 
 REGISTRY=[
- dict(id=RULE,token='RULE',family='world',department='lighting',purpose='exact native body capsule finite receiver directional shadow geometry',applies_to=['environment','frame','character'],checker='render/actor_shadow.py:gate',inputs=[KIND,'renderrequest',E.KIND,NG.KIND],unit='environment-frame',tolerance='exact native movement, camera, receiver and ray-segment intersection',tolerance_source='verified native guide and declared directional source light',severity='blocking',controls=['actor_shadow:test_two_layouts','actor_shadow:test_independent_scalar_capsule_rays'],faults=['actor_shadow:test_pose_and_presence','actor_shadow:test_foreign_material','actor_shadow:test_registered_missing_source']),
- dict(id=HOLD,token='HOLD',family='world',department='lighting',purpose='costume/alpha, actual incident light and hidden source remain unknown',applies_to=['environment','frame'],checker='render/actor_shadow.py:gate',inputs=[KIND],unit='environment-frame',tolerance='no inferred physical or painted shadow approval',tolerance_source='independent actor costume/receiver and source light evidence missing',severity='blocking',controls=['actor_shadow:test_two_layouts'],faults=['actor_shadow:test_contact_uncertainty','actor_shadow:test_registered_missing_source'])]
+ dict(id=RULE,token='RULE',family='world',department='lighting',purpose='exact native body capsule finite receiver directional shadow geometry',applies_to=['environment','frame','character'],checker='render/actor_shadow.py:gate',inputs=[KIND,'renderrequest',E.KIND,NG.KIND],unit='environment-frame',tolerance='exact native movement, camera, receiver and ray-segment intersection',tolerance_source='verified native guide and declared directional source light',severity='blocking',controls=['actor_shadow:test_two_layouts','actor_shadow:test_independent_scalar_capsule_rays'],faults=['actor_shadow:test_pose_and_presence','actor_shadow:test_foreign_material','actor_shadow:test_two_registered_intervening_materials_remain_camera_unknown','actor_shadow:test_registered_missing_source']),
+ dict(id=HOLD,token='HOLD',family='world',department='lighting',purpose='costume/alpha, actual incident light and hidden source remain unknown',applies_to=['environment','frame'],checker='render/actor_shadow.py:gate',inputs=[KIND],unit='environment-frame',tolerance='no inferred physical or painted shadow approval',tolerance_source='independent actor costume/receiver and source light evidence missing',severity='blocking',controls=['actor_shadow:test_two_layouts'],faults=['actor_shadow:test_contact_uncertainty','actor_shadow:test_two_registered_intervening_materials_remain_camera_unknown','actor_shadow:test_registered_missing_source'])]

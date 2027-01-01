@@ -50,6 +50,36 @@ class Test(unittest.TestCase):
             # Same actor, moving physically away along x, no baked shadow.
             moved={k:(z,a+np.array([100,0,0]),b+np.array([100,0,0]),r) for k,(z,a,b,r) in body.items()}
             m3,_=A.geometry(g,env['background_known'],light,moved);self.assertFalse(m3['body_hit'].any())
+    def test_two_registered_intervening_materials_remain_camera_unknown(self):
+        import tempfile
+        from regress.f_environment_prop_set_state import Tests as Fixture
+        for k,kind in ((0,'unknown'),(1,'nonblocking')):
+            with self.subTest(scene=k),tempfile.TemporaryDirectory() as tmp:
+                L,sid=Fixture().native(Path(tmp),k,False)
+                g=V.rays(L,'first',0)
+                front=g['front']==g['ids'].index(sid)
+                known=(g['labels']>=0)&~g['tie']&np.isfinite(g['depth'])
+                overlap=known&front
+                self.assertTrue(overlap.any())
+                y,x=np.argwhere(overlap)[len(np.argwhere(overlap))//2]
+                receiver=g['ids'][g['labels'][y,x]]
+                self.assertNotEqual(receiver,sid)
+                v=np.array([0.,0.,1.]);p=g['cam'][1]+g['dirs'][y,x]*g['depth'][y,x]
+                body={'actor.torso':('actor',p+.7*v,p+.7*v+np.array([0,.1,0]),.08)}
+                light=dict(toward_world=v.tolist(),receivers=[receiver],casters={i:dict(opacity='opaque',material=L.mat[i]) for i in g['geometry']})
+                before,_=A.geometry(g,known,light,body)
+                self.assertFalse(before['camera_material_unknown'].any())
+                light['casters'][sid]['opacity']=kind
+                held,_=A.geometry(g,known,light,body)
+                expected=overlap&(g['labels']==g['ids'].index(receiver))
+                np.testing.assert_array_equal(held['camera_material_unknown'],expected)
+                self.assertTrue(held['camera_unknown'][expected].all())
+                self.assertFalse(held['camera_visible_world'][expected].any())
+                self.assertFalse(held['visible_proxy_candidate'][expected].any())
+                np.testing.assert_array_equal(held['camera_visible_world'],before['camera_visible_world'])
+                np.testing.assert_array_equal(held['camera_unknown']&~expected,before['camera_unknown']&~expected)
+                # No invented capsule or opacity/physical authority.
+                np.testing.assert_array_equal(held['body_hit'],before['body_hit'])
     def test_pose_and_presence(self):
         J={'a':[0,0,1],'b':[0,1,1]};M=dict(skeletons={'p':{}},samples=[dict(actors={'p':{'joints':J}})])
         f=dict(i=0,shot='s',physical_actors={'p':dict(present=True,joints={k:dict(world_m=x) for k,x in J.items()},parts=[dict(id='p.torso',a_m=J['a'],b_m=J['b'],radius_m=.2)])},drawing_actors={'p':{'drawn_i':0}})
