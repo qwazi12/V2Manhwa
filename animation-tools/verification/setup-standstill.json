@@ -6,224 +6,200 @@
   {
    "blocking_order": [
     {
-     "downstream": 1601,
+     "downstream": 1613,
      "role": "plan"
     },
     {
-     "downstream": 1579,
-     "role": "design-tool-provider-auth-attestation"
-    },
-    {
-     "downstream": 1579,
-     "role": "design-tool-provider-billing-attestation"
-    },
-    {
-     "downstream": 1579,
-     "role": "design-tool-provider-quota-attestation"
-    },
-    {
-     "downstream": 894,
+     "downstream": 1557,
      "role": "design-executor@aactor1"
     },
     {
-     "downstream": 894,
+     "downstream": 1557,
      "role": "design-executor@aactor2"
     },
     {
-     "downstream": 893,
+     "downstream": 1556,
      "role": "design-budget@aactor1"
     },
     {
-     "downstream": 893,
+     "downstream": 1556,
      "role": "design-budget@aactor2"
     },
     {
-     "downstream": 893,
+     "downstream": 1556,
      "role": "design-studio-readiness@aactor1"
     },
     {
-     "downstream": 893,
+     "downstream": 1556,
      "role": "design-studio-readiness@aactor2"
     },
     {
-     "downstream": 892,
+     "downstream": 1555,
      "role": "design-ledger@aactor1"
     },
     {
-     "downstream": 892,
+     "downstream": 1555,
      "role": "design-ledger@aactor2"
     },
     {
-     "downstream": 892,
+     "downstream": 1555,
      "role": "design-preflight@aactor1"
     },
     {
-     "downstream": 892,
+     "downstream": 1555,
      "role": "design-preflight@aactor2"
     },
     {
-     "downstream": 892,
+     "downstream": 1555,
      "role": "design-readiness@aactor1"
     },
     {
-     "downstream": 892,
+     "downstream": 1555,
      "role": "design-readiness@aactor2"
     },
     {
-     "downstream": 887,
+     "downstream": 1550,
      "role": "design-billing-record@aactor1"
     },
     {
-     "downstream": 887,
+     "downstream": 1550,
      "role": "design-billing-record@aactor2"
     },
     {
-     "downstream": 887,
+     "downstream": 1550,
      "role": "design-terminal-content@aactor1"
     },
     {
-     "downstream": 887,
+     "downstream": 1550,
      "role": "design-terminal-content@aactor2"
     },
     {
-     "downstream": 886,
+     "downstream": 1549,
      "role": "design-billing-source@aactor1"
     },
     {
-     "downstream": 886,
+     "downstream": 1549,
      "role": "design-billing-source@aactor2"
     },
     {
-     "downstream": 886,
+     "downstream": 1549,
      "role": "design-terminal@aactor1"
     },
     {
-     "downstream": 886,
+     "downstream": 1549,
      "role": "design-terminal@aactor2"
     },
     {
-     "downstream": 885,
+     "downstream": 1548,
      "role": "design-charge@aactor1"
     },
     {
-     "downstream": 885,
+     "downstream": 1548,
      "role": "design-charge@aactor2"
     },
     {
-     "downstream": 884,
+     "downstream": 1547,
      "role": "design-settlement@aactor1"
     },
     {
-     "downstream": 884,
+     "downstream": 1547,
      "role": "design-settlement@aactor2"
     },
     {
-     "downstream": 862,
+     "downstream": 868,
      "role": "component-executor@aactor1"
     },
     {
-     "downstream": 862,
+     "downstream": 868,
      "role": "component-executor@aactor2"
     },
     {
-     "downstream": 861,
+     "downstream": 867,
      "role": "component-budget@aactor1"
     },
     {
-     "downstream": 861,
+     "downstream": 867,
      "role": "component-budget@aactor2"
     },
     {
-     "downstream": 861,
+     "downstream": 867,
      "role": "component-studio-readiness@aactor1"
     },
     {
-     "downstream": 861,
+     "downstream": 867,
      "role": "component-studio-readiness@aactor2"
     },
     {
-     "downstream": 860,
+     "downstream": 866,
      "role": "component-ledger@aactor1"
     },
     {
-     "downstream": 860,
+     "downstream": 866,
      "role": "component-ledger@aactor2"
     },
     {
-     "downstream": 860,
+     "downstream": 866,
      "role": "component-preflight@aactor1"
     },
     {
-     "downstream": 860,
+     "downstream": 866,
      "role": "component-preflight@aactor2"
     },
     {
-     "downstream": 860,
+     "downstream": 866,
      "role": "component-readiness@aactor1"
     },
     {
-     "downstream": 860,
+     "downstream": 866,
      "role": "component-readiness@aactor2"
     },
     {
-     "downstream": 855,
+     "downstream": 861,
      "role": "component-billing-record@aactor1"
     },
     {
-     "downstream": 855,
+     "downstream": 861,
      "role": "component-billing-record@aactor2"
     },
     {
-     "downstream": 855,
+     "downstream": 861,
      "role": "component-terminal-content@aactor1"
     },
     {
-     "downstream": 855,
+     "downstream": 861,
      "role": "component-terminal-content@aactor2"
     },
     {
-     "downstream": 854,
+     "downstream": 860,
      "role": "component-billing-source@aactor1"
     },
     {
-     "downstream": 854,
+     "downstream": 860,
      "role": "component-billing-source@aactor2"
     },
     {
-     "downstream": 854,
+     "downstream": 860,
      "role": "component-terminal@aactor1"
     },
     {
-     "downstream": 854,
+     "downstream": 860,
      "role": "component-terminal@aactor2"
     },
     {
-     "downstream": 853,
+     "downstream": 859,
      "role": "component-charge@aactor1"
     },
     {
-     "downstream": 853,
+     "downstream": 859,
      "role": "component-charge@aactor2"
     },
     {
-     "downstream": 852,
+     "downstream": 858,
      "role": "component-settlement@aactor1"
     },
     {
-     "downstream": 852,
+     "downstream": 858,
      "role": "component-settlement@aactor2"
-    },
-    {
-     "downstream": 82,
-     "role": "art-provider-auth-attestation"
-    },
-    {
-     "downstream": 82,
-     "role": "art-provider-billing-attestation"
-    },
-    {
-     "downstream": 82,
-     "role": "art-provider-quota-attestation"
     },
     {
      "downstream": 68,
@@ -324,8 +300,8 @@
    ],
    "counts": {
     "held_by_policy": 129,
-    "no_planner": 78,
-    "not_reached": 1537,
+    "no_planner": 72,
+    "not_reached": 1549,
     "outside_stage_1": 2,
     "planner_refused": 1
    },
@@ -510,18 +486,6 @@
       "design-studio-readiness@aactor1",
       "design-studio-readiness@aactor2",
       "environment-studio-readiness"
-     ],
-     "state": "no_planner"
-    },
-    {
-     "reason": "PROVIDER_ATTESTATION_PRODUCER_REQUIRED",
-     "roles": [
-      "art-provider-auth-attestation",
-      "art-provider-billing-attestation",
-      "art-provider-quota-attestation",
-      "design-tool-provider-auth-attestation",
-      "design-tool-provider-billing-attestation",
-      "design-tool-provider-quota-attestation"
      ],
      "state": "no_planner"
     },
@@ -785,6 +749,24 @@
       "design-started@aactor1",
       "design-started@aactor2",
       "environment-started"
+     ],
+     "state": "not_reached"
+    },
+    {
+     "reason": "PROVIDER_ATTESTATION_PRODUCER_REQUIRED",
+     "roles": [
+      "art-provider-auth-attestation",
+      "art-provider-billing-attestation",
+      "art-provider-quota-attestation",
+      "component-tool-provider-auth-attestation",
+      "component-tool-provider-billing-attestation",
+      "component-tool-provider-quota-attestation",
+      "design-tool-provider-auth-attestation",
+      "design-tool-provider-billing-attestation",
+      "design-tool-provider-quota-attestation",
+      "environment-provider-auth-attestation",
+      "environment-provider-billing-attestation",
+      "environment-provider-quota-attestation"
      ],
      "state": "not_reached"
     },
@@ -2254,124 +2236,100 @@
   {
    "blocking_order": [
     {
-     "downstream": 894,
+     "downstream": 903,
      "role": "design-executor@aactor1"
     },
     {
-     "downstream": 893,
+     "downstream": 902,
      "role": "design-budget@aactor1"
     },
     {
-     "downstream": 893,
+     "downstream": 902,
      "role": "design-studio-readiness@aactor1"
     },
     {
-     "downstream": 893,
-     "role": "design-tool-provider-auth-attestation"
-    },
-    {
-     "downstream": 893,
-     "role": "design-tool-provider-billing-attestation"
-    },
-    {
-     "downstream": 893,
-     "role": "design-tool-provider-quota-attestation"
-    },
-    {
-     "downstream": 892,
+     "downstream": 901,
      "role": "design-ledger@aactor1"
     },
     {
-     "downstream": 892,
+     "downstream": 901,
      "role": "design-preflight@aactor1"
     },
     {
-     "downstream": 892,
+     "downstream": 901,
      "role": "design-readiness@aactor1"
     },
     {
-     "downstream": 887,
+     "downstream": 896,
      "role": "design-billing-record@aactor1"
     },
     {
-     "downstream": 887,
+     "downstream": 896,
      "role": "design-terminal-content@aactor1"
     },
     {
-     "downstream": 886,
+     "downstream": 895,
      "role": "design-billing-source@aactor1"
     },
     {
-     "downstream": 886,
+     "downstream": 895,
      "role": "design-terminal@aactor1"
     },
     {
-     "downstream": 885,
+     "downstream": 894,
      "role": "design-charge@aactor1"
     },
     {
-     "downstream": 884,
+     "downstream": 893,
      "role": "design-settlement@aactor1"
     },
     {
-     "downstream": 862,
+     "downstream": 868,
      "role": "component-executor@aactor1"
     },
     {
-     "downstream": 861,
+     "downstream": 867,
      "role": "component-budget@aactor1"
     },
     {
-     "downstream": 861,
+     "downstream": 867,
      "role": "component-studio-readiness@aactor1"
     },
     {
-     "downstream": 860,
+     "downstream": 866,
      "role": "component-ledger@aactor1"
     },
     {
-     "downstream": 860,
+     "downstream": 866,
      "role": "component-preflight@aactor1"
     },
     {
-     "downstream": 860,
+     "downstream": 866,
      "role": "component-readiness@aactor1"
     },
     {
-     "downstream": 855,
+     "downstream": 861,
      "role": "component-billing-record@aactor1"
     },
     {
-     "downstream": 855,
+     "downstream": 861,
      "role": "component-terminal-content@aactor1"
     },
     {
-     "downstream": 854,
+     "downstream": 860,
      "role": "component-billing-source@aactor1"
     },
     {
-     "downstream": 854,
+     "downstream": 860,
      "role": "component-terminal@aactor1"
     },
     {
-     "downstream": 853,
+     "downstream": 859,
      "role": "component-charge@aactor1"
     },
     {
-     "downstream": 852,
+     "downstream": 858,
      "role": "component-settlement@aactor1"
-    },
-    {
-     "downstream": 82,
-     "role": "art-provider-auth-attestation"
-    },
-    {
-     "downstream": 82,
-     "role": "art-provider-billing-attestation"
-    },
-    {
-     "downstream": 82,
-     "role": "art-provider-quota-attestation"
     },
     {
      "downstream": 68,
@@ -2472,8 +2430,8 @@
    ],
    "counts": {
     "held_by_policy": 80,
-    "no_planner": 54,
-    "not_reached": 861,
+    "no_planner": 48,
+    "not_reached": 873,
     "outside_stage_1": 2,
     "planner_refused": 0
    },
@@ -2599,18 +2557,6 @@
       "component-studio-readiness@aactor1",
       "design-studio-readiness@aactor1",
       "environment-studio-readiness"
-     ],
-     "state": "no_planner"
-    },
-    {
-     "reason": "PROVIDER_ATTESTATION_PRODUCER_REQUIRED",
-     "roles": [
-      "art-provider-auth-attestation",
-      "art-provider-billing-attestation",
-      "art-provider-quota-attestation",
-      "design-tool-provider-auth-attestation",
-      "design-tool-provider-billing-attestation",
-      "design-tool-provider-quota-attestation"
      ],
      "state": "no_planner"
     },
@@ -2857,6 +2803,24 @@
       "component-started@aactor1",
       "design-started@aactor1",
       "environment-started"
+     ],
+     "state": "not_reached"
+    },
+    {
+     "reason": "PROVIDER_ATTESTATION_PRODUCER_REQUIRED",
+     "roles": [
+      "art-provider-auth-attestation",
+      "art-provider-billing-attestation",
+      "art-provider-quota-attestation",
+      "component-tool-provider-auth-attestation",
+      "component-tool-provider-billing-attestation",
+      "component-tool-provider-quota-attestation",
+      "design-tool-provider-auth-attestation",
+      "design-tool-provider-billing-attestation",
+      "design-tool-provider-quota-attestation",
+      "environment-provider-auth-attestation",
+      "environment-provider-billing-attestation",
+      "environment-provider-quota-attestation"
      ],
      "state": "not_reached"
     },

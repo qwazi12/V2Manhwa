@@ -61,6 +61,7 @@ class Role:
     optional:bool=False
     any_ancestors:tuple[str,...]=()
     guard_direct:tuple[str,...]=() # exact mandatory guard-only dependency roles
+    per_request:tuple[str,...]=() # one observation per request, never shared between jobs
 
 def environment_profile(character_mode,render_mode,environment_mode=None):
     if environment_mode is None:return 'legacy-supplied' if character_mode=='supplied' else 'native-generated'
@@ -420,7 +421,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     r('cel-returns','drawing','production-cel-return-set',direct=('cel-jobs','cel-painted','cel-transparent','cel-sequence'),workers=('finish/production_cel_worker.py',))
     if native:
         from studio import native_environment_contract as NEC
-        NEC.build(r,source_mode,tool,att,supplied=supplied_env)
+        NEC.build(r,source_mode,tool,supplied=supplied_env)
         if prop_mode:Q['environment-props']=replace(Q['environment-props'],optional=False)
     else:
         r('background-layout','background','background-layout',direct=('motion','camera','picture'),any_=('world-source-evidence',),anc=('world-directives',),workers=('world/background_contracts.py','studio/project_factory.py'))
@@ -631,9 +632,17 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         original=r(key+'-input',dept,kind,mode='source',optional=old.optional)
         r(key,dept,V.KIND,direct=(original,),workers=(V.WORKER,),
           exact_parents={kind:1},optional=old.optional)
+    from studio import provider_attestation as PA
+    for key,rule in list(Q.items()):
+        if len(rule.kinds)==1 and rule.kinds[0][0] in PA.KINDS:
+            requests=PA.request_roles(key,Q)
+            need(requests and rule.many and not (rule.workers or rule.direct or rule.any_direct
+                 or rule.guard_direct or rule.ancestors or rule.any_ancestors or rule.exact_parent_kinds),
+                 'unexpected provider observation contract')
+            Q[key]=replace(rule,workers=(PA.WORKER,),per_request=requests,exact_parent_kinds=(('provider-request',1),))
     # Check the canonical dependency graph itself for omissions/cycles.
-    for v in Q.values():need(set(v.direct+v.ancestors+v.any_direct+v.any_ancestors+v.guard_direct)<=set(Q),'canonical role graph missing predecessor')
-    closure(Q,{i:set(v.direct+v.ancestors+v.any_direct+v.any_ancestors+v.guard_direct) for i,v in Q.items()})
+    for v in Q.values():need(set(v.direct+v.ancestors+v.any_direct+v.any_ancestors+v.guard_direct+v.per_request)<=set(Q),'canonical role graph missing predecessor')
+    closure(Q,{i:set(v.direct+v.ancestors+v.any_direct+v.any_ancestors+v.guard_direct+v.per_request) for i,v in Q.items()})
     return Q
 
 def closure(nodes,edges):
@@ -658,7 +667,7 @@ GATE_FLOOR={
  'face-hand-frame-proof':{'face-hand-frame-proof'},'face-hand-coverage':{'face-hand-coverage'},
  'speech-mouth-frame-proof':{'mouth-frame-proof'},'speech-mouth-coverage':{'mouth-coverage'},'mouth-component-calibration':{'mouth-calibration','mouth-component-review'},
  **{k:{'source-record'} for k in ('provider-executable','provider-config','provider-command','provider-model')},
- **{k:{'source-record',k+'-review'} for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')},
+ **{k:{'source-record',k+'-review'} | ({'provider-attestation'} if k!='studio-readiness' else set()) for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')},
  **{k:{'document'} for k in ('provider-budget','provider-preflight','provider-readiness','provider-ledger')},
  'approved-native-state-join':{'native-state-join'},
  'ordinary-prop-scene-visible-mask':{'observer-delivery'},'ordinary-prop-scene-amodal-job':{'amodal-job','native-amodal-packet-review'},'ordinary-prop-scene-amodal-mask':{'independent-amodal'},'ordinary-prop-scene-empty-plate':{'plate-replay'},
@@ -741,7 +750,7 @@ GATE_FLOOR.update(NC.GATES)
 from studio import optical_profile as OPT
 GATE_FLOOR.update({k:set(v) for k,v in OPT.GATES.items()})
 OWNER_FLOOR=NC.OWNERS|OPT.OWNERS|{'provider-request-input','supplied-background-source-owner','supplied-background-observed-owner','supplied-projection-model-owner','supplied-projection-target-owner','grounded-turn-force-owner','ordinary-prop-master-owner','historical-env-prior-owner','historical-env-current-owner','prop-render-owner','aperture-kinematic-owner','adaptive-metric-owner','environment-art-owner','ordinary-auxiliary-authority','preview-technical-owner','source-rights','playback','render','bloodshot-art','master-mux','preview-render','art-dispatch','bloodshot-execute'}
-REVIEWER_FLOOR=NC.REVIEWERS|OPT.REVIEWERS|{'supplied-background-source-review','supplied-projection-model-review','supplied-projection-target-review','grounded-turn-force-reviewer','ordinary-prop-audiovisual-review','typed-scene-editorial-review','historical-env-prior-reviewer','historical-env-current-reviewer','ordinary-prop-whole-visual-review','prop-isolation-review','aperture-kinematic-reviewer','adaptive-metric-source-review','semantic-review-queue-ack','ordinary-auxiliary-design-review','ordinary-auxiliary-art-review','native-render-capability-review','native-amodal-packet-review','preview-observer-capability-review','preview-backend-isolation','preview-scene-review','narration-witness','source-listening',*(k + '-review' for k in ('provider-auth-attestation', 'provider-billing-attestation', 'provider-quota-attestation', 'studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation','cel-sequence-review','cel-observer-capability-review'}
+REVIEWER_FLOOR=NC.REVIEWERS|OPT.REVIEWERS|{'provider-attestation-input','supplied-background-source-review','supplied-projection-model-review','supplied-projection-target-review','grounded-turn-force-reviewer','ordinary-prop-audiovisual-review','typed-scene-editorial-review','historical-env-prior-reviewer','historical-env-current-reviewer','ordinary-prop-whole-visual-review','prop-isolation-review','aperture-kinematic-reviewer','adaptive-metric-source-review','semantic-review-queue-ack','ordinary-auxiliary-design-review','ordinary-auxiliary-art-review','native-render-capability-review','native-amodal-packet-review','preview-observer-capability-review','preview-backend-isolation','preview-scene-review','narration-witness','source-listening',*(k + '-review' for k in ('provider-auth-attestation', 'provider-billing-attestation', 'provider-quota-attestation', 'studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation','cel-sequence-review','cel-observer-capability-review'}
 def finishing_gate_versions():
     """Use actual shipped implementations, not old hardcoded rule strings.
     Static scope still cannot confer machine/reviewer/owner approval."""
@@ -877,6 +886,8 @@ def seat_diagnostic_shape(role,st,selected):
 def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',character_mode='supplied',source_mode='typed-text',render_mode='bloodshot',environment_mode=None):
     from studio import provider_tool_validation as V
     if role in V.ROLES:return V.MODE
+    from studio import provider_attestation as PA
+    if role in PA.ROLE_KEYS:return PA.MODE
     if role in ('art-provider-request','environment-provider-request') or role.startswith(('design-provider-request@','component-provider-request@')):
         from studio import provider_request_stage as PRQ
         PRQ.profile(role)
@@ -1159,7 +1170,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
         elif any(o['kind'] not in RAW for o in outs[i]):issue('AUXILIARY_BYPASS','auxiliary','typed production output cannot hide as auxiliary',i)
         elif not any(i in ancestors for j,ancestors in anc.items() if j in mapped):issue('ORPHAN_AUXILIARY','auxiliary','not an ancestor of any required stage',i)
     for i in set(by)-set(mapped)-auxiliary:issue('UNBOUND_STAGE','project','executable stage unclassified',i)
-    role_anc=closure(req,{i:set(v.direct+v.ancestors+v.any_direct+v.any_ancestors+v.guard_direct) for i,v in req.items()})
+    role_anc=closure(req,{i:set(v.direct+v.ancestors+v.any_direct+v.any_ancestors+v.guard_direct+v.per_request) for i,v in req.items()})
     def ids(role):return set(bound.get(role,[]))
     def required_inputs(role):return {i for d in role for i in ids(d)}
     # Independent reader stages must not be direct/transitive siblings of one
@@ -1175,6 +1186,8 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
     from studio import provider_stage_requests as PS
     for role,why in PS.tool_faults(req,bound,by,outs,selected,home):
         issue('PROVIDER_TOOL_SCOPE',role,why)
+    for role,why in PS.attestation_faults(req,bound,(by,outs,edges,anc,selected,guards),home):
+        issue('PROVIDER_ATTESTATION_SCOPE',role,why)
     for role,why in PS.request_faults(req,bound,(by,outs,edges,anc,selected,guards),home):
         issue('PROVIDER_REQUEST_SCOPE',role,why)
     for role,v in req.items():

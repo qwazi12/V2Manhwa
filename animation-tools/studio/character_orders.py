@@ -14,7 +14,7 @@ PROFILE_FIELDS = frozenset(('audio_mode','sound_mode','character_mode','render_m
 
 
 def dependencies(role):
-    return role.direct + role.ancestors + role.any_direct + role.any_ancestors + role.guard_direct
+    return role.direct + role.ancestors + role.any_direct + role.any_ancestors + role.guard_direct + role.per_request
 
 
 def _orders(mode, jobs, profile, rates):

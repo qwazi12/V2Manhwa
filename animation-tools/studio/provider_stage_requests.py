@@ -175,6 +175,57 @@ def tool_faults(req,bound,by,out,selected,home):
             yield key,'missing, aliased or substituted original input or validation '+key
 
 
+def attestation_faults(req,bound,graph,home):
+    from studio import provider_attestation as PA
+    by=graph[0]
+    used=set()
+    for key in sorted(bound.keys() & PA.ROLE_KEYS.keys()):
+        try:
+            rule=req[key]
+            PC.need(rule.per_request and rule.per_request==PA.request_roles(key,req),'missing exact request roles')
+            pairs=[(k,sid) for k in rule.per_request for sid in bound[k]]
+            ids=bound[key]
+            PC.need(pairs and len(pairs)==len(ids)==len(set(ids)),'wrong observation count')
+            for (k,sid),i in zip(pairs,ids):
+                st=by[i]
+                o,=st['makes']
+                PC.need(i not in used and st['needs']==[sid] and o['request_role']==k
+                        and rule.kinds==((o['kind'],1),) and PA.validate_inputs(st,by,graph[4][i],home),
+                        'wrong observation role or request')
+                used.add(i)
+        except (KeyError,AttributeError,ValueError,TypeError,IndexError):
+            yield key,'missing or substituted observation for '+key
+    for sid,st in by.items():
+        if sid not in used and (st.get('kind') in PA.KINDS or any(o['kind'] in PA.KINDS for o in st.get('makes',[]))):
+            yield PA.MODE,'unbound provider observation '+sid
+
+
+def _attestations(item,project,scope,req,graph,home,manifest):
+    from studio import provider_attestation as PA, provider_request_stage as PRQ, department_graph as DG, run as RUN
+    key=item['role']
+    rule=req[key]
+    kind=rule.kinds[0][0]
+    pairs=[(k,sid) for k in rule.per_request for sid in scope['bindings'][k]]
+    PC.need(pairs and rule.per_request==PA.request_roles(key,req),'missing request roster')
+    batch=[]
+    for k,sid in pairs:
+        st=graph[0][sid]
+        o,=st['makes']
+        PC.need(o['role']==k,'wrong request family')
+        if manifest is not None:
+            pre=PRQ.verified(manifest,project,o['id'])
+            PA._issued(manifest,manifest.d['artifacts'][o['id']],k,pre)
+        batch.append(PA.proposal(st,kind))
+    result=DG.extend(project,batch,home,render_mode=scope.get('render_mode'))['project']
+    added=result['stages'][len(project['stages']):]
+    PC.need([s['id'] for s in added]==[q['id'] for q in batch]
+            and all(not RUN.media_stage(s) and RUN.coordinator_mode(s)==PA.MODE for s in added),
+            'provider observation declaration mismatch')
+    item.update(status='DECLARATION_SET_READY_NOT_APPROVED',proposals=batch,
+                binding_stage_ids=[q['id'] for q in batch],detail='Signed issuance and separate current review required.')
+    del item['blocker']
+
+
 def request_faults(req,bound,graph,home):
     """Exactly one request for each current job, in bound order, with no hidden jobs."""
     from studio import provider_request_stage as PRQ
@@ -238,7 +289,10 @@ def enrich(project,scope,req,graph,rows,*,manifest=None,home=None):
     for key,why in request_faults(req,bound,graph,home):
         raise PC.ContractError(why)
     requests={key for key,kind in kinds.items() if kind==REQUEST}
-    supplied=sorted((kinds.keys() & bound.keys())-tools-requests)
+    for key,why in attestation_faults(req,bound,graph,home):
+        raise PC.ContractError(why)
+    observations={key for key,kind in kinds.items() if kind in PDR.EVIDENCE[:3]}
+    supplied=sorted((kinds.keys() & bound.keys())-tools-requests-observations)
     if supplied:
         raise PC.ContractError('No supported provider binding in automatic setup for '+', '.join(supplied))
     result = []
@@ -248,7 +302,7 @@ def enrich(project,scope,req,graph,rows,*,manifest=None,home=None):
             result.append(row)
             continue
         r,kind = req[key],kinds[key]
-        missing = [x for x in dict.fromkeys(r.direct+r.any_direct+r.guard_direct+r.ancestors+r.any_ancestors)
+        missing = [x for x in dict.fromkeys(r.direct+r.any_direct+r.guard_direct+r.ancestors+r.any_ancestors+r.per_request)
                    if x not in bound and not req[x].optional]
         item = dict(role=key,department=r.department,status='EXACT_DECLARATION_HELD',missing=missing,
                     proposal=None,provider_authorized=False,media_authorized=False,execution_authorized=False,
@@ -270,6 +324,12 @@ def enrich(project,scope,req,graph,rows,*,manifest=None,home=None):
                             source_state='SIGNED_DECLARATION_ONLY' if manifest is not None else 'UNVERIFIED_DECLARATION')
         else:
             item['blocker'],item['detail'] = HOLDS[kind]
+            if key in observations:
+                missing.extend(k for k in r.per_request if k not in bound and k not in missing)
+                if not missing:
+                    try:_attestations(item,project,scope,req,graph,home or PC.ROOT,manifest)
+                    except (ValueError,KeyError,TypeError,AttributeError,IndexError,OSError,RUN.Invalid):
+                        item.update(blocker='CURRENT_OBSERVATIONS_REQUIRED',detail='Independent current issuance for the exact request required.')
             if kind==REQUEST and not missing:
                 try:
                     _requests(item,project,scope,req,graph,home or PC.ROOT,manifest)

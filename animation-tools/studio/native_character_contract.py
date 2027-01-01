@@ -93,10 +93,12 @@ def build(r,source_mode,cast,*,mouth_source=()):
     r('design-work-orders','character-design','design-job-set',direct=('plan',*context,'reader-first','reader-second','reader-reveal-register','reader-review','design-selection','design-work-intent'),guards=('design-work-profile',) if original else (),workers=('assets/design_job_worker.py',),exact_parents=kind_counts('plan-2',*ctxk,'reader-reveal-register',*(['data']*5)))
     tools=tuple(r('design-tool-'+k,'character-design',k) for k in ('provider-executable','provider-config','provider-command','provider-model'))
     for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation'):
-        r('design-tool-'+k,'character-design',k,many=True)
-    attest=tuple('design-tool-'+k for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation'))
+        for lane in ('design','component'):
+            r(lane+'-tool-'+k,'character-design',k,many=True)
+
 
     def transport(lane,a,jobs):
+        attest=tuple(lane+'-tool-'+k for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation'))
         def t(name):return lane+'-'+name+'@'+a
         def v(name,kind,**kw):return r(t(name),'character-design',kind,**kw)
         pr=v('provider-request','provider-request',direct=(jobs,*tools),many=True)

@@ -53,6 +53,7 @@ def contract(scene, profile):
         guards = tuple(i for i in r.guard_direct if i != DW.TURN_AUTHORITY or turn)
         parents = dict(inputs=r.direct, guards=guards, ancestors=r.ancestors,
                        any_direct=r.any_direct, any_ancestors=r.any_ancestors)
+        if r.per_request:parents['per_request']=r.per_request
         need(row['dependencies'] == {a:[prefix+i for i in items] for a,items in parents.items()},
              'changed selected inputs, guards or ancestors for '+k)
         need(row['id']==prefix+k and row['coordinator']==mode and row['rate']==r.rate
@@ -272,6 +273,12 @@ def _bound_role(role, rule, stages, graph, profile):
 
 def _check_edges(row, deps, bound, graph):
     _,out,_,anc,selected,guards = graph
+    if deps.get('per_request'):
+        roles=deps['per_request']
+        need(all(k in bound for k in roles),'missing observation request family')
+        actual=[list(selected[i]) for i in bound[row['role']]]
+        need(actual==[[out[j][0]['id']] for k in roles for j in bound[k]],
+             'missing, duplicate or foreign observation request')
     for sid in bound[row['role']]:
         for key,observed in [('inputs',selected),('guards',guards)]:
             for k in deps[key]:
@@ -355,7 +362,7 @@ def _scene(project, home, scene, profile, graph, bound, fixed, shared, *, local)
             continue
         # The factory holds the original dictionary in memory. Replay
         # sees canonical JSON with sorted keys. Preserve semantic edge order.
-        missing = [d for key in ('inputs','guards','ancestors','any_direct','any_ancestors')
+        missing = [d for key in ('inputs','guards','ancestors','any_direct','any_ancestors',*(('per_request',) if rule.per_request else ()))
                    for d in deps[key] if d not in bound]
         detail = _shape(row,rule,scene)
         if k in FRAMES:

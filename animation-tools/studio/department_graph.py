@@ -114,6 +114,9 @@ def declaration(mode,sid,params):
     if mode==RUN.PROVIDER_REQUEST_MODE:
         from studio import provider_request_stage as V
         return V.dg_declaration(mode,sid,params)
+    if mode==RUN.PROVIDER_ATTEST_MODE:
+        from studio import provider_attestation as V
+        return V.dg_declaration(mode,sid,params)
     if mode==RUN.PROVIDER_TOOL_MODE:
         from studio import provider_tool_validation as V
         return V.dg_declaration(mode,sid,params)
@@ -1888,6 +1891,9 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
         need(RUN.coordinator_mode(st)==(None if legacy or mode in NATIVE_TRACK_MODES else mode),'declaration does not match actual trusted runner')
         if mode==RUN.PROVIDER_REQUEST_MODE:
             from studio import provider_request_stage as V
+            V.validate_inputs(st,doc['stages'],selected,home)
+        if mode==RUN.PROVIDER_ATTEST_MODE:
+            from studio import provider_attestation as V
             V.validate_inputs(st,doc['stages'],selected,home)
         if mode==RUN.PROVIDER_TOOL_MODE:
             from studio import provider_tool_validation as V

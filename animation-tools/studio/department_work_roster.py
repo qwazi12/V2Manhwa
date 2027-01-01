@@ -125,13 +125,13 @@ def local(P,pr,scope,known,*,offset=0,projected=False):
         actor=[a for a in cast if '@' in i and (i.endswith('@'+a) or i.split('@',1)[1].startswith(a+':'))]
         need(len(actor)<=1,'ambiguous canonical actor role')
         fixed=DG.SINGLE.get(mode)
-        known_context=known.get(i);guards=active_guards(d,turn);applicable=(i not in TURN_ROLES or turn_owed(turn)) and (i not in SEAT_ROLES or seat_owed(seat));inactive=turn['status'] if i in TURN_ROLES else seat['status'];unknown=[r for r in (*q.direct,*guards,*q.ancestors) if r not in known] if applicable else []
+        known_context=known.get(i);guards=active_guards(d,turn);applicable=(i not in TURN_ROLES or turn_owed(turn)) and (i not in SEAT_ROLES or seat_owed(seat));inactive=turn['status'] if i in TURN_ROLES else seat['status'];unknown=[r for r in (*q.direct,*guards,*q.ancestors,*q.per_request) if r not in known] if applicable else []
         candidate=bool(fixed and fixed[0] in q.workers and dict(q.kinds).get(fixed[2])==1)
         # Never fabricate output declarations, provider parameters or desk
         # quotes. A fixed coordinator is only metadata, even when all source
         # prerequisites have appeared.
         rows.append(dict(id=scope+':'+i,role=i,scene=scope,contract=d,actor=actor[0] if actor else None,rate=q.rate,source_plan_sha256=P['plan_sha256'],known_input=known_context,
-            known_prerequisites={r:known[r] for r in (*q.direct,*guards,*q.ancestors) if r in known} if applicable else {},unknown_prerequisites=sorted(set(unknown)),
+            known_prerequisites={r:known[r] for r in (*q.direct,*guards,*q.ancestors,*q.per_request) if r in known} if applicable else {},unknown_prerequisites=sorted(set(unknown)),
             any_direct_choices=list(q.any_direct),any_ancestor_choices=list(q.any_ancestors),
             coordinator=mode,fixed_declaration_known=candidate,output=None,command=None,params=None,
             next_action=('NO_TURN_WORK_ORDER' if i in TURN_ROLES else 'NO_SEAT_WORK_ORDER') if not applicable else ('REVIEW_SOURCE_SEATING_AND_DIAGNOSTIC_CAPABILITY_ONLY' if i in SEAT_ROLES else 'VERIFY_EXISTING_SCOPE_AND_REUSE' if known_context else 'PROCURE_EXACT_SOURCE_OR_REVIEW' if q.mode in ('source','supplied') else 'AUTHOR_EXACT_DEPENDENCIES_AND_DEPARTMENT_PARAMETERS'),
