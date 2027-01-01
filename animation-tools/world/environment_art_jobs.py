@@ -11,7 +11,7 @@ from finish import production_cels as PC,production_cel_worker as CW,cel_on_reco
 from motion import worker as W
 from studio import role_output as RO
 from manifest import Manifest
-LAYOUT_MODE='background-layout-adopt';KIND='environment-art-work-orders';FORMAT=KIND+'-2';RULES='environment-art-work-orders-3'
+LAYOUT_MODE='background-layout-adopt';KIND='environment-art-work-orders';FORMAT=KIND+'-2';RULES='environment-art-work-orders-4'
 WORKER='world/environment_art_jobs.py';MODES=(LAYOUT_MODE,KIND);MAX_JOBS=20000;MAX_USES=150000
 class Hold(ValueError):pass
 def need(ok,msg):
@@ -110,10 +110,35 @@ def prop_data(stage,tracks,oid,i,geometry):
     s=rows[i]['state'];need(s['mode'] in ('attached','free','rest') and ('owner' in s and 'attachment' in s) and (s['owner'] is not None and s['attachment'] is not None if s['mode']=='attached' else s['owner'] is None and s['attachment'] is None),'incomplete exact prop owner/grip')
     wait(x.get('material') not in (None,'not stated','unknown') and x.get('shape') and geometry,'unknown prop material/metric shape or source faces')
     return dict(id=oid,shape=x['shape'],material=x['material'],owner=s['owner'],mode=s['mode'],attachment=s['attachment'],source=s.get('source'))
+def prop_role_roster(M,L,stage,tracks,*,require_native=False):
+    """Classify each exact source prop independently of the layout's labels.
+    A movable or passive prop may have static transforms; motion state is
+    not proof it belongs to a painted background. The canonical current
+    stage/native motion/actor tracks must agree before any drawing order.
+    """
+    def ids(rows,label):
+        need(isinstance(rows,list) and all(isinstance(x,dict) and isinstance(x.get('id'),str) and x['id'] for x in rows),'malformed '+label+' roster')
+        v={x['id'] for x in rows};need(len(v)==len(rows),'duplicate '+label+' identity');return v
+    all_roles=ids(L['objects'],'layout objects')
+    named={x['id'] for x in L['objects'] if x.get('role')=='prop'}
+    native=M.get('things')
+    if require_native:need(isinstance(native,dict),'missing canonical motion prop identity roster')
+    if native is not None:need(isinstance(native,dict) and all(isinstance(x,str) and x for x in native),'malformed native motion prop identity roster')
+    if stage is None:
+        wait(not named and not native and tracks is None,'actual current stage and ownership tracks required for every source prop')
+        return []
+    source=ids(stage.get('things'),'source stage prop')
+    wait((tracks is not None) or not source,'current independently measured ownership tracks absent')
+    tracked=ids(tracks.get('props'),'current prop track') if tracks is not None else set()
+    need(source==tracked,'source stage/ownership prop identity roster differs')
+    if native is not None:need(source==set(native),'source stage/native motion prop identity roster differs')
+    need(source<=all_roles and source==named,'source prop missing or reclassified into background/set artwork')
+    return sorted(source)
+
 def recipe(M,C,P,L,proof,pins,*,stage=None,tracks=None):
     clock=B.MotionClock.from_motion(M);w,h=B.size(P['size'],'environment canvas');rates=sorted(P['fps'],key=int)
     need(len(set(rates))==len(rates) and rates,'exact requested rates')
-    groups={};uses_n=0
+    props=prop_role_roster(M,L,stage,tracks);groups={};uses_n=0
     source_index=SourceClaims(L,proof,clock.terminal_i,{s["id"]:[s["i"][0],s["i"][1] if s["i"][1]==clock.terminal_i else s["i"][1]-1] for s in P["shots"]})
     for rate in rates:
         R=B.Layout(M,L,P,C,clock,B.export_rate(rate),w,h);step=clock.export_step(B.export_rate(rate))
@@ -146,7 +171,13 @@ def recipe(M,C,P,L,proof,pins,*,stage=None,tracks=None):
         v['uses'].sort(key=lambda x:(int(x['rate']),x['frame']));need(len({(u['rate'],u['frame'],u['shot']) for u in v['uses']})==len(v['uses']),'duplicate environment art native use')
         v.update(scope_sha256=k);v['id']=W.sha(W.canon(v));rows.append(v)
     need(rows and sum(len(v['uses']) for v in rows)==uses_n,'incomplete environment art roster')
-    d=dict(format=FORMAT,version=RULES,inputs=pins,rates=[str(r) for r in rates],jobs=rows,uses_n=uses_n,authority='SOURCE_GEOMETRY_ART_WORK_ONLY_NO_ART_OR_PROVIDER_APPROVAL',production_release=False)
+    loc={x['id']:x['location'] for x in L['objects']};shot_locations={x['location'] for x in L['shots']}
+    # Explicit prop coverage per named source identity; an object outside
+    # every shot remains tracked, not falsely approved or painted into bg.
+    prop_uses={i:sum(len(j['uses']) for j in rows if j['scope']['role']=='prop' and j['scope']['identity']==i) for i in props}
+    need(all(prop_uses[i]>0 if loc[i] in shot_locations else prop_uses[i]==0 for i in props),'source prop work completeness differs from active shot locations')
+    roster=[dict(id=i,location=loc[i],uses=prop_uses[i],disposition='SEPARATE_PROP_ART_WORK_REQUIRED' if prop_uses[i] else 'OUTSIDE_ALL_CURRENT_SHOT_LOCATIONS_NO_PAINT_APPROVAL') for i in props]
+    d=dict(format=FORMAT,version=RULES,inputs=pins,rates=[str(r) for r in rates],jobs=rows,uses_n=uses_n,prop_role_roster=roster,authority='SOURCE_GEOMETRY_ART_WORK_ONLY_NO_ART_OR_PROVIDER_APPROVAL',production_release=False)
     d['jobs_sha256']=W.sha(W.canon(d));return d
 def derive(m,c,rec,selected,guards):
     s=[i for i in selected if rec[i][1]['kind']!='code'];from world import native_layout_authoring as NLA
@@ -190,9 +221,16 @@ def derive(m,c,rec,selected,guards):
     L,M,C,P=(data(rec,ids[k]) for k in ('background-layout','motion','camera','picture-plan'))
     # Stage/track versions are part of actual source selection; no diagnostic
     # or source-absent prop track may be treated as approved physical art scope.
+    # The approved layout proof always carries an exact source stage. A
+    # caller omitting optional prop inputs cannot hide source props by
+    # classifying them as background geometry. In production the motion
+    # artifact also independently declares the complete native prop roster.
+    sid=proof['ledger']['context']['stage']['id']
+    need(sid in rec and sid in m._upstream(li) and rec[sid][1]['kind']=='stage','current exact independently selected source stage missing from layout ancestry')
+    S=data(rec,sid);T=None
     if props:
-        S,T=(data(rec,props[k]) for k in ('stage','actor-state-tracks'));need(props['stage']==proof['ledger']['context']['stage']['id'] and T['samples_n']==M['samples_n'] and T['hz']==M['hz'] and T['inputs']['motion_sha256']==W.sha(W.canon(M)),'current exact prop state not bound to source/native motion')
-    else:S=T=None
+        T=data(rec,props['actor-state-tracks']);need(props['stage']==sid and T['samples_n']==M['samples_n'] and T['hz']==M['hz'] and T['inputs']['motion_sha256']==W.sha(W.canon(M)),'current exact prop state not bound to source/native motion')
+    prop_role_roster(M,L,S,T,require_native=True)
     pins={k:PC.pin(rec[i][1]) for k,i in {**ids,**props}.items()}
     return recipe(M,C,P,L,proof,pins,stage=S,tracks=T)
 def stage(m,root,project,selected,guards,output,declared,*,mode,code_only=True):
@@ -217,4 +255,4 @@ def gate(c):
     except (Exception,SystemExit) as e:return row('FAIL',str(e)[:250])
 
 # Only actual data-level controls named here. No actual live/visual positive receipt exists yet.
-REGISTRY=[{'id': 'EAJ-01', 'family': 'world', 'department': 'background', 'purpose': 'exact scoped background/prop work jobs', 'applies_to': ['studio'], 'checker': 'world/environment_art_jobs.py:gate', 'inputs': ['background-layout', 'environment-art-work-orders', 'environment-art-observation', 'plate'], 'unit': 'artifact', 'tolerance': 'exact current registered source/geometry and independent scope; unresolved evidence blocks', 'tolerance_source': 'native background source contract', 'severity': 'blocking', 'controls': ['f_environment_art_jobs:test_work_exact_reuse','f_environment_art_jobs:test_exact_source_disclosure','f_environment_art_jobs:test_exact_state_interval_scope'], 'faults': ['f_environment_art_jobs:test_missing_source','f_environment_art_jobs:test_missing_current_surface_or_state_fields','f_environment_art_jobs:test_stale_and_foreign_field','set_landmark_continuity:test_wrong_or_missing_source']}]
+REGISTRY=[{'id': 'EAJ-01', 'family': 'world', 'department': 'background', 'purpose': 'exact scoped background/prop work jobs', 'applies_to': ['studio'], 'checker': 'world/environment_art_jobs.py:gate', 'inputs': ['background-layout', 'environment-art-work-orders', 'environment-art-observation', 'plate'], 'unit': 'artifact', 'tolerance': 'exact current registered source/geometry and independent stage/motion/track/layout prop roster; unresolved evidence blocks', 'tolerance_source': 'native background source contract', 'severity': 'blocking', 'controls': ['f_environment_art_jobs:test_work_exact_reuse','f_environment_art_jobs:test_exact_source_disclosure','f_environment_art_jobs:test_exact_state_interval_scope','f_environment_art_role_roster:test_two_source_props_exact_art_scope'], 'faults': ['f_environment_art_jobs:test_missing_source','f_environment_art_jobs:test_missing_current_surface_or_state_fields','f_environment_art_jobs:test_stale_and_foreign_field','set_landmark_continuity:test_wrong_or_missing_source','f_environment_art_role_roster:test_actual_reclassification_omission_refused','f_environment_art_role_roster:test_stage_or_motion_or_tracking_prop_missing','f_environment_art_role_roster:test_omitting_optional_selected_prop_scope_cannot_hide_source_props','f_environment_art_role_roster:test_no_prop_scene_background_and_unknown_object']}]
