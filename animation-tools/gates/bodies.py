@@ -112,6 +112,9 @@ def articulation(c):
     import articulation as AR
     sk, sh = c.parents('skeleton'), c.parents('character-sheet'); d = json.loads(c.file.read_text())
     if len(sk) != 1 or len(sh) != 1: return [item('BND-03', False, c.id, '', f'it needs one skeleton and one character sheet as inputs on record; there are {len(sk)} and {len(sh)}')]
+    if d.get('format')=='articulation-2':
+        from assets import articulation_pipeline as AP
+        return AP.readiness_gate(c)
     if d.get('format') != 'articulation-1': return [item('BND-03', False, c.id, '', 'it is not articulation-1')]
     import skeleton as SK
     skel=SK.load(sk[0][1]); sheet=json.loads(sh[0][1].read_text()); size=tuple(d.get('size') or (720,900))
@@ -133,7 +136,7 @@ def articulation(c):
         return [finding('ART-05','FAIL',c.id,'current original/legacy articulation source scope refused: '+str(e)[:200],missing=[c.id])]
 
 
-PRE_ARTICULATION={'design-art-jobs':'design-art-job-set','component-catalog-recipe':'component-catalog-recipe','component-materialized':'component-materialized','multiview-component-catalog':'multiview-component-catalog','approved-multiview-asset-pack':'approved-multiview-asset-pack','canonical-asset-catalog':'asset-catalog','canonical-asset-pack':'asset-pack','articulation-work-orders':'articulation-work-orders'}
+PRE_ARTICULATION={'design-art-jobs':'design-art-job-set','component-catalog-recipe':'component-catalog-recipe','component-materialized':'component-materialized','multiview-component-catalog':'multiview-component-catalog','approved-multiview-asset-pack':'approved-multiview-asset-pack','canonical-asset-catalog':'asset-catalog','canonical-asset-pack':'asset-pack','articulation-work-orders':'articulation-work-orders','articulation-assembly-jobs':'articulation-assembly-jobs','articulation-pose-evidence':'articulation-pose-evidence'}
 def not_ready(m, ins, makes, found, *, trusted_construction=None):
     """for studio/run.py, before a stage runs: a stage that takes a skeleton to animate or draw it also takes that skeleton's articulation, and it has passed.
     found(artifact, gate) is what this process found itself. -> problems in the form of Manifest.problems"""

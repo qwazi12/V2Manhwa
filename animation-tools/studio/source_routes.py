@@ -19,6 +19,8 @@ CDR_RULE='character-sheet-recipe-2'
 CDA_RULE='candidate-design-adoption-4'
 C2P_RULE='c2-unsigned-package-1'
 AWO_RULE='articulation-work-orders-1'
+AAJ_RULE='articulation-assembly-jobs-1'
+APE_RULE='articulation-pose-evidence-1'
 C2M_RULE='c2-metadata-1'
 C2SIG_RULE='c2-sheet-signature-1'
 C2_DESIGN_OWNER='c2-design-owner'
@@ -151,3 +153,14 @@ def articulation_orders_gate(c):
     from assets import rig_successors as RS
     need(RS.ORDER_RULES==AWO_RULE,'articulation order rule drift')
     return RS.order_gate(c)
+
+
+def articulation_assembly_jobs_gate(c):
+    from assets import articulation_pipeline as AP
+    need(AP.JOBS_RULES==AAJ_RULE,'articulation assembly job rule drift')
+    return AP.jobs_gate(c)
+
+def articulation_pose_evidence_gate(c):
+    from assets import articulation_pipeline as AP
+    need(AP.EV_RULES==APE_RULE,'articulation pose evidence rule drift')
+    return AP.pose_gate(c)
