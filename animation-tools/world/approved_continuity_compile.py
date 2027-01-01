@@ -27,6 +27,7 @@ def derive(m,root,project,ids,guards=()):
     need(not [i for i in guards if rec[i][1]['kind']!='code'],'noncode guard cannot replace exact continuity input')
     need(all(a.get('draft') is False for _,a in rec.values()),'draft lineage cannot supply approved continuity')
     PC.wait(live.source_ok(),'approved current source scope required')
+    source_event=live.d['source'].get('event');source_scope_sha256=W.sha(PW.canon(live.source_scope()))
     PC.approved(c,live,[*ids,*guards])
     def direct(k,parents):
         a=rec[r[k]][1];need({r[x] for x in parents}<={v['id'] for v in a['parents']},'foreign or missing selected current '+k+' ancestry')
@@ -34,8 +35,8 @@ def derive(m,root,project,ids,guards=()):
     raw={k:Path(rec[i][0]).read_bytes() for k,i in r.items()}
     pins={k:rec[i][1]['sha256'] for k,i in r.items()};need(all(W.sha(raw[k])==pins[k] for k in r),'registered continuity bytes changed')
     d=compile_approved(raw,pins)
-    _,_,after=CW.selected_tree(live,root,project,ids,guards);need(after==rec,'current continuity source changed')
-    return dict(format=RULES,roles={k:PC.pin(rec[i][1]) for k,i in r.items()},compiled=d,authority='SOURCE_AUTHORIZED_NATIVE_ACTOR_REQUIREMENTS_ONLY',physical_material_verified=False,visual_verified=False,production_release=False)
+    after=CW.snapshot_same(live,c,rec,ids,guards);need(after.d['source'].get('event')==source_event and W.sha(PW.canon(after.source_scope()))==source_scope_sha256,'current continuity source grant changed')
+    return dict(format=RULES,source_event=source_event,source_scope_sha256=source_scope_sha256,roles={k:PC.pin(rec[i][1]) for k,i in r.items()},compiled=d,authority='SOURCE_AUTHORIZED_NATIVE_ACTOR_REQUIREMENTS_ONLY',physical_material_verified=False,visual_verified=False,production_release=False)
 def gate(c):
     def row(v,why):
         q=CR.row(c,'CONT-COMPILE-APPROVED',v,why);q['expected']='approved source/native actor coverage and exact derived directives; separate physical/material/visual requirements mandatory';q['evidence'].update(checker='world/approved_continuity_compile.py',checker_version=RULES);return [q]
