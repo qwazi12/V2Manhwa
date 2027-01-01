@@ -12,7 +12,7 @@ from grey3d.motion3_clock import MotionClock
 from world import prop_transport as PT,precipitation as PR,source_state_effects as SSE,motion3_air as AIR
 from plan import approach
 from motion import actions as MotionActions
-RATE=48000;RULES='sound-world-events-6'
+RATE=48000;RULES='sound-world-events-7'
 def need(ok,why):
     if not ok:raise ValueError(why)
 def sample(C,i):
@@ -135,9 +135,33 @@ def weather_candidate(raw,pins,tracks):
 
     # Existing solver owns analytic crossing times. Ceil to first PCM sample
     # not before the potential physical crossing; no acoustic propagation assumed.
-    def arrival(x):
-        a=Fraction(x['step_i'],1)/C.hz+Fraction(str(x['offset_s']));need(0<=a<=C.duration,'arrival outside exact motion scope')
-        return min(N,math.ceil(a*RATE))
+    def arrival_time(x):
+        a=Fraction(x['step_i'],1)/C.hz+Fraction(str(x['offset_s']))
+        need(0<=a<=C.duration,'arrival outside exact motion scope')
+        return a
+    def arrival(x):return min(N,math.ceil(arrival_time(x)*RATE))
+    # Receiver arrivals have two independent identities: which original
+    # emission gave birth to the parcel, and which current precipitation
+    # phase received it. A later rain onset does not destroy an older parcel,
+    # nor can an earlier rain_stop own all later off/on phases.
+    from bisect import bisect_right
+    transitions=[e for e in schedule if e['verb'] in ('rain','rain_stop')]
+    ticks=[e['i'] for e in transitions];times=[C.time(i) for i in ticks]
+    phase_receipts={e['event']:[] for e in transitions};seen=set()
+    for hit in hits:
+        h=arrival_time(hit);birth=births[hit['id']]
+        k=bisect_right(times,h)-1
+        need(k>=0 and C.time(birth['born_i'])<=h and hit['id'] not in seen,'receiver arrival outside emitted parcel/phase lifecycle')
+        seen.add(hit['id'])
+        phase_receipts[transitions[k]['event']].append(dict(parcel=hit['id'],source_rain_event=birth['source_event'],sample=arrival(hit),terminal_only=h==C.duration))
+    need(sum(len(v) for v in phase_receipts.values())==len(hits),'incomplete receiver arrival phase partition')
+    phase_end={e['event']:ticks[j+1] if j+1<len(ticks) else C.terminal_i for j,e in enumerate(transitions)}
+    proposed_shots=[];cursor=0
+    for shot in plan['shots']:
+        lo,hi=[x*scale for x in shot['f']]
+        need(lo==cursor<hi<=C.terminal_i,'wrong exact proposed source shot partition for weather phase')
+        proposed_shots.append((shot['id'],lo,hi));cursor=hi
+    need(cursor==C.terminal_i,'incomplete proposed source shot partition for weather phase')
     for idx,e in enumerate(schedule):
         i=e['i'];kind=e['verb'];material=spec['receiver_material']['name']
         a=actions[e['event']];T=plan['timing']['actions'][a['id']]
@@ -152,14 +176,36 @@ def weather_candidate(raw,pins,tracks):
                   source_effect_aligned=aligned,
                   status='HOLD_DIAGNOSTIC_WEATHER_ACOUSTICS' if aligned else 'HOLD_WEATHER_MODEL_CLOCK_DIFFERS_FROM_SOURCE')
         suffix='' if aligned else '; authored model event differs from exact source-plan effect; no source timing adoption'
-
+        if e['event'] in phase_receipts:
+            receipts=phase_receipts[e['event']]
+            prior=sorted({x['source_rain_event'] for x in receipts})
+            z=phase_end[e['event']]
+            cuts=[dict(shot=sid,native_range=[max(i,lo),min(z,hi)],
+                samples=[sample(C,max(i,lo)),sample(C,min(z,hi))],
+                no_new_cue=True) for sid,lo,hi in proposed_shots if max(i,lo)<min(z,hi)]
+            need(sum(f['native_range'][1]-f['native_range'][0] for f in cuts)==z-i,'weather phase missing exact proposed cut coverage')
+            base.update(model_precipitation_phase_i=[i,z],
+              model_precipitation_phase_samples=[sample(C,i),sample(C,z)],
+              proposed_source_shot_fragments=cuts,actual_camera_or_scene_receiver_verified=False,
+              phase_receiver_arrivals=receipts,
+              phase_arrival_source_counts={key:sum(x['source_rain_event']==key for x in receipts) for key in prior},
+              phase_scope='HALF_OPEN_MODEL_TRANSITION_INTERVAL_WITH_TERMINAL_ARRIVAL_METADATA_ONLY')
         if kind=='rain':
             hit=[arrival(x) for x in hits if births[x['id']]['source_event']==e['event']]
             windows=[min(hit),min(N,max(hit)+1)] if hit and min(hit)<N else None
             out.append(dict(base,possible_receiver_activity=windows,material=material,receiver=tracks['receiver_surface'],reason='weighted liquid parcel arrivals, candidate bed only; no individual drops, true source field or acoustic onset measured'+suffix))
         elif kind=='rain_stop':
-            previous=next((z for z in reversed(schedule[:idx]) if z['verb']=='rain'),None);need(previous is not None,'rain stop lacks exact previous source rain');post=[arrival(x) for x in hits if x['step_i']>=i and births[x['id']]['source_event']==previous['event']];need(not any(x['born_i']>=i for x in tracks['births'] if not any(z['verb']=='rain' and z['i']>i and z['i']<=x['born_i'] for z in schedule)),'rain emission persists after source stop')
-            out.append(dict(base,poststop_receiver_arrival_count=len(post),last_possible_receiver_sample=max(post) if post else None,possible_receiver_activity=[min(post),min(N,max(post)+1)] if post and min(post)<N else None,material=material,reason='emission stops, airborne water still arrives; no instantaneous sound cutoff inferred'+suffix))
+            previous=next((z for z in reversed(schedule[:idx]) if z['verb']=='rain'),None);need(previous is not None,'rain stop lacks exact previous source rain')
+            end=phase_end[e['event']]
+            need(not any(i<=x['born_i']<end for x in tracks['births']),'rain emission persists inside exact stopped phase')
+            post=[x['sample'] for x in receipts]
+            # PCM windows cannot extend past the next rain onset merely
+            # because rounding a crossing up lands on its boundary.
+            audible_end=sample(C,end);inside=[x for x in post if x<audible_end]
+            out.append(dict(base,poststop_receiver_arrival_count=len(post),last_possible_receiver_sample=max(post) if post else None,
+                possible_receiver_activity=[min(inside),min(audible_end,max(inside)+1)] if inside else None,
+                boundary_or_terminal_arrivals_without_in_phase_sample=len(post)-len(inside),material=material,receiver=tracks['receiver_surface'],
+                reason='emission off phase retains all earlier surviving parcels until next rain onset; no restarted bed, instantaneous sound cutoff or actual acoustics inferred'+suffix))
         elif kind=='runoff':
             spans=[x['i'] for x in drain if x['source_event']==e['event'] and x['mass_kg']>0];window=[sample(C,min(x[0] for x in spans)),sample(C,max(x[1] for x in spans))] if spans else None
             out.append(dict(base,possible_receiver_activity=window,material=material,receiver=tracks['receiver_surface'],reason='positive candidate outlet discharge only; no actual downstream material/acoustic proof'+suffix))
