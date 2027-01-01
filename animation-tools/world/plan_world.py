@@ -76,7 +76,7 @@ def piecewise(vals):
 
 # Exact action mapping to actor-state vocabulary; never map unknown to idle.
 VERB={k:k for k in ACT.ACTIONS}
-VERB.update(wait='idle',breathe='rest',step='walk',rise='recover',notice='look',take='grip',give='release',drop='release',hold='grip')
+VERB.update(nod='gesture',wait='idle',breathe='rest',step='walk',rise='recover',notice='look',take='grip',give='release',drop='release',hold='grip')
 EVENT={'gust':'wind','calm':'wind','thunder':'sound','rain':'environment','snow':'environment','darken':'environment',
        'speak':'dialogue','say':'dialogue','shout':'dialogue','fall':'fall','jump':'jump','land':'impact','turn':'turn',
        'enter':'enter','leave':'leave'}
