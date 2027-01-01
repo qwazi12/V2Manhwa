@@ -19,4 +19,26 @@ class Tests(unittest.TestCase):
         self.assertEqual(policy.POLICY['human'][G.RG],'reviewer');self.assertEqual(policy.POLICY['human'][G.OG],'owner')
         for mode in (G.DIAG_WORK,G.REVIEW,G.KIND):
             with self.assertRaises(ValueError):RUN.coordinator_mode(dict(st,run=['{py}',G.WORKER,mode],makes=[G.declaration(mode,'turn-work')],diagnostic=mode==G.DIAG_WORK))
+    def test_low_level_release_guard_keeps_turn_force_held_without_evidence(self):
+        """Guard-only metadata, no film, promotion, or real owner key."""
+        import tempfile
+        from manifest import Manifest,guard,Blocked
+        from regress.keys import make
+        with tempfile.TemporaryDirectory() as d:
+            h=Path(d).resolve();trust,sign=make(h/'disposable',{'fixture-owner':'owner'})
+            for k,label in enumerate(('clerk','courier')):
+                home=h/label;home.mkdir();m=Manifest(home/'manifest.json',project=label,trust=trust)
+                def put(i,kind,data,parents=()):
+                    f=home/(i+'.json');f.write_bytes(G.W.canon(data));m.register(i,kind,f.name,parents=parents)
+                put('source','data',{'source':label})
+                put('stage','stage',{'requests':[{'id':'action','params':{'grounded_target_turn':{'actor':label}}}]},['source'])
+                put('motion','motion',{'actor':label},['stage'])
+                m.source('DISPOSABLE test-only metadata',True,sign['fixture-owner'])
+                pol=dict(raw=['data','stage','motion'],gates={},human={})
+                self.assertFalse(m.problems(['motion'],pol));self.assertTrue(m.source_ok())
+                with self.assertRaises(Blocked) as exc:guard(m,['motion'],pol,'release')
+                self.assertTrue(any(x['code']=='GROUNDED TURN FORCE SOURCE HOLD' and x['artifact']=='motion' for x in exc.exception.problems))
+                put('stage','stage',{'requests':[{'id':'action','params':{}}]},['source'])
+                put('motion','motion',{'actor':label},['stage'])
+                self.assertFalse(guard(m,['motion'],pol,'release'))
 if __name__=='__main__':unittest.main()
