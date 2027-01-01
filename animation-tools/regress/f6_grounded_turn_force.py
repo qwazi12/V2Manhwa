@@ -1,0 +1,114 @@
+"""Actual two source turn force-model diagnostics and analytic measured math.
+
+No real measurement, production source permission, media or provider.
+The independently executed grounded-turn-record gate is replayed on actual
+registered numeric fixtures; only the parent runner owns shared policy wiring.
+"""
+import copy,json,sys,tempfile,unittest
+from pathlib import Path
+from unittest.mock import patch
+import numpy as np
+R=Path(__file__).resolve().parents[1];sys.path[:0]=[str(R/'regress'),str(R/'studio'),str(R)]
+from regress.f6_grounded_turn_record import registered
+from regress.f6_native_loaded_turn import body_model
+from regress.f6_terminal_route import ctx,write
+from motion import grounded_turn_force as F,grounded_turn_force_authority as A,grounded_turn_record as G,worker as W
+from character import skeleton as SK
+from manifest import Manifest
+from keys import make
+class Tests(unittest.TestCase):
+    @classmethod
+    def setUpClass(c):
+        c.tmp=tempfile.TemporaryDirectory();c.root=Path(c.tmp.name).resolve();c.results=[]
+        for k in (0,1):
+            h=c.root/str(k);h.mkdir();m,ids,proof,a=registered(h,k);ids=[i for i in ids if m.d['artifacts'][i]['kind']!='code']+['proof']
+            actual=G.gate(ctx(m,'proof'));assert actual[0]['verdict']=='PASS',actual
+            # Only diagnostic work-order helper exercised independent of root
+            # policy registration; no synthetic approval or live force gate.
+            observed=dict(gate='grounded-turn',rule_version=G.RULES,evidence_sha256=F.sha(actual),tool='DISPOSABLE exact executed diagnostic callback')
+            with patch.object(A.N,'live',return_value=observed):work=A.work_payload(m,ids)
+            order=work['scope']['recipe'];q=order['turns'][a['id']];p=json.loads(m.file('plan').read_bytes());S=json.loads(m.file('stage').read_bytes());M=json.loads(m.file('motion').read_bytes());rig=m.file('rig');sk=SK.load(rig);body=body_model(sk,q['actor'],rig)
+            cal=dict(format=F.FORMAT,source_kind='SYNTHETIC_NUMERIC',recipe_sha256=F.sha(order),actor=q['actor'],action=q['action'],rig_sha256=q['rig_sha256'],body_parcels=body,sole_pressure_Pa={'L':250000.,'R':250000.},normal_capacity_N={'L':sk.data['mass_kg']*20.,'R':sk.data['mass_kg']*20.},ground_friction=.65,sole_contact_m={s:dict(max_gap_m=.006,max_compression_m=.001) for s in 'LR'},ground_material=q['ground_material'])
+            file=write(h/'force-work.json',work);m.register('force-work',A.WORK,str(file),parents=ids,draft=True)
+            numeric=F.numeric(S,M,order,{q['action']:cal},h);print('actual source calibrated parcel force diagnostic',k,len(numeric['turns'][q['action']]['rows']),len(numeric['failures']),numeric['failures'][:2],flush=True)
+            c.results.append((m,ids,observed,work,cal,S,M,numeric,sk))
+    @classmethod
+    def tearDownClass(c):c.tmp.cleanup()
+    def test_actual_two_native_force_work_and_model_scopes(self):
+        for k,(m,ids,observed,w,cal,S,M,r,sk) in enumerate(self.results):
+            self.assertFalse(w['production_eligible']);self.assertTrue(r['full_numeric_coverage']);self.assertFalse(r['measurements_verified']);self.assertFalse(r['production_eligible'])
+            q=r['turns'][cal['action']];self.assertEqual([x['i'] for x in q['rows']],list(range(1201)));self.assertEqual(q['source_effect_i'],390)
+            self.assertTrue(all(x>0 for x in q['principal_inertia_min_kg_m2']))
+            self.assertFalse(q['observed_trace_compatible']);self.assertFalse(F.qualified_result(r,w['scope']['recipe']))
+            # These numeric fixture body parcels expose previously unproved
+            # single-support turning torque, not asserted human measurements.
+            self.assertFalse(r['model_feasible']);self.assertGreater(len(r['failures']),0)
+            self.assertTrue(A.production_hold(m,['motion'],[]))
+            roster=F.trace_roster(M,w['scope']['recipe']['turns'][cal['action']]);self.assertEqual(len(roster),1201);self.assertTrue(all(roster.values()))
+    def test_wrong_fixture_and_foreign_measurement_refuse(self):
+        m,ids,observed,w,cal,S,M,r,sk=self.results[0];order=w['scope']['recipe']
+        for field,value in (('rig_sha256','0'*64),('recipe_sha256','1'*64),('action','foreign'),('ground_friction',2.),('ground_material',{}),('sole_contact_m',{'L':{'max_gap_m':.02,'max_compression_m':.001},'R':{'max_gap_m':.02,'max_compression_m':.001}})):
+            bad=dict(cal,**{field:value})
+            with self.assertRaises(ValueError,msg=field):F.validate(bad,order,sk)
+        with self.assertRaises(ValueError):F.validate(cal,order,sk,measured=True)
+        # Even disposable enrolled owner signing all exact original fixture
+        # roots cannot turn a synthetic plan/rig into actual measurement.
+        trust,sign=make(self.root/'disposable-keys',{'fixture-owner':'owner','fixture-reviewer':'reviewer'});m=Manifest(m.path,project=m.project,trust=trust)
+        raw=write(m.root/'claimed-measured.json',dict(cal,source_kind='INDEPENDENT_MEASURED'));m.register('claimed-measured','data',str(raw))
+        m.source('DISPOSABLE synthetic force fixture, not actual source',True,sign['fixture-owner']);self.assertTrue(m.source_ok())
+        with patch.object(A.N,'live',return_value=observed),self.assertRaisesRegex(ValueError,'fixture/draft'):A.review_payload(m,['force-work','claimed-measured'])
+        # Fabricated authority label alone, even in a signed source graph,
+        # never clears because exact current independent authority gate and
+        # actual measured result/parents do not exist.
+        forged=dict(format=A.KIND+'-1',status='SIGNED_EXACT_MEASURED_GROUNDED_TURN_FORCE_SCOPE',source_authority='MEASURED_GROUNDED_TURN_FORCE_SCOPE_VERIFIED',clears_grounded_turn_force_hold_only=True,measurement_scope_verified=True,production_eligible=False,motion=A.N.pin(m,'motion'),work=A.N.pin(m,'force-work'),source_permission_sha256=F.sha(m.d['source']),report=r)
+        f=write(m.root/'false-authority.json',forged);m.register('false-authority',A.KIND,str(f),parents=['force-work','motion'],draft=True)
+        self.assertTrue(A.production_hold(m,['motion','false-authority'],[]))
+        with patch.object(A.N,'live',return_value=observed),self.assertRaises(ValueError):A.work_payload(m,[i for i in ids if i!='rig'])
+class MathControls(unittest.TestCase):
+    def test_paired_math_contact_wrench_and_observed_trace(self):
+        # Nonzero yaw torque from actual mathematically defined bilateral
+        # uniform pressure patches. Disposable known synthetic control.
+        patches={};trace={};C=np.array([0.,1.,0.])
+        for side,x,fz in (('L',.15,10.),('R',-.15,-10.)):
+            center=np.array([x,0.,0.]);vertices=np.array([[-.1,0.,-.1],[-.1,0.,.1],[.1,0.,.1],[.1,0.,-.1]])+center
+            patches[side]=dict(group=side,vertices=vertices,normal=np.array([0.,1.,0.]),capacity_N=600.,pressure_Pa=100000.,mu=.65)
+            trace[side]=dict(contact_id=side,reference_world_m=center.tolist(),force_world_N=[0.,350.,fz],moment_at_reference_Nm=[0.,0.,0.],peak_pressure_Pa=10000.)
+        force=np.array([0.,700.,0.]);moment=np.array([0.,-3.,0.]);u=dict(force_N=0.,moment_Nm=0.,peak_pressure_Pa=0.)
+        self.assertIsNotNone(F.PC.distributed_wrench(list(patches.values()),force,moment,C));result=F.measured_tick(patches,trace,force,moment,C,u);self.assertIsNotNone(result);self.assertAlmostEqual(result['moment_residual_Nm'],0.)
+        for op in ('wrong_torque','pressure','foreign','distant_reference'):
+            q=copy.deepcopy(trace);target=moment.copy()
+            if op=='wrong_torque':target[1]*=-1
+            elif op=='pressure':q['L']['peak_pressure_Pa']=1.
+            elif op=='foreign':q['L']['contact_id']='R'
+            else:q['L']['reference_world_m'][0]=1000.
+            self.assertIsNone(F.measured_tick(patches,q,force,target,C,u))
+    def test_dynamic_trace_source_and_exact_tick_roster(self):
+        order=dict(turns={'a':dict(actor='x',action='a',rig_sha256='f'*64,native_i=[0,7])})
+        cal=dict(actor='x',action='a',rig_sha256='f'*64,sole_pressure_Pa={'L':100000.,'R':100000.})
+        active={k:{'L':dict(group='left'), 'R':dict(group='right')} for k in range(8)}
+        row={s:dict(contact_id=g['group'],reference_world_m=[-.15,0.,-.1],force_world_N=[0.,350.,-10.],moment_at_reference_Nm=[0.,-.5,0.],peak_pressure_Pa=10000.) for s,g in active[0].items()}
+        trace=dict(format=F.OBS,source_class='SYNTHETIC_NUMERIC',recipe_sha256=F.sha(order),calibration_sha256=F.sha(cal),actor='x',action='a',rig_sha256='f'*64,instrument='disposable mathematical control',source_identity='fixture',uncertainty=dict(force_N=0.,moment_Nm=0.,peak_pressure_Pa=0.),rows=[dict(i=k,contacts=copy.deepcopy(row)) for k in range(8)])
+        self.assertEqual(len(F.trace_validate(trace,cal,order,active,70.,1.7,measured=False)[0]),8)
+        with self.assertRaises(ValueError):F.trace_validate(trace,cal,order,active,70.,1.7,measured=True)
+        for op in ('missing','bool_tick','foreign_contact','excess_uncertainty','stale_rig'):
+            q=copy.deepcopy(trace)
+            if op=='missing':q['rows'].pop()
+            elif op=='bool_tick':q['rows'][0]['i']=False
+            elif op=='foreign_contact':q['rows'][0]['contacts']['L']['contact_id']='right'
+            elif op=='excess_uncertainty':q['uncertainty']['moment_Nm']=1000.
+            else:q['rig_sha256']='0'*64
+            with self.assertRaises(ValueError):F.trace_validate(q,cal,order,active,70.,1.7,measured=False)
+    def test_exact_qualification_algebra_only_not_source_approval(self):
+        # Positive branch of technical sufficiency, with disposable metadata.
+        # This does NOT pass the independent source signature/fixture gates.
+        order=dict(turns={'a':dict(actor='x',native_i=[0,7],source_effect_i=4)})
+        report=dict(format=F.RESULT,recipe_sha256=F.sha(order),calibration_kinds={'a':'INDEPENDENT_MEASURED'},trace_sha256={'a':'a'*64},turns={'a':dict(actor='x',native_i=[0,7],source_effect_i=4,model_feasible=True,observed_trace_compatible=True,rows=[dict(i=k,model_feasible=True,measured_feasible=True) for k in range(8)],failures=[])},full_numeric_coverage=True,model_feasible=True,observed_trace_compatible=True,measurements_verified=False,production_eligible=False,failures=[])
+        self.assertTrue(F.qualified_result(report,order));self.assertFalse(report['production_eligible'])
+        for op in ('synthetic','missing_tick','wrong_tick','no_trace'):
+            q=copy.deepcopy(report)
+            if op=='synthetic':q['calibration_kinds']['a']='SYNTHETIC_NUMERIC'
+            elif op=='missing_tick':q['turns']['a']['rows'].pop()
+            elif op=='wrong_tick':q['turns']['a']['rows'][0]['i']=True
+            else:q['trace_sha256']=None
+            self.assertFalse(F.qualified_result(q,order))
+if __name__=='__main__':unittest.main(verbosity=2)
