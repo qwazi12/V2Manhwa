@@ -13,7 +13,7 @@ ROOT=Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 from plan import continuity_obligations as CO,schema as X
 from world import plan_world as PW,actor_state as ACT,continuity_channels as CHANNELS
-from motion import stage as ST
+from motion import stage as ST,source_transition as TRANSITION
 from grey3d.motion3_clock import MotionClock,exact_index,rational
 FORMAT='continuity-authoring-1';OUTPUT='continuity-world-compile-1'
 class Refused(ValueError):pass
@@ -47,6 +47,7 @@ def compile(plan_bytes,stage_bytes,motion_bytes,ledger_bytes,author_bytes,pins,*
     per=exact_index(clock.hz/rational(P['timing']['hz'],positive=True),'source-to-native clock')
     end=clock.terminal_i;need(P['timing']['frames']*per==end,'source/native duration differs')
     clock.require_ticks(M['samples'])
+    transition_scope=TRANSITION.scope(P,S,M)
     need(U.get('format')==FORMAT and set(U)=={'format','plan_sha256','stage_sha256','ledger_sha256','actors','props','air'},'invalid exact authoring envelope')
     need((U['plan_sha256'],U['stage_sha256'],U['ledger_sha256'])==(pins['plan'],pins['stage'],pins['ledger']),'stale authoring for plan/stage/ledger')
     C=set(L['actors']);Q=set(L['props']);need(C==set(M['skeletons'])==set(M['presence'])=={r['id'] for r in S['people']},'foreign/missing native actor')
@@ -87,8 +88,8 @@ def compile(plan_bytes,stage_bytes,motion_bytes,ledger_bytes,author_bytes,pins,*
                 key=tuple(sorted(a['id'] for a in choose))
                 if key not in channel_cache:channel_cache[key]=CHANNELS.compatible(choose,S,M,clock=clock)
                 composition=channel_cache[key]
-                if CHANNELS.candidate(choose) and not composition:
-                    hold(who,k,'overlapping source actions lack compatible native channel proof');vals.append(None);prov.append(None);continue
+                if not composition:
+                    hold(who,k,'overlapping source actions lack compatible native channel proof; authored priority alone cannot establish both actions');vals.append(None);prov.append(None);continue
                 # A compatible pair is inferred from exact independent native
                 # measurements, not from a producer preference. An authored
                 # conflicting priority cannot override the measured pair.
@@ -145,7 +146,7 @@ def compile(plan_bytes,stage_bytes,motion_bytes,ledger_bytes,author_bytes,pins,*
         holds.append(dict(actor=a,i=[start,last],why=why))
     D=dict(format=PW.FORMAT,plan_sha256=pins['plan'],stage_sha256=pins['stage'],actors=actor_rows,props=copy.deepcopy(U['props']),air=copy.deepcopy(U['air']))
     dr=PW.canon(D);world=PW.compile_world(plan_bytes,stage_bytes,dr,dict(plan=pins['plan'],stage=pins['stage'],directives=digest(dr),motion=pins['motion']),motion_bytes=motion_bytes,material_verifier=material_verifier,diagnostic=diagnostic)
-    return dict(format=OUTPUT,authority='DERIVED_NATIVE_DIRECTIVE_REQUIREMENTS_ONLY',production_eligible=False,production_blocking=True,inputs=copy.deepcopy(pins),directives=D,directives_sha256=digest(dr),actor_provenance=provenance,source_continuity=copy.deepcopy(L['reactions']),holds=holds,world=world,
+    return dict(format=OUTPUT,authority='DERIVED_NATIVE_DIRECTIVE_REQUIREMENTS_ONLY',production_eligible=False,production_blocking=True,inputs=copy.deepcopy(pins),directives=D,directives_sha256=digest(dr),actor_provenance=provenance,source_transition_scope=transition_scope,source_continuity=copy.deepcopy(L['reactions']),holds=holds,world=world,
         status='BLOCKED' if holds or world['status']=='BLOCKED' else 'NEEDS REVIEW',limitations=['authoring assertions not automatically source facts or verified measurements','native state review does not certify facial or actual breathing pixels','no actor removed because of framing; unsupported source/authoring/physical state remains blocked'])
 def verify(plan_bytes,stage_bytes,motion_bytes,ledger_bytes,author_bytes,pins,output,**kw):
     need(PW.canon(compile(plan_bytes,stage_bytes,motion_bytes,ledger_bytes,author_bytes,pins,**kw))==output,'native continuity output differs from independent replay')

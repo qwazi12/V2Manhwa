@@ -51,6 +51,33 @@ class Tests(unittest.TestCase):
                 off=expected-{sh['focus'],*sh['extra']}
                 for a in off:self.assertTrue(any(q['present'] and not q['in_shot_intent'] for q in ledger['actors'][a]))
             self.assertTrue(CD.verify(*B,PW.canon(u),pins,PW.canon(out),diagnostic=True))
+    def test_source_native_serialized_transition_roster_across_cuts(self):
+        from motion import source_transition as T
+        for p,s,m,c,l,B,u in self.controls:
+            q=T.scope(p,s,m);end=m['samples_n']-1
+            self.assertEqual(q['native_terminal_i'],end);self.assertFalse(q['physical_motion_verified'])
+            self.assertGreaterEqual(len(s['shots']),2)
+            for who,actor in q['actors'].items():
+                self.assertEqual(actor['intervals'][0]['i'][0],0);self.assertEqual(actor['intervals'][-1]['i'][1],end)
+                self.assertEqual(actor['terminal']['i'],end)
+                self.assertTrue(all(x['i'][1]==y['i'][0] for x,y in zip(actor['intervals'],actor['intervals'][1:])))
+                self.assertEqual({r['i'][0] for r in actor['intervals'] if r['camera_cut']},{r['i'][0] for r in s['shots']})
+                self.assertEqual({r['id'] for r in s['requests'] if r['actor']==who},set(actor['serialized_request_roster']))
+            out,_=self.go(B,u);self.assertEqual(out['source_transition_scope'],q)
+            # Existing continuity actor/geometry checks did not expose a
+            # changed serialized state: independently recompute exact source
+            # request/window, without altering even one joint or contact.
+            who=next(a['actor'] for a in p['actions'] if a['verb']=='nod');index=next(i for i,r in enumerate(m['state'][who]) if r.get('action')=='nod')
+            for fault in ('missing','duplicate','wrong-action','cut-reset','foreign-request','extra-idle'):
+                bad=copy.deepcopy(m);r=bad['state'][who][index]
+                if fault=='missing':bad['state'][who].pop(index)
+                elif fault=='duplicate':bad['state'][who].append(copy.deepcopy(r))
+                elif fault=='wrong-action':r['action']='idle'
+                elif fault=='cut-reset':r['i'][0]+=1
+                elif fault=='foreign-request':r['request']='foreign'
+                else:bad['state'][who].append(dict(i=[0,0],request=None,action='idle',attention=None))
+                self.assertEqual(bad['samples'],m['samples'])
+                with self.assertRaises(ValueError):self.go([B[0],B[1],PW.canon(bad),B[3]],u)
     def test_registered_exact_world_input_replay(self):
         from studio.manifest import Manifest
         import keys
