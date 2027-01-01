@@ -37,7 +37,6 @@ def kinds(mode,n):
         'approved-scene-global-visual-review':['approved-scene-global-visual-admission','scene-global-visual-clip','approved-scene-global-visual-master'],
         'approved-scene-global-visual-admission':['typed-scene-local-metric-work-orders']+['plan-2','motion','camera','shot-plan','native-obligation-intent','rendered','video','video','video']*n,
         'approved-scene-ordinary-plan':[R.PLAN],
-        'approved-chapter-global-source-scope':['chapter-scene-local-metric-work-orders']+['approved-chapter-scene-runtime-plan']*n+['plan-2']*n,
         'chapter-scene-narration-timing-request':['chapter-scene-design-work-orders','audio-intent','scene-narration-alignment-metadata'],
         'approved-chapter-scene-narration-timing':['chapter-scene-narration-timing-request','narration-source-audio'],
         'approved-global-narrator-request':['story-source','story-reading','audio-intent','scene-narration-alignment-metadata'],
