@@ -33,10 +33,12 @@ def verify_data_graph(project):
         if 'run' not in st:continue
         cmd=st['run']
         need(isinstance(cmd,list) and len(cmd)>=2 and cmd[0]=='{py}','invalid data graph command')
-        metadata={'local-sfx-plan','sound-master','design-jobs','design-art-jobs','design-candidate-batch','design-candidate-pack','character-sheet-recipe','candidate-design-adoption','original-source'}
+        metadata={'local-master','local-sfx-plan','sound-master','design-jobs','design-art-jobs','design-candidate-batch','design-candidate-pack','character-sheet-recipe','candidate-design-adoption','original-source'}
         try:mode=RUN.coordinator_mode(st)
         except (ValueError,TypeError,KeyError) as e:raise Held('invalid trusted metadata coordinator: '+str(e)) from e
-        if mode is not None:
+        if mode in ('performance-exposure','performance-work-orders'):
+            need(st.get('diagnostic') is True,'performance coordinator is diagnostic metadata only')
+        elif mode is not None:
             need(mode in metadata and not st.get('diagnostic'),'only closed non-diagnostic metadata coordinators are supported: '+st['id'])
         else:
             need(st.get('diagnostic') is True and cmd[1] in DATA_WORKERS,'stage is not a known diagnostic data-only worker: '+st['id'])

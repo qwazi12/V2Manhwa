@@ -20,7 +20,10 @@ class Tests(unittest.TestCase):
         self.assertTrue(A.verify_data_graph(stage('design-jobs','design-job-set','assets/design_job_worker.py')))
         self.assertTrue(A.verify_data_graph(stage('original-source','original-story-source-record','series/original_source_record.py')))
         self.assertTrue(A.verify_data_graph(stage('plan','local-sfx-mix-plan','finish/local_sfx_mix.py',path='sound/local-mix-plan/local-sfx-mix-plan.json')))
-        for d in (stage('sound-stems','sound-worker-pcm'),stage('sound-master','sound-worker-pcm'),stage('design-art-jobs','design-art-raw','assets/design_dispatch.py'),stage('original-source','original-story-source-record','series/original_source_record.py',diagnostic=True),stage('design-jobs','design-job-set','assets/design_job_worker.py',path='wrong.json')):
+        self.assertTrue(A.verify_data_graph(stage('performance-exposure','performance-exposure','finish/performance_record.py',path='performance-exposure.json',diagnostic=True)))
+        self.assertTrue(A.verify_data_graph(stage('performance-work-orders','performance-native-work-orders','finish/performance_record.py',path='performance-work-orders.json',diagnostic=True)))
+        self.assertTrue(A.verify_data_graph(stage('local-master','local-sfx-master','finish/local_sfx_package.py',path='sound/local-master/local-sfx-master.json')))
+        for d in (stage('sound-stems','sound-worker-pcm'),stage('performance-exposure','performance-exposure','finish/performance_record.py',path='performance-exposure.json'),stage('local-stems','local-sfx-stem-pcm','finish/local_sfx_package.py'),stage('sound-master','sound-worker-pcm'),stage('design-art-jobs','design-art-raw','assets/design_dispatch.py'),stage('original-source','original-story-source-record','series/original_source_record.py',diagnostic=True),stage('design-jobs','design-job-set','assets/design_job_worker.py',path='wrong.json')):
             with self.assertRaises(A.Held):A.verify_data_graph(d)
     def test_foreign_commands_and_media_rejected(self):
         for st in (dict(id='bad',run=['{py}','render/worker.py'],diagnostic=True,makes=[]),dict(id='bad',run=['{py}','motion/worker.py'],diagnostic=True,makes=[dict(kind='film',path='fake.json')]),dict(id='bad',run=['{py}','motion/worker.py'],makes=[dict(kind='data',path='out.json')])):
