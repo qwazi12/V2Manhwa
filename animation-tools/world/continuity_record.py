@@ -1,0 +1,76 @@
+"""Exact diagnostic source continuity and native world-authoring replay."""
+from pathlib import Path
+from world import continuity_directives as CD,state_gate as WG,plan_world as PW
+from plan import continuity_obligations as CO
+from motion import worker as W
+RULES='continuity-record-1';LEDGER='source-continuity';AUTHOR='continuity-authoring';COMPILE='continuity-world-compile'
+MODES={'source-continuity':(LEDGER,'source-continuity.json'),'continuity-compile':(COMPILE,'continuity-world-compile.json')}
+def need(ok,msg):
+    if not ok:raise ValueError(msg)
+def selected(a,S):return [q['id'] for q in a['parents'] if S[q['id']][0]['kind']!='code']
+def roles(m,ids,want):
+    A=m.d['artifacts'];n=[i for i in ids if A[i]['kind']!='code'];need(len(n)==len(want),'wrong exact continuity selected role count')
+    out={}
+    for name,kind in want.items():
+        q=[i for i in n if A[i]['kind']==kind];need(len(q)==1,'missing or duplicate selected '+kind);out[name]=q[0]
+    return out
+def row(c,rule,v,msg,kind='measured'):
+    a=c.m.d['artifacts'][c.id]
+    return dict(rule=rule,verdict=v,entity=c.id,shot='all',unit='item',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=str(msg)[:300],expected='exact selected source/world continuity replay; no visual, physical or source permission approval',evidence=dict(kind=kind,source='actual registered source/native state and separately authored unknown directives',checker='world/continuity_record.py',checker_version=RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))
+def source(c):
+    try:
+        m,S=WG.snapshot(c);a=S[c.id][0];need(a['kind']==LEDGER and a['draft'],'source obligations only diagnostic')
+        p=roles(m,selected(a,S),{'plan':'plan-2'})['plan']
+        need(CO.verify(WG.read(S[p][1]),CO.canon(WG.read(c.file))),'continuity record differs')
+        need(WG.snapshot(c)[1]==S,'continuity source changed')
+        return [row(c,'CONT-01','PASS','exact independent actor/prop source and off-camera continuity obligations'),row(c,'CONT-03','NEEDS REVIEW','native world, source perception and visible behavior independently owed','declared')]
+    except (Exception,SystemExit) as e:return [row(c,'CONT-01','FAIL',e)]
+def author(c):
+    try:
+        m,S=WG.snapshot(c);a=S[c.id][0];need(a['kind']==AUTHOR and a['draft'],'world authoring remains diagnostic')
+        r=roles(m,selected(a,S),{'plan':'plan-2','stage':'stage','ledger':LEDGER});d=WG.read(c.file)
+        need(type(d) is dict and set(d)=={'format','plan_sha256','stage_sha256','ledger_sha256','actors','props','air'} and d['format']==CD.FORMAT,'wrong exact world authoring envelope')
+        need(all(d[k+'_sha256']==S[r[k]][0]['sha256'] for k in r),'stale world authoring source scope')
+        need(CO.verify(WG.read(S[r['plan']][1]),Path(S[r['ledger']][1]).read_bytes()),'source ledger replay failed')
+        need(WG.snapshot(c)[1]==S,'authoring scope changed')
+        return [row(c,'CONT-02','PASS','authoring declaration exact typed source and stage pins'),row(c,'CONT-03','NEEDS REVIEW','separate independent source/author assumptions and native verification owed','declared')]
+    except (Exception,SystemExit) as e:return [row(c,'CONT-02','FAIL',e)]
+def compile_selected(m,root,project,ids):
+    r=roles(m,ids,{'plan':'plan-2','stage':'stage','motion':'motion','ledger':LEDGER,'author':AUTHOR})
+    return CD.prepare_registered(m,root,project,**r,diagnostic=True)
+def compile_gate(c):
+    try:
+        m,S=WG.snapshot(c);a=S[c.id][0];need(a['kind']==COMPILE and a['draft'],'continuity compiler is diagnostic only')
+        d=WG.read(c.file);want=compile_selected(m,c.root,c.project,selected(a,S))
+        need(PW.canon(want)==PW.canon(d),'native continuity compile differs from independent exact replay');need(d['production_eligible'] is False and d['production_blocking'] is True,'unapproved continuity cannot claim readiness')
+        need(WG.snapshot(c)[1]==S,'continuity source scope changed')
+        rows=[row(c,'CONT-04','PASS','exact native diagnostic world directive and ACT track replay')]
+        # Do not demote actual native checker failures to a review-only label.
+        bad=[f for k,v in d['world'].get('tracks',{}).items() if k.endswith('_findings') and isinstance(v,list) for f in v if f.get('verdict')=='FAIL']
+        rows.extend(row(c,'CONT-04','FAIL',f.get('rule','native')+': '+str(f.get('observed',f.get('why','measured failure')))) for f in bad)
+        rows.append(row(c,'CONT-03','NEEDS REVIEW','native/source/authoring holds remain; no semantic or visual approval','declared'))
+        return rows
+    except (Exception,SystemExit) as e:return [row(c,'CONT-04','FAIL',e)]
+def stage_metadata(m,root,project,selected_ids,guards,output,declared,*,mode,code_only=True):
+    from finish import production_cel_worker as CW,production_cels as PC,art_dispatch as AD
+    need(type(code_only) is bool and mode in MODES,'invalid continuity metadata mode');kind,name=MODES[mode]
+    if code_only:
+        need(output is None,'code-only preview cannot target output')
+        return dict(format=RULES,authority='CODE_ONLY_NO_OUTPUT',production_eligible=False)
+    need(type(declared) is dict and set(declared)=={'id','kind','path'} and declared['kind']==kind and declared['path']==name and AD.ident(declared['id']),'wrong exact continuity output')
+    hits=[s for s in project['stages'] if declared['id'] in [o['id'] for o in s.get('makes',[])]]
+    need(len(hits)==1 and hits[0].get('diagnostic') is True and hits[0].get('run')==['{py}','world/continuity_record.py',mode] and hits[0].get('makes')==[declared],'continuity metadata coordinator must remain diagnostic')
+    p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected_ids,guards)
+    ids=[i for i in selected_ids if rec[i][1]['kind']!='code'];need(set(ids)==set(hits[0]['inputs']),'continuity selected input list differs')
+    if mode=='source-continuity':
+        plan=roles(live,ids,{'plan':'plan-2'})['plan'];d=CO.derive(WG.read(live.file(plan)));raw=CO.canon(d)
+    else:d=compile_selected(live,root,project,ids);raw=PW.canon(d)
+    def fresh():
+        _,_,now=CW.selected_tree(live,root,project,selected_ids,guards);need(now==rec,'world continuity scope changed')
+    fresh();W.atomic_output(p,{name:raw});f=p/name
+    try:fresh();need(f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw),'continuity staged bytes changed')
+    except Exception:
+        if p.resolve()==p and f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw):f.unlink()
+        raise
+    return dict(format=RULES,mode=mode,output=dict(id=declared['id'],kind=kind,path=name,sha256=W.sha(raw)),selected=[PC.pin(rec[i][1]) for i in selected_ids],guards=[PC.pin(rec[i][1]) for i in guards],production_release=False,production_eligible=False)
+REGISTRY=[dict(id=i,family='continuity-record',purpose=p,applies_to=['studio'],inputs=['source-continuity-1','continuity-authoring-1','continuity-world-compile-1'],unit='item',tolerance='exact native/source and selected immutable replay',tolerance_source='independent source continuity ledger and actual native world compiler',department='world',severity='blocking',checker='world/continuity_record.py:'+fn,controls=['continuity_record:test_exact_registered_replay'],faults=['continuity_record:test_wrong_or_guard_only_scope']) for i,p,fn in [('CONT-01','source world actor/prop continuity obligation replay','source'),('CONT-02','exact authored directive source binding','author'),('CONT-03','unverified world source/authoring/visual scopes remain HOLD','compile_gate'),('CONT-04','exact independently replayed native continuity compiler','compile_gate')]]

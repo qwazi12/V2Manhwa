@@ -101,7 +101,7 @@ def g_rig(c):
     return [rec('RIG-01','FAIL',q[:240],W) for q in P] or [rec('RIG-01','PASS','; '.join(ok)[:400],W)]
 import xsheet as XS, layerplan as LP, soundplan as SP, request as RQ, backends as RB, bloodshot_layers as BS, native_gates as NG
 from assets import pack_gate as PG, pack_visual_review as PAV
-from world import precipitation_record as PREC, state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH, wind_worker as WW, source_proof as WSP, air_invariants as AINV, visibility_worker as VIS, actor_performance as APERF, prop_continuity as PCW, source_state_effects as SSE
+from world import precipitation_record as PREC, state_gate as WG, background_gate as BG, background_contracts as BGC, wind_physical as WPH, wind_worker as WW, source_proof as WSP, air_invariants as AINV, visibility_worker as VIS, actor_performance as APERF, prop_continuity as PCW, source_state_effects as SSE, continuity_record as CR
 from finish import sound_worker as SW, sound_master as SM, sound_editorial as SED, sound_assets as SAS, local_sfx_mix as LSM, local_sfx_package as LSP
 import motion_camera as MCAM
 from narration import timing_record as NTR
@@ -132,7 +132,11 @@ NOCCODE=['render/native_occlusion_record.py','render/native_occlusion.py','rende
 DRCCODE=['render/depth_rank_consumer.py']+NOCCODE
 LSPCODE=['finish/local_sfx_package.py','finish/local_sfx_mix.py','finish/sound_assets.py','finish/sound_editorial.py','finish/sound_worker.py','finish/sound_master.py','studio/manifest.py','studio/signer.py','gates/soundtrack.py']
 CCCODE=['assets/component_catalog.py','assets/component_jobs.py','assets/design_adoption.py','assets/design_returns.py','assets/design_dispatch.py','studio/source_routes.py']+PRODUCTIONCEL+PACK+CSRCODE
+CONT_CODE=['world/continuity_record.py','world/continuity_directives.py','plan/continuity_obligations.py','world/plan_world.py','world/actor_state.py','grey3d/motion3_clock.py','studio/manifest.py']
 ROUTES={
+ CR.LEDGER:{'source-continuity':(CR.source,CONT_CODE)},
+ CR.AUTHOR:{'continuity-authoring':(CR.author,CONT_CODE)},
+ CR.COMPILE:{'continuity-compile':(CR.compile_gate,CONT_CODE)},
  'component-art-observation':{'component-observation-data':(CSR.component_observation_gate,CCCODE)},
  'component-catalog-recipe':{'component-catalog-recipe':(CSR.component_recipe_gate,CCCODE)},
  'component-materialized':{'component-materialized':(CSR.component_materialized_gate,CCCODE)},
