@@ -139,7 +139,7 @@ def select(m,project,files,*,witness=None,inputs=None,construction=None):
                     oi=original[0];declared_current(m,files,oi,plan_decls[oi],require_lineage=require_lineage);need(wit(oi,'plan'),'current original source plan not witnessed')
                     prior={i for i in parents(m,oi) if A[i]['kind']!='code'};direct={i for i in parents(m,fi) if A[i]['kind']!='code'}
                     ts=[i for i in direct if A[i]['kind']=='reviewed-narration-timing'];need(len(ts)==1 and direct==prior|set(ts),'retimed final did not retain exact original source and timing role')
-                    ti=ts[0];exact_pin(m,ti,files);T=data(m,ti)
+                    ti=ts[0];need(ti in D and tuple(D[ti][0].get('run',[]))==TIMING_WORKER and D[ti][1]['path']=='reviewed-narration-timing.json','foreign exact reviewed timing declaration');declared_current(m,files,ti,D[ti],require_lineage=require_lineage);T=data(m,ti)
                     original_pin=dict(id=oi,version=A[oi]['version'],fingerprint=A[oi]['fp'],sha256=A[oi]['sha256'])
                     need(oi in parents(m,ti) and T.get('format')=='reviewed-narration-timing-1' and T['inputs']['original_plan']==original_pin and T['plan']==P and wit(ti,'reviewed-timing'),'retimed final differs from exact selected original/reviewed timing')
                 out['roles']['plan']=fi
