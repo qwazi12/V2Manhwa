@@ -441,6 +441,7 @@ SUITES = {
     'f6_grounded_jump_record':'regress/f6_grounded_jump_record.py',
     'selected_art_package':'regress/selected_art_package.py',
     'approved_render_request':'regress/approved_render_request.py',
+    'render_request_native_origin':'regress/render_request_native_origin.py',
     'registry_byte_digests':'regress/registry_byte_digests.py',
     'profile_gate_inventory':'regress/profile_gate_inventory.py',
     'repair_batch':'regress/repair_batch.py',

@@ -54,15 +54,17 @@ class Tests(unittest.TestCase):
                 with self.assertRaises(PC.Hold):A.source_art_guards(live,c,rec,r,'bg','returns')
                 # Actual derive direction, not just a shape helper: native
                 # worker now refuses absent pair before later native guards.
-                project['stages']=[dict(run=['{py}','motion/approved_native.py','motion'])]
+                project['stages']=[dict(id='motion-worker',run=['{py}','motion/approved_native.py','approved-native-motion'],makes=[dict(id='motion',kind='motion',path='motion.json')])]
+                extra=['approved-native-state-join','native-obligation-intent','source-performance-requirements','source-reaction-scope']
+                for k in extra:put(k,k,dict(inert_guard_fixture=True),['motion'])
                 from world import prop_production as PPP
                 with patch.object(PC,'approved'),patch.object(PPP,'gate',return_value=[dict(verdict='PASS')]):
                     ll,cc,rr=CW.selected_tree(m,ROOT,project,pick,['prop'])
-                    with self.assertRaisesRegex(ValueError,'background observation and complete production cel return'):
+                    with self.assertRaisesRegex(ValueError,'selected native source motion requires exact independent background/cels'):
                         A.derive(ll,cc,rr,pick,['prop'])
-                    ll,cc,rr=CW.selected_tree(m,ROOT,project,pick,guards)
+                    ll,cc,rr=CW.selected_tree(m,ROOT,project,pick,guards+extra)
                     with self.assertRaisesRegex(PC.Hold,'source art gate replay'):
-                        A.derive(ll,cc,rr,pick,guards)
+                        A.derive(ll,cc,rr,pick,guards+extra)
                 project['stages']=[]
 
                 # Test only source/role metadata comparison at exact witness

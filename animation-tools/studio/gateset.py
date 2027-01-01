@@ -914,6 +914,8 @@ ROUTES[CSRT.STAGE]={'chapter-runtime-stage':(CSRT.gate,_csrt_code)}
 from studio import chapter_global_source_scope as CGSS
 _cgss_code=list(dict.fromkeys(_csrt_code+[CGSS.WORKER,'studio/scene_runtime_receipts.py','studio/media_authority.py','studio/role_output.py','plan/chapter_scene_native.py','plan/chapter_scene_metric_scope.py','series/chapter_coverage_record.py','world/precipitation_coordinator.py']))
 ROUTES[CGSS.KIND]={'chapter-global-source-scope':(CGSS.gate,_cgss_code)}
+_rqfn,_rqfiles=ROUTES['renderrequest']['request']
+ROUTES['renderrequest']['request']=(_rqfn,list(dict.fromkeys(_rqfiles+_cgss_code+['finish/scene_ordinary_visual_scope.py','assets/chapter_scene_ordinary_actor_binding.py','motion/scene_ordinary_motion.py'])))
 from finish import chapter_global_audio_work as CGAW
 ROUTES[CGAW.KIND]={'chapter-global-audio-work':(CGAW.gate,list(dict.fromkeys(_cgss_code+[CGAW.WORKER,'finish/speech_performance.py','gates/voice.py'])))}
 _tsgva_code=list(dict.fromkeys(_tsgva_code+_cgss_code+['assets/chapter_scene_ordinary_actor_binding.py']))

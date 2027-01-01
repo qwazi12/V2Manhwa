@@ -5,7 +5,7 @@ from motion import worker as W
 from studio import role_output as RO
 from render import request as RQ
 from manifest import Manifest
-MODE='approved-render-request';WORKER='render/request_production.py';KIND='renderrequest';PATH='approved-render-request.json';RULES='approved-render-request-8'
+MODE='approved-render-request';WORKER='render/request_production.py';KIND='renderrequest';PATH='approved-render-request.json';RULES='approved-render-request-9'
 def need(ok,msg):
     if not ok:raise ValueError(msg)
 def declaration(o):
@@ -18,13 +18,14 @@ def roles(rec,selected,guards):
     need(all(rec[i][1].get('draft') is False for i in chosen),'all selected inputs must be explicit non-draft records')
     joined=[i for i in g if rec[i][1]['kind']=='approved-native-state-join']
     chapter=[i for i in g if rec[i][1]['kind']=='approved-chapter-coverage']
+    chapter_scene=[i for i in g if rec[i][1]['kind']=='approved-chapter-global-source-scope']
     intent=[i for i in g if rec[i][1]['kind']=='native-obligation-intent']
     perf=[i for i in g if rec[i][1]['kind']=='source-performance-requirements']
     reaction=[i for i in g if rec[i][1]['kind']=='source-reaction-scope']
     bg=[i for i in g if rec[i][1]['kind']=='background-observation']
     cel=[i for i in g if rec[i][1]['kind']==PC.RETURN_KIND]
     need(len(bg)==len(cel) and len(bg)<=1,'exact pair of current independent background and cel return guards')
-    need(len(reaction)<=1 and len(proof)==1 and len(joined)<=1 and len(chapter)<=1 and len(intent)<=1 and len(perf)<=1 and len(g)==1+len(joined)+len(chapter)+len(intent)+len(perf)+len(reaction)+len(bg)+len(cel) and all(rec[i][1].get('draft') is False for i in proof+joined+chapter+intent+perf+reaction+bg+cel),'exact current non-draft prop/native/chapters proof must be guard-only')
+    need(len(reaction)<=1 and len(proof)==1 and len(joined)<=1 and len(chapter)+len(chapter_scene)<=1 and len(intent)<=1 and len(perf)<=1 and len(g)==1+len(joined)+len(chapter)+len(chapter_scene)+len(intent)+len(perf)+len(reaction)+len(bg)+len(cel) and all(rec[i][1].get('draft') is False for i in proof+joined+chapter+chapter_scene+intent+perf+reaction+bg+cel),'exact current non-draft prop/native/chapters proof must be guard-only')
     need(not (set(chosen)&set(g)),'selected/guard overlap')
     return dict(movement=by['motion'][0],camera=by['camera'][0],xsheet=by['xsheet'][0],layerplan=by['picture-plan'][0],designs=by['asset-pack']),proof[0]
 def proof_identity(packet,rec,r):
@@ -86,9 +87,64 @@ def source_art_guards(m,c,rec,r,background,returns):
     need(all(x['cel']['id'] in PC.selected(rec[returns][1]) and rec[x['cel']['id']][1]['kind']==PC.CEL_KIND and x['cel']==ref(x['cel']['id']) for x in rr),'foreign current production cel return role')
     measured(returns,'visual-art',PC.RULES,'PCR-04')
 
+def selected_native(c,rec,mid):
+    """Native production duties belong to the selected motion producer, not
+    any unrelated worker somewhere in the project."""
+    from motion import approved_native as AN,scene_ordinary_motion as SOM
+    from finish import scene_ordinary_visual_scope as OVS
+    hits=[st for st in c.project.get('stages',[]) if any(x.get('id')==mid for x in st.get('makes',[]) if type(x) is dict)]
+    need(len(hits)<=1,'ambiguous exact selected motion producer')
+    local=OVS.origin(rec,mid)
+    if local is not None:
+        need(len(hits)==1 and hits[0]['run']==['{py}',SOM.WORKER,SOM.MOTION] and not hits[0].get('diagnostic') and len(hits[0].get('makes',[]))==1 and hits[0]['makes'][0]['kind']=='motion','source-local ordinary motion requires exact typed current producer, not generic alias')
+        return True,local==1
+    if hits and hits[0].get('run')==['{py}',SOM.WORKER,SOM.MOTION]:raise ValueError('ordinary native motion lacks exact selected source-local actor/metric origin')
+    if hits and hits[0].get('run')==['{py}',AN.WORKER,AN.MOTION]:
+        need(len(hits[0].get('makes',[]))==1 and not hits[0].get('diagnostic') and hits[0]['makes'][0]['kind']=='motion','foreign exact native motion producer')
+        return True,False
+    return False,False
+
+def native_required_guards(c,rec,r,guards):
+    native,chapter=selected_native(c,rec,r['movement'])
+    kinds=[rec[i][1]['kind'] for i in guards if rec[i][1]['kind']!='code']
+    required={'background-observation',PC.RETURN_KIND,'approved-native-state-join','native-obligation-intent','source-performance-requirements','source-reaction-scope'}
+    if native:need(all(kinds.count(k)==1 for k in required),'selected native source motion requires exact independent background/cels, state, native exposure, source performance and reaction guards')
+    if chapter:need(kinds.count('approved-chapter-global-source-scope')==1 and 'approved-chapter-coverage' not in kinds,'canonical chapter source-local request requires exact current whole-chapter source/coverage and local plan role')
+    else:need('approved-chapter-global-source-scope' not in kinds,'foreign canonical chapter source guard on nonchapter motion')
+    return native,chapter
+
+def chapter_scene_coverage(m,c,rec,r,i):
+    """Distinct current chapter-origin proof. The whole chapter source
+    record must map this exact local plan/runtime and current source cohort;
+    old global plan coverage cannot masquerade as the local scene."""
+    from studio import chapter_global_source_scope as CG,media_authority as MA
+    from motion import chapter_scene_runtime as CRT
+    from assets import chapter_scene_ordinary_actor_binding as CAB
+    from gateset import Ctx
+    o=CG.declaration(i);CG.producer(c,i,CG.WORKER,CG.MODE,o)
+    with MA.stage_scope(m,c.project,CG.MODE,o):need([x['verdict'] for x in CG.gate(Ctx(c.root,c.project,rec[i][0],m=m,id=i))]==['PASS'],'current independently replayed canonical chapter source/panel coverage held')
+    v=CG.read(rec,i);b=[j for j in PC.selected(rec[r['movement']][1]) if rec[j][1]['kind']==CAB.KIND];need(len(b)==1,'exact selected canonical chapter actor binding')
+    return chapter_scope_identity(m,rec,r,i,v,W.exact_json(rec[b[0]][0].read_bytes(),'exact current chapter source actor binding'))
+
+def chapter_scope_identity(m,rec,r,i,v,binding):
+    from studio import chapter_global_source_scope as CG
+    from assets import chapter_scene_ordinary_actor_binding as CAB
+    from motion import chapter_scene_runtime as CRT
+    mid=r['movement'];mi=rec[mid][1];s=PC.selected(mi);p=[j for j in s if rec[j][1]['kind']=='plan-2'];b=[j for j in s if rec[j][1]['kind']==CAB.KIND]
+    need(len(p)==len(b)==1 and v['current_source_scope_verified'] is v['source_panel_coverage_verified'] is True and v['source_event']==m.d['source']['event'] and m.source_ok(),'foreign current canonical chapter source or selected local plan/binding')
+    pi,bi=p[0],b[0];rp=[j for j in PC.selected(rec[pi][1]) if rec[j][1]['kind']==CRT.PLAN];need(len(rp)==1,'missing exact selected canonical chapter runtime')
+    rr=rp[0];up=set(m._upstream(mid));cg=set(m._upstream(i));pin=lambda j:PC.pin(rec[j][1])
+    for k in ('source','normalized','reading','chapter_record','source_work'):
+        q=v[k];need(q['id'] in up&cg and q==pin(q['id']),'foreign/guard-only canonical chapter motion source cohort '+k)
+    hits=[q for q in v['scenes'] if q['plan']==pin(pi) and q['runtime']==pin(rr)]
+    need(len(hits)==1 and {pi,rr}<=up&cg,'foreign, omitted or aliased canonical chapter local visual request scene')
+    need(binding['format']==CAB.RULES and binding['origin']==v['origin'] and binding['source_event']==v['source_event'] and binding['scene']==hits[0]['scene'] and binding['source_panels']==hits[0]['source_panels'] and binding['plan']==pin(pi) and binding['runtime_plan']==pin(rr) and binding['chapter_record']==v['chapter_record'],'foreign chapter source locality/panel identity on render request actor binding')
+    return hits[0]
+
+
 def derive(m,c,rec,selected,guards):
     from policy import POLICY
-    r,proof=roles(rec,selected,guards);PC.approved(c,m,[*selected,*guards])
+    r,proof=roles(rec,selected,guards);native,local_chapter=native_required_guards(c,rec,r,guards);PC.approved(c,m,[*selected,*guards])
     # Read back the exact independent guard, not just its declared kind.
     from world import prop_production as PPP
     from gateset import Ctx
@@ -96,7 +152,6 @@ def derive(m,c,rec,selected,guards):
     need(findings and all(f['verdict'] in ('PASS','NOT APPLICABLE') for f in findings) and any(f['verdict']=='PASS' for f in findings),'independent current prop native proof not clear')
     proof_identity(W.exact_json(m.file(proof).read_bytes(),'prop proof'),rec,r)
     join=[i for i in guards if rec[i][1]['kind']=='approved-native-state-join']
-    native=any(st.get('run',[None,None])[:2]==['{py}','motion/approved_native.py'] for st in c.project.get('stages',[]))
     bg=[i for i in guards if rec[i][1]['kind']=='background-observation'];cel=[i for i in guards if rec[i][1]['kind']==PC.RETURN_KIND]
     need(not native or len(bg)==len(cel)==1,'native request requires exact background observation and complete production cel return guards')
     if bg:source_art_guards(m,c,rec,r,bg[0],cel[0])
@@ -129,7 +184,10 @@ def derive(m,c,rec,selected,guards):
         reaction_identity(W.exact_json(m.file(j).read_bytes(),'current independent source reaction'),rec,r,join[0],perf[0])
     cp=[i for i in guards if rec[i][1]['kind']=='approved-chapter-coverage']
     upstream=m._upstream(r['movement']);chapter=any(m.d['artifacts'][i]['kind']=='chapter-source-record' for i in upstream)
-    need(not chapter or len(cp)==1,'chapter render request requires exact approved independent panel/plan coverage')
+    need(not chapter or local_chapter or len(cp)==1,'chapter render request requires exact approved independent panel/plan coverage')
+    if local_chapter:
+        need(chapter,'chapter local render motion lacks current original chapter source record')
+        ch=[i for i in guards if rec[i][1]['kind']=='approved-chapter-global-source-scope'];chapter_scene_coverage(m,c,rec,r,ch[0])
     if cp:
         from series import approved_chapter_coverage as AC
         j=cp[0];f=AC.gate(Ctx(c.root,c.project,m.file(j),m=m,id=j));need(f and all(q['verdict']=='PASS' for q in f),'independent chapter coverage not clear')
@@ -162,4 +220,4 @@ def gate(c):
         need(rec==PC.exact(Manifest(m.path,project=m.project,trust=m.trust),c,c.id),'request ancestry changed')
         return F+[row('PASS','exact independent prop guard and current source/design/native source request replay')]
     except Exception as e:return F+[row('FAIL',e)]
-REGISTRY=[dict(id='ARQ-01',family='render',purpose='exact approved request must bind the independently approved prop proof as a separate guard',applies_to=['studio'],inputs=[KIND,'prop-continuity-production'],unit='request',tolerance='exact registered current approved roles and guard',tolerance_source='native prop source and render request scope',department='render',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='actual approved source/material art not enrolled',faults=['approved_render_request:test_guard_only_roles','approved_render_request:test_native_source_reaction_guard_scope','render_request_art_guards:test_two_registered_source_art_guards'])]
+REGISTRY=[dict(id='ARQ-01',family='render',purpose='exact approved request must bind the independently approved prop proof as a separate guard',applies_to=['studio'],inputs=[KIND,'prop-continuity-production'],unit='request',tolerance='exact registered current approved roles and guard',tolerance_source='native prop source and render request scope',department='render',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='actual approved source/material art not enrolled',faults=['approved_render_request:test_guard_only_roles','approved_render_request:test_native_source_reaction_guard_scope','render_request_art_guards:test_two_registered_source_art_guards','render_request_native_origin:test_current_selected_source_native_guards_not_project_presence','render_request_native_origin:test_exact_canonical_chapter_source_cohort_and_local_panels'])]
