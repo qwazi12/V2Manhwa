@@ -33,6 +33,7 @@ import hand_transition as HT
 import prop_grasp as PG
 import prop_acquisition as PA
 import prop_transport as PT          # noqa: E402
+from motion import rectangular_props as RP
 from actions import G, Refused, bump, ease, heading, left_of          # noqa: E402
 
 VERSION = 'mot-1.12'
@@ -167,19 +168,23 @@ class Thing:
     """a rigid prism standing on its base. It is in a hand, lies still, or falls; nothing else is built (it does not tumble or bounce)."""
     def __init__(self, W, t):
         sh = t['shape']; self.id = t['id']; self.raw = t; m = sh['sides'] if sh['kind'] == 'prism' else 4
+        self.rectangular=RP.rectangular(sh)
+        if self.rectangular:
+            try:RP.passive(W.stage,t);RP.faces(self.id,sh)
+            except (ValueError,ArithmeticError) as e:raise Refused(None,str(e))
         if sh['kind'] == 'box':
-            if abs(sh['size'][0] - sh['size'][2]) > 1e-9: raise Refused(None, f"thing {t['id']}: a box that is not square in plan is not built")
             self.rc, self.h = math.hypot(sh['size'][0], sh['size'][2]) / 2, float(sh['size'][1])
         else: self.rc, self.h = float(sh['radius']), float(sh['height'])
-        self.m = m; self.ap = self.rc * math.cos(math.pi / m); self.mass = float(t['mass']['value']) if ST.known(t['mass']) else None; at = t['at']; self.holder0 = (at['held_by'], at['hand']) if 'held_by' in at else None
+        self.m = m; self.ap = None if self.rectangular else self.rc * math.cos(math.pi / m); self.mass = float(t['mass']['value']) if ST.known(t['mass']) else None; at = t['at']; self.holder0 = (at['held_by'], at['hand']) if 'held_by' in at else None
         self.start = np.array([at['p'][0], W.surfaces[at['surface']]['y'], at['p'][1]]) if 'surface' in at else None; self.p = None; self.R = None; self.fall = None; self.bands = {}
         if self.mass is None: W.unknown(f"things.{t['id']}.mass", 'mass is not stated')
         if self.start is not None:
             S=W.surfaces[at['surface']];base=[(self.start+np.array(q))[[0,2]] for sid,Q in self.surfaces() if sid.endswith('_base') for q in Q]
-            if area(clip_convex(base,S['poly']))<.5*area(base):raise Refused(None,f"thing {t['id']}: initial base lacks finite support")
+            if area(clip_convex(base,S['poly']))<(.99999999 if self.rectangular else .5)*area(base):raise Refused(None,f"thing {t['id']}: initial base lacks finite support" if not self.rectangular else f"thing {t['id']}: passive unequal rectangular box needs full finite base support; HOLD")
 
     def normal(self, j): a = 2 * math.pi * j / self.m; return np.array([math.cos(a), 0., math.sin(a)])
     def surfaces(self):
+        if self.rectangular:return RP.faces(self.id,self.raw['shape'])
         out = []; a = lambda j: 2 * math.pi * (j + .5) / self.m; v = lambda j, y: [self.rc * math.cos(a(j)), y, self.rc * math.sin(a(j))]
         for j in range(self.m): out.append((f'{self.id}_side{j}', [v(j - 1, 0), v(j - 1, self.h), v(j, self.h), v(j, 0)]))
         return out + [(f'{self.id}_top', [v(j, self.h) for j in range(self.m)][::-1]), (f'{self.id}_base', [v(j, 0) for j in range(self.m)])]
@@ -1159,6 +1164,10 @@ class Solver:
                         if T.p is None or any(g['thing'] == T.id and g['actor'] == i for g in W.grips) or k == 0: self.thing_at(T, k)
                 for T in W.things.values(): self.thing_at(T, k)
             self.measures = self.verify()
+            for T in W.things.values():
+                if T.rectangular:
+                    try:RP.clear_actors(T,self.people,SK.JOINTS)
+                    except (ValueError,ArithmeticError) as e:raise Refused(None,str(e))
         except Refused as x:
             self.refused.append(x.record); return None
         return self.motion()

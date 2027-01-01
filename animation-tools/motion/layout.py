@@ -38,7 +38,7 @@ from scipy.optimize import linprog
 HERE=Path(__file__).resolve().parent;ROOT=HERE.parent
 for d in (ROOT,HERE,ROOT/'character',ROOT/'grey3d'):
     if str(d) not in sys.path:sys.path.insert(0,str(d))
-from motion import worker as W
+from motion import worker as W,rectangular_props as RP
 import stage as ST
 import skeleton as SK
 VERSION='metric-layout-generator-1';CONTRACT='metric-scene-constraints-1';EPS=1e-8
@@ -115,7 +115,7 @@ def prop_size(shape,id):
     if shape.get('kind')=='prism':
         require(set(shape)=={'kind','radius','height','sides'},id+' invalid prism');r=num(shape['radius'],id+' radius');h=num(shape['height'],id+' height');require(type(shape['sides']) is int and 4<=shape['sides']<=12,id+' unsupported prism sides')
     elif shape.get('kind')=='box':
-        require(set(shape)=={'kind','size'},id+' invalid box');s=vector(shape['size'],3,id+' box size');require(np.min(s)>0,id+' nonpositive box');r=float(np.linalg.norm(s[[0,2]])/2);h=float(s[1]);require(abs(s[0]-s[2])<=EPS,id+' movement solver only supports square-plan box')
+        require(set(shape)=={'kind','size'},id+' invalid box');s=vector(shape['size'],3,id+' box size');require(np.min(s)>0,id+' nonpositive box');r=float(np.linalg.norm(s[[0,2]])/2);h=float(s[1])
     else:raise ReviewRequired(id+' unsupported prop shape')
     require(r>0 and h>0,id+' missing positive prop dimensions');return r,h
 
@@ -189,6 +189,10 @@ def generate(plan_raw,contract,skeletons,*,narrator_disposition=None):
             require(t['fixed_support']==supported[pid]['id'] and any(q['id']==pid and q['static'] is True for q in c['objects']),'exact source support role lacks finite static object')
             continue
         t=keys(t,('shape','mass','anchor','source'),('material',),'metric prop '+pid);text(t['source'],pid+' source');r,h=prop_size(t['shape'],pid);mass=keys(t['mass'],('value','source'),(),pid+' mass');text(mass['source'],pid+' mass source');require(num(mass['value'],pid+' mass')>0,pid+' missing positive mass')
+        try:
+            RP.plan_passive(plan,pid,t['shape'],held=held,visual_only=ST.visual_only)
+            if RP.rectangular(t['shape']):RP.faces(pid,t['shape'])
+        except RP.Refused as e:raise ReviewRequired(str(e))
         layout_things[pid]=dict(shape=t['shape'],mass=mass)
         if 'material' in t:layout_things[pid]['material']=ST.prop_material(t['material'])
         if pid in held:require(t['anchor'] is None,pid+' initially held prop must not also occupy a floor region')
