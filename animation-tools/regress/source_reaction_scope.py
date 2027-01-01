@@ -22,6 +22,11 @@ class Tests(unittest.TestCase):
         for j,(txt,actors) in enumerate(cases):
             h=root/str(j);h.mkdir();paths={k:numeric_skeleton(h,k) for k in ('small','tall')}
             src,reading,p=source(txt);raw,ct,ss=contract(p,dict(text=txt,actors=actors,props=prop_cases.get(j,{})),paths)
+            # Exact independently authored diagnostic amplitude for source
+            # nod. Generic defaults no longer satisfy actual head proof.
+            for a in p['actions']:
+                if a['verb']=='nod':
+                    ct['action_constraints'][a['id']]=dict(source='explicit independent synthetic choreography only',params={'nod_deg':13.,'nod_source':'synthetic diagnostic amplitude; not actor anatomy calibration'})
             s=ST.from_plan(p,L.generate(raw,ct,ss)['layout']);assert not ST.problems(s)
             m,c,why=S.solve_bundle(s,paths,width=160,height=120);assert m is not None,why
             rigs={W.sha(Path(v).read_bytes()):Path(v).read_bytes() for k,v in paths.items() if k in {x[0] for x in actors.values()}};req=SP.obligations(p,src,reading,intent(None,'wordless'))
@@ -42,11 +47,48 @@ class Tests(unittest.TestCase):
             self.assertFalse(d['actual_perception_approved']);self.assertFalse(d['actual_visual_audio_approved']);self.assertFalse(d['production_release'])
             q=d['directed'][0];self.assertTrue(q['visual_review_owed']);self.assertFalse(q['perception_approved']);self.assertEqual(q['native_body']['status'],'NATIVE_REQUEST_AND_ACTUAL_STATE')
             self.assertEqual(q['geometry']['i'][0],q['geometry']['runs'][0]['i'][0]);self.assertEqual(q['geometry']['i'][1],q['geometry']['runs'][-1]['i'][1])
-            if k<2:self.assertFalse(d['holds'])
+            if k<2:
+                self.assertFalse(d['holds']);self.assertEqual(q['native_head_motion']['status'],'ACTUAL_SOURCE_TIMED_HEAD_PROXY_MEASURED');self.assertFalse(q['native_head_motion']['eye_fixation_verified'])
             else:
                 self.assertTrue(d['holds']);self.assertIn('AMBIGUOUS_PROXY_OBSTRUCTION',{r['state']['centre_ray'] for r in q['geometry']['runs']})
                 self.assertTrue(any('visitor/' in x for r in q['geometry']['runs'] for x in r['state']['possible_obstructions']))
             print('exact source relative work',q['id'],d['holds'],flush=True)
+    def test_measured_source_head_nod_and_look_not_serialized_claim(self):
+        for args in self.controls[:2]:
+            source,reading,intent0,p,req,s,m,ap,t,v,rigs=args
+            good=R.derive_numeric(*args);q=good['directed'][0];self.assertFalse(q['holds'])
+            who=q['actor'];action=q['action'];request=next(r for r in s['requests'] if r['id']==action);i=request['i'][0]+(request['i'][1]-request['i'][0])//2
+            # Preserve source state and direction labels; actual local neck
+            # rotation is replaced by an unrelated valid quaternion. The
+            # independent original F3 and source pose replay must refuse.
+            bad=copy.deepcopy(m)
+            bad['samples'][i]['actors'][who]['local']['neck']=[1.,0.,0.,0.] if request['verb']=='nod' else [.866025403784,0.,.5,0.]
+            self.assertEqual(bad['state'],m['state'])
+            b=list(args);b[6]=bad;camera=copy.deepcopy(self.cameras[0 if request['verb']=='nod' else 1]);camera['parents']['motion_sha256']=ACT.digest(bad);b[9]=VIS.derive(bad,camera,rigs);b[8]=ACT.compile_state(bad,ap,b[9])
+            with self.assertRaises(ValueError):R.derive_numeric(*b)
+            # Even an actual generic default head request does not certify
+            # exact source-bound phase and amplitude.
+            generic=copy.deepcopy(s);r=next(r for r in generic['requests'] if r['id']==action);r['phases']={};r['params']={}
+            from motion import solve
+            mm=copy.deepcopy(m);mm['parents']['stage']=solve.stage_sha(generic)
+            h=R.HEAD.measure(p,generic,mm,rigs,{action})[action]
+            self.assertEqual(h['status'],'HOLD')
+            # More stringent adversary: actual native solver writes a
+            # physically valid idle trajectory (no head gesture). Rebind
+            # only the diagnostic fixture's source parent and state claims.
+            from f6_motion import S as SOL
+            with tempfile.TemporaryDirectory() as td:
+                base=Path(td);keys={}
+                for a0 in s['people']:
+                    rid=a0['skeleton'];ref=m['skeletons'][a0['id']];f=base/ref['path'];f.write_bytes(rigs[ref['sha256']]);keys[rid]=str(f)
+                idle_stage=copy.deepcopy(s);r=next(r for r in idle_stage['requests'] if r['id']==action);r.update(verb='idle',target=None,phases={},params={})
+                idle,camera,why=SOL.solve_bundle(idle_stage,keys,width=160,height=120);self.assertIsNotNone(idle,why)
+                from gates import temporal,support,grasp
+                self.assertFalse(any(f['verdict']=='FAIL' for mod in (temporal,support,grasp) for f in mod.check(idle,base=base)))
+                idle['parents']['stage']=solve.stage_sha(s);idle['state']=copy.deepcopy(m['state'])
+                camera['parents']['stage_sha256']=idle['parents']['stage'];camera['parents']['motion_sha256']=ACT.digest(idle)
+                b=list(args);b[6]=idle;b[9]=VIS.derive(idle,camera,rigs);b[8]=ACT.compile_state(idle,ap,b[9])
+                with self.assertRaisesRegex(ValueError,'head rotations disagree|did not nod'):R.derive_numeric(*b)
     def test_actual_registered_source_work_and_guard_only_refused(self):
         import os
         from unittest.mock import patch

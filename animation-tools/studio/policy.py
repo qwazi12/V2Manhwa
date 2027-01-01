@@ -317,7 +317,7 @@ POLICY=dict(
   'ordinary-prop-owner-review-work-order':{'owner-review-preparation':'ordinary-prop-playback-2'},
   'grounded-turn-proof':{'grounded-turn':'grounded-turn-record-1'},
   'environment-light-authoring-request':{'light-authoring-request':'environment-light-authoring-request-1','environment-light-authoring-owner':'environment-light-authoring-owner-1','environment-light-authoring-review':'environment-light-authoring-review-1'},
-  'source-reaction-scope':{'reaction-scope':'source-reaction-scope-3'},
+  'source-reaction-scope':{'reaction-scope':'source-reaction-scope-4'},
   'background-layout-seed':{'background-layout-seed':'background-layout-seed-1'},
   'head-action-proof':{'head-action':'source-head-action-record-1'},
   'hand-wave-proof':{'hand-wave':'source-hand-wave-record-1'},

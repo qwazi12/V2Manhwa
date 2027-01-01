@@ -9,14 +9,14 @@ actor. An unresolved or inferred causal disposition stays declared HOLD.
 """
 import copy,re
 from pathlib import Path
-from world import actor_perception as AP,actor_state as ACT,plan_world as PW
+from world import actor_perception as AP,actor_state as ACT,plan_world as PW,reaction_head_scope as HEAD
 from motion import source_performance as SP,stage as ST,worker as W
 from plan import schema as X,planner as PP
 from finish import production_cels as PC,production_cel_worker as CW
 from studio import role_output as RO
 from grey3d.motion3_clock import MotionClock
 
-KIND=MODE='source-reaction-scope';RULES=KIND+'-3';WORKER='world/source_reaction_scope.py'
+KIND=MODE='source-reaction-scope';RULES=KIND+'-4';WORKER='world/source_reaction_scope.py'
 ROLES=SP.BASE|{SP.KIND,'stage','motion','actor-state-plan','actor-state-tracks','actor-visibility'}
 need=PC.need;wait=PC.wait
 
@@ -198,6 +198,16 @@ def derive_numeric(source,reading,intent,P,requirements,S,M,A,T,V,rigs):
     for v in cast.values():cl.require_ticks(v['samples'])
     envelope=AP.derive(P,req,S,M,rigs);geometry={(q['action'],q['observer'],q['target']):q for q in envelope['rows'] if q.get('observer') is not None}
     scope=obligations(P,reading,req);Vplan=X.View(P);out=[]
+    # Every exact source head action represented by a response or directed
+    # actor obligation needs independently measured source-timed rotations.
+    # Do not confuse a serialized nod label / front hemisphere with action.
+    source_by={q['action']:q for q in req['events']}
+    required={q['response']['action'] for q in scope if q['response'] and q['response']['verb'] in ('look','notice','nod') and q['response']['role']=='told'}
+    for k,g in geometry.items():
+        r=source_by.get(g['action'])
+        if r is not None and r['verb'] in ('look','notice','nod') and r['target'] in P['presence']:required.add(r['action'])
+    head=HEAD.measure(P,S,M,rigs,required)
+
     for row in scope:
         holds=[];g=geometry.get((row['action'],row['actor'],row['origin']))
         need(g is not None and g['i']==[x*scale for x in row['event_f']],'exact source recipient reaction geometry scope omitted')
@@ -211,6 +221,10 @@ def derive_numeric(source,reading,intent,P,requirements,S,M,A,T,V,rigs):
             if row['native_body']['status']=='HOLD':holds.append(row['native_body']['reason'])
             row['actor_response']=actor_response(P,row,events,actor_rows,cast,scale)
             if row['actor_response']['status']=='HOLD':holds.append(row['actor_response']['reason'])
+            evidence=head.get(row['response']['action'])
+            if evidence is not None:
+                row['native_head_motion']=evidence
+                if evidence['status']=='HOLD':holds.append(evidence['reason'])
             holds.extend(causal_depiction_holds(row,g))
         row['holds']=list(dict.fromkeys(holds));row['perception_approved']=False
         row['planning_scope']='HELD' if holds else 'EXACT_SOURCE_CAUSAL_BODY_DEPICTION_ONLY' if row['response'] is not None else 'EXACT_SOURCE_INABILITY_DISPOSITION_ONLY'
@@ -232,7 +246,9 @@ def derive_numeric(source,reading,intent,P,requirements,S,M,A,T,V,rigs):
         if r['verb'] in ('look','notice','listen'):
             if any(q['state']['centre_ray']!='NO_INTERSECTION_IN_REGISTERED_GEOMETRY_ONLY' or q['state']['head_hemisphere']!='FRONT' for q in g['runs']):holds.append('source-directed actor-relative head/finite occlusion prerequisite unresolved')
         if r['verb'] in ('notice','listen'):holds.append('actual source visual/auditory perception not independently measured')
-        directed.append(dict(id='directed/'+g['action']+'/'+str(g['observer'])+'/'+str(g['target']),event=g['event'],action=g['action'],actor=r['actor'],source=r['source'],geometry=g,native_body=body,holds=holds,perception_approved=False,visual_review_owed=True))
+        evidence=head.get(r['action'])
+        if evidence is not None and evidence['status']=='HOLD':holds.append(evidence['reason'])
+        directed.append(dict(id='directed/'+g['action']+'/'+str(g['observer'])+'/'+str(g['target']),event=g['event'],action=g['action'],actor=r['actor'],source=r['source'],geometry=g,native_body=body,native_head_motion=evidence,holds=holds,perception_approved=False,visual_review_owed=True))
     for g in envelope['rows']:
         if g.get('observer') is not None:continue
         r=source_by.get(g['action'])
@@ -309,4 +325,4 @@ def gate(c):
             row('REACT-SCOPE-02','NEEDS REVIEW' if pending else 'PASS','unresolved source reaction/perception scope: '+str(d['holds'])[:240] if pending else 'exact current source work has no unresolved reaction prerequisite; actual sensory or visual approval is NOT inferred',[] if pending else units,pending or units,kind='declared' if pending else 'measured')]
     except PC.Hold as e:return [row('REACT-SCOPE-01','NEEDS REVIEW',str(e),[],[c.id],kind='declared')]
     except (Exception,SystemExit) as e:return [row('REACT-SCOPE-01','FAIL',str(e),[],[c.id])]
-REGISTRY=[dict(id=i,family=KIND,department='world',purpose=p,applies_to=['studio'],inputs=sorted(ROLES|{'skeleton'}),unit='item',tolerance='exact independently read source reaction roster and source-native clock, ACT-03 behavior and AP actor-relative geometry only',tolerance_source='source event/recipient/provenance, native body and independently replayed actor state',severity='blocking',checker=WORKER+':gate',controls=['source_reaction_scope:test_two_actual_native_directed_work_rosters','source_reaction_scope:test_explicit_no_reaction_and_unknown_source_response','source_reaction_scope:test_actual_registered_source_work_and_guard_only_refused','source_reaction_scope:test_exact_causal_body_planning_predicate_not_perception','source_reaction_scope:test_named_nonactor_targets_not_silently_omitted'],faults=['source_reaction_scope:test_missing_and_foreign_response_scope','source_reaction_scope:test_explicit_no_reaction_and_unknown_source_response','source_reaction_scope:test_actual_registered_source_work_and_guard_only_refused','source_reaction_scope:test_exact_causal_body_planning_predicate_not_perception','source_reaction_scope:test_named_nonactor_targets_not_silently_omitted']) for i,p in [('REACT-SCOPE-01','exact source and native reaction work obligation inventory'),('REACT-SCOPE-02','unresolved causal/perceptual/native response evidence remains held')]]
+REGISTRY=[dict(id=i,family=KIND,department='world',purpose=p,applies_to=['studio'],inputs=sorted(ROLES|{'skeleton'}),unit='item',tolerance='exact independently read source reaction roster and source-native clock, ACT-03 behavior and AP actor-relative geometry plus independent exact source-timed head proxy',tolerance_source='source event/recipient/provenance, native body and independently replayed actor state',severity='blocking',checker=WORKER+':gate',controls=['source_reaction_scope:test_two_actual_native_directed_work_rosters','source_reaction_scope:test_measured_source_head_nod_and_look_not_serialized_claim','source_reaction_scope:test_explicit_no_reaction_and_unknown_source_response','source_reaction_scope:test_actual_registered_source_work_and_guard_only_refused','source_reaction_scope:test_exact_causal_body_planning_predicate_not_perception','source_reaction_scope:test_named_nonactor_targets_not_silently_omitted'],faults=['source_reaction_scope:test_missing_and_foreign_response_scope','source_reaction_scope:test_measured_source_head_nod_and_look_not_serialized_claim','source_reaction_scope:test_explicit_no_reaction_and_unknown_source_response','source_reaction_scope:test_actual_registered_source_work_and_guard_only_refused','source_reaction_scope:test_exact_causal_body_planning_predicate_not_perception','source_reaction_scope:test_named_nonactor_targets_not_silently_omitted']) for i,p in [('REACT-SCOPE-01','exact source and native reaction work obligation inventory'),('REACT-SCOPE-02','unresolved causal/perceptual/native response evidence remains held')]]
