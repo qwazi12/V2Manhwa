@@ -116,7 +116,7 @@ class Tests(unittest.TestCase):
         r=self.report();row=next(x for x in r['bound_rows'] if x['role']=='render-candidate')
         self.assertEqual(row['guard_inputs'],[backend]);self.assertNotIn(backend,row['selected_inputs'])
         # An omitted whole dependency is legal only as exact trusted guard.
-        c['guard_inputs']=[] 
+        c['guard_inputs']=[]
         with self.assertRaises(P.ContractError):self.report()
         self.project,self.scope=self.fixture();c=self.st('render-candidate');c['inputs'].append(backend);c['guard_inputs']=[]
         self.has(self.report(),'EXACT_GUARD_ROLE_REQUIRED','render-candidate')
