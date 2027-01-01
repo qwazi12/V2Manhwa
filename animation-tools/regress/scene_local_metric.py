@@ -10,10 +10,10 @@ from regress.typed_story_scene_assembly import pair,A,B
 from regress.layout_requirements import fixture as metric_fixture
 from character import skeleton as SK
 
-def case(text,home):
+def case(text,home,scene_index=0):
     S,R,*_=pair(text);wk,wp,act,ap,prop,pp=fixture(text,S,R)
     sp=pin('story-source','story-source');rp=pin('story-reading','story-reading');wk.update(normalized=sp,reading=rp)
-    a=SA.compile(S,R);s=a['scenes'][0];K,B0,Pr,ss=metric_fixture(s['plan'],home)
+    a=SA.compile(S,R);s=a['scenes'][scene_index];K,B0,Pr,ss=metric_fixture(s['plan'],home)
     for row in act['actors']:
         i=row['source_entity']
         if i in B0['bindings']:
@@ -21,7 +21,7 @@ def case(text,home):
     if prop:
         for row in prop['fields']:
             if row['entity'] in Pr['props']:row['intrinsic_sha256']=L.sha(Pr['props'][row['entity']])
-    z=I.combine(wk,wp,act,ap,prop,pp);work=M.compile(S,R,sp,rp,wk,wp,z,pin('intrinsic',I.KIND));j=work['scenes'][0]
+    z=I.combine(wk,wp,act,ap,prop,pp);work=M.compile(S,R,sp,rp,wk,wp,z,pin('intrinsic',I.KIND));j=work['scenes'][scene_index]
     intent=L.intent(work,j);packet=dict(format=L.PACKET,intent=intent,kit='kit',binding='binding',claims='claims',calibrations=['cal'])
     fields=[];values={};u=s['source']['units'][0]
     for role,obj in [('kit',K),('bindings',B0),('props',Pr)]:
