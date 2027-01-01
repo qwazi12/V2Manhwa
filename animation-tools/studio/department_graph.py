@@ -108,6 +108,10 @@ SINGLE={
  'sound-procurement':(RUN.SOUND_WORKER,'sound','sound-procurement-draft','sound-procurement.json'),
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 def declaration(mode,sid,params):
+    if mode==RUN.ACTOR_PERCEPTION_MODE:
+        from world import actor_perception as AP
+        need(set(params)=={'output_id'},'exact actor-relative source perception output')
+        return RUN.ACTOR_PERCEPTION_WORKER,'world',[AP.declaration(params['output_id'])]
     if mode in RUN.PROP_SCENE_MEDIA_MODES:
         from render import ordinary_prop_scene_media as PM
         need(set(params)=={'output_id','draws','shot','fps','frame','logical'},'exact distinct prop scene materialization output scope')
@@ -558,6 +562,10 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             forbidden=OPT.NONOPTICAL if profile=='optical' else OPT.OPTICAL
             need(not ((prior|added)&forbidden) and (mode!='master' if profile=='optical' else mode!='optical-master'),'mixed ordinary and optical production finishing profiles')
 
+        if mode==RUN.ACTOR_PERCEPTION_MODE:
+            from collections import Counter
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};c=Counter(kinds[i] for i in selected)
+            need(c['skeleton']>0 and c==Counter({'plan-2':1,'story-source':1,'story-reading':1,'audio-intent':1,'source-performance-requirements':1,'stage':1,'motion':1,'skeleton':c['skeleton']}) and set(selected)==available,'exact current source perception and native rig scope')
         if mode==RUN.FINITE_OCCLUSION_MODE:
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
