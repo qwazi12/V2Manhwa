@@ -45,6 +45,9 @@ STUDIO = 'studio'                                       # applies_to for a rule 
 SUITES = {
     'next_metadata':'regress/next_metadata.py',
     'continuity_authority':'regress/continuity_authority.py',
+    'approved_symbolic_continuity':'regress/approved_symbolic_continuity.py',
+    'approved_continuity_compile':'regress/approved_continuity_compile.py',
+    'adopted_cel_identity':'regress/adopted_cel_identity.py',
     'dag_worker_runtime':'regress/dag_worker_runtime.py',
     'static_route_inventory':'regress/static_route_inventory.py',
     'backend_qualification':'regress/backend_qualification.py',

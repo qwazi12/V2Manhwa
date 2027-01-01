@@ -376,6 +376,9 @@ def authored(c,m,rec,a,p):
     C=out['ledger']['context']
     if a['kind'] in ('world-directives','actor-state-plan','air-spec','air-roster'):
         require_direct(a,[C['plan']['id'],C['stage']['id']],'authored world source roots')
+    if a['kind']=='world-directives':
+        from world import approved_continuity_compile as ACC
+        ACC.check_directives(c,m,rec,a,p)
     if a['kind']=='background-layout':
         need('motion' in C,'background layout must bind exact numeric motion')
         require_direct(a,[C['motion']['id']],'background layout motion')

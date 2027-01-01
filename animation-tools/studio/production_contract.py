@@ -145,7 +145,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     # Source proof ledgers are many: world, wind, background, materials. Each
     # actual typed source gate verifies its own exact ledger, not this count.
     r('world-source-evidence','world','world-source-evidence',anc=('plan','stage'),many=True)
-    r('world-directives','world','world-directives',direct=('plan','stage'),any_=('world-source-evidence',),workers=('studio/project_factory.py','world/plan_world.py'))
+    r('world-directives','world','world-directives',direct=('plan','stage'),guards=('approved-continuity-compile',) if native else (),any_=('world-source-evidence',),workers=('studio/project_factory.py','world/plan_world.py'))
     r('world-compile','world','world-compile',direct=('plan','stage','motion','world-directives'),workers=('world/plan_world.py',))
     r('actor-plan','world','actor-state-plan',direct=('plan','stage','world-directives'),workers=('world/plan_world.py','studio/project_factory.py'))
     r('actor-visibility','world','actor-visibility',direct=('motion','camera',*rigs),guards=tuple(arts) if native else (),workers=('world/visibility_worker.py',))
@@ -165,6 +165,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('continuity-author-source','world','data',mode='source')
         r('continuity-author-review','world','data',mode='source')
         r('approved-continuity-authoring','world','approved-continuity-authoring',direct=('plan','stage','approved-source-continuity','continuity-author-source'),guards=('continuity-author-review',),workers=('world/continuity_record.py',))
+        r('approved-continuity-compile','world','approved-continuity-compile',direct=('plan','stage','motion','approved-source-continuity','approved-continuity-authoring'),workers=('world/approved_continuity_compile.py',))
         r('continuity-authoring','world','continuity-authoring',direct=('plan','stage','source-continuity','continuity-author-source'),guards=('continuity-author-review',),mode='diagnostic',workers=('world/continuity_record.py',))
         r('continuity-compile','world','continuity-world-compile',direct=('plan','stage','motion','source-continuity','continuity-authoring'),mode='diagnostic',workers=('world/continuity_record.py',))
         r('native-continuity-proof','world','native-continuity-proof',direct=('plan','stage','motion','camera','source-continuity','continuity-authoring','continuity-compile','actor-plan','actor-tracks','actor-visibility','air-roster','air-spec','air-tracks','source-state-effects','prop-continuity',*rigs),guards=tuple(arts),mode='diagnostic',workers=('world/continuity_record.py',))
@@ -410,7 +411,7 @@ GATE_FLOOR={
  'plan-2':{'plan'},'character-sheet':{'character-sheet'},'skeleton':{'skeleton'},'articulation':{'articulation'},'asset-catalog':{'catalog'},'asset-pack':{'pack','visual-art'},
  'adaptive-geometry-review':{'geometry-review','adaptive-metric-owner','adaptive-metric-source-review'},'approved-adaptive-constraints':{'approved-constraints'},'metric-layout':{'layout','review'},'stage':{'stage'},'motion':{'temporal','support','grasp','export','bound'},'camera':{'camera'},
  'world-source-evidence':{'source-evidence'},'world-directives':{'source-proof'},'world-compile':{'compile','source-proof'},'actor-state-plan':{'plan','source-proof'},'actor-visibility':{'visibility'},'actor-state-tracks':{'actors','actor-art'},
- 'source-continuity-requirements':{'source-obligations'},'approved-source-continuity':{'approved-source-continuity'},'approved-continuity-authoring':{'approved-continuity-authoring','source-authority'},
+ 'source-continuity-requirements':{'source-obligations'},'approved-source-continuity':{'approved-source-continuity'},'approved-continuity-authoring':{'approved-continuity-authoring','source-authority'},'approved-continuity-compile':{'approved-continuity-compile'},
  'source-continuity':{'source-continuity','native-proof'},'continuity-authoring':{'continuity-authoring','source-authority'},'continuity-world-compile':{'continuity-compile','native-visual-proof'},'native-continuity-proof':{'native-continuity-proof'},
  'source-ambient-response':{'ambient-response'},
  'air-roster':{'roster','material-proof'},'air-spec':{'spec','material-proof'},'air-tracks':{'air','physical-air'},'prop-continuity':{'prop-continuity','production'},'prop-continuity-production':{'production'},'source-state-effects':{'source-state-effects','physical-execution'},
@@ -527,7 +528,7 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if role=='render-request':return 'approved-render-request'
     if character_mode!='supplied' and role in ('stage','motion','camera'):return 'approved-native-'+role
     if character_mode!='supplied' and role in ('adaptive-geometry-review','approved-adaptive-constraints','layout'):return 'approved-adaptive-layout' if role=='layout' else role
-    if role in ('source-continuity-requirements','approved-source-continuity','approved-continuity-authoring','source-continuity','continuity-authoring','continuity-compile','native-continuity-proof'):return role
+    if role in ('source-continuity-requirements','approved-source-continuity','approved-continuity-authoring','approved-continuity-compile','source-continuity','continuity-authoring','continuity-compile','native-continuity-proof'):return role
     if role in ('precipitation-authoring','precipitation-spec','precipitation-tracks','precipitation-exposure'):return role
     if (render_mode=='optical' or role in OPT.SHARED_METRIC_ROLES) and OPT.coordinator(role,native=character_mode!='supplied'):return OPT.coordinator(role,native=character_mode!='supplied')
     if character_mode!='supplied':

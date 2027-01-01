@@ -54,6 +54,7 @@ SINGLE={
  'source-continuity-requirements':(RUN.CONTINUITY_WORKER,'world','source-continuity-requirements','source-continuity-requirements.json'),
  'approved-source-continuity':(RUN.CONTINUITY_WORKER,'world','approved-source-continuity','approved-source-continuity.json'),
  'approved-continuity-authoring':(RUN.CONTINUITY_WORKER,'world','approved-continuity-authoring','approved-continuity-authoring.json'),
+ 'approved-continuity-compile':(RUN.APPROVED_CONTINUITY_COMPILE_WORKER,'world','approved-continuity-compile','approved-continuity-compile.json'),
  'source-continuity':(RUN.CONTINUITY_WORKER,'world','source-continuity','source-continuity.json'),
  'native-continuity-proof':(RUN.CONTINUITY_WORKER,'world','native-continuity-proof','native-continuity-proof.json'),
  'continuity-compile':(RUN.CONTINUITY_WORKER,'world','continuity-world-compile','continuity-world-compile.json'),
@@ -457,11 +458,12 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             forbidden=OPT.NONOPTICAL if profile=='optical' else OPT.OPTICAL
             need(not ((prior|added)&forbidden) and (mode!='master' if profile=='optical' else mode!='optical-master'),'mixed ordinary and optical production finishing profiles')
 
-        if mode in ('approved-source-continuity','approved-continuity-authoring'):
+        if mode in ('approved-source-continuity','approved-continuity-authoring','approved-continuity-compile'):
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};cnt=Counter(kinds[i] for i in selected);guard=Counter(kinds[i] for i in available-set(selected))
             if mode=='approved-source-continuity':need(cnt==Counter({'plan-2':1,'source-continuity-requirements':1}) and not guard,'exact current plan and approved symbolic requirements directly selected')
-            else:need(cnt==Counter({'plan-2':1,'stage':1,'approved-source-continuity':1,'data':1}) and guard==Counter(data=1),'exact current source author and one independent signed review guard')
+            elif mode=='approved-continuity-authoring':need(cnt==Counter({'plan-2':1,'stage':1,'approved-source-continuity':1,'data':1}) and guard==Counter(data=1),'exact current source author and one independent signed review guard')
+            else:need(cnt==Counter({'plan-2':1,'stage':1,'motion':1,'approved-source-continuity':1,'approved-continuity-authoring':1}) and not guard,'exact current approved symbolic source, author and native plan/stage/motion')
         if mode in RUN.NORMALIZATION_MODES:
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};cnt=Counter(kinds[i] for i in selected)
