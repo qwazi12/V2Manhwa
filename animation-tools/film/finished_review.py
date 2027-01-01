@@ -135,9 +135,13 @@ def scope_rows(c,family,rule=None,*,recorded=False):
 def gate(c,family):
     from film import semantic_manual_review as MR
     F,live=scope_rows(c,family);return MR.consume(c,family,F,live)
-def continuity(c):return gate(c,'continuity')
-def audiovisual(c):return gate(c,'audiovisual-review')
+def continuity(c):
+    need(RULE['continuity']=='FIN-CONT','continuity rule identity drift')
+    return gate(c,'continuity')
+def audiovisual(c):
+    need(RULE['audiovisual-review']=='FIN-AV','audiovisual rule identity drift')
+    return gate(c,'audiovisual-review')
 T='finished_review:'
-REGISTRY=[dict(id=RULE[f],family='finished-film-review',purpose=p,applies_to=['film'],inputs=i,unit='semantic-unit',tolerance='every owed unit, exact film, rate and frames; signed independent observation',tolerance_source='sealed plan, native clock and decoded film',department='quality',severity='blocking',controls=[T+'test_signed_review_of_every_unit_passes'],faults=[T+x for x in faults],checker=CHECKER+':gate') for f,p,i,faults in (
+REGISTRY=[dict(id=RULE[f],family='finished-film-review',purpose=p,applies_to=['film'],inputs=i,unit='semantic-unit',tolerance='every owed unit, exact film, rate and frames; signed independent observation',tolerance_source='sealed plan, native clock and decoded film',department='quality',severity='blocking',controls=[T+'test_signed_review_of_every_unit_passes'],faults=[T+x for x in faults],checker=CHECKER+(':'+'continuity' if f=='continuity' else ':audiovisual')) for f,p,i,faults in (
  ('continuity','the finished picture keeps the planned state from shot to shot, with the duties this story owes',['film',*NATIVE.values(),'final-decoded'],['test_refusals','test_no_review_holds','test_unknown_duty_holds','test_signed_defect_stays']),
  ('audiovisual-review','the finished picture and its sound agree across the whole film',['film',*NATIVE.values(),*HEARD.values(),'final-decoded'],['test_refusals','test_no_review_holds','test_sound_source_missing_holds','test_signed_defect_stays']))]
