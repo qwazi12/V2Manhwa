@@ -48,9 +48,13 @@ def _stance_geometry(solver,P,side,st,k,patch):
         need(P.rollmask[side][k] and P.roll_toes[side] is not None,'planned toe bearing missing calibrated material geometry');return np.asarray(P.roll_toes[side][k])[:,[0,2]]
     R=S.SK.root_matrix(P.fyaw[side][k]);return np.asarray([P.ankle[side][k]+R@np.asarray(v,float) for v in P.M['sole']])[:,[0,2]]
 
-def inspect(plan_raw,layout_raw,stage_raw,rigs):
+def inspect(plan_raw,layout_raw,stage_raw,rigs,phase=None):
     p,L,st,q,r,qs,ticks,who,key,rig,pins=source(plan_raw,layout_raw,stage_raw,rigs)
-    solver=S.Solver(st,{key:rig});solver.plan();need(not solver.refused,'actual source gait planning refused: '+str(solver.refused)[:700]);P=solver.people[who];B=P.B;need(not B.grips and not B.holds_me and not B.spans and B.loose_from is None,'terminal proposal cannot infer contact load or another action')
+    solver=S.Solver(st,{key:rig});solver.plan();need(not solver.refused,'actual source gait planning refused: '+str(solver.refused)[:700]);P=solver.people[who];B=P.B
+    if phase is not None:
+        from motion import terminal_phase as PH
+        prior=inspect(plan_raw,layout_raw,stage_raw,rigs);PH.apply(solver,prior,phase)
+    need(not B.grips and not B.holds_me and not B.spans and B.loose_from is None,'terminal proposal cannot infer contact load or another action')
     need(not any(x['actor']==who and x['i'][0]>=ticks[-1] and x['id'] not in r['actions'] and x['verb'] not in ('idle','look','nod') for x in st['requests']),'terminal rest cannot overwrite later source action')
     solver.feet(P);solver.height(P);P.pulled=np.zeros((solver.n,2));P.hand={};solver.settle(P)
     a,b=ticks[-2:];horizon=solver.n-1;need(a>=2 and b<horizon+1 and horizon-a+1<=1441 and not P.air[a:horizon+1].any() and np.all(P.push[a:horizon+1]>0.),'exact source stop/held tail overlaps unsupported normal/flight or exceeds bounded terminal horizon')
@@ -81,10 +85,10 @@ def inspect(plan_raw,layout_raw,stage_raw,rigs):
         seen.add(c['anchor'])
     need(set(v for x in pairs for v in x)=={g['id'] for g in groups},'terminal anchor reach scope unproved')
     C=P.C[:,[0,2]];pos=C[a];vel=(C[a]-C[a-1])*solver.hz;acc=(C[a]-2*C[a-1]+C[a-2])*solver.hz**2;person=next(x for x in st['people'] if x['id']==who);goal=np.asarray(person['at'])+LC.A.heading(person['facing'])[[0,2]]*sum(r['distances_m'])
-    need(np.linalg.norm(P.cop[-1,[0,2]]-goal)<.002,'original nominal feet do not match source metric terminal route end')
+    need(phase is not None or np.linalg.norm(P.cop[-1,[0,2]]-goal)<.002,'original nominal feet do not match source metric terminal route end')
     dynamics=dict(format=TB.FORMAT,hz=int(solver.hz),ticks=list(range(a,horizon+1)),support_plane_y_m=float(surface['y']),start=dict(position_m=pos.tolist(),velocity_mps=vel.tolist(),acceleration_mps2=acc.tolist()),terminal_position_m=goal.tolist(),samples=[dict(i=k,height_m=float(P.hgt[k]),normal_accel_mps2=float(P.push[k]),friction=mu,external_accel_xz_mps2=[0.,0.]) for k in range(a,horizon+1)],reference_position_m=C[a:horizon+1].tolist(),assumptions=dict(horizontal_common_plane=True,angular_momentum_rate_Nm_per_kg=[0.,0.,0.]))
     need(W.regular(rig,'terminal selected rig after inspection')[0]==pins['rig_sha256'] and P.sha==pins['rig_sha256'],'selected rig changed during terminal inspection')
-    return dict(format=INSPECT,authority='PLANNED_CALIBRATED_RIG_GEOMETRY_ONLY',production_eligible=False,pins=pins,actor=who,source_actions=r['actions'],route_kind='WALK_STOP' if r['format']=='walk-stop-source-1' else 'WALK_RUN_STOP',support=sid,stop_effect_i=b,held_through_i=horizon,leg_length_m=float(P.M['leg']),groups=groups,contacts=contacts,reach_pairs=[list(pair) for pair in sorted(pairs)],surface=dict(id=sid,plane_y_m=float(surface['y']),polygon_xz_m=_poly(surface['poly']),friction=mu,source_sha256=TB.sha(next(s for s in st['surfaces'] if s['id']==sid))),terminal=dynamics)
+    return dict(**({'phase_author_sha256':TB.sha(phase)} if phase is not None else {}),format=INSPECT,authority='PLANNED_CALIBRATED_RIG_GEOMETRY_ONLY',production_eligible=False,pins=pins,actor=who,source_actions=r['actions'],route_kind='WALK_STOP' if r['format']=='walk-stop-source-1' else 'WALK_RUN_STOP',support=sid,stop_effect_i=b,held_through_i=horizon,leg_length_m=float(P.M['leg']),groups=groups,contacts=contacts,reach_pairs=[list(pair) for pair in sorted(pairs)],surface=dict(id=sid,plane_y_m=float(surface['y']),polygon_xz_m=_poly(surface['poly']),friction=mu,source_sha256=TB.sha(next(s for s in st['surfaces'] if s['id']==sid))),terminal=dynamics)
 
 def materialize(inspection,author):
     I=inspection;need(type(author) is dict and set(author)=={'format','inspection_sha256','pins','actor','source_actions','support','stop_effect_i','limits','footprint_margin_m','max_trials','future_anchors','reach','evidence'} and author['format']==AUTHOR and author['inspection_sha256']==TB.sha(I) and author['pins']==I['pins'] and all(author[k]==I[k] for k in ('actor','source_actions','support','stop_effect_i')),'stale or foreign independent terminal footfall author')
@@ -139,8 +143,8 @@ def effect_search(s,effect):
             reason=str(e);uncertain=any(x in reason.lower() for x in ('time limit','not set','iteration limit','numerical difficulty','unknown model status','model_status is unknown','status code was not recognized'));attempts.append(dict(assignment=assignment,status='UNRESOLVED' if uncertain else 'REFUSED',reason=reason[:300]))
     status='HOLD_SEARCH_LIMIT' if q else 'HOLD_UNRESOLVED_NUMERICAL' if any(x['status']=='UNRESOLVED' for x in attempts) else 'HOLD_NO_FEASIBLE_AUTHORED_CANDIDATE';return dict(format=EFFECT_CANDIDATE,spec_sha256=TB.sha(s),status=status,production_eligible=False,attempts=attempts,total_candidates=total)
 
-def propose(plan_raw,layout_raw,stage_raw,rigs,author):
-    I=inspect(plan_raw,layout_raw,stage_raw,rigs)
+def propose(plan_raw,layout_raw,stage_raw,rigs,author,phase=None):
+    I=inspect(plan_raw,layout_raw,stage_raw,rigs,phase)
     try:
         if author is None:raise MissingAuthor('source did not supply independent future terminal anchor author')
         s=materialize(I,author)
@@ -156,27 +160,30 @@ def propose(plan_raw,layout_raw,stage_raw,rigs,author):
         if c['status']=='HOLD_NO_FEASIBLE_AUTHORED_CANDIDATE' and any(a['status']=='UNRESOLVED' for a in c['attempts']):c['status']='HOLD_UNRESOLVED_NUMERICAL'
     return dict(format=PROPOSAL,status=c['status'],production_eligible=False,pins=I['pins'],inspection_sha256=TB.sha(I),author_sha256=TB.sha(author),search_spec_sha256=TB.sha(s),candidate=c)
 
-def rederive(plan_raw,layout_raw,stage_raw,rigs,author,proposal):
-    I=inspect(plan_raw,layout_raw,stage_raw,rigs);s=materialize(I,author);need(type(proposal) is dict and set(proposal)=={'format','status','production_eligible','pins','inspection_sha256','author_sha256','search_spec_sha256','candidate'} and proposal['format']==PROPOSAL and proposal['production_eligible'] is False and proposal['pins']==I['pins'] and proposal['inspection_sha256']==TB.sha(I) and proposal['author_sha256']==TB.sha(author) and proposal['search_spec_sha256']==TB.sha(s) and proposal['status']=='REDUCED_ORDER_FOOTFALL_CANDIDATE','no exact current feasible terminal footfall proposal')
+def rederive(plan_raw,layout_raw,stage_raw,rigs,author,proposal,phase=None):
+    I=inspect(plan_raw,layout_raw,stage_raw,rigs,phase);s=materialize(I,author);need(type(proposal) is dict and set(proposal)=={'format','status','production_eligible','pins','inspection_sha256','author_sha256','search_spec_sha256','candidate'} and proposal['format']==PROPOSAL and proposal['production_eligible'] is False and proposal['pins']==I['pins'] and proposal['inspection_sha256']==TB.sha(I) and proposal['author_sha256']==TB.sha(author) and proposal['search_spec_sha256']==TB.sha(s) and proposal['status']=='REDUCED_ORDER_FOOTFALL_CANDIDATE','no exact current feasible terminal footfall proposal')
     effect_verify(s,I['stop_effect_i'],proposal['candidate']);return I,s
 
-def rebuild(plan_raw,layout_raw,stage_raw,rigs,author,proposal):
-    I,s=rederive(plan_raw,layout_raw,stage_raw,rigs,author,proposal);assignment=proposal['candidate']['assignment'];changes=[]
+def rebuild(plan_raw,layout_raw,stage_raw,rigs,author,proposal,phase=None):
+    I,s=rederive(plan_raw,layout_raw,stage_raw,rigs,author,proposal,phase);assignment=proposal['candidate']['assignment'];changes=[]
     for g in I['groups']:
         target=assignment[g['id']]
         if g['future']:changes.append(dict(id=g['id'],foot=g['foot'],stance=g['stance'],surface=g['surface'],yaw_deg=g['yaw_deg'],nominal_m=g['nominal_m'],selected_m=target))
         else:need(target==g['nominal_m'],'fixed prior support changed')
     need(changes,'no independently authored future source anchor choices')
-    return dict(format=REBUILD,status='EXPLICIT_DRAFT_NATIVE_REBUILD_ONLY',production_eligible=False,pins=I['pins'],inspection_sha256=TB.sha(I),author_sha256=TB.sha(author),proposal_sha256=TB.sha(proposal),source_actions=I['source_actions'],actor=I['actor'],stop_effect_i=I['stop_effect_i'],changes=changes)
+    return dict(**({'phase_author_sha256':TB.sha(phase)} if phase is not None else {}),format=REBUILD,status='EXPLICIT_DRAFT_NATIVE_REBUILD_ONLY',production_eligible=False,pins=I['pins'],inspection_sha256=TB.sha(I),author_sha256=TB.sha(author),proposal_sha256=TB.sha(proposal),source_actions=I['source_actions'],actor=I['actor'],stop_effect_i=I['stop_effect_i'],changes=changes)
 
 class _RebuildSolver(S.Solver):
     """Only constructed by native_proof after exact proposal verification."""
-    def __init__(self,stage,rigs,I,author,rebuild_record):
+    def __init__(self,stage,rigs,I,author,rebuild_record,phase=None,prior=None):
         derived=copy.deepcopy(stage);derived['terminal_footfall_rebuild']={'role':REBUILD,'sha256':TB.sha(rebuild_record),'base_stage_semantic_sha256':I['pins']['stage_semantic_sha256'],'production_eligible':False}
-        super().__init__(derived,rigs);self.stage_sha=S.stage_sha(derived);self.I=I;self.author_record=author;self.rebuild_record=rebuild_record;self.final_terminal_candidate=None
+        super().__init__(derived,rigs);self.stage_sha=S.stage_sha(derived);self.I=I;self.author_record=author;self.rebuild_record=rebuild_record;self.final_terminal_candidate=None;self.phase=phase;self.phase_prior=prior
     def plan(self):
         super().plan()
         if self.refused:return
+        if self.phase is not None:
+            from motion import terminal_phase as PH
+            PH.apply(self,self.phase_prior,self.phase)
         B=self.people[self.I['actor']].B;prior={g['id']:g for g in self.I['groups']}
         for delta in self.rebuild_record['changes']:
             g=prior[delta['id']];matches=[st for st in B.stances[g['foot']] if st['a']==g['stance'][0]];need(len(matches)==1 and g['future'] and g['stance'][0]>self.I['terminal']['ticks'][0],'candidate can alter only exact future planted anchor')
@@ -193,16 +200,16 @@ class _RebuildSolver(S.Solver):
         pre,post=effect_input(terminal,b);result=TB.solve(pre);C[a:b+1]=np.asarray(result['position_m']);C[b+1:]=np.asarray(terminal['terminal_position_m']);acc=np.zeros_like(C);acc[1:-1]=(C[2:]-2*C[1:-1]+C[:-2])*self.hz**2
         p=P.cop[:,[0,2]];F=P.push;h=P.hgt;P.C=np.stack([C[:,0],P.Y,C[:,1]],1);P.lack=F[:,None]*p-(F[:,None]*C-h[:,None]*acc)-e;P.lack[[0,-1]]=0.;P.lack[P.air|(F<.05*S.G)]=0.;self.final_terminal_candidate=dict(pre=result,source_stop_effect_i=b,post_hold_sha256=TB.sha(post),held_through_i=horizon)
 
-def native_proof(plan_raw,layout_raw,stage_raw,rigs,author,proposal,rebuild_record):
+def native_proof(plan_raw,layout_raw,stage_raw,rigs,author,proposal,rebuild_record,phase=None):
     """Rerun actual native articulated source against exact selected proposal.
 
     Never returns deliverable motion. Even a numerically good result remains
     HOLD until independent calibrated per-sample force and source authority.
     """
-    I,s=rederive(plan_raw,layout_raw,stage_raw,rigs,author,proposal);expected=rebuild(plan_raw,layout_raw,stage_raw,rigs,author,proposal);need(rebuild_record==expected,'foreign/stale or modified explicit terminal rebuild wrapper');st=W.exact_json(stage_raw,'terminal rebuild base stage');need(not any(q['actor']==I['actor'] and q['i'][0]>=I['stop_effect_i'] and q['id'] not in I['source_actions'] and q['verb'] not in ('idle','look','nod') for q in st['requests']),'terminal rest cannot overwrite later source motion')
-    proof=dict(format=PROOF,status='HOLD_NATIVE_REBUILD',production_eligible=False,pins=I['pins'],proposal_sha256=TB.sha(proposal),rebuild_sha256=TB.sha(rebuild_record),native_motion_semantic_sha256=None,original_f3_failures=[],actual_flight_witness=[],source_stop_witness=None,source_authority='UNVERIFIED',force_authority='HOLD_CALIBRATED_PER_TICK_ACTUAL_ARTICULATED_WRENCH_AND_PRESSURE',reason=None)
+    I,s=rederive(plan_raw,layout_raw,stage_raw,rigs,author,proposal,phase);expected=rebuild(plan_raw,layout_raw,stage_raw,rigs,author,proposal,phase);need(rebuild_record==expected,'foreign/stale or modified explicit terminal rebuild wrapper');st=W.exact_json(stage_raw,'terminal rebuild base stage');need(not any(q['actor']==I['actor'] and q['i'][0]>=I['stop_effect_i'] and q['id'] not in I['source_actions'] and q['verb'] not in ('idle','look','nod') for q in st['requests']),'terminal rest cannot overwrite later source motion')
+    proof=dict(format=PROOF,status='HOLD_NATIVE_REBUILD',production_eligible=False,pins=I['pins'],proposal_sha256=TB.sha(proposal),rebuild_sha256=TB.sha(rebuild_record),native_motion_semantic_sha256=None,original_f3_failures=[],material_foot_witness=[],actual_flight_witness=[],source_stop_witness=None,source_authority='UNVERIFIED',force_authority='HOLD_CALIBRATED_PER_TICK_ACTUAL_ARTICULATED_WRENCH_AND_PRESSURE',reason=None)
     try:
-        native=_RebuildSolver(st,rigs,I,author,rebuild_record);m=native.run();need(m is not None,'actual source rebuild native FK refused: '+str(native.refused)[:1500]);need(native.final_terminal_candidate is not None,'actual rebuilt terminal physical solver missing');proof['recomputed_terminal_com_sha256']=TB.sha(native.final_terminal_candidate)
+        native=_RebuildSolver(st,rigs,I,author,rebuild_record,phase,inspect(plan_raw,layout_raw,stage_raw,rigs) if phase is not None else None);m=native.run();need(m is not None,'actual source rebuild native FK refused: '+str(native.refused)[:1500]);need(native.final_terminal_candidate is not None,'actual rebuilt terminal physical solver missing');proof['recomputed_terminal_com_sha256']=TB.sha(native.final_terminal_candidate)
         for w,P in native.people.items():
             if P.sk.data.get('fixture') is False:m['skeletons'][w]['character']=P.sk.character
         with tempfile.TemporaryDirectory(prefix='terminal-proposal-native-') as d:
@@ -212,8 +219,8 @@ def native_proof(plan_raw,layout_raw,stage_raw,rigs,author,proposal,rebuild_reco
             from motion import foot_roll as FR
             FR.attach_transitions(m,native.stage,root);findings=[]
             for gate in (T.check,SUP.check,GR.check):findings.extend(gate(m,base=root))
-            bad=[dict(rule=v['rule'],observed=v.get('observed'),entity=v.get('entity'),at=v.get('at')) for v in findings if v['verdict']=='FAIL'];proof['original_f3_failures']=bad[:100];proof['native_motion_semantic_sha256']=TB.sha(m);from grey3d.motion3_clock import MotionClock
-            clock=MotionClock.from_motion(m);need(clock.samples_n==st['samples_n'],'rebuilt native source clock differs');proof['export_frame_counts']={str(fps):len(clock.full_export(fps)) for fps in (24,48,60)};need(not bad,'original independent native F3 refuses rebuilt candidate')
+            bad=[dict(rule=v['rule'],observed=v.get('observed'),entity=v.get('entity'),at=v.get('at')) for v in findings if v['verdict']=='FAIL'];proof['original_f3_failures']=bad[:100];proof['material_foot_witness']=[dict(verdict=v['verdict'],observed=v['observed'],entity=v['entity'],units=v['units'],missing=v['missing']) for v in findings if v['rule']=='SUP-12'];proof['native_motion_semantic_sha256']=TB.sha(m);from grey3d.motion3_clock import MotionClock
+            clock=MotionClock.from_motion(m);need(clock.samples_n==st['samples_n'],'rebuilt native source clock differs');proof['export_frame_counts']={str(fps):len(clock.full_export(fps)) for fps in (24,48,60)};need(not bad,'original independent native F3 refuses rebuilt candidate');need(all(v['verdict'] in ('PASS','NOT APPLICABLE') for v in proof['material_foot_witness']) and any(v['verdict']=='PASS' for v in proof['material_foot_witness']),'exact calibrated material bilateral support clearance remains unresolved')
             obs=T.Motion(m,root);K=SUP.Contacts(obs);U=SUP.Units(obs,K);w=I['actor'];under,known=U.under((w,));air=known & ~np.array([bool(q) for q in under]);C=U.centre((w,))
             for a,b in native.people[w].B.flights:
                 spans=[(x+a,y+a) for x,y in SUP.runs(air[a:b+1])];x,y=max(spans,key=lambda q:q[1]-q[0],default=(a,a));need((y-x)/obs.hz>=.04,f'actual rebuilt planned run flight has no sustained measured wholly airborne interval at {a}');vy,side,u=SUP.free_fall(obs,C,x,y);need(abs(vy+SUP.G)<=.5 and side<=.5,'rebuilt actual native flight not ballistic');proof['actual_flight_witness'].append(dict(planned=[a,b],measured=[x,y],vertical_mps2=float(vy),side_mps2=float(side)))

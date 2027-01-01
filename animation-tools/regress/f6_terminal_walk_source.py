@@ -7,9 +7,9 @@ import f6_motion as F
 from regress.f6_foot_roll import fixture as foot
 from motion import terminal_proposal as P,terminal_balance as TB,stage as ST,locomotion_chain as LC
 
-def inputs(root,k,offset=0.,center_line=False):
+def inputs(root,k,offset=0.,center_line=False,seconds=4):
     txt=('In a corridor, a guard walks forward. The guard stops.' if k==0 else 'In a garden, a gardener walks forward. The gardener stops.')
-    p=F.planner.make(F.story.text_source(txt),seconds=4,delivery_rates=(24,48,60));need=TB.need;need(not p['unresolved'],str(p['unresolved']));actor=p['characters'][0]['id'];surf=p['opening']['people'][actor]['support'];_,rig=foot(root,k);rig=str(rig);name='tall' if k==0 else 'small';yaw=0. if k==0 else 90.;rot=F.SK.root_matrix(yaw);tr=np.array([0.,0.,0.] if k==0 else [-1.,.15,2.]);q=F.SK.to_quaternion(rot);distance=.4 if k==0 else .23
+    p=F.planner.make(F.story.text_source(txt),seconds=seconds,delivery_rates=(24,48,60));need=TB.need;need(not p['unresolved'],str(p['unresolved']));actor=p['characters'][0]['id'];surf=p['opening']['people'][actor]['support'];_,rig=foot(root,k);rig=str(rig);name='tall' if k==0 else 'small';yaw=0. if k==0 else 90.;rot=F.SK.root_matrix(yaw);tr=np.array([0.,0.,0.] if k==0 else [-1.,.15,2.]);q=F.SK.to_quaternion(rot);distance=.4 if k==0 else .23
     L=dict(people={actor:dict(skeleton=name,at=tr[[0,2]].tolist(),surface=surf,facing=yaw)},objects=[dict(id='floor',static=True,p=tr.tolist(),q=q)],surfaces={surf:dict(object='floor',local=[[-1.,0.,-1.],[-1.,0.,2.],[1.,0.,2.],[1.,0.,-1.]],friction=dict(value=.8,source='independent synthetic calibrated support'))},requests={p['actions'][0]['id']:dict(target=dict(distance=distance),part='R' if k==0 else 'L')});s=ST.from_plan(p,L);raw=(TB.canon(p),TB.canon(L),TB.canon(s),{name:rig});I=P.inspect(*raw);forward=LC.A.heading(yaw)[[0,2]];side=np.array([forward[1],-forward[0]]);future=[]
     for g in I['groups']:
         if not g['future']:continue

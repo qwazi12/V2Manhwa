@@ -68,7 +68,18 @@ def materialize(s,assignment):
         i=row['i'];active=list(cover[i].values());pts=np.vstack([patches[c['id']] for c in active]);need(finite(row['friction']) and row['friction']<=min(surf[c['surface']]['friction'] for c in active),'terminal ground friction exceeds actual selected material')
         try:h=ConvexHull(pts)
         except QhullError as e:raise TB.Refused('degenerate exact support hull') from e
-        poly=pts[h.vertices].tolist();TB.polygon(poly);t['samples'].append(dict(row,support_polygon_xz_m=poly))
+        v=pts[h.vertices].tolist()
+        # Qhull can retain numerically almost-collinear boundary vertices
+        # when rotated sole patches share an edge. Removing such vertices
+        # only SHRINKS the convex support set (never extends support).
+        while len(v)>3:
+            remove=None
+            for j in range(len(v)):
+                a,b,c=map(np.asarray,(v[j-1],v[j],v[(j+1)%len(v)]));edge=c-a;length=float(np.linalg.norm(edge))
+                if length>TB.EPS and abs(float(edge[0]*(b-a)[1]-edge[1]*(b-a)[0]))/length<=2*TB.EPS:remove=j;break
+            if remove is None:break
+            v.pop(remove)
+        poly=v;TB.polygon(poly);t['samples'].append(dict(row,support_polygon_xz_m=poly))
     return t
 
 def verify(s,c):
