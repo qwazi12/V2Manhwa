@@ -24,7 +24,7 @@ SPECS={
  'typed-story-global-physical-work-roster':('motion/scene_global_physical_work.py',True,(PHYSICAL,'typed-scene-runtime-physical-calibration-candidate')),
  'chapter-scene-asset-source-authority':(CHAPTER_ASSET,False,()),
  'chapter-scene-design-work-orders':(CHAPTER_ASSET,False,()),
- 'typed-scene-global-department-join':('studio/scene_global_department_join.py',True,('typed-scene-runtime-department-join','typed-scene-runtime-sound-roster','typed-scene-runtime-acoustic-work','typed-scene-global-actor-work-roster','typed-scene-local-environment-roster')),
+ 'typed-scene-global-department-join':('studio/scene_global_department_join.py',True,('typed-scene-runtime-department-join','typed-scene-runtime-sound-roster','typed-scene-runtime-acoustic-work','typed-scene-global-actor-work-roster','typed-scene-local-environment-roster','typed-story-global-physical-work-roster')),
  REVIEW:(RT,False,()),PLAN:(RT,False,()),STAGE:(RT,False,()),
  MOTION:('motion/scene_runtime_motion.py',True,()),
  CAMERA:('motion/scene_runtime_camera.py',True,(MOTION,)),

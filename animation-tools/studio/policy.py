@@ -337,7 +337,7 @@ POLICY=dict(
   'hand-point-proof':{'hand-point':'source-hand-point-record-1'},
   'passive-support-proof':{'passive-support':'source-passive-support-record-1'},
   'typed-story-global-physical-work-roster':{'global-physical-work':'typed-story-global-physical-work-roster-1'},
-  'typed-scene-global-department-join':{'global-department-join':'typed-scene-global-department-join-1'},
+  'typed-scene-global-department-join':{'global-department-join':'typed-scene-global-department-join-2'},
   'typed-scene-local-environment-roster':{'scene-environment-roster':'typed-scene-local-environment-roster-2'},
   'typed-scene-local-environment-view-work':{'scene-environment-view-work':'typed-scene-local-environment-view-work-1'},
   'typed-scene-local-environment-input':{'scene-environment-input':'typed-scene-local-environment-input-1'},

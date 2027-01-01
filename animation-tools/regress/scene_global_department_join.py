@@ -16,22 +16,37 @@ from regress.scene_intrinsic_binding import pin
 from regress.typed_story_scene_assembly import A,B
 
 def docpin(i,k,d):return {**pin(i,k),'sha256':G.W.sha(G.W.canon(d)+b'\n')}
-def fixture(text,h):
-    args,ex=source_cases(text,h,include_departments=True);work,wp,I,ip,scenes=args
-    src,reading=ex['source'],ex['reading'];evs=[];views=[];sounds=[];records=[]
+def fixture(text,h,single=None):
+    if single:
+        from regress import scene_actor_global_work as AGFIX
+        with patch.object(AGFIX,'pair',return_value=single):args,ex=source_cases(text,h,include_departments=True)
+    else:args,ex=source_cases(text,h,include_departments=True)
+    work,wp,I,ip,scenes=args;src,reading=ex['source'],ex['reading']
+    # Bind every test-only receipt to its actual canonical bytes. The
+    # fixture source helper uses inert identity digests; physical roster
+    # intentionally requires exact bytes even in pure numerical tests.
+    work['source']={**work['source'],'sha256':G.W.sha(G.W.canon(src,ascii=False)+b'\n')}
+    work['reading']={**work['reading'],'sha256':G.W.sha(G.W.canon(reading,ascii=False)+b'\n')}
+    work=G.SA.seal({k:v for k,v in work.items() if k!='work_sha256'},'work_sha256')
+    wp=docpin(wp['id'],G.M.KIND,work)
+    evs=[];views=[];sounds=[];records=[];physical_inputs=[];actor_views=[]
     intent=dict(format='audio-intent-1',narration='wordless',effects=True,reason='Explicit source numerical test; no sound')
     aip=docpin('global-audio-intent','audio-intent',intent)
     for i,x in enumerate(ex['departments']):
-        P,pp,Z,sp,n,np,c,cp,d,dp,v,vp,m,mp=(x[k] for k in ('plan','plan_pin','stage','stage_pin','motion','motion_pin','camera','camera_pin','drawing','drawing_pin','view','view_pin','metric','metric_pin'))
-        P.update(production_release=False,physical_state_verified=False)
-        # Pure fixture upstream helper used a placeholder pin digest. Bind
-        # exact actual numerical candidate bytes consistently through the
-        # diagnostic role references; no claimed current manifest witness.
-        old=np;np={**old,'sha256':G.W.sha(G.W.canon(n)+b'\n')}
-        assert d['motion_candidate']==v['native']==c['native']==old
-        d['motion_candidate']=v['native']=c['native']=np
-        # All actual geometry/camera/actor data remains unchanged.
+        P0,pp0,Z0,sp0,n0,np0,c0,cp0,d0,dp0,v0,vp0,m0,mp0=(x[k] for k in ('plan','plan_pin','stage','stage_pin','motion','motion_pin','camera','camera_pin','drawing','drawing_pin','view','view_pin','metric','metric_pin'))
+        m={**m0,'work':wp};mp=docpin(mp0['id'],mp0['kind'],m)
+        P={**P0,'scope':G.RT.source_plan(src,reading,work,wp,m,mp),'production_release':False,'physical_state_verified':False};pp=docpin(pp0['id'],pp0['kind'],P)
+        Z=G.RT.numeric_stage(P,pp,m,mp);sp=docpin(sp0['id'],sp0['kind'],Z)
+        assert Z['stage']==Z0['stage'] and P['scope']['plan']==P0['scope']['plan']
+        n={**n0,'plan':pp,'stage':sp,'metric_return':mp};np=docpin(np0['id'],np0['kind'],n)
         rigs={q['skeleton']:x['rig_bytes'][q['id']] for q in Z['stage']['people']}
+        # Existing actual camera and actor guide numeric results came from
+        # identical native samples and local stage. Rebind source pointers
+        # only; independently remeasure F3 and all actual department scopes.
+        c={**c0,'plan':pp,'stage':sp,'native':np};cp=docpin(cp0['id'],cp0['kind'],c)
+        d=G.J.A.prepare(P,pp,Z,sp,n,np,work,wp,I,ip,x['assets']);dp=docpin(dp0['id'],dp0['kind'],d)
+        v={**v0,'plan':pp,'stage':sp,'native':np,'drawing_work':dp,'camera_candidate':cp};vp=docpin(vp0['id'],vp0['kind'],v)
+        actor_views.append((vp,v,dp,d))
         e=EI.source_inputs(P,pp,Z,sp,m,mp);ep=docpin('env'+str(i),EI.KIND,e)
         vv=EV.prepare(e,ep,c,cp,n,np,P,Z,m);evp=docpin('env-view'+str(i),EV.KIND,vv);evs.append((ep,e));views.append((evp,vv))
         sw=SW.scope(src,reading,P,pp,Z,sp,m,mp,intent);sw.update(global_audio_intent_pin=aip,local_narrator_timing_pin=None)
@@ -40,11 +55,13 @@ def fixture(text,h):
         ds=dict(plan=P,stage=Z,motion=n,camera_world=c,actor_drawing=d,environment_views=vv,sound=sw,physical=phys,actor_view=v)
         ps=dict(plan=pp,stage=sp,motion=np,camera_world=cp,actor_drawing=dp,environment_views=evp,sound=swp,physical=php,actor_view=vp)
         j=G.J.scope(ds,ps);jp=docpin('join'+str(i),G.J.KIND,j);records.append((jp,j,pp,P))
-    actor=AG.prepare(*args);ap=docpin('global-actor',AG.KIND,actor)
+        physical_inputs.append(dict(plan=P,plan_pin=pp,stage=Z,stage_pin=sp,candidate=n,candidate_pin=np,work=phys,work_pin=php))
+    actor=AG.prepare(work,wp,I,ip,actor_views);ap=docpin('global-actor',AG.KIND,actor)
     env=ER.scope(work,wp,src,reading,evs,views);enp=docpin('global-env',ER.KIND,env)
     sound=G.SR.scope(src,reading,work['source'],work['reading'],sounds);sp=docpin('global-sound',G.SR.KIND,sound)
     acoustic=G.AC.work(src,reading,sound,sp);acp=docpin('global-acoustic',G.AC.KIND,acoustic)
-    return [work,wp,records,sound,sp,actor,ap,env,enp,acoustic,acp]
+    physical=G.GP.scope(src,reading,work,wp,physical_inputs);php=docpin('global-physics',G.GP.KIND,physical)
+    return [work,wp,records,sound,sp,actor,ap,env,enp,acoustic,acp,physical,php]
 class Tests(unittest.TestCase):
     def test_two_complete_source_contexts(self):
         with tempfile.TemporaryDirectory() as t:
@@ -53,7 +70,7 @@ class Tests(unittest.TestCase):
                 self.assertEqual(len(d['scenes']),2);self.assertFalse(d['production_ready']);self.assertFalse(d['production_release']);self.assertEqual(d['global_audio_samples'],q[3]['global_samples']);self.assertEqual(set(d['global_delivery']),{'24','48','60'})
                 self.assertEqual(d['scenes'][0]['global_native_range'][0],0);self.assertGreater(d['scenes'][1]['global_native_range'][0],0)
                 self.assertEqual(G.scope(*q),d)
-                for fault in ('omitted','reorder','foreign_scene','source','metric','clock','actor','environment','sound','acoustic','tail','packet','unbound_packet','visibility','old_join','promoted'):
+                for fault in ('omitted','reorder','foreign_scene','source','metric','clock','actor','environment','sound','acoustic','tail','packet','unbound_packet','physics','physics_measurement','physics_contact','physics_action','visibility','old_join','promoted'):
                     # Copy only affected metadata to avoid duplicating huge
                     # actual projected numerical geometry for unrelated tests.
                     r=q.copy()
@@ -61,8 +78,8 @@ class Tests(unittest.TestCase):
                     elif fault=='reorder':r[2]=list(reversed(r[2]))
                     elif fault=='foreign_scene':
                         rr=r[2].copy();jp,j,pp,p=rr[0];rr[0]=(jp,{**j,'scene':'foreign'},pp,p);r[2]=rr
-                    elif fault in ('source','clock','actor','environment','sound','acoustic','tail','packet','unbound_packet'):
-                        ix={'source':3,'clock':3,'actor':5,'environment':7,'sound':3,'acoustic':9,'tail':9,'packet':9,'unbound_packet':9}[fault]
+                    elif fault in ('source','clock','actor','environment','sound','acoustic','tail','packet','unbound_packet','physics','physics_measurement','physics_contact','physics_action'):
+                        ix={'source':3,'clock':3,'actor':5,'environment':7,'sound':3,'acoustic':9,'tail':9,'packet':9,'unbound_packet':9,'physics':11,'physics_measurement':11,'physics_contact':11,'physics_action':11}[fault]
                         r[ix]=copy.deepcopy(r[ix])
                         if fault=='source':r[ix]['source_event']='foreign'
                         elif fault=='clock':r[ix]['global_samples'][1]+=1
@@ -73,6 +90,10 @@ class Tests(unittest.TestCase):
                         elif fault=='tail':r[ix]['cross_cut_review'][0]['actual_tail']='invented'
                         elif fault=='packet':r[ix]['scenes'][0]['work_ids'].pop()
                         elif fault=='unbound_packet':r[ix]['packets'][0]['actual_acoustic_onset_sample']=0
+                        elif fault=='physics':r[ix]['scenes'][0]['physical_work']['id']='foreign'
+                        elif fault=='physics_measurement':r[ix]['physical_measurements_verified']=True
+                        elif fault=='physics_contact':r[ix]['contacts'].pop()
+                        elif fault=='physics_action':r[ix]['scenes'][0]['actions'][0]['physical_verified']=True
                     elif fault=='metric':r[1]={**r[1],'id':'foreign'}
                     else:
                         rr=r[2].copy();jp,j,pp,p=rr[0];j=copy.copy(j)
@@ -81,6 +102,13 @@ class Tests(unittest.TestCase):
                         elif fault=='promoted':j['production_ready']=True
                         rr[0]=(jp,j,pp,p);r[2]=rr
                     with self.subTest(fault=fault):self.assertRaises(ValueError,G.scope,*r)
+    def test_single_complete_source_context(self):
+        from regress.scene_runtime_sound_roster import single_source
+        with tempfile.TemporaryDirectory() as td:
+            text,raw=single_source(0);q=fixture(text,Path(td),raw);d=G.scope(*q)
+            self.assertEqual(len(d['scenes']),1);self.assertFalse(d['production_ready']);self.assertEqual(d['cuts'],[])
+            self.assertEqual(q[9]['cross_cut_review'],[]);self.assertEqual(q[11]['editorial_cuts'],[])
+            r=q.copy();r[2]=[];self.assertRaises(ValueError,G.scope,*r)
     def test_private_read_refused(self):
         with patch.object(G.MA,'active',side_effect=G.MA.Refused('no owner scope')),patch.object(G.PC,'exact') as read,patch.object(G.TREE,'selected_tree') as tree:
             c=NS(m=NS(d={'artifacts':{'x':dict(kind=G.KIND,draft=True,version=1,sha256='a'*64,fp='b'*64)}}),id='x')
@@ -89,13 +117,13 @@ class Tests(unittest.TestCase):
             read.assert_not_called();tree.assert_not_called()
         from studio import run as RUN,department_graph as DG,studio_app as APP,media_authority as MA,scene_runtime_receipts as RR
         for count in (1,2,3):
-            ids=['m','s','a','e','ac']+['join'+str(i) for i in range(count)]
+            ids=['m','s','a','e','ac','ph']+['join'+str(i) for i in range(count)]
             st=dict(id='global',run=['{py}',G.WORKER,G.MODE],inputs=ids,makes=[G.declaration('o')],diagnostic=True)
             self.assertEqual(RUN.coordinator_mode(st),G.MODE);self.assertTrue(RUN.media_stage(st));self.assertIn(G.MODE,RUN.PRIVATE_GATE_READ_MODES)
             self.assertEqual(DG.declaration(G.MODE,'stage',{'output_id':'o'})[2],st['makes'])
             self.assertEqual(MA.roster({'stages':[st]},['global'],RUN.coordinator_mode,RUN.MEDIA_MODES)[0]['mode'],G.MODE)
             with self.assertRaisesRegex(ValueError,'exact signed private source read scope'):APP.verify_data_graph({'stages':[st]})
-            kinds=[G.M.KIND,G.SR.KIND,G.ACTOR,G.ENV,G.AC.KIND]+[G.J.KIND]*count
+            kinds=[G.M.KIND,G.SR.KIND,G.ACTOR,G.ENV,G.AC.KIND,G.GP.KIND]+[G.J.KIND]*count
             self.assertTrue(G.roles(kinds));self.assertFalse(G.roles(kinds[:-count]))
             d={i:{**pin(i,k),'draft':k!=G.M.KIND} for i,k in zip(ids,kinds)}
             guards=['src:'+G.WORKER,'src:studio/scene_runtime_receipts.py'];d.update({i:{**pin(i,'code'),'draft':False} for i in guards})
@@ -104,5 +132,5 @@ class Tests(unittest.TestCase):
             self.assertTrue(RR.matches(st,r,files,r['selected'],r['guards'],d))
             self.assertFalse(RR.matches(st,{**r,'production_release':True},files,r['selected'],r['guards'],d))
             self.assertFalse(RR.matches(st,r,files,r['selected'][:-1],r['guards'],d))
-            for bad in (dict(st,diagnostic=False),dict(st,guard_inputs=['extra']),dict(st,inputs=ids[:5])):self.assertRaises(ValueError,RUN.coordinator_mode,bad)
+            for bad in (dict(st,diagnostic=False),dict(st,guard_inputs=['extra']),dict(st,inputs=ids[:6])):self.assertRaises(ValueError,RUN.coordinator_mode,bad)
 if __name__=='__main__':unittest.main(verbosity=2)

@@ -176,9 +176,9 @@ def validate(project,home,root,*,outputs=None,selected=None,guards=None):
             joins=[j for j,o in rr.items() if o['kind']==DJ.KIND];local={}
             for j in joins:
                 js=owners[j][0];rj=typed_inputs(js);need(stages[js].get('run')==['{py}',DJ.WORKER,DJ.MODE] and DJ.roles(o['kind'] for o in rj.values()),'exact trusted local department work required')
-                for k in ('sound','actor_view','environment_views'):
+                for k in ('sound','actor_view','environment_views','physical'):
                     local.setdefault(k,set()).add(next(x for x,o in rj.items() if o['kind']==DJ.ROLES[k]))
-            for global_kind,worker,mode,keys in ((GJ.SR.KIND,GJ.SR.WORKER,GJ.SR.MODE,{'sound'}),(GJ.ACTOR,'assets/scene_actor_global_work.py',GJ.ACTOR,{'actor_view'}),(GJ.ENV,'world/scene_environment_roster.py',GJ.ENV,{'environment_views'})):
+            for global_kind,worker,mode,keys in ((GJ.SR.KIND,GJ.SR.WORKER,GJ.SR.MODE,{'sound'}),(GJ.ACTOR,'assets/scene_actor_global_work.py',GJ.ACTOR,{'actor_view'}),(GJ.ENV,'world/scene_environment_roster.py',GJ.ENV,{'environment_views'}),(GJ.GP.KIND,GJ.GP.WORKER,GJ.GP.MODE,{'physical'})):
                 gi=next(j for j,o in rr.items() if o['kind']==global_kind);gs=owners[gi][0];gr=typed_inputs(gs)
                 need(stages[gs].get('run')==['{py}',worker,mode],'exact trusted whole-source department roster producer')
                 for k in keys:need({j for j,o in gr.items() if o['kind']==DJ.ROLES[k]}==local[k] and len(local[k])==len(joins),'global roster omitted or substituted local department scene')
