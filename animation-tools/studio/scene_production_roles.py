@@ -47,6 +47,7 @@ GLOBAL_ADMISSION_MODES={
 }
 GLOBAL_DIAGNOSTIC_MODES={'chapter-global-audio-work':'finish/chapter_global_audio_work.py'}
 GLOBAL_WHOLE_MODES=GLOBAL_ADMISSION_MODES|GLOBAL_DIAGNOSTIC_MODES
+CHAPTER_LOCAL_AUDIO_MODES={'chapter-local-audio-work':'finish/chapter_local_audio_work.py','approved-chapter-local-audio-intent':'finish/chapter_local_audio_intent.py'}
 def mode(st):return RUN.coordinator_mode(st)
 def global_mode(st):
     q=mode(st)
@@ -74,13 +75,15 @@ def semantic(m,i,guard=False):
     for q in rows:
         b=A[q['id']];need((q['version'],q['fp'],q['sha256'])==(b['version'],b['fp'],b['sha256']),'stale actual selected source ancestor')
     return {q['id'] for q in rows if A[q['id']]['kind']!='code'}
-def declaration_ancestors(D,i):
+def declaration_ancestors(D,i,*,local=False):
     seen=set();active=set()
     def walk(j):
         if j not in D or j in seen:return
         need(j not in active,'declared selected scene graph cycle')
         active.add(j)
-        for k in D[j][0].get('inputs',[]):walk(k)
+        for k in D[j][0].get('inputs',[]):
+            if local and D[j][0].get('run')==['{py}',CHAPTER_LOCAL_AUDIO_MODES['approved-chapter-local-audio-intent'],'approved-chapter-local-audio-intent'] and k in D and D[k][1]['kind']=='approved-chapter-global-source-scope':continue
+            walk(k)
         active.remove(j);seen.add(j)
     walk(i);return seen-{i}
 def actual_ancestors(m,i,*,guards=False):
@@ -127,7 +130,7 @@ def runtime_lane(m,files,D,ri,wit,require_lineage,project=None):
     P=OP.scope(d,rp,source,reading,m.d['source']['event'])
     return dict(runtime=rp,metric_work=wp,metric_return=r['metric_return'],scene=r['scene'],source=d['scope']['source'],reading=d['scope']['reading'],source_event=r['source_event'],source_units=r['source_units'],source_events=r['source_events'],global_frames=r['global_frames'],global_native_range=r['local_native_range'],projected_source=r['projection_source'],projected_reading=r['projected_reader'],plan_sha256=P['plan_sha256'],plan_raw_sha256=W.sha(W.canon(P)),clock=assembly['clock'])
 
-def plans_in(D,i,plan_decls):return ({i}|declaration_ancestors(D,i))&set(plan_decls)
+def plans_in(D,i,plan_decls):return ({i}|declaration_ancestors(D,i,local=True))&set(plan_decls)
 def stage_scope(D,inputs,guards,construction=None,stage_id=None):
     """Choose exact declared constructor by all selected and guard IDs, never
     mode alone, artifact order or unrelated sibling. Ambiguous target holds."""
@@ -135,9 +138,9 @@ def stage_scope(D,inputs,guards,construction=None,stage_id=None):
     candidates=[]
     for i,(s,o) in D.items():
         if stage_id is not None and s['id']!=stage_id:continue
-        if (s.get('diagnostic') and construction not in GLOBAL_DIAGNOSTIC_MODES) or set(s.get('inputs',[]))!=direct or set(s.get('guard_inputs',[]))!=guard:continue
+        if (s.get('diagnostic') and construction not in (set(GLOBAL_DIAGNOSTIC_MODES)|{'chapter-local-audio-work'})) or set(s.get('inputs',[]))!=direct or set(s.get('guard_inputs',[]))!=guard:continue
         if construction is not None and mode(s)!=construction:continue
-        if s.get('diagnostic') and construction not in GLOBAL_DIAGNOSTIC_MODES:continue
+        if s.get('diagnostic') and construction not in (set(GLOBAL_DIAGNOSTIC_MODES)|{'chapter-local-audio-work'}):continue
         if s['id'] not in {x['id'] for x in candidates}:candidates.append(s)
     return one_exact(candidates,'declared stage constructor with current direct and guard roster')
 
@@ -291,7 +294,7 @@ def chapter_global_audio_diagnostic(m,project,files,D,st,si,gi,pd,lanes,work,ass
     source=dict(base['source'],chapter_scope=cp,join_sha256=doc['scope_sha256'])
     return dict(mode=A.MODE,constructor=st['id'],source=source,selected=sorted(si),guards=[],scenes=rows,shared=[cp,pin(m,ai)],diagnostic=True,actual_audio_verified=False,actual_narrator_verified=False,global_composition_verified=False,production_release=False)
 
-def chapter_whole_state(m,project,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage):
+def chapter_whole_state(m,project,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage,chapter_audio=None):
     from world import chapter_global_state_admission as G,approved_native_state_join as J
     from studio import chapter_global_source_scope as C
     need(global_mode(st)==G.MODE and not gi and assembly.get('origin')==CH.ORIGIN,'exact canonical chapter whole-source state constructor required')
@@ -302,18 +305,18 @@ def chapter_whole_state(m,project,files,D,st,si,gi,pd,lanes,work,assembly,wit,re
     for i in si-{ci}:
         need(A[i]['kind']==J.KIND and i in D and mode(D[i][0])==J.KIND,'exact current chapter local native state join producer required')
         exact_current(m,files,D,i,wit,'native-state-join',require_lineage)
-        scope=({i}|actual_ancestors(m,i))&current
+        scope=lane_ancestors(m,[i],chapter_audio=chapter_audio,guards=False)&current
         pi=one_exact(scope,'exact ordinary chapter plan of local state join')
         sid=one_exact([s for s in ordered if lanes[s]['plan_id']==pi],'canonical chapter state scene')
         need(sid not in local and pi in semantic(m,i),'duplicate scene or guard-only local state ordinary plan')
-        exact_lane_ancestry(m,[i],lanes[sid],lambda j:need(j==ci,'foreign shared chapter global source guard'))
+        exact_lane_ancestry(m,[i],lanes[sid],lambda j:need(j==ci,'foreign shared chapter global source guard'),chapter_audio)
         local[sid]=pin(m,i)
     need(set(local)==set(ordered),'missing independent current chapter local state joins')
     rows=[dict(r,direct_selected=[local[r['scene']]]) for r in base['scenes']]
     source=dict(base['source'],chapter_scope=cp,join_sha256=doc['scope_sha256'])
     return dict(mode=G.MODE,constructor=st['id'],source=source,selected=sorted(si),guards=[],scenes=rows,shared=[cp],global_composition_verified=False,production_release=False)
 
-def chapter_whole_visual(m,project,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage):
+def chapter_whole_visual(m,project,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage,chapter_audio=None):
     from film import scene_global_visual_admission as V,scene_global_visual_master as VM,scene_global_visual_review as VR
     from studio import chapter_global_source_scope as C
     q=global_mode(st);need(q in (V.MODE,VM.CLIP,VM.MASTER,VR.MODE) and not gi and assembly.get('origin')==CH.ORIGIN,'exact canonical chapter global visual constructor required')
@@ -335,9 +338,10 @@ def chapter_whole_visual(m,project,files,D,st,si,gi,pd,lanes,work,assembly,wit,r
             need(ci in anc and scope==current,'shared whole chapter visual predecessor omits canonical current source/scene')
             if k==V.KIND:need(ci in semantic(m,i) and not any(A[j]['kind']==MW.KIND for j in semantic(m,i)),'chapter global visual admission must directly select current CGSS')
             shared.append(pin(m,i));continue
+        scope=lane_ancestors(m,[i],chapter_audio=chapter_audio,guards=False)&current
         need(len(scope)==1,'whole chapter local visual role has no unique exact local ordinary plan')
         sid=one_exact([s for s in ordered if lanes[s]['plan_id'] in scope],'current exact chapter local visual scene')
-        exact_lane_ancestry(m,[i],lanes[sid],lambda j:need(j==ci,'foreign shared chapter global source guard'));local[sid].append(pin(m,i))
+        exact_lane_ancestry(m,[i],lanes[sid],lambda j:need(j==ci,'foreign shared chapter global source guard'),chapter_audio);local[sid].append(pin(m,i))
     if q==V.MODE:
         need([x['id'] for x in shared]==[ci],'chapter global visual admission requires directly selected canonical chapter source scope')
         for sid in ordered:
@@ -356,7 +360,7 @@ def chapter_whole_visual(m,project,files,D,st,si,gi,pd,lanes,work,assembly,wit,r
     source=dict(base['source'],chapter_scope=cp,join_sha256=doc['scope_sha256'])
     return dict(mode=q,constructor=st['id'],source=source,selected=sorted(si),guards=[],scenes=rows,shared=shared,global_composition_verified=False,production_release=False)
 
-def lane_ancestors(m,roots,*,chapter_guard=None):
+def lane_ancestors(m,roots,*,chapter_guard=None,chapter_audio=None,guards=True):
     """Walk local ancestry, preserving selected edges. Only a verified
     canonical chapter source guard is a shared (not local) boundary."""
     A=m.d['artifacts'];full=set();active=set();walked=set()
@@ -364,8 +368,11 @@ def lane_ancestors(m,roots,*,chapter_guard=None):
         need(i not in active,'actual local scene graph cycle')
         if i in walked:return
         active.add(i)
-        for j in semantic(m,i):walk(j)
-        for j in semantic(m,i,True):
+        for j in semantic(m,i):
+            if A[j]['kind']=='approved-chapter-global-source-scope' and A[i]['kind']=='approved-chapter-local-audio-intent' and chapter_audio is not None:
+                chapter_audio(i,j);actual_ancestors(m,j,guards=True);full.add(j)
+            else:walk(j)
+        for j in semantic(m,i,True) if guards else ():
             if A[j]['kind']=='approved-chapter-global-source-scope' and chapter_guard is not None:
                 chapter_guard(j)
                 # Still validate every immutable semantic edge. Do not turn
@@ -377,10 +384,10 @@ def lane_ancestors(m,roots,*,chapter_guard=None):
     for i in roots:walk(i)
     return full
 
-def exact_lane_ancestry(m,roots,lane,chapter_guard=None):
+def exact_lane_ancestry(m,roots,lane,chapter_guard=None,chapter_audio=None):
     """Check exact selected/guard ancestry; only separately verified full
     chapter source guard may span sibling scenes."""
-    A=m.d['artifacts'];full=lane_ancestors(m,roots,chapter_guard=chapter_guard)
+    A=m.d['artifacts'];full=lane_ancestors(m,roots,chapter_guard=chapter_guard,chapter_audio=chapter_audio)
     expected={RT.PLAN:lane['runtime']['id'],G.LM.RETURN:lane['metric_return']['id'],MW.KIND:lane['metric_work']['id'],'story-source':lane['source']['id'],'story-reading':lane['reading']['id']}
     if lane.get('origin')==CH.ORIGIN:
         expected={CH.RT.PLAN:lane['runtime']['id'],CH.LM.RETURN:lane['metric_return']['id'],CH.MW.KIND:lane['metric_work']['id'],'story-source':lane['source']['id'],'story-reading':lane['reading']['id'],'chapter-source-record':lane['chapter_record']['id']}
@@ -393,7 +400,7 @@ def exact_lane_ancestry(m,roots,lane,chapter_guard=None):
         if A[j]['kind']==CH.RT.STAGE:need(semantic(m,j)=={expected[CH.RT.PLAN],expected[CH.LM.RETURN]},'foreign chapter runtime stage scope hidden in local ancestry')
     return full
 
-def current_delivery(m,files,D,lane,wit,require_lineage,rates,profile,plan_decls,chapter_guard=None):
+def current_delivery(m,files,D,lane,wit,require_lineage,rates,profile,plan_decls,chapter_guard=None,chapter_audio=None):
     """Exact all-rate local expected intent and actual per-rate evidence.
     Never infer the projection rate or let a local film become global."""
     A=m.d['artifacts'];pi=lane['plan_id'];duration=lane['global_frames'][1]-lane['global_frames'][0]
@@ -410,7 +417,7 @@ def current_delivery(m,files,D,lane,wit,require_lineage,rates,profile,plan_decls
         from studio import role_output as RO
         need(RO.matches(D[i][1],NOI.declaration(i)),'foreign declared local expected intent path')
         ip=exact_current(m,files,D,i,wit,'native-obligations',require_lineage)
-        exact_lane_ancestry(m,[i],lane,chapter_guard)
+        exact_lane_ancestry(m,[i],lane,chapter_guard,chapter_audio)
         d=read(m,i);need(d['format']==NOI.RULES and d['authority']=='NATIVE_EXPECTED_OBLIGATIONS_ONLY_NOT_MEASURED_OUTPUT' and d['production_release'] is False and set(d['roles'])==set(NOI.ROLES) and d['roles']['plan']==lane['plan'],'foreign exact local expected obligation proof')
         need(set(d['rates'])==set(slots) and semantic(m,i)=={q['id'] for q in d['roles'].values()},'same-scene expected intent selected role or rate roster drift')
         for role,q in d['roles'].items():
@@ -437,9 +444,12 @@ def current_delivery(m,files,D,lane,wit,require_lineage,rates,profile,plan_decls
             if j not in files:lane['pending'].append(role+'@'+r);continue
             try:
                 path=f'visual-{r}.mov' if role=='video' else f'masters/{r}/master.mov' if profile=='bloodshot' else f'optical-masters/{r}/master.mov'
-                need(D[j][1]['path']==path,'foreign declared local per-rate output path')
+                if role=='video':
+                    from film import visual_video as VV
+                    VV.declaration(D[j][1])
+                else:need(D[j][1]['path']==path,'foreign declared local per-rate output path')
                 exact_current(m,files,D,j,wit,None,require_lineage);v['current']=True
-                scope=exact_lane_ancestry(m,[j],lane,chapter_guard);need({pi,result['source_roles']['motion']}<=scope and (role!='film' or result['source_roles']['sound'] in scope),'foreign exact local delivery source/motion/sound scope')
+                scope=exact_lane_ancestry(m,[j],lane,chapter_guard,chapter_audio);need({pi,result['source_roles']['motion']}<=scope and (role!='film' or result['source_roles']['sound'] in scope),'foreign exact local delivery source/motion/sound scope')
                 need(all(wit(j,g) for g in gates),'current independently witnessed local rate delivery missing')
                 v['witnessed']=True
                 if role=='film' and int(r)==result['projection_rate']:result['film']=j
@@ -505,12 +515,49 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
             shared_cache[ci]=(cp,doc)
             return cp,doc
         chapter_guard=shared_chapter_guard if origin==CH.ORIGIN else None
+        def chapter_audio_scope(st,selected,guard):
+            from finish import chapter_local_audio_intent as A0,chapter_local_audio_work as A1
+            from narration import chapter_scene_narration_record as N
+            from studio import media_authority as MA
+            from contextlib import nullcontext
+            q=mode(st);u=A0 if q==A0.MODE else A1
+            need(q in CHAPTER_LOCAL_AUDIO_MODES and st.get('run')==['{py}',u.WORKER,q] and (st.get('diagnostic') is True if u==A1 else not st.get('diagnostic')) and len(st['makes'])==1 and st['makes'][0]==u.declaration(st['makes'][0]['id']) and not guard and u.roles(A[i]['kind'] for i in selected),'foreign exact chapter-local audio constructor')
+            by={A[i]['kind']:i for i in selected};ci,pi,ai=[by[k] for k in ('approved-chapter-global-source-scope','plan-2','audio-intent')]
+            cp,doc=shared_chapter_guard(ci)
+            need(pi in plan_decls and pi in semantic(m,ci),'foreign or guard-only current chapter local plan')
+            row=one_exact([r for r in doc['scenes'] if r['plan']==pin(m,pi)],'current chapter local source/audio scene')
+            need({i for i,a in A.items() if a['kind']=='audio-intent'}=={ai} and not semantic(m,ai) and not semantic(m,ai,True) and wit(ai,'audio-intent'),'current exact unique given original chapter audio intent required')
+            intent=read(m,ai);need(intent.get('narration') in ('wordless','spoken'),'exact source audio intent missing')
+            ni=by.get(N.NARRATOR);np=None;nar=None
+            if ni is not None:
+                with (MA.stage_scope(m,project,N.NARRATOR,N.declaration(N.NARRATOR,ni)) if require_lineage else nullcontext()):
+                    np=exact_current(m,files,D,ni,wit,'chapter-narration-timing',require_lineage);nar=read(m,ni)
+                need(nar['global_audio_intent']==pin(m,ai) and all(nar[k]==doc[k] for k in ('source','reading','source_event')),'foreign current original chapter narrator')
+            if u==A0:
+                mi=doc['source_work']['id'];ri=row['runtime']['id']
+                A0.scope(doc,cp,read(m,mi),pin(m,mi),read(m,pi),pin(m,pi),read(m,ri),pin(m,ri),intent,pin(m,ai),nar,np,m.file(ai).read_bytes())
+            else:
+                need(not doc.get('original_narrator_clock_verified'),'natural chapter-local audio work cannot relabel timed source')
+            return pi,ci,row
+        def current_chapter_audio(i,ci):
+            need(i in D and mode(D[i][0])=='approved-chapter-local-audio-intent','foreign chapter-local selected shared source boundary')
+            from studio import media_authority as MA
+            from contextlib import nullcontext
+            with (MA.stage_scope(m,project,'approved-chapter-local-audio-intent',D[i][1]) if require_lineage else nullcontext()):
+                exact_current(m,files,D,i,wit,'chapter-local-audio-intent',require_lineage)
+                pi,j,row=chapter_audio_scope(D[i][0],semantic(m,i),semantic(m,i,True))
+                need(j==ci,'foreign canonical chapter source edge')
+                d=read(m,i);need(d['ordinary_plan']==pin(m,pi) and d['chapter_scope']==pin(m,ci) and d['scene']==row['scene'] and d['production_release'] is False and d['actual_sound_approved'] is False,'foreign current chapter local audio intent scope')
+        chapter_audio=current_chapter_audio if origin==CH.ORIGIN else None
+        def local_selected(ids):
+            return lane_ancestors(m,ids,chapter_audio=chapter_audio,guards=False)
+
         def guard_scope(ids):
             local=set()
             for i in ids:
                 if A[i]['kind']=='approved-chapter-global-source-scope' and chapter_guard is not None:
                     chapter_guard(i);actual_ancestors(m,i,guards=True);local.add(i)
-                else:local|=lane_ancestors(m,[i],chapter_guard=chapter_guard)
+                else:local|=lane_ancestors(m,[i],chapter_guard=chapter_guard,chapter_audio=chapter_audio)
             return local
 
         if inputs is not None:
@@ -540,10 +587,14 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
                 out['file_ids']=sorted(local_ids)
                 return out
             if whole_mode not in GLOBAL_WHOLE_MODES:
-                need(not any(A[i]['kind']=='approved-chapter-global-source-scope' for i in si),'canonical chapter global source is guard-only for ordinary local stages')
-                chosen_pi=one_exact(pd,'selected ordinary source-local plan lane')
+                if mode(st) in CHAPTER_LOCAL_AUDIO_MODES:
+                    need(origin==CH.ORIGIN,'chapter local audio cannot use typed-original source')
+                    chosen_pi,local_audio_ci,_=chapter_audio_scope(st,si,gi)
+                else:
+                    need(not any(A[i]['kind']=='approved-chapter-global-source-scope' for i in si),'canonical chapter global source is guard-only for ordinary local stages')
+                    chosen_pi=one_exact(local_selected(si)&set(plan_decls) if mode(st) not in (OP.MODE,CH.OP.PLAN) else pd,'selected ordinary source-local plan lane')
                 need(not (guard_scope(gi)&set(plan_decls)-{chosen_pi}),'foreign source-local ordinary plan hidden in guard scope')
-                need(all(not (({i}|actual_ancestors(m,i))&set(plan_decls)-{chosen_pi}) for i in si),'mixed actual source-local ordinary selected scope')
+                need(not (local_selected(si-({local_audio_ci} if mode(st) in CHAPTER_LOCAL_AUDIO_MODES else set()))&set(plan_decls)-{chosen_pi}),'mixed actual source-local ordinary selected scope')
         need(not foreign,'ordinary local lanes cannot silently mix global/nonlocal ordinary plan declarations')
         need(len({p[0]['inputs'][0] for p in plan_decls.values() if len(p[0].get('inputs',[]))==1})==len(plan_decls),'duplicate declaration for same current runtime source role')
         lanes={};failures={}
@@ -573,11 +624,6 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
             ctx['plan_id']=pi;ctx['roles']={};ctx['pending']=[];ctx['problems']=[]
             for role,(kind,gate,worker,workmode) in role_types(origin).items():
                 hits=[i for i,q in D.items() if q[1]['kind']==kind and q[0].get('run')==['{py}',worker,workmode] and not q[0].get('diagnostic') and plans_in(D,i,plan_decls)=={pi}]
-                if origin==CH.ORIGIN and role=='soundtrack':
-                    # Original-text private modes cannot stand in for a
-                    # chapter-origin ordinary successor not yet implemented.
-                    need(not hits,'chapter-local ordinary downstream role requires its own exact source-origin route '+role)
-                    ctx['pending'].append(role);continue
                 if role=='plan':hits=[pi]
                 elif role in ('layout','stage','actor-binding','movement','camera'):
                     all_kind=[i for i,q in D.items() if q[1]['kind']==kind and not q[0].get('diagnostic') and plans_in(D,i,plan_decls)=={pi}]
@@ -588,8 +634,8 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
                 if role=='plan' and ctx['plan'] is None:ctx['pending'].append(role);continue
                 try:
                     pp=exact_current(m,files,D,j,wit,gate,require_lineage)
-                    need(j==pi or (pi in actual_ancestors(m,j) and ({j}|actual_ancestors(m,j))&set(plan_decls)=={pi}),'foreign or mixed actual ordinary scene ancestry')
-                    exact_lane_ancestry(m,[j],ctx,chapter_guard)
+                    need(j==pi or (pi in actual_ancestors(m,j) and local_selected([j])&set(plan_decls)=={pi}),'foreign or mixed actual ordinary scene ancestry')
+                    exact_lane_ancestry(m,[j],ctx,chapter_guard,chapter_audio)
                     if origin==CH.ORIGIN and role=='actor-binding':
                         selected=semantic(m,j)
                         need({ctx['roles'][k]['id'] for k in ('plan','layout','stage')}<=selected and CAB.roles(A[i]['kind'] for i in selected),'chapter actor binding has foreign or guard-only current ordinary geometry')
@@ -597,12 +643,17 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
                         selected=semantic(m,j);need(ctx['roles']['actor-binding']['id'] in selected and ctx['roles']['stage']['id'] in selected,'chapter native output missing exact directly selected chapter actor/stage')
                         need(not any(A[i]['kind']==ACTOR for i in selected),'original actor binding cannot substitute for canonical chapter actor')
                         need(ctx['roles']['layout' if role=='movement' else 'movement']['id'] in selected,'chapter native output missing exact local geometry/movement')
+                    if origin==CH.ORIGIN and role=='soundtrack':
+                        selected=semantic(m,j);local=one_exact([i for i in selected if A[i]['kind']=='approved-chapter-local-audio-intent'],'exact directly selected chapter local effects intent')
+                        ci=one_exact([i for i in semantic(m,local) if A[i]['kind']=='approved-chapter-global-source-scope'],'exact current shared chapter source')
+                        current_chapter_audio(local,ci)
+                        need(not any(A[i]['kind'] in ('audio-intent','approved-scene-local-audio-intent','narration') for i in selected) and ctx['roles']['movement']['id'] in selected,'foreign original narration/intent in chapter local soundtrack')
                     if origin==CH.ORIGIN and role=='pictures':
                         selected=semantic(m,j)
                         need({ctx['roles'][k]['id'] for k in ('movement','camera')}<=selected and ctx['roles']['actor-binding']['id'] in actual_ancestors(m,j),'chapter rendered witness missing exact local motion/camera and approved chapter actor ancestry')
                     ctx['roles'][role]=pp
                 except Exception as e:ctx['problems'].append(dict(role=role,id=j,reason=str(e)))
-            ctx['delivery']=current_delivery(m,files,D,ctx,wit,require_lineage,rates,project.get('render_mode','bloodshot'),plan_decls,chapter_guard)
+            ctx['delivery']=current_delivery(m,files,D,ctx,wit,require_lineage,rates,project.get('render_mode','bloodshot'),plan_decls,chapter_guard,chapter_audio)
             lanes[sid]=ctx
         out['lanes']=list(lanes.values())
         # One exact current whole-source M scope, independent of caller
@@ -626,9 +677,9 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
             if whole_mode=='approved-chapter-global-source-scope':
                 out['global_constructor']=chapter_whole_source(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage)
             elif origin==CH.ORIGIN and whole_mode=='approved-chapter-global-state-admission':
-                out['global_constructor']=chapter_whole_state(m,project,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage)
+                out['global_constructor']=chapter_whole_state(m,project,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage,chapter_audio)
             elif origin==CH.ORIGIN and whole_mode in ('approved-scene-global-visual-admission','scene-global-visual-clip','approved-scene-global-visual-master','approved-scene-global-visual-review'):
-                out['global_constructor']=chapter_whole_visual(m,project,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage)
+                out['global_constructor']=chapter_whole_visual(m,project,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage,chapter_audio)
             else:
                 need(origin!=CH.ORIGIN,'whole-source actual chapter-origin admission requires dedicated canonical panel/source verification; no original typed relabel')
                 out['global_constructor']=whole_source_admission(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage,plan_decls)
@@ -654,7 +705,8 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
             return out
         pi=chosen_pi
         lane=one_exact([q for q in lanes.values() if q['plan_id']==pi],'current selected canonical source-local lane')
-        exact_lane_ancestry(m,si|(gi-{i for i in gi if A[i]['kind']=='approved-chapter-global-source-scope' and chapter_guard is not None}),lane,chapter_guard)
+        local_si=si-({local_audio_ci} if mode(st) in CHAPTER_LOCAL_AUDIO_MODES else set())
+        exact_lane_ancestry(m,local_si|(gi-{i for i in gi if A[i]['kind']=='approved-chapter-global-source-scope' and chapter_guard is not None}),lane,chapter_guard,chapter_audio)
         guard_scope(gi)
         if origin==CH.ORIGIN and mode(st) in (MOTION,CAMERA):
             from motion import scene_ordinary_motion as SOM
@@ -666,13 +718,13 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
         # Restrict legacy pack to this exact lane plus immutable selected
         # source/rig ancestry; whole-source sibling errors remain visible in
         # the independent global roster and never become another scene's pass.
-        local_ids=lane_ancestors(m,si|{lane['runtime']['id']},chapter_guard=chapter_guard)|guard_scope(gi)
+        local_ids=lane_ancestors(m,local_si|{lane['runtime']['id']},chapter_guard=chapter_guard,chapter_audio=chapter_audio)|guard_scope(gi)|(si-local_si)
         for q in lane['roles'].values():
-            i=q['id'];local_ids|=lane_ancestors(m,[i],chapter_guard=chapter_guard)
+            i=q['id'];local_ids|=lane_ancestors(m,[i],chapter_guard=chapter_guard,chapter_audio=chapter_audio)
         for r in lane['delivery']['rates'].values():
             for q in (r['video'],r['film']):
                 if q and q['current']:
-                    i=q['id'];local_ids|=lane_ancestors(m,[i],chapter_guard=chapter_guard)
+                    i=q['id'];local_ids|=lane_ancestors(m,[i],chapter_guard=chapter_guard,chapter_audio=chapter_audio)
         out['file_ids']=sorted(local_ids)
         out['local_story']=[lane['projected_source'],lane['projected_reading']]
         out['local_story_authority']={'runtime':lane['runtime'],'source':lane['source'],'reading':lane['reading'],'source_event':lane['source_event'],'projection_not_independent_reader':True}
@@ -680,6 +732,9 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
         out['local_global_frames']=lane['global_frames'];out['local_global_native_range']=lane['global_native_range']
         for r in rates:out['rates'][str(r)]['expected_frames']=(lane['global_frames'][1]-lane['global_frames'][0])*r//24
         out['pending_roles']=list(lane['pending'])
+        if mode(st)=='chapter-local-audio-work':
+            out.update(scope='local-diagnostic-construction',diagnostic=True,actual_audio_verified=False,roles={},source_roles={})
+            issue('chapter-local-audio-work','diagnostic source acoustic work never authorizes actual effects or narrator','film')
         for q in lane['problems']:issue(q['id'],q['reason'],q['role'])
         return out
     except Exception as e:
@@ -735,7 +790,7 @@ def constructor_frontiers(m,project,selection,files,*,require_lineage=True):
     need(set(lanes)==set(ordered) and [r['scene'] for r in c['scenes']]==ordered,'missing canonical local frontier lane')
     planids={r['plan_id']:r['scene'] for r in lanes.values()};runtimeids={r['runtime']['id']:r['scene'] for r in lanes.values()}
     candidates={s:set() for s in ordered};seen=set()
-    chapter_guard=None
+    chapter_guard=None;chapter_audio=None
     if selection.get('origin')==CH.ORIGIN and c['source'].get('chapter_scope'):
         ci=c['source']['chapter_scope']['id'];wit=lambda i,g:NRS.witness_default(m,i,g)
         if require_lineage:
@@ -743,15 +798,26 @@ def constructor_frontiers(m,project,selection,files,*,require_lineage=True):
             cp,_,_=chapter_current_source_predecessor(m,project,files,D,ci,set(planids),lanes,w,assembly,wit,True)
             need(cp==c['source']['chapter_scope'],'stale chapter source frontier')
         chapter_guard=lambda j:need(j==ci,'foreign shared chapter global source guard')
+        def chapter_audio(i,j):
+            from finish import local_audio_scope as LA
+            chapter_guard(j)
+            need(i in D and mode(D[i][0])==LA.CHAPTER_KIND,'foreign exact current chapter local audio boundary')
+            NRS.declared_current(m,files,i,D[i],require_lineage=require_lineage)
+            pi=one_exact(semantic(m,i)&set(planids),'chapter local audio directly selected ordinary plan')
+            LA.registered_bind(m,project,pi,i)
+            if require_lineage:
+                LA.current_scope(m,Path(__file__).resolve().parents[1],project,i,pi)
+            need(read(m,i)['ordinary_plan']==pin(m,pi) and read(m,i)['chapter_scope']==pin(m,ci),'foreign current exact chapter local audio source')
+
 
     def descend(i):
         if i in seen:return
         seen.add(i);NRS.exact_pin(m,i,files)
-        ancestry={i}|actual_ancestors(m,i);ps=ancestry&set(planids);rs=ancestry&set(runtimeids)
+        ancestry=lane_ancestors(m,[i],chapter_audio=chapter_audio,guards=False);ps=ancestry&set(planids);rs=ancestry&set(runtimeids)
         isglobal=A[i]['kind'] in GLOBAL_ADMISSION_MODES or A[i]['kind'] in GLOBAL_SOURCE_MODES
         if not isglobal and len(ps)==1:
             sid=planids[next(iter(ps))]
-            exact_lane_ancestry(m,[i],lanes[sid],chapter_guard);need(i in D,'current local frontier missing its exact declared producer '+i)
+            exact_lane_ancestry(m,[i],lanes[sid],chapter_guard,chapter_audio);need(i in D,'current local frontier missing its exact declared producer '+i)
             NRS.declared_current(m,files,i,D[i],require_lineage=require_lineage)
             candidates[sid].add(i);return
         if not isglobal and not ps and len(rs)==1:
@@ -759,7 +825,7 @@ def constructor_frontiers(m,project,selection,files,*,require_lineage=True):
             # checked by its own producer and must not stand in for the
             # required ordinary local plan frontier.
             sid=runtimeids[next(iter(rs))]
-            exact_lane_ancestry(m,[i],lanes[sid],chapter_guard);need(i in D,'runtime-only frontier missing exact declared producer '+i)
+            exact_lane_ancestry(m,[i],lanes[sid],chapter_guard,chapter_audio);need(i in D,'runtime-only frontier missing exact declared producer '+i)
             NRS.declared_current(m,files,i,D[i],require_lineage=require_lineage)
             candidates[sid].add(i);return
         for j in sorted(semantic(m,i)):descend(j)

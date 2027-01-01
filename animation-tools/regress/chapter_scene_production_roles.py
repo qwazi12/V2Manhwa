@@ -194,6 +194,35 @@ class Tests(unittest.TestCase):
                     st['guard_inputs'].remove('cgss');st['inputs'].append('cgss')
                     self.assertIsNone(select()['scope']);st['inputs'].pop();st['guard_inputs'].append('cgss')
                     m.file('cgss').write_bytes(b'{}');self.assertIsNone(select()['scope'])
+    def test_exact_chapter_local_audio_selected_shared_source_and_downstream(self):
+        from finish import chapter_local_audio_work as D,chapter_local_audio_intent as A
+        with tempfile.TemporaryDirectory() as t:
+            for label,who,places,props in [('elm','Mira',['gallery'],['clock']),('cedar','Ivo',['station','yard'],['cup','pail'])]:
+                h=Path(t).resolve()/label;h.mkdir();m,P,w,d=chapter_scope_fixture(h,label,who,places,props)
+                intent=h/'audio-intent.json';doc=dict(format='audio-intent-1',narration='wordless',effects=True,reason='inert source work')
+                intent.write_bytes(W.canon(doc));m.register('audio-intent','audio-intent',intent.name,draft=False);m.d['source']={'event':w['source_event']}
+                j=len(w['scenes'])-1;pi,ri=f'plan-{j}',f'runtime-{j}'
+                with patch.object(m,'source_ok',return_value=True):
+                    for u in (D,A):
+                        st=dict(id='local-audio',run=['{py}',u.WORKER,u.MODE],makes=[u.declaration('local-audio')],inputs=['cgss',pi,'audio-intent'],diagnostic=u==D);P['stages'].append(st)
+                        self.assertEqual(RUN.coordinator_mode(st),u.MODE)
+                        def select(wit=lambda *x:True):
+                            return S.select(m,P,OB.files_now(m),inputs=st['inputs'],guards=st.get('guard_inputs',[]),construction=u.MODE,stage_id=st['id'],witness=wit)
+                        z=select();self.assertEqual(z['scope'],'local-diagnostic-construction' if u==D else 'local-construction',z['problems']);self.assertEqual(z['scene'],w['scenes'][j]['scene']);self.assertFalse(z['production_release'])
+                        if j:self.assertNotIn('plan-0',z['file_ids'])
+                        self.assertIsNone(select(lambda i,g:i!='cgss')['scope']);self.assertIsNone(select(None)['scope'])
+                        st['guard_inputs']=['cgss'];st['inputs'].remove('cgss');self.assertIsNone(select()['scope']);st['inputs'].append('cgss');st.pop('guard_inputs')
+                        if u==D:P['stages'].pop()
+                    # Actual current source-only artifact metadata fixture,
+                    # not an approved audio or independent media witness.
+                    output=A.scope(d,S.pin(m,'cgss'),w,S.pin(m,'work'),S.read(m,pi),S.pin(m,pi),S.read(m,ri),S.pin(m,ri),doc,S.pin(m,'audio-intent'),intent_raw=intent.read_bytes())
+                    f=h/'.store'/'local-audio'/'fixture-attempt'/st['makes'][0]['path'];f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(W.canon(output)+b'\n');m.register('local-audio',A.KIND,str(f.relative_to(h)),parents=st['inputs'],draft=False);m.d['source']={'event':w['source_event']}
+                    follow=dict(id='sound-scope',run=['{py}','finish/shot_plan.py','native-shots'],makes=[dict(id='shots',kind='shot-plan',path='shots.json')],inputs=[pi,'local-audio'],diagnostic=False);P['stages'].append(follow)
+                    z=S.select(m,P,OB.files_now(m),inputs=follow['inputs'],guards=[],stage_id=follow['id'],witness=lambda *x:True)
+                    self.assertEqual(z['scope'],'local-construction',z['problems']);self.assertEqual(z['roles']['plan'],pi);self.assertIn('local-audio',z['file_ids'])
+                    if j:self.assertNotIn('plan-0',z['file_ids'])
+                    z=S.select(m,P,OB.files_now(m),inputs=follow['inputs'],guards=[],stage_id=follow['id'],witness=lambda i,g:i!='local-audio')
+                    self.assertIsNone(z['scope'])
     def test_exact_global_chapter_audio_diagnostic_never_approval(self):
         from finish import chapter_global_audio_work as A
         with tempfile.TemporaryDirectory() as t:

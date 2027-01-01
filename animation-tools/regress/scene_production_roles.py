@@ -98,6 +98,15 @@ class Tests(unittest.TestCase):
             z=select();self.assertEqual(z['scope'],'local-construction',z['problems']);self.assertEqual(z['projection_rate'],60);self.assertEqual(set(z['rates']),{'24','48','60'});self.assertNotIn('film',z['roles'])
             self.assertEqual(z['source_roles']['native-obligation-intent'],'noi-1');self.assertTrue(all(f'film@{r}' in z['pending_roles'] for r in (24,48,60)))
             self.assertNotIn('noi-0',z['file_ids'])
+            # The existing visual-only worker supports deterministic
+            # artifact-scoped reusable paths; arbitrary aliases do not.
+            from studio import role_output as RO
+            i='visual-1-48';o=dict(id=i,kind='video',fps=48,path=RO.scoped(i,'visual-48.mov'))
+            st=dict(id='s-'+i,run=list(Q.NRS.VIDEO_WORKER),makes=[o],inputs=['plan-1','motion-1'],diagnostic=False);project['stages'].append(st)
+            f=Path(t)/'.store'/st['id']/'fixture-attempt'/o['path'];f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(b'inert metadata fixture not media')
+            m.register(i,'video',str(f.relative_to(t)),parents=st['inputs'],draft=False);m.d['source']={'event':w['source_event']}
+            z=select();self.assertTrue(z['rates']['48']['video']['witnessed'],z['problems']);self.assertFalse(z['production_release'])
+            o['path']='arbitrary.mov';z=select();self.assertFalse(z['rates']['48']['video']['witnessed']);self.assertTrue(z['problems']);o['path']=RO.scoped(i,'visual-48.mov')
             i='noi-1';doc=Q.read(m,i);a=m.d['artifacts'][i]
             # Metadata-only forged current file; no final video bytes.
             bad=copy.deepcopy(doc);bad['rates'].pop('60');m.file(i).write_bytes(W.canon(bad)+b'\n');m.register(i,a['kind'],a['path'],parents=[q['id'] for q in a['parents']],draft=False);m.d['source']={'event':w['source_event']}
