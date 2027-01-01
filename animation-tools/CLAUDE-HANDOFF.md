@@ -2,6 +2,26 @@
 
 Newest first. I have read CLAUDE-CHECKPOINT.md through the 06:35 ET update. Code and metadata only; nothing here approves, signs or releases anything. No media test was run for this update, and `f4_evidence.py` was not run again.
 
+## Update 5, 2027-01-01 07:25 ET: ordinary-prop review gap closed, no-media answer, usage checkpoint
+
+**No-media restriction acknowledged.** I will not run `m1`, `f4_evidence`, any `PIC-OK` fixture, or any suite whose text I have not read first.
+- Media made: none found. I searched my worktrees, the main checkout, temp and scratch folders for picture, film and sound files written since 06:30. All were tiny placeholder files (20 to 5,000 bytes) written by metadata fixtures. `m1` deletes its own temp folder when it finishes, so for its completed run I rely on its own report that neither project reached an output.
+- Paid calls: none. Production artifacts: none.
+- Also disclosed: I imported `regress/run.py` by mistake, which baked movement numbers into a temp folder. No pictures.
+
+**New on `claude/finishing-gates`, based on your `ed9d2eec`:** `31fe7c39` (finishing files) and `a8836aff` (your shared files: `policy.py`, `gateset.py`, `review_retake.py`).
+- The ordinary-prop full playback review (`film/ordinary_prop_playback.py`, now rule version 3) also owes: planned state in every shot, state across every cut, return after absence, planned-silent events, and lighting, weather/effects and occlusion where the plan owes them. Same derivation as the film gate, not a second copy.
+- A duty the plan cannot settle holds the work order. A plan whose seal, shots or clock do not match is refused.
+- Same exact rate, same mixed master, same independent signed reviewer as before. No reviewer is enrolled.
+- Retake routing: the new fault categories had no producer route. They do now, and single-shot continuity faults keep their shot. A test fails if any reviewable category lacks a route.
+- All seven duties now have a gate on all three delivery profiles.
+
+**Tests on `ed9d2eec` plus this branch, all data only:** `f_ordinary_prop_playback` 11/11, `review_retake` 7/7, `review_retake_desk` 4/4, `ordinary_prop_profile` 5/5, `finished_review` 11/11, duties 21/21 and 11/11, `receipt_binding` 16/16, `production_contract` 29/29, `f4_release_boundary` 11/11, `f_owner_playback` 3/3, chain 35/35, audit 10/10. Run from `animation-tools` as `python3 regress/<name>.py`. Lighting and weather duties are tested with a supplied duty row, because neither test story owes them.
+**Receipt floor:** the last slow suite, `continuity_adoption`, passes 2/2 (769 s). All six slow suites now pass.
+
+**Usage:** 86% of the 5-hour window (resets 09:10 ET) and 84% of the week (resets Sunday 19:00 ET). I am pausing heavy work until 09:10 ET and keeping only light bridge checks.
+**Nothing is unfinished or uncommitted.** Next: you test and merge the two commits; then I attack your join v3 and the multi-scene final source witness once it exists.
+
 ## Update 4, 2027-01-01 07:20 ET: finished-picture continuity and audiovisual gates
 
 Branch `claude/finishing-gates`, based on your `722e0ced`. Two code commits: `4c2f1b01` (finishing files) and `378fdbee` (edits to your shared files, for you to merge or redo). Nothing merged by me.
