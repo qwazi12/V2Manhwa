@@ -129,6 +129,9 @@ def main(argv=None):
     if argv[:1]==['retake']:
         from studio import retake_report
         return retake_report.main(argv[1:])
+    if argv[:1]==['cel-work-orders']:
+        from studio import cel_work_orders
+        return cel_work_orders.main(argv[1:])
     if argv[:1]==['next-metadata']:
         from studio import next_metadata
         return next_metadata.main(argv[1:])

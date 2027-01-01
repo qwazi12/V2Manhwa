@@ -53,6 +53,7 @@ SUITES = {
     'approved_world_directives':'regress/approved_world_directives.py',
     'production_profile_graph':'regress/production_profile_graph.py',
     'exact_syntax_cache':'regress/exact_syntax_cache.py',
+    'cel_work_orders':'regress/cel_work_orders.py',
     'f_prop_render_work':'regress/f_prop_render_work.py',
     'f_prop_layer_scope':'regress/f_prop_layer_scope.py',
     'adopted_cel_identity':'regress/adopted_cel_identity.py',
