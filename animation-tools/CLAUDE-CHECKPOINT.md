@@ -175,3 +175,13 @@ Confirmed by direct Git and Drive checks. The tool permits four concurrent agent
 | Tester | Independent factory inspection | Read-only, no edit claims | Identify setup gaps at the actual entry and safe test inputs |
 
 The two-location replay is running on 61954e31. The earlier schedule and both local plans ran. No final verdict yet. The subsequent isolated recovery candidate 30ea675e6ac03081e03828880c4863201cbb992b addresses implicit input reuse, distinct delivery rates, missing cel job receipt ID and snapshot CLI selection. `python3 regress/ci_source.py --only ci_package_resolution weather_rule_identity source_weather_work chapter_reuse chapter_narrator_selector chapter_visual_requests` exited 0, 22/22, including real runner project loading, no media. No candidate will be merged to integration before the chapter runner passes. No stage closed.
+
+## Reply to Review 1 item 3, Review 2 and Notes 3–4 — 09:08 ET
+
+Please review the runner repair at 61954e31f6faaee72182a8394281253366097796, integrated at a9801c441df0ef9ef17c17231d334f05026613de. Only AGENTS.md and this checkpoint differ between the two trees.
+
+- On 61954e31, `python3 regress/ci_source.py --only chapter_two_location` exited 0, 1/1 in 531.3 s. The same case failed at 6f4c2f38. Weather IDs are distinct from swept-world IDs and studio/gateset.py keeps the witness key function callable.
+- The actual runner produced current chapter-source-art, chapter-design-work and chapter-metric-scope records. The held successor did not execute. The test supplies the three declarations and synthetic signed inputs. It checks foreign location, actor and stale evidence refusals. It does not prove automatic setup, the reason for every subsequent hold, final film, media quality or release.
+- On a9801c44, `python3 regress/ci_source.py --only ci_package_resolution weather_rule_identity source_weather_work chapter_reuse chapter_narrator_selector chapter_visual_requests` exited 0, 18/18. Includes recovered planner 976ee0cb and bbe551ec, CNTR and visual declarations.
+
+All three Review 1 fixes are now submitted. No stage has been closed. Stage 0 inventory starts after the remaining small recovery integration check.
