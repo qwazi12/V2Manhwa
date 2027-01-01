@@ -53,7 +53,7 @@ SUITES = {
     'approved_symbolic_continuity':'regress/approved_symbolic_continuity.py',
     'approved_continuity_compile':'regress/approved_continuity_compile.py',
     'approved_world_compile':'regress/approved_world_compile.py',
-    'approved_wind':'regress/approved_wind.py',
+    'approved_wind':'regress/approved_wind.py','source_wind_transition':'regress/source_wind_transition.py',
     'sound_event_reuse':'regress/sound_event_reuse.py',
     'source_acoustic_coverage':'regress/source_acoustic_coverage.py',
     'sound_loaded_carry':'regress/sound_loaded_carry.py',

@@ -9,7 +9,7 @@ from world import wind_worker as WW,wind_adapter as W,motion3_air as AIR,source_
 from finish import production_cels as PC,production_cel_worker as CW
 from motion import worker as MW
 from studio import role_output as RO
-WORKER='world/approved_wind.py';RULES='approved-wind-source-model-2'
+WORKER='world/approved_wind.py';RULES='approved-wind-source-model-3'
 MODES=('approved-wind-source','approved-wind-contract','approved-wind-pin','approved-wind-field')
 KINDS={m:m.removeprefix('approved-') for m in MODES}
 PATHS={'wind-source':'wind.json','wind-contract':'wind-contract.json','wind-pin':'wind-pin.json','wind-field':'wind-field.json'}
@@ -44,6 +44,73 @@ def authorized_source_fields(M,S,A,proof,raw_pin,records):
     # Reuse the exact existing transition kernel; no inferred calm, onset or
     # velocity, even across cuts or native terminal sample.
     return WW.raw_wind(M,S,A)
+
+def source_transition_scope(M,S,A,proof,plan,story_pin,*,reading=None,raw=None):
+    """Independently bind told source wind changes to the *authored* native
+    vector model, not just the model's self-consistent spans/transition ledger.
+    This is a documentary/numerical obligation, never measured weather,
+    force/exposure or acoustic silence. Only exact current source-quote
+    event claims may identify a told transition; numerical timing/magnitude
+    remain explicit approved engineering assumptions, not quoted facts.
+    """
+    import math,re
+    from bisect import bisect_right
+    from world import source_state_effects as SSE
+    from grey3d.motion3_clock import rational,exact_index
+    units,events,actions,_=SSE.event_map(plan['source'],plan,reading)
+    C,V=WW.field_rows(M,S,A);R=WW.raw_wind(M,S,A) if raw is None else raw;rows,_=W.native_samples(C,R);WW.same_field(V,rows);T=W.transition_records(C,{k:A[k] for k in ('events','gusts','ramps')},rows)
+    step=exact_index(C.hz/rational(plan['timing']['hz'],positive=True),'source/native wind effect clock')
+    need(C.terminal_i==plan['timing']['frames']*step,'source/native wind duration differs')
+    want=[(e,actions[i]) for i,e in events.items() if e['verb'] in ('gust','calm')]
+    if want:wait(len(plan['places'])==1,'source wind transitions need independently defined spatial scope for multiple source places')
+    by={e['id']:(i,e) for i,e in enumerate(A['events'])};need(len(by)==len(A['events']),'duplicate authored field event ID')
+    ramp_owner={r['id']:r['event_id'] for r in T['ramps']};owners={r['i']:r['id'] if r['kind']=='gust' else ramp_owner[r['id']] for r in T['changes']}
+    need(len(owners)==len(T['changes']),'duplicate actual native wind change owner')
+    ordered=sorted(owners);owned={}
+    for j in ordered:owned.setdefault(owners[j],[]).append(j)
+    # Only the canonical reader's calm vocabulary may identify an explicit
+    # textual stop/end. Generic settle/calm does NOT mean measured zero.
+    from plan import schema as X
+    stop_words={v for w in X.LEX['world_verbs']['calm'] if w in ('stop','end') for v in X.forms(w)}
+    def claim(i):return proof['claims'].get(f'/events/{i}/source',{})
+    def exact_quote(i,a):
+        q=claim(i);e=q.get('evidence',{});p=a['prov']
+        return q.get('relation')=='source-quote' and e.get('artifact')==story_pin and all(e.get(k)==p[k] for k in ('unit','span','quote'))
+    schedules=[];used=set();speeds=[math.hypot(*v) for v in V]
+    for e,a in want:
+        need(e['actor']==a['actor']=='world' and e['target']==a['target'],'foreign source wind actor/target')
+        wait(e['target'] is None,'source wind transition needs explicit receiver/location scope')
+        wait(not e['already'],'continuing source wind has no exact new transition onset; independently scoped field prehistory required')
+        wait(not (e['verb']=='calm' and SSE.PRECIP.search(units[e['unit']]['text'])),'precipitation cessation cannot be inferred as wind calm')
+        tim=plan['timing']['actions'][a['id']];lo,hi=[x*step for x in tim['f']];effect=tim['effect']*step
+        need(0<=lo<=effect<hi<=C.terminal_i,'source wind event outside exact native action/effect clock')
+        kind='gust' if e['verb']=='gust' else 'settle'
+        hits=[(i,r) for i,r in by.values() if r['kind']==kind and r['source']==a['prov']['quote'] and exact_quote(i,a)]
+        wait(len(hits)==1,'missing/ambiguous exact source-quote wind transition identity for '+e['id'])
+        i,r=hits[0];eid=r['id'];need(eid not in used,'same native field event cannot satisfy multiple source wind transitions');used.add(eid)
+        start,end=r['i'];ticks=owned.get(eid,[])
+        need(start==effect and start<end<=hi and ticks and ticks[0]-1==start and all(start<j<=end for j in ticks),'authored wind transition differs from exact source effect time/window')
+        need(all(owners[j]==eid for j in ordered[bisect_right(ordered,start):bisect_right(ordered,end)]),'foreign native wind change overlaps source event')
+        before,after=speeds[start],speeds[end];tol=W.RAMP_TOL*max(1.,before,after)
+        stop=e['verb']=='calm' and bool(stop_words&set(re.findall(r'[a-z]+',a['prov']['quote'].casefold())))
+        if e['verb']=='gust':need(any(speeds[j]>before+tol for j in ticks),'source gust lacks modeled speed rise from initial state')
+        else:
+            need(after<before-tol,'source settling lacks modeled speed reduction from initial state')
+            if stop:need(after==0.,'explicit source wind stop/end lacks zero final modeled wind')
+        schedules.append(dict(source_event=e['id'],action=a['id'],source=a['prov'],field_event=eid,scope=[start,end],source_window=[lo,hi],initial_speed_mps=before,terminal_speed_mps=after,explicit_stop=stop,authority='EXACT_AUTHOR_INFERRED_FIELD_TRANSITION_ONLY'))
+    need(all(a['scope'][1]<=b['scope'][0] for a,b in zip(schedules,schedules[1:])),'overlapping/reversed source wind field transitions')
+    for j,r in enumerate(schedules):
+        if r['source_event'] not in events or events[r['source_event']]['verb']!='calm':continue
+        end=r['scope'][1];limit=schedules[j+1]['scope'][0] if j+1<len(schedules) else C.terminal_i;after=r['terminal_speed_mps']
+        tol=W.RAMP_TOL*max(1.,after)
+        # Retain the settled model state through cuts/terminal until the next
+        # separately source-bound change. No reactivation on a camera cut.
+        need(all(v==0. if r['explicit_stop'] else v<=after+tol for v in speeds[end:limit+1]),'modeled wind reactivates after exact source cessation/settle without a new source transition')
+        r['settled_through_i']=limit
+    for i,r in by.values():
+        if r['kind'] in ('gust','settle') and claim(i).get('relation')=='source-quote':
+            need(r['id'] in used,'phantom quoted source wind transition not bound to exact reader event')
+    return dict(format='source-wind-transition-scope-1',events=schedules,physical_verified=False,visual_verified=False,acoustic_silence_verified=False,production_release=False)
 
 def numeric(M,S,A,kind,source=None,contract=None,pin=None,tracks=None):
     """Actual deterministic data replay, not an authorization entrypoint.
@@ -88,7 +155,11 @@ def derive(m,c,rec,selected,guards,kind):
     raw=PC.pin(rec[r['author']][1]);C=proof['ledger']['context']
     need(all(C[k]==ctx[k] for k in ('story','plan','stage')) and C.get('motion')==PC.pin(rec[mi][1]) and raw['id'] in PC.selected(rec[wi][1]),'foreign exact wind source story/stage/motion or raw author evidence')
     M,S,A=[doc(rec,r[k]) for k in ('motion','spec','author')]
-    authorized_source_fields(M,S,A,proof,raw,rec)
+    raw_field=authorized_source_fields(M,S,A,proof,raw,rec)
+    pi,st=C['plan']['id'],C['story']['id'];need(C['plan']==PC.pin(rec[pi][1]) and C['story']==PC.pin(rec[st][1]),'foreign exact wind source plan/story records')
+    plan=doc(rec,pi);need(SP.same(plan['source'],doc(rec,st)),'wind plan differs from exact current source')
+    reading=proof['ledger'].get('reading');reading=doc(rec,reading['id']) if reading is not None else None
+    semantic=source_transition_scope(M,S,A,proof,plan,C['story'],reading=reading,raw=raw_field)
     # Every predecessor is from the same complete current selected source
     # chain, not merely semantically identical bytes imported from elsewhere.
     for k in ('source','contract','pin'):
@@ -107,7 +178,7 @@ def derive(m,c,rec,selected,guards,kind):
         need(len(ro)==1 and len(quals)<=1 and {j for j in PC.selected(t) if rec[j][1]['kind']!='code'}=={mi,si,stage,ro[0],*quals},'AIR track numeric proof belongs to another motion/spec/stage/roster/calibration')
         tracks=doc(rec,ti)
     b=numeric(M,S,A,kind,**{k:pair(k) for k in ('source','contract','pin') if k in r},tracks=tracks)
-    return b,dict(expected={**{'air:'+k:v for k,v in material['expected'].items()},**{'transition:'+k:v for k,v in proof['expected'].items()}},missing=[])
+    return b,dict(expected={**{'air:'+k:v for k,v in material['expected'].items()},**{'transition:'+k:v for k,v in proof['expected'].items()}},missing=[],source_wind_transition_scope=semantic)
 def source_stage_present(c,a,kind):
     return any(s.get('run')==['{py}',WORKER,'approved-'+kind] and a['id'] in [o.get('id') for o in s.get('makes',[])] for s in c.project.get('stages',[]))
 def field_source_present(c,a,rec=None):
@@ -160,10 +231,10 @@ def stage_metadata(m,root,project,selected,guards,output,declared,*,mode,code_on
         PC.approved(c,live,[*selected,*guards]);tc=Ctx(c.root,c.project,tp,m=live,id=i)
         q=AQ.qualified_track(tc,live,PC.exact(live,tc,i),ta,tp)
         need(all(q['roles'][k]==PC.pin(rec[r[z]][1]) for k,z in [('wind','source'),('contract','contract'),('pin','pin'),('motion','motion'),('spec','spec')]),'calibrated AIR track belongs to another wind source chain')
-    b,_=derive(live,c,rec,selected,guards,kind)
+    b,proof=derive(live,c,rec,selected,guards,kind)
     CW.snapshot_same(live,c,rec,selected,guards);MW.atomic_output(p,{declared['path']:b});f=p/declared['path']
     try:CW.snapshot_same(live,c,rec,selected,guards);need(MW.sha(f.read_bytes())==MW.sha(b),'staged approved wind source changed')
     except Exception:
         if f.is_file() and not f.is_symlink() and MW.sha(f.read_bytes())==MW.sha(b):f.unlink()
         raise
-    return dict(format=RULES,mode=mode,output={**declared,'sha256':MW.sha(b)},physical_verified=False,visual_verified=False,production_release=False)
+    return dict(format=RULES,mode=mode,output={**declared,'sha256':MW.sha(b)},source_transition_scope_sha256=W.digest(proof['source_wind_transition_scope']),physical_verified=False,visual_verified=False,production_release=False)
