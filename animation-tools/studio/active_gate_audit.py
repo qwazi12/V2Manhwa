@@ -37,6 +37,18 @@ LOCALIZED={
     'historical-character-asset-candidate/historical-candidate':('assets/historical_character_archive.py','HCA-02'),
     'historical-character-asset-observation/historical-observation-data':('assets/historical_character_observation.py','HCO-01'),
     'historical-current-component-geometry/historical-component-geometry':('assets/historical_character_observation.py','HCO-02'),
+    'chapter-scene-source-plan/scene-source-replay':('plan/chapter_scene_record.py','CSA-01'),
+    'chapter-scene-assembly/scene-assembly-replay':('plan/chapter_scene_record.py',('CSA-02','CSA-03')),
+    'native-turn-authoring/turn-author':('motion/native_turn_record.py','NTA-01'),
+    'native-turn-motion-proof/turn-proof':('motion/native_turn_record.py','NTURN-REPLAY-01'),
+    'native-render-visible-mask/observer-delivery':('render/native_render_media_worker.py','NRM-01'),
+    'native-render-amodal-job/amodal-work-order':('render/native_render_media_worker.py','NRM-02'),
+    'native-render-amodal-mask/independent-amodal':('render/native_render_media_worker.py','NRM-03'),
+    'native-render-empty-plate/plate-replay':('render/native_render_media_worker.py','NRM-04'),
+    'native-cel-observer-capability/cel-observer-capability':('finish/cel_independent_observer.py','CCO-03'),
+    'native-cel-picture-observation/cel-picture-observation':('finish/cel_independent_observer.py','CCO-04'),
+    'native-cel-sequence-observation/cel-sequence-observation':('finish/cel_independent_observer.py','CCO-05'),
+
 }
 def sha(x):return hashlib.sha256(json.dumps(x,sort_keys=True,separators=(',',':')).encode()).hexdigest()
 def read_ci():
@@ -106,6 +118,8 @@ def build(receipt_source=REG.RECEIPTS):
                 owners={own,*files[:1]}
                 explicit=LOCALIZED.get(pair)
                 if explicit and explicit[0] in files:owners.add(explicit[0])
+                if pair=='production-cel/visual-art' and own=='finish/production_cels.py' and 'finish/cel_picture_observation.py' in files:
+                    owners.add('finish/cel_picture_observation.py') # actual independent cel observation subgate emits CELV-07
                 if pair=='world-directives/source-proof' and own=='world/continuity_record.py' and f.__name__=='world_directives_source_proof' and 'world/continuity_adoption.py' in files:
                     owners.add('world/continuity_adoption.py') # exact conditional diagnostic adoption + existing WSP
                 if pair=='plan-2/plan' and own=='studio/source_routes.py' and f.__name__=='plan_gate' and 'narration/timing_record.py' in files:
@@ -123,7 +137,7 @@ def build(receipt_source=REG.RECEIPTS):
                 for rule in rules:
                     ck=REG.checker_file(rule)
                     if rule['id'] in superseded or ck not in owners:continue
-                    if explicit and (ck,rule['id'])!=explicit:continue
+                    if explicit and (ck!=explicit[0] or rule['id'] not in ((explicit[1],) if isinstance(explicit[1],str) else explicit[1])):continue
                     qualified=bool(str(rule.get('checker','')).partition(':')[2])
                     reached=REG.wired(rule,wires)
                     token=rule.get('token') or rule.get('emits') or rule['id']
