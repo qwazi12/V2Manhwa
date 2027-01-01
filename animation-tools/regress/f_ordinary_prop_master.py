@@ -72,6 +72,16 @@ class T(unittest.TestCase):
                 rec={k:(None,dict(kind=k)) for k in kinds};self.assertIn('visual',M.roles(rec,list(rec),mode))
                 rec.pop(M.B.RENDERED)
                 with self.assertRaises(ValueError):M.roles(rec,list(rec),mode)
+    def test_exact_declared_audio_worker_sibling_guard(self):
+        for local in (False,True):
+            role=M.LOCAL if local else M.PROCEDURAL
+            outs=[{'id':i,'kind':role['mix'] if i in ('mix','effects','voice') else role['report'] if i=='r' else 'soundtrack'} for i in ('r','mix','effects','voice',*(() if local else ('descriptor',)))]
+            rec={o['id']:(None,dict(kind=o['kind'],draft=False)) for o in outs}
+            g={'report':'r','mix':'mix'};guards=[o['id'] for o in outs if o['id'] not in ('r','mix')]
+            M.sound_sibling_guards({'stages':[{'makes':outs}]},rec,g,guards)
+            with self.assertRaises(ValueError):M.sound_sibling_guards({'stages':[{'makes':outs}]},rec,g,guards[:-1])
+            rec['foreign']=(None,dict(kind=role['mix'],draft=False))
+            with self.assertRaises(ValueError):M.sound_sibling_guards({'stages':[{'makes':outs}]},rec,g,guards[:-1]+['foreign'])
     def test_no_private_media_or_codec_without_authority(self):
         self.assertFalse(M.QUALIFIED)
         with patch.object(M.CW,'selected_tree',side_effect=AssertionError('source bytes touched')),patch.object(M.VV,'isolated',side_effect=AssertionError('codec launched')):

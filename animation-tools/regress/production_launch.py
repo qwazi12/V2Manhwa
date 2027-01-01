@@ -25,6 +25,10 @@ class Tests(unittest.TestCase):
         with patch.object(L.R,'load',return_value=(self.P,self.h,self.out)),patch.object(PC,'examine',return_value={'shape_complete':True,'contract':{}}),patch.object(L.R,'run',side_effect=AssertionError('execution')),self.assertRaisesRegex(ValueError,'prepare and independently sign'):L.launch(*self.args)
         (self.out/'manifest.json').write_text('{}')
         with patch.object(L.R,'load',return_value=(self.P,self.h,self.out)),patch.object(PC,'examine',return_value={'shape_complete':True,'contract':{}}),patch.object(L,'Manifest'),patch.object(L.R,'run',side_effect=AssertionError('execution')),self.assertRaisesRegex(ValueError,'separate signed media'):L.launch(*self.args)
+    def test_distinct_prop_launch_still_requires_current_source(self):
+        P=dict(self.P,render_mode='ordinary-prop');self.p.write_bytes(PC.canon(P));self.s.write_bytes(b'{"render_mode":"ordinary-prop"}')
+        args=(self.p,PC.sha(self.p.read_bytes()),self.s,PC.sha(self.s.read_bytes()),self.out,self.a,PC.sha(self.a.read_bytes()))
+        with patch.object(L.R,'load',return_value=(P,self.h,self.out)),patch.object(PC,'examine',return_value={'shape_complete':True,'contract':{}}),patch.object(L.R,'run',side_effect=AssertionError('execution')),self.assertRaisesRegex(ValueError,'prepare and independently sign'):L.launch(*args)
     def test_call_contract_no_release_mock_only(self):
         pre=(self.p,self.out,{},None,{'contract_sha256':'a'*64,'holds':['actual review held']},{'stages':['one']})
         with patch.object(L,'preflight',return_value=pre),patch.object(L.R,'run',return_value=({'release':{'blocked':True},'stages':[]},3)) as run:

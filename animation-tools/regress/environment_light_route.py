@@ -101,6 +101,8 @@ class Test(unittest.TestCase):
         self.assertIn(E.INTENT,P.POLICY['given']);self.assertNotIn(E.LIGHT,P.POLICY['given'])
         for k,g,fn in [(E.INTENT,'light-intent',E.intent_gate),(E.LIGHT,'light-design',E.light_gate),(E.KIND,'environment-frame-plan',E.gate)]:
             self.assertEqual(P.POLICY['gates'][k][g],E.RULES);self.assertEqual(G.ROUTES[k][g][0],fn)
-        self.assertEqual(P.POLICY['gates'][E.LIGHT]['physical-light'],'not-built')
+        from render import environment_light_calibration as ELC
+        self.assertEqual(P.POLICY['gates'][E.LIGHT]['physical-light'],ELC.RULES)
+        self.assertEqual(G.ROUTES[E.LIGHT]['physical-light'][0],ELC.gate)
         for row in E.REGISTRY:self.assertFalse(REG.checker_problem(row))
 if __name__=='__main__':unittest.main()

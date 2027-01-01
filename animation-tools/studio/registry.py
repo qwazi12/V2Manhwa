@@ -93,6 +93,7 @@ SUITES = {
     'native_obligation_intent':'regress/native_obligation_intent.py',
     'typed_story_scene_jobs':'regress/typed_story_scene_jobs.py',
     'typed_story_scene_join':'regress/typed_story_scene_join.py',
+    'environment_light_calibration':'regress/environment_light_calibration.py',
     'finite_fracture':'regress/finite_fracture.py',
     'terminal_scene_diagnostic_routes':'regress/terminal_scene_diagnostic_routes.py',
     'typed_story_scene_factory':'regress/typed_story_scene_factory.py',

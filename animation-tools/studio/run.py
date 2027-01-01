@@ -81,8 +81,8 @@ def release_target(P,release,POL):
     def issue(detail):return dict(code='NOT FINAL FILM',artifact=i,gate='playback',detail=detail)
     if len(matches)!=1:return issue('release target is not a unique declared stage output')
     st,o=matches[0]
-    if modern_render_profile_required(P) and P.get('render_mode') not in ('bloodshot','optical'):return issue('modern final release requires explicit guarded render profile')
     if P.get('render_mode')=='ordinary-prop':return issue('distinct prop-aware final decoded master needs separate owner release authority; generic film release is held')
+    if modern_render_profile_required(P) and P.get('render_mode') not in ('bloodshot','optical'):return issue('modern final release requires explicit guarded render profile')
     if o['kind']!='film':return issue('only a declared final film can be released, never raw data or another intermediate kind')
     if st.get('diagnostic') or st.get('draft') or o.get('draft'):
         return issue('diagnostic or draft output is not a final film')
