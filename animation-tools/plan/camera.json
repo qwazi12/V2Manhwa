@@ -1,6 +1,6 @@
 {
  "format": "camera-grammar-1",
- "version": "cam-gram-1",
+ "version": "cam-gram-2",
  "note": "Which framing serves which purpose. The planner takes the first option that does not break a cut rule. Sizes and moves are the ones grey3d/camera_gate.py knows. These are design rules, not measurements.",
  "lens": {
   "extreme wide": 50,
@@ -159,6 +159,12 @@
     "why": "only the contact, so it cannot be missed"
    },
    {
+    "size": "insert",
+    "angle": "eye",
+    "move": "tracking",
+    "why": "follows the exact source-named moving hand throughout its action window; metric framing still needs verification"
+   },
+   {
     "size": "close-up",
     "angle": "high",
     "move": "static",
@@ -169,6 +175,12 @@
     "angle": "eye",
     "move": "static",
     "why": "the contact with both bodies"
+   },
+   {
+    "size": "full",
+    "angle": "eye",
+    "move": "static",
+    "why": "shows the broader body and contact context when exact hand scope is unavailable or elapsed"
    }
   ],
   "impact": [

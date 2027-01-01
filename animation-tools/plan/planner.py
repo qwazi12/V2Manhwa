@@ -538,14 +538,56 @@ def shared_cuts(A,T,N,grid):
     path=states[N][1]
     return [[a,b,old[2]] for old,a,b in zip(original,path,path[1:])]
 
-def framing(purpose, focus, part, crowd, busy, moving, past):
+def detail_hand_policy(V,focus,part,lo,hi,extra):
+    """Choose source-grounded moving detail before metric stage, not a
+    renderer fallback. Exact single-side owned-hand phrase required.
+    Release can inherit exact prior told grip only while still held.
+    """
+    if focus not in V.people or part!='hands':return None
+    if extra:return dict(eligible=False,moving=False,actions=[],why='interaction includes other actor; wider body/contact context')
+    acts={a['event']:a for a in V.P['actions'] if a['role']=='told'}
+    E={e['id']:dict(e,prov=acts[e['id']]['prov']) for e in V.P['reader']['events'] if e['id'] in acts}
+    reading=dict(events=list(E.values()),account=V.P['reader']['account'])
+    def side(a):
+        e=E.get(a['event']);return prop_semantics.hand_evidence(V.P['source'],reading,e) if e else None
+    exact=[];moving=[];bad=False
+    for i,a in V.A.items():
+        if a['actor']!=focus or a['role']!='told' or ACTIONS[a['verb']]['channel']!='hands':continue
+        u,v=V.T[i]['f']
+        if u>=hi or v<=lo:continue
+        proof=side(a)
+        if proof is None and a['verb']=='release' and a.get('hand') in X.HANDS:
+            h=a['hand'];t=a['target']
+            # The independently read source grip establishes which hand
+            # withdraws; a producer-assigned hand alone cannot prove it.
+            if V.before[i]['people'][focus]['hands'][h]==t:
+                prior=[b for b in V.A.values() if b['actor']==focus and b['role']=='told' and b['target']==t and b['verb']=='grip' and b['hand']==h and V.T[b['id']]['effect']<=u and side(b)]
+                if len(prior)==1:proof=side(prior[0])
+        if proof is None or proof['hand'] not in ('left','right') or a.get('hand')!={'left':'Lhand','right':'Rhand'}[proof['hand']]:bad=True;continue
+        exact.append((i,proof['hand']))
+        if a['verb'] in ('reach','grip','release','take','lift','pull','put_down','give','offer','drop','hit','touch'):moving.append(i)
+    if bad or not exact or len({h for _,h in exact})!=1:
+        return dict(eligible=False,moving=False,actions=[],why='no exact single source hand for this shot interval; show broader context')
+    return dict(eligible=True,moving=bool(moving),actions=moving,why='source moving hand action '+','.join(moving) if moving else 'source hand detail remains still')
+
+def framing(purpose, focus, part, crowd, busy, moving, past,detail=None):
     """the first framing for this purpose that breaks no cut rule and still shows what the body does. busy: the parts of the body that act in what is told"""
     share = CAM['head_share']; prev = past[-1] if past else None; O = CAM['purposes'][purpose]
     def fault(o):
         same = prev and (prev['focus'], prev['part']) == (focus, part) and o['size'] in share and prev['size'] in share
         jump = bool(same) and max(share[o['size']] / share[prev['size']], share[prev['size']] / share[o['size']]) < 1.5
         third = len(past) > 1 and all((p['size'], p['angle'], p['move']) == (o['size'], o['angle'], o['move']) for p in past[-2:])
-        return 4 * jump + 4 * third + 2 * (crowd and o['size'] in CLOSE and purpose != 'detail') + 3 * X.hides(o['size'], busy) + ('legs' in busy and o['size'] == 'medium') + (o['move'] == 'tracking' and not moving)
+        # Exact moving-hand inserts outrank a static union envelope. For an
+        # unknown/finished hand, a medium body shot is more honest than an
+        # unsupported insert or face crop. Normal camera rules still apply.
+        detail_penalty=0
+        if detail is not None:
+            if o['size']=='insert':
+                if not detail['eligible']:detail_penalty=100
+                elif detail['moving'] and o['move']!='tracking':detail_penalty=10
+                elif not detail['moving'] and o['move']=='tracking':detail_penalty=10
+            elif o['size'] in ('close-up','extreme close-up'):detail_penalty=20
+        return 4 * jump + 4 * third + 2 * (crowd and o['size'] in CLOSE and purpose != 'detail') + 3 * X.hides(o['size'], busy) + ('legs' in busy and o['size'] == 'medium') + (o['move'] == 'tracking' and not (moving or detail and detail['moving']))+detail_penalty
     return min(O, key=lambda o: (fault(o), O.index(o)))
 def shots(V, order, axis, light, partition=None):
     P = V.P; T = V.T; span = P['timing']['beats']; out = []
@@ -555,7 +597,8 @@ def shots(V, order, axis, light, partition=None):
         seen = {main['target']} | {x for y in begins if y['role'] == 'told' for x in (y['actor'], y['target'], y['recipient'])}
         if focus in first: seen |= {*first[focus]['held_by'], *first[focus]['hands'].values()}          # who holds or is held is in the same picture
         extra = [i for i in there if i != focus and (i in seen or purpose == 'establish')]; on = [i for i in order if i in [focus] + extra]
-        o = framing(purpose, focus, part, bool(extra), {ACTIONS[y['verb']]['channel'] for y in begins if y['role'] == 'told' and y['actor'] in on}, bool(first.get(focus, {}).get('moving')), out); eyes = []
+        detail=detail_hand_policy(V,focus,part,a,b,extra) if purpose=='detail' else None
+        o = framing(purpose, focus, part, bool(extra), {ACTIONS[y['verb']]['channel'] for y in begins if y['role'] == 'told' and y['actor'] in on}, bool(first.get(focus, {}).get('moving')), out,detail=detail); eyes = []
         for y in begins:
             if y['target'] not in V.people or y['actor'] not in on or 'attend' not in ACTIONS[y['verb']]['effects']: continue
             e = {'from': y['actor'], 'to': y['target'], 'screen': 'right' if order.index(y['target']) > order.index(y['actor']) else 'left', 'eyes': V.after[y['id']]['people'][y['actor']]['eyes']}
@@ -565,7 +608,7 @@ def shots(V, order, axis, light, partition=None):
         place = 'from left to right: ' + ', '.join(on) if len(on) > 1 else f'{on[0]} off centre, with room on the side they face or move to' if on else 'the place, with room for what moves in it'
         out.append(dict(id=f'{n + 1:02d}', beats=[B['id'] for B in mine], units=units, f=[a, b], start_i=a, purpose=purpose, size=o['size'], angle=o['angle'], move=o['move'], lens=CAM['lens'][o['size']], axis=axis, focus=focus, part=part, extra=extra,
                         actions=[y['id'] for y in begins], eyelines=eyes, off_camera=[dict(who=i, doing=doing(i)) for i in there if i not in on], compose=place, light=light, beat='; '.join(B['summary'] for B in mine), feel=CAM['feel'][ACTIONS[main['verb']]['purpose']],
-                        why=f"{describe(main)}: {o['why']}", entry=[y['actor'] for y in begins if y['verb'] == 'enter'], exit=[y['actor'] for y in begins if y['verb'] == 'leave'], transition='cut' if n else 'opening image', prov=designed(f'framing for {purpose}, by plan/camera.json')))
+                        why=f"{describe(main)}: {o['why']}"+(f"; {detail['why']}" if detail else ''), entry=[y['actor'] for y in begins if y['verb'] == 'enter'], exit=[y['actor'] for y in begins if y['verb'] == 'leave'], transition='cut' if n else 'opening image', prov=designed(f'framing for {purpose}, by plan/camera.json')))
     return out
 def presence(V):
     """who exists in the scene, for every frame. What the camera sees of them is another matter, measured later"""

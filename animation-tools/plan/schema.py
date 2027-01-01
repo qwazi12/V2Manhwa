@@ -773,6 +773,17 @@ def camera(V, J):
     S = V.P['shots']; order = V.P['stage']['order']; share = CAM['head_share']
     for n, s in enumerate(S):
         ok = [o['size'] for o in CAM['purposes'].get(s['purpose'], [])]; J.one(s['size'] in ok, s['id'], f"a size for {s['purpose']}: {', '.join(ok)}", s['size'], s['id'], s['f'])
+        # Camera motion is a deliberate source-plan choice, not a solve-time
+        # fallback. A moving exact hand insert must be tracked or replaced by
+        # a broader framing in the source plan.
+        opts=CAM['purposes'].get(s['purpose'],[])
+        J.one(any(all(s[k]==o[k] for k in ('size','angle','move')) for o in opts),s['id'],'exact grammar size/angle/move for shot purpose',f"{s['size']}, {s['angle']}, {s['move']}",s['id'],s['f'])
+        if s['purpose']=='detail' and s['size']=='insert' and s['part']=='hands' and s['focus'] in V.people:
+            try:from .planner import detail_hand_policy
+            except ImportError:from planner import detail_hand_policy
+            d=detail_hand_policy(V,s['focus'],s['part'],*s['f'],s['extra'])
+            J.one(bool(d and d['eligible']),s['id'],'exact source-named single hand for this detail interval',str(d),s['id'],s['f'])
+            if d and d['moving']:J.one(s['move']=='tracking',s['id'],'track source moving hand or use honest broader framing',s['move'],s['id'],s['f'])
         J.one(s['axis'] == V.P['stage']['axis'], s['id'], 'the camera stays on the side of the line the stage names', s['axis'], s['id'], s['f'])
         for e in s['eyelines']:
             if e['to'] in order: J.one(e['screen'] == ('right' if order.index(e['to']) > order.index(e['from']) else 'left'), f"{e['from']}|{e['to']}", 'looks to the side of the screen the other is on', e['screen'], s['id'], s['f'])
