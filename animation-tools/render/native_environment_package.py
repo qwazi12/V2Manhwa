@@ -36,7 +36,11 @@ def row(c,m,rec,i,catalog,L,rate):
     # Observed source RLE uses string surface IDs. Geometry replay confirms
     # actual pixels later; no data-only call can establish visual truth.
     need(set(ids)<=set(g['ids']),'observed source surface differs from native world geometry')
-    return dict(asset=PC.pin(a),rate=rate,shot=u['shot'],i=u['i'],location=f['location'],state=f['state'],surface_ids=ids,runs=obs['surface_runs'],rgba_sha256=obs['rgba_sha256'],scope=scope,material_refs={sid:f['surface_materials'].get(sid) for sid in ids},source_refs=D['guide']['source_refs'],review={'source_design':obs['review']['source_design'],'lighting_state':obs['review']['palette_and_light'],'actor_free':obs['review']['actor_prop_free'],'visible_surface_ownership':obs['review']['visible_surface_ownership']},reviewer=D['review'],owner=approval['approval'])
+    sky=ER.sky_binding(L,f)
+    if kind=='plate':
+        need(D['guide'].get('sky')==sky,'foreign independently reviewed sky guide/material/source')
+    materials=ER.observation_materials(L,f,ids)
+    return dict(asset=PC.pin(a),rate=rate,shot=u['shot'],i=u['i'],location=f['location'],state=f['state'],surface_ids=ids,runs=obs['surface_runs'],rgba_sha256=obs['rgba_sha256'],scope=scope,material_refs=materials,source_refs=D['guide']['source_refs'],review={'source_design':obs['review']['source_design'],'lighting_state':obs['review']['palette_and_light'],'actor_free':obs['review']['actor_prop_free'],'visible_surface_ownership':obs['review']['visible_surface_ownership']},reviewer=D['review'],owner=approval['approval'])
 def derive(m,c,rec,selected,guards):
     ids=[i for i in selected if rec[i][1]['kind']!='code'];common={k:A.one(rec,ids,k) for k in ('renderrequest','background-layout','background-plate-catalog')}
     PC.approved(c,m,[*selected,*guards]);qid,lid,cid=(common[k] for k in ('renderrequest','background-layout','background-plate-catalog'))

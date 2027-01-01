@@ -14,6 +14,22 @@ from world import background_plan as B
 RULES='environment-raster-memory-1'
 need=R.need
 
+def sky_binding(L,f):
+    # Explicit infinite environment receiver, not a finite polygon or
+    # derived color. The whole descriptor (including source) is immutable.
+    sky=L.locations[f['location']]['sky']
+    if sky is None:return None
+    B.keys(sky,{'id','material','source'},'explicit sky')
+    B.ident(sky['id'],'sky id');B.ident(sky['material'],'sky material')
+    need(sky['id'] not in f['surface_materials'] and sky['material'] in f['palette'] and isinstance(sky['source'],str) and len(sky['source'].strip())>=8,'incomplete or foreign explicit sky material/source')
+    return sky
+
+def observation_materials(L,f,ids):
+    mats=dict(f['surface_materials']);sky=sky_binding(L,f)
+    if sky is not None:mats[sky['id']]=sky['material']
+    need(all(sid in mats and isinstance(mats[sid],str) and mats[sid] and mats[sid] in f['palette'] for sid in ids),'foreign or missing exact observed receiver material')
+    return {sid:mats[sid] for sid in ids}
+
 def scope(L,f):
     need(type(L.w) is int and type(L.h) is int and 0<L.w*L.h<=S.MAX_PIXELS,'frame resource bound')
     g=V.rays(L,f['shot'],f['i'])
@@ -29,12 +45,13 @@ def scope(L,f):
             and B.same(f['surface_materials'],{sid:L.mat[sid] for sid in g['geometry']})
             and B.same(f['palette'],L.locations[loc]['palette']) and f['no_surface_objects']==no_surfaces,
             'frame state/material/object clock differs from native layout')
+    sky=sky_binding(L,f)
     return g,dict(frame=f['frame'],shot=f['shot'],i=f['i'],location=f['location'],
         state=f['state'],size=[L.w,L.h],camera_sha256=B.digest(f['camera_matrix']),
         world_sha256=B.digest(f['object_ledger']),materials_sha256=B.digest(f['surface_materials']),
         palette_sha256=B.digest(f['palette']),geometry_sha256=S.geometry_sha(g['geometry']),
         pose_sha256=B.digest({k:{'p':np.asarray(v['p']).tolist(),'R':np.asarray(v['R']).tolist()} for k,v in sorted(g['geometry'].items())}),
-        no_surface_objects=f['no_surface_objects'])
+        no_surface_objects=f['no_surface_objects'],**({'sky_sha256':B.digest(sky)} if sky is not None else {}))
 
 def observe(L,f,sid,rgba,mask):
     """Bind proposed observed pixels to the exact source camera and face.

@@ -68,7 +68,7 @@ def typed_rows(doc,r,rec,catalog,source_allowed):
         need(a.get('draft') is False and (j in catalog and a['kind']=='plate' or j in r[PROP_KIND] and a['kind']==PROP_KIND),'draft/foreign art role')
         need(row['rate'] in ('24','48','60') and isinstance(row['shot'],str) and type(row['i']) is int and row['i']>=0,'wrong source camera tick')
         ids=row['surface_ids'];need(isinstance(ids,list) and ids and all(isinstance(x,str) for x in ids) and ids==sorted(set(ids)),'missing/duplicate surface ids')
-        need(PC.hx(row['rgba_sha256']) and isinstance(row['scope'],dict) and isinstance(row['material_refs'],dict) and set(row['material_refs'])==set(ids),'missing source material/pixel scope')
+        need(PC.hx(row['rgba_sha256']) and isinstance(row['scope'],dict) and isinstance(row['material_refs'],dict) and set(row['material_refs'])==set(ids) and all(isinstance(v,str) and v for v in row['material_refs'].values()),'missing source material/pixel scope')
         review=row['review'];need(isinstance(review,dict) and set(review)=={'source_design','lighting_state','actor_free','visible_surface_ownership'} and
              all(v in ('OBSERVED_MATCH','UNKNOWN','MISMATCH') for v in review.values()),'unrecognized source review')
         need('MISMATCH' not in review.values(),'independent source/art mismatch')
@@ -85,11 +85,17 @@ def typed_rows(doc,r,rec,catalog,source_allowed):
     need(src==source_roles,'unused/foreign selected source evidence')
     return rows
 
-def decode_observation(L,f,row,rgba,kind):
-    g,scope=E.scope(L,f);w,h=L.w,L.h
-    need(PC.same(scope,row['scope']) and row['location']==f['location'] and row['state']==f['state'],'source geometry/camera/state changed')
+def observation_scope(L,f,row):
+    # Compare exact finite and explicit infinite receiver identity before
+    # reading/decoding any source art. No unknown sky material is credited.
+    g,scope=E.scope(L,f)
+    need(PC.same(scope,row['scope']) and row['location']==f['location'] and row['state']==f['state'],'source geometry/camera/state/sky changed')
     ids=row['surface_ids'];need(set(ids)<=set(g['ids']),'source claims foreign face')
-    need(row['material_refs']=={sid:f['surface_materials'].get(sid) for sid in ids},'changed source material')
+    need(row['material_refs']==E.observation_materials(L,f,ids),'changed source material')
+    return g
+
+def decode_observation(L,f,row,rgba,kind):
+    g=observation_scope(L,f,row);w,h=L.w,L.h;ids=row['surface_ids']
     need(rgba.shape==(h,w,4) and rgba.dtype==np.uint8 and V.digest(rgba)==row['rgba_sha256'],'source exact RGBA shape/hash mismatch')
     m=V.unpack(row['runs'],w*h,g['ids']).reshape(h,w);known=m>=0
     need(set(ids)=={g['ids'][j] for j in np.unique(m[known])},'observation run/surface roster differs')
@@ -146,6 +152,7 @@ def load(c):
             if not native:
                 SRI.apart(reviewer,SRI.plate_owner(m,b,z))
         L=layout_at(row['rate']);sf=frame_record(L,row['shot'],row['i'])
+        observation_scope(L,sf,row)
         raw=RPV.stable(rec,j,P.MAX_PNG);rgba=RPV.decode_image(raw,[L.w,L.h],'plate' if kind=='plate' else 'raster')[:,:,[2,1,0,3]].copy()
         ob,ff=decode_observation(L,sf,row,rgba,kind)
         if kind=='plate':background_obs[j]=ob;back[j]=rgba;digests[j]=V.digest(rgba[:,:,:3])
@@ -231,7 +238,7 @@ REGISTRY=[dict(id=RULE,token='RULE',family='world',department='background',purpo
  applies_to=['studio','environment'],checker='render/environment_recipe.py:gate',inputs=[KIND,PROP_KIND,'renderrequest','background-layout','background-plate-catalog','plate'],
  unit='artifact',tolerance='exact current source pins and independently signed decoded ownership',
  tolerance_source='registered native geometry/source roster and exact source RGB/alpha observation',
- severity='blocking',controls=['environment_recipe:test_control'],faults=['environment_recipe:test_foreign_source','environment_recipe:test_manifest_refusal','environment_recipe:test_alpha_contamination']),
+ severity='blocking',controls=['environment_recipe:test_control'],faults=['environment_recipe:test_foreign_source','environment_recipe:test_manifest_refusal','environment_recipe:test_alpha_contamination','environment_recipe:test_two_native_sky_material_scopes']),
  dict(id=HOLD,token='HOLD',family='world',department='background',purpose='unobserved source art and independent production visual/depth remain held',
  applies_to=['studio','environment'],checker='render/environment_recipe.py:gate',inputs=[KIND,PROP_KIND],unit='artifact',tolerance='independent source/visual evidence mandatory',
  tolerance_source='current registered source and independent capability',severity='blocking',controls=['environment_recipe:test_unknown_review'],faults=['environment_recipe:test_signature_required','source_review_identity:test_second_owner_not_reviewer','source_review_identity:test_alias_same_key','source_review_identity:test_wrong_source_scope'])]
