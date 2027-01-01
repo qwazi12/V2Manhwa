@@ -104,14 +104,17 @@ def untested(entry):
         wrong=[r['id'] for r in rows if r.get('right') is not True or not r.get('picture') or not r.get('answer')]
         if wrong: return f"in its test record it is wrong on {', '.join(map(str,wrong[:4]))}"
     return ''
-def enrolled(name):
-    """-> (entry or None, why not)"""
+def enrollment(name):
+    """Structured source: real, test, unavailable. No caller text can turn fixture into enrollment."""
     e=ENROLLED.get(name); lent=e is None and name in _test and _testing(); e=_test[name] if lent else e
-    if e is None: return None,'its observer is not enrolled'
+    if e is None: return dict(entry=None,origin='unavailable',reason='its observer is not enrolled')
     why=untested(e); s=script_of(e)
     if not why and not lent and R not in s.parents: why='it is not a file of these tools'
     if not why and (not s.is_file() or code_digest(s)!=e['code']): why='its code is not the code that was enrolled'
-    return (None,f'its observer may not be used: {why}') if why else (e,('TEST LIST: ' if lent else '')+name)
+    return dict(entry=None,origin='unavailable',reason=f'its observer may not be used: {why}') if why else dict(entry=e,origin='test' if lent else 'real',reason=name)
+def enrolled(name):
+    """Legacy tuple compatibility; authority code uses enrollment()."""
+    x=enrollment(name);return x['entry'],('TEST LIST: ' if x['origin']=='test' else '')+x['reason']
 
 # ---------------------------------------------------------------- a run
 def _clock(c): return dict(shot=c.get('shot'),frame=c.get('frame'),i=c.get('i'),fps=str(Fraction(*c['fps']) if isinstance(c.get('fps'),(list,tuple)) else Fraction(c['fps'])))

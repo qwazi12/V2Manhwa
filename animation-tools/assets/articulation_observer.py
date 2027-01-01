@@ -13,7 +13,7 @@ from studio.art_terminal_verifier import signed
 from motion import worker as W
 from manifest import Manifest
 import observer as OB
-JOB='articulation-observer-job';JOB_RULE='articulation-observer-job-1';RETURN='articulation-observer-return';RETURN_RULE='articulation-observer-return-1';RETURN_SOURCE='articulation-observer-response-source';VISIBLE='articulation-pose-visible-mask';AMODAL='articulation-pose-amodal-mask';AMODAL_SOURCE='articulation-independent-amodal-source';AMODAL_PROOF='articulation-amodal-proof';AMODAL_RULE='articulation-amodal-proof-1';AMODAL_REVIEW='independent-amodal-review';AMODAL_REVIEW_RULE='independent-amodal-review-1';OBS_RULE='articulation-pose-observation-1'
+JOB='articulation-observer-job';JOB_RULE='articulation-observer-job-2';RETURN='articulation-observer-return';RETURN_RULE='articulation-observer-return-1';RETURN_SOURCE='articulation-observer-response-source';VISIBLE='articulation-pose-visible-mask';AMODAL='articulation-pose-amodal-mask';AMODAL_SOURCE='articulation-independent-amodal-source';AMODAL_PROOF='articulation-amodal-proof';AMODAL_RULE='articulation-amodal-proof-2';AMODAL_REVIEW='independent-amodal-review';AMODAL_REVIEW_RULE='independent-amodal-review-1';OBS_RULE='articulation-pose-observation-1'
 MODES=(JOB,RETURN,AMODAL_PROOF,AP.OBS)
 class Hold(ValueError):pass
 def need(ok,msg):
@@ -25,8 +25,8 @@ def observer_identity():
     """Only shipped immutable actual enrollment, never temporary TEST LIST."""
     ready=[]
     for name in sorted(OB.ENROLLED):
-        e,why=OB.enrolled(name)
-        if e is not None and not why.startswith('TEST LIST'):
+        x=OB.enrollment(name);e=x['entry']
+        if e is not None and x['origin']=='real':
             ready.append(dict(name=name,version=str(e['version']),code=e['code'],command=list(e['command'])))
     return ready[0] if len(ready)==1 else None
 
@@ -58,16 +58,34 @@ def return_scope(m,c,rec,selected,guards,raw):
     need(used==set(masks),'unused/extra actual typed visible mask bytes')
     return dict(format=RETURN_RULE,job=PC.pin(rec[ji][1]),response_source=PC.pin(rec[src][1]),picture=J['picture'],visible_masks=[PC.pin(rec[i][1]) for i in sorted(masks)],observed=observed,authority='ACTUAL_IN_PROCESS_INDEPENDENT_VISIBLE_OBSERVATION_ONLY',production_release=False)
 
+# Conservative engineering thresholds, not independently calibrated anime quality.
+SHAPE_LIMITS=dict(min_iou=.90,max_missing=.05,max_excess=.05)
+def measure_shape(expected,actual):
+    import numpy as np
+    need(type(expected) is np.ndarray and type(actual) is np.ndarray and expected.dtype==actual.dtype==np.bool_ and expected.ndim==2 and expected.shape==actual.shape,'invalid silhouette shape data')
+    e=int(expected.sum());a=int(actual.sum());hold(e>0 and a>0,'empty expected/actual shape cannot prove hidden anatomy')
+    # Exact equality alone cannot distinguish independent observation from
+    # copied renderer mask. Refuse to promote this ambiguous result.
+    hold(not np.array_equal(expected,actual),'pixel-identical expected silhouette may be copied renderer alpha; independent shape evidence unresolved')
+    i=int((expected&actual).sum());u=int((expected|actual).sum());m=dict(iou=i/u,missing=(e-i)/e,excess=(a-i)/e)
+    need(m['iou']>=SHAPE_LIMITS['min_iou'] and m['missing']<=SHAPE_LIMITS['max_missing'] and m['excess']<=SHAPE_LIMITS['max_excess'],'independent expected silhouette disagrees with rendered alpha: '+str(m))
+    return m
+
 def amodal_scope(m,c,rec,selected,guards,*,pixels=False):
     ids=[i for i in selected if rec[i][1]['kind']!='code'];ji=DA._role(rec,ids,JOB);li=DA._role(rec,ids,AP.LAYER);mi=DA._role(rec,ids,AMODAL);src=DA._role(rec,ids,AMODAL_SOURCE);need(set(ids)=={ji,li,mi,src} and len(ids)==4 and DA.approved_live(m,ji,'observer-job') and DA.approved_live(m,li,'pose-layer'),'exact independently reviewed amodal mask source and corresponding layer required');PC.approved(c,m,[*selected,*guards]);J=DA._read(rec,ji);la=rec[li][1];ma=rec[mi][1];q=la.get('draws') or {};unit='.'.join(q.get(k,'') for k in ('actor','side','part'));need(unit in J['units'] and PC.pin(la) in J['layers'] and J['picture']['id'] in m._upstream(mi) and {ji,li,src}<=m._upstream(mi),'amodal mask wrong exact pose group/layer/source ancestry')
     need(not any(rec[i][1]['kind']=='articulation-renderer-mask' for i in m._upstream(mi) if i in rec),'renderer mask cannot substitute for independent amodal evidence')
-    sv=signed(m,rec[src][1],AMODAL_REVIEW,AMODAL_REVIEW_RULE,'reviewer');d=DA._read(rec,src);p=rec[mi][0];want=dict(format='articulation-independent-amodal-source-1',job=PC.pin(rec[ji][1]),layer=PC.pin(la),unit=unit,mask_sha256=ma['sha256'],method='independent-layer-alpha-observation');need(d==want and ji in m._upstream(src) and li in m._upstream(src),'reviewed amodal source not exact current native alpha/layer identity')
+    from assets import articulation_amodal_intake as AMI
+    d,sv=AMI.verify_source(m,c,rec,src);p=rec[mi][0]
+    need(d['job']==PC.pin(rec[ji][1]) and d['layer']==PC.pin(la) and d['picture']==J['picture'] and d['unit']==unit and d['mask_sha256']==ma['sha256'] and {ji,li,src}<=m._upstream(mi) and DA.approved_live(m,mi,'amodal-intake-mask'),'independent expected shape source not exact')
     if pixels:
-        # Future actual already registered existing mask/layer read only.
+        # The independently supplied expected shape is NOT the actual alpha.
+        # Compare current actual layer after source/pixel identities checked.
         import cv2,numpy as np
         b=p.read_bytes();a=rec[li][0].read_bytes();need(W.sha(b)==ma['sha256'] and W.sha(a)==la['sha256'],'registered amodal/layer bytes changed')
-        mask=cv2.imdecode(np.frombuffer(b,np.uint8),cv2.IMREAD_UNCHANGED);layer=cv2.imdecode(np.frombuffer(a,np.uint8),cv2.IMREAD_UNCHANGED);need(mask is not None and layer is not None and mask.ndim==2 and mask.dtype==np.uint8 and layer.ndim==3 and layer.shape[2]==4 and layer.dtype==np.uint8 and mask.shape==layer.shape[:2] and np.all(np.isin(mask,[0,255])) and np.array_equal(mask>127,layer[:,:,3]>=128),'independently reviewed binary amodal mask differs from actual exact layer alpha')
-    return dict(format=AMODAL_RULE,job=PC.pin(rec[ji][1]),layer=PC.pin(la),mask=PC.pin(ma),mask_ref=dict(path=root_path(m.root,p),sha256=ma['sha256']),unit=unit,source=PC.pin(rec[src][1]),review_sha256=W.sha(W.canon(sv)),authority='INDEPENDENT_REVIEWED_EXACT_LAYER_ALPHA_ONLY_NOT_VISIBLE_OBSERVATION',production_release=False)
+        mask=cv2.imdecode(np.frombuffer(b,np.uint8),cv2.IMREAD_UNCHANGED);layer=cv2.imdecode(np.frombuffer(a,np.uint8),cv2.IMREAD_UNCHANGED);need(mask is not None and layer is not None and mask.ndim==2 and mask.dtype==np.uint8 and layer.ndim==3 and layer.shape[2]==4 and layer.dtype==np.uint8 and mask.shape==layer.shape[:2] and np.all(np.isin(mask,[0,255])),'invalid expected silhouette or actual alpha')
+        measure_shape(mask>127,layer[:,:,3]>=128)
+
+    return dict(format=AMODAL_RULE,job=PC.pin(rec[ji][1]),layer=PC.pin(la),mask=PC.pin(ma),mask_ref=dict(path=root_path(m.root,p),sha256=ma['sha256']),unit=unit,source=PC.pin(rec[src][1]),review_sha256=W.sha(W.canon(sv)),authority='INDEPENDENT_EXPECTED_SILHOUETTE_COMPARED_TO_ACTUAL_ALPHA_NOT_VISIBLE_OBSERVATION',production_release=False)
 
 def derive_observation(m,c,rec,selected,guards):
     ids=[i for i in selected if rec[i][1]['kind']!='code'];ji=DA._role(rec,ids,JOB);ri=DA._role(rec,ids,RETURN);proofs=[i for i in ids if rec[i][1]['kind']==AMODAL_PROOF];need(set(ids)=={ji,ri,*proofs} and len(ids)==len(set(ids)) and DA.approved_live(m,ji,'observer-job') and DA.approved_live(m,ri,'observer-return'),'exact current independent observer job/return required');PC.approved(c,m,[*selected,*guards]);J=DA._read(rec,ji);R=DA._read(rec,ri);need(R['job']==PC.pin(rec[ji][1]) and R['picture']==J['picture'],'wrong actual independent return identity');receipt_scope(J,R['observed']);masks={}
