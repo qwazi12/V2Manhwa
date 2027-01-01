@@ -489,6 +489,18 @@ def create(spec_bytes,spec_sha256,home):
                     stages[-1]['inputs']=['plan','metric-layout','metric-stage','motion',*skels.values(),model_ref['id']]
                     hold('head-action-proof','diagnostic numerical head geometry only; actual eye/perception/physiology and visual source remain independent')
 
+            if any(a.get('verb')=='point' for a in plan.get('actions',[])):
+                from motion import hand_point as HP
+                try:
+                    requests=[r for r in stage_doc['requests'] if r['verb']=='point']
+                    need({r['id'] for r in requests}=={a['id'] for a in plan['actions'] if a['verb']=='point'},'exact source indicative point roster required')
+                    for r in requests:HP.stage_record(stage_doc,r)
+                except (ValueError,KeyError,TypeError,StopIteration) as e:hold('hand-point-proof','source fixture point unresolved: '+str(e)[:190])
+                else:
+                    stage('hand-point-proof','motion',['plan',layout_sid,'stage','motion',*rig_stages,model_ref['stage']],['motion/hand_point_record.py','--inputs','{inputs}','--output','{stage}/hand-point','--diagnostic'],[output('hand-point-proof','hand-point-proof','hand-point/proof.json')])
+                    stages[-1]['inputs']=['plan','metric-layout','metric-stage','motion',*skels.values(),model_ref['id']]
+                    hold('hand-point-proof','exact numerical noncontact indicative gesture to named benign fixture only; actual body/digit/material/source/visual authority remains held')
+
             if any(a.get('verb')=='bow' for a in plan.get('actions',[])):
                 from motion import standing_bow as SB
                 try:

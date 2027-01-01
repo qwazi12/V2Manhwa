@@ -60,6 +60,11 @@ def verify_data_graph(project):
             outs=st.get('makes');o=outs[0] if isinstance(outs,list) and len(outs)==1 and isinstance(outs[0],dict) else {}
             i=o.get('id','');folders=[i]+(['elevated-step'] if i=='elevated-step-proof' else [])
             need(st.get('diagnostic') is True and isinstance(i,str) and FACTORY.ID.fullmatch(i) and any(cmd==['{py}','motion/elevated_step_record.py','--inputs','{inputs}','--output','{stage}/'+folder,'--diagnostic'] and o==dict(id=i,kind='elevated-step-proof',path=folder+'/proof.json') for folder in folders),'invalid exact elevation diagnostic declaration')
+        elif cmd[1]=='motion/hand_point_record.py':
+            # Exact metadata-only benign indicative point diagnostic.
+            outs=st.get('makes');o=outs[0] if isinstance(outs,list) and len(outs)==1 and isinstance(outs[0],dict) else {}
+            i=o.get('id','');folders=[i]+(['hand-point'] if i=='hand-point-proof' else [])
+            need(st.get('diagnostic') is True and isinstance(i,str) and FACTORY.ID.fullmatch(i) and any(cmd==['{py}','motion/hand_point_record.py','--inputs','{inputs}','--output','{stage}/'+folder,'--diagnostic'] and o==dict(id=i,kind='hand-point-proof',path=folder+'/proof.json') for folder in folders),'invalid exact indicative point diagnostic declaration')
         elif cmd[1]=='motion/standing_bow_record.py':
             # Closed metadata-only standing bow diagnostic; exact declaration.
             outs=st.get('makes');o=outs[0] if isinstance(outs,list) and len(outs)==1 and isinstance(outs[0],dict) else {}

@@ -2183,9 +2183,10 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
     def blockers(ins,makes,guards=(),trusted_construction=None,guarded_worker=None,trusted_declared=None):
         """what keeps a stage from running: problems of its inputs, and whatever is still owed on ANY file they come from, however many stages back"""
         far=above(list(dict.fromkeys([*ins,*guards]))); selected=data_above(ins); kinds={m.d['artifacts'][i]['kind'] for i in selected}; more=bodies.not_ready(m,ins,makes,gateset.Ctx(R,P,out,None,m).found,trusted_construction=trusted_construction,guards=guards,guarded_worker=guarded_worker)
-        from motion import hand_wave_record as WAVE,standing_bow_record as BOW
+        from motion import hand_wave_record as WAVE,standing_bow_record as BOW,hand_point_record as POINT
         more+=WAVE.production_hold(m,selected,makes)
         more+=BOW.production_hold(m,selected,makes)
+        more+=POINT.production_hold(m,selected,makes)
         from motion import elevated_step_record as ESTEP
         more+=ESTEP.production_hold(m,selected,makes)
         from motion import grounded_jump_record as GJUMP
