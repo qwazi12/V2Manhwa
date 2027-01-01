@@ -157,7 +157,8 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     r('prop-continuity-production','world','prop-continuity-production',direct=('plan','stage','motion','camera','actor-plan','actor-tracks','actor-visibility','air-roster','air-spec','air-tracks','world-directives','prop-production-review'),workers=('world/prop_production.py',))
     r('source-state-effects','world','source-state-effects',direct=('source-normalized','reading-comparison','plan','stage','motion','actor-plan','actor-tracks','actor-visibility','air-roster','air-spec','air-tracks'),mode='diagnostic',workers=('world/source_state_effects.py',))
     if native:
-        r('source-continuity','world','source-continuity',direct=('plan',),mode='diagnostic',workers=('world/continuity_record.py',))
+        r('source-continuity-requirements','world','source-continuity-requirements',direct=('plan',),workers=('world/continuity_record.py',))
+        r('source-continuity','world','source-continuity',direct=('plan',),guards=('source-continuity-requirements',),mode='diagnostic',workers=('world/continuity_record.py',))
         r('continuity-author-source','world','data',mode='source')
         r('continuity-authoring','world','continuity-authoring',direct=('plan','stage','source-continuity','continuity-author-source'),mode='diagnostic',workers=('world/continuity_record.py',))
         r('continuity-compile','world','continuity-world-compile',direct=('plan','stage','motion','source-continuity','continuity-authoring'),mode='diagnostic',workers=('world/continuity_record.py',))
@@ -400,6 +401,7 @@ GATE_FLOOR={
  'plan-2':{'plan'},'character-sheet':{'character-sheet'},'skeleton':{'skeleton'},'articulation':{'articulation'},'asset-catalog':{'catalog'},'asset-pack':{'pack','visual-art'},
  'adaptive-geometry-review':{'geometry-review','adaptive-metric-owner','adaptive-metric-source-review'},'approved-adaptive-constraints':{'approved-constraints'},'metric-layout':{'layout','review'},'stage':{'stage'},'motion':{'temporal','support','grasp','export','bound'},'camera':{'camera'},
  'world-source-evidence':{'source-evidence'},'world-directives':{'source-proof'},'world-compile':{'compile','source-proof'},'actor-state-plan':{'plan','source-proof'},'actor-visibility':{'visibility'},'actor-state-tracks':{'actors','actor-art'},
+ 'source-continuity-requirements':{'source-obligations'},
  'source-continuity':{'source-continuity','native-proof'},'continuity-authoring':{'continuity-authoring','source-authority'},'continuity-world-compile':{'continuity-compile','native-visual-proof'},'native-continuity-proof':{'native-continuity-proof'},
  'air-roster':{'roster','material-proof'},'air-spec':{'spec','material-proof'},'air-tracks':{'air','physical-air'},'prop-continuity':{'prop-continuity','production'},'prop-continuity-production':{'production'},'source-state-effects':{'source-state-effects','physical-execution'},
  'wind-source':{'wind-source'},'wind-contract':{'wind-contract'},'wind-pin':{'wind-pin'},'wind-field':{'wind','physical-wind','source-proof'},
@@ -515,7 +517,7 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if role=='render-request':return 'approved-render-request'
     if character_mode!='supplied' and role in ('stage','motion','camera'):return 'approved-native-'+role
     if character_mode!='supplied' and role in ('adaptive-geometry-review','approved-adaptive-constraints','layout'):return 'approved-adaptive-layout' if role=='layout' else role
-    if role in ('source-continuity','continuity-authoring','continuity-compile','native-continuity-proof'):return role
+    if role in ('source-continuity-requirements','source-continuity','continuity-authoring','continuity-compile','native-continuity-proof'):return role
     if role in ('precipitation-authoring','precipitation-spec','precipitation-tracks','precipitation-exposure'):return role
     if (render_mode=='optical' or role in OPT.SHARED_METRIC_ROLES) and OPT.coordinator(role,native=character_mode!='supplied'):return OPT.coordinator(role,native=character_mode!='supplied')
     if character_mode!='supplied':

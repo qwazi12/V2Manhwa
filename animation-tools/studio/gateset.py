@@ -231,6 +231,7 @@ ROUTES={
  SPQ.KIND:{'procurement':(SPQ.gate,['finish/sound_procurement.py','finish/sound_editorial.py','finish/sound_assets.py','finish/reviewed_sound.py','finish/sound_world_events.py','finish/sound_master.py','finish/narrator_inputs.py','studio/manifest.py','world/state_gate.py']),'source-asset-clearance':(SPQ.clearance_gate,['finish/sound_procurement.py','finish/sound_editorial.py','finish/reviewed_sound.py','finish/sound_assets.py','studio/manifest.py','studio/signer.py','world/state_gate.py'])},
  RSB.KIND:{'reviewed-binding':(RSB.gate,['finish/sound_review_handoff.py','finish/reviewed_sound.py','finish/sound_assets.py','finish/sound_editorial.py','finish/sound_world_events.py','finish/local_sfx_mix.py','studio/manifest.py','studio/signer.py'])},
  NCP.KIND:{'native-continuity-proof':(NCP.gate,CONT_CODE+['world/native_continuity_proof.py','world/state_gate.py','world/visibility_worker.py','world/source_state_effects.py','world/prop_continuity.py','world/motion3_air.py','finish/production_cel_worker.py','world/source_fixed_support.py'])},
+ CR.SOURCE_REQUIREMENTS:{'source-obligations':(CR.requirements_gate,CONT_CODE+['studio/plan_compilation.py','finish/production_cels.py','finish/production_cel_worker.py'])},
  CR.LEDGER:{'source-continuity':(CR.source,CONT_CODE)},
  CR.AUTHOR:{'continuity-authoring':(CR.author,CONT_CODE)},
  CR.COMPILE:{'continuity-compile':(CR.compile_gate,CONT_CODE)},

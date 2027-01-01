@@ -4,7 +4,8 @@ from world import continuity_directives as CD,state_gate as WG,plan_world as PW
 from plan import continuity_obligations as CO
 from motion import worker as W
 RULES='continuity-record-1';ADOPT_RULE='continuity-adoption-1';LEDGER='source-continuity';AUTHOR='continuity-authoring';COMPILE='continuity-world-compile'
-MODES={'source-continuity':(LEDGER,'source-continuity.json'),'continuity-compile':(COMPILE,'continuity-world-compile.json'),'continuity-authoring':(AUTHOR,'continuity-authoring.json'),'continuity-directives':('world-directives','world-directives.json'),'native-continuity-proof':('native-continuity-proof','native-continuity-proof.json')}
+SOURCE_REQUIREMENTS='source-continuity-requirements';SOURCE_RULES='source-continuity-requirements-1'
+MODES={SOURCE_REQUIREMENTS:(SOURCE_REQUIREMENTS,SOURCE_REQUIREMENTS+'.json'),'source-continuity':(LEDGER,'source-continuity.json'),'continuity-compile':(COMPILE,'continuity-world-compile.json'),'continuity-authoring':(AUTHOR,'continuity-authoring.json'),'continuity-directives':('world-directives','world-directives.json'),'native-continuity-proof':('native-continuity-proof','native-continuity-proof.json')}
 def need(ok,msg):
     if not ok:raise ValueError(msg)
 def selected(a,S):return [q['id'] for q in a['parents'] if S[q['id']][0]['kind']!='code']
@@ -17,11 +18,48 @@ def roles(m,ids,want):
 def row(c,rule,v,msg,kind='measured'):
     a=c.m.d['artifacts'][c.id]
     return dict(rule=rule,verdict=v,entity=c.id,shot='all',unit='item',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=str(msg)[:300],expected='exact selected source/world continuity replay; no visual, physical or source permission approval',evidence=dict(kind=kind,source='actual registered source/native state and separately authored unknown directives',checker='world/continuity_record.py',checker_version=RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))
+def approved_requirements(m,c,rec,ids,guards):
+    from finish import production_cels as PC
+    selected=[i for i in ids if rec[i][1]['kind']!='code']
+    need(len(selected)==1 and rec[selected[0]][1]['kind']=='plan-2' and rec[selected[0]][1].get('draft') is False,'exact approved current plan-2 required')
+    need(not [i for i in guards if rec[i][1]['kind']!='code'],'source obligations cannot use guard alias')
+    PC.wait(m.source_ok(),'current source authorization required for obligations record')
+    PC.approved(c,m,[*ids,*guards])
+    p=WG.read(rec[selected[0]][0]);v=CO.derive(p)
+    need(CO.verify(p,CO.canon(v)) and v['world_verified'] is False and v['production_eligible'] is False,'source obligations-only record cannot certify world')
+    return dict(format=SOURCE_RULES,plan=PC.pin(rec[selected[0]][1]),obligations=v,authority='SOURCE_WORLD_OBLIGATIONS_ONLY',production_release=False)
+def requirements_gate(c):
+    from finish import production_cels as PC,production_cel_worker as CW
+    def evidence(verdict,msg):
+        f=row(c,'CONT-SOURCE-01',verdict,msg)
+        f['expected']='exact source-approved symbolic obligations only; later source/author/physical/visual verification stays mandatory'
+        f['evidence']['checker_version']=SOURCE_RULES
+        return f
+    try:
+        m,S=WG.snapshot(c);a=S[c.id][0];need(a['kind']==SOURCE_REQUIREMENTS and a.get('draft') is False,'draft cannot supply approved source obligations')
+        ids=PC.selected(a);guards=PC.guarded(a);_,_,rec=CW.selected_tree(m,c.root,c.project,ids,guards)
+        want=approved_requirements(m,c,rec,ids,guards)
+        need(PW.canon(want)==PW.canon(WG.read(c.file)),'source obligations changed or self-resealed')
+        need(WG.snapshot(c)[1]==S,'current source obligations changed')
+        return [evidence('PASS','approved exact source plan replay; obligations only, no measured physical or visual authority')]
+    except PC.Hold as e:return [evidence('NEEDS REVIEW',str(e))]
+    except (Exception,SystemExit) as e:return [evidence('FAIL',str(e))]
+def check_requirements_guard(m,c,S,a,plan,ledger):
+    from finish import production_cels as PC
+    ids=[q['id'] for q in a.get('guard_parents',[]) if S[q['id']][0]['kind']!= 'code']
+    required=any(o.get('kind')==SOURCE_REQUIREMENTS for st in c.project.get('stages',[]) for o in st.get('makes',[]))
+    if not ids and not required:return
+    need(len(ids)==1 and S[ids[0]][0]['kind']==SOURCE_REQUIREMENTS,'exact independent source obligations guard required')
+    d=WG.read(S[ids[0]][1]);need(d.get('plan')==PC.pin(S[plan][0]) and CO.canon(d.get('obligations'))==CO.canon(ledger),'foreign source obligation guard')
+    from gateset import Ctx
+    fs=requirements_gate(Ctx(c.root,c.project,S[ids[0]][1],m=m,id=ids[0]))
+    need(fs and all(f['verdict']=='PASS' for f in fs),'current approved source obligation guard did not pass')
 def source(c):
     try:
         m,S=WG.snapshot(c);a=S[c.id][0];need(a['kind']==LEDGER and a['draft'],'source obligations only diagnostic')
         p=roles(m,selected(a,S),{'plan':'plan-2'})['plan']
         need(CO.verify(WG.read(S[p][1]),CO.canon(WG.read(c.file))),'continuity record differs')
+        check_requirements_guard(m,c,S,a,p,WG.read(c.file))
         need(WG.snapshot(c)[1]==S,'continuity source changed')
         return [row(c,'CONT-01','PASS','exact independent actor/prop source and off-camera continuity obligations'),row(c,'CONT-03','NEEDS REVIEW','native world, source perception and visible behavior independently owed','declared')]
     except (Exception,SystemExit) as e:return [row(c,'CONT-01','FAIL',e)]
@@ -62,10 +100,12 @@ def stage_metadata(m,root,project,selected_ids,guards,output,declared,*,mode,cod
         return dict(format=RULES,authority='CODE_ONLY_NO_OUTPUT',production_eligible=False)
     need(type(declared) is dict and set(declared)=={'id','kind','path'} and declared['kind']==kind and declared['path']==name and AD.ident(declared['id']),'wrong exact continuity output')
     hits=[s for s in project['stages'] if declared['id'] in [o['id'] for o in s.get('makes',[])]]
-    need(len(hits)==1 and hits[0].get('diagnostic') is True and hits[0].get('run')==['{py}','world/continuity_record.py',mode] and hits[0].get('makes')==[declared],'continuity metadata coordinator must remain diagnostic')
+    need(len(hits)==1 and (not hits[0].get('diagnostic') if mode==SOURCE_REQUIREMENTS else hits[0].get('diagnostic') is True) and hits[0].get('run')==['{py}','world/continuity_record.py',mode] and hits[0].get('makes')==[declared],'continuity metadata coordinator must remain diagnostic')
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected_ids,guards)
     ids=[i for i in selected_ids if rec[i][1]['kind']!='code'];need(set(ids)==set(hits[0]['inputs']),'continuity selected input list differs')
-    if mode=='source-continuity':
+    if mode==SOURCE_REQUIREMENTS:
+        raw=PW.canon(approved_requirements(live,c,rec,selected_ids,guards))
+    elif mode=='source-continuity':
         plan=roles(live,ids,{'plan':'plan-2'})['plan'];d=CO.derive(WG.read(live.file(plan)));raw=CO.canon(d)
     elif mode=='continuity-compile':d=compile_selected(live,root,project,ids);raw=PW.canon(d)
     elif mode=='native-continuity-proof':
@@ -76,6 +116,7 @@ def stage_metadata(m,root,project,selected_ids,guards,output,declared,*,mode,cod
         raw=(CA.author_selected if mode=='continuity-authoring' else CA.directives_selected)(live,root,project,ids)
     def fresh():
         _,_,now=CW.selected_tree(live,root,project,selected_ids,guards);need(now==rec,'world continuity scope changed')
+        if mode==SOURCE_REQUIREMENTS:CW.snapshot_same(live,c,rec,selected_ids,guards)
     fresh();W.atomic_output(p,{name:raw});f=p/name
     try:fresh();need(f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw),'continuity staged bytes changed')
     except Exception:
@@ -97,3 +138,5 @@ def world_directives_source_proof(c):
     if any(c.m.d['artifacts'].get(x['id'],{}).get('kind')==COMPILE for x in a['parents']):
         return CA.gate(c)+WSP.gate(c)
     return WSP.gate(c)
+
+REGISTRY.append(dict(id='CONT-SOURCE-01',family='continuity-record',purpose='exact approved symbolic source continuity obligations, not native physical proof',applies_to=['studio'],inputs=['plan-2',SOURCE_REQUIREMENTS],unit='item',tolerance='exact current registered approved plan and complete deterministic obligations replay',tolerance_source='approved source plan',department='world',severity='blocking',checker='world/continuity_record.py:requirements_gate',controls=['source_continuity_requirements:test_exact_metadata'],faults=['source_continuity_requirements:test_missing_approval_and_alias']))

@@ -68,6 +68,7 @@ SUITES = {
     'approved_native': 'regress/approved_native.py',
     'f6_native_turn_effects':'regress/f6_native_turn_effects.py',
     'production_launch':'regress/production_launch.py',
+    'source_continuity_requirements':'regress/source_continuity_requirements.py',
     'raster_source_evidence':'regress/raster_source_evidence.py',
     'moving_respiration':'regress/moving_respiration.py',
     'prop_calibration':'regress/prop_calibration.py',
