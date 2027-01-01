@@ -204,6 +204,8 @@ def _planner(project,inputs):
     if isinstance(source,dict) and source.get('origin')==SAS.OS.ORIGIN:
         from studio import typed_metric_requests as TM
         if type(inputs) is dict and set(inputs)==TM.FIELDS:return TM.continuation
+        from studio import typed_layout_requests as TL
+        if type(inputs) is dict and set(inputs)==TL.FIELDS:return TL.continuation
         from studio import typed_local_requests
         return typed_local_requests.continuation
     return continuation
@@ -241,6 +243,8 @@ def decode_request(q):
         return dict(pin=e['pin'],raw=e['raw_utf8'].encode('utf-8'))
     from studio import typed_metric_requests as TM
     if type(d) is dict and set(d)==TM.FIELDS:return TM.decode_inputs(q,decode)
+    from studio import typed_layout_requests as TL
+    if type(d) is dict and set(d)==TL.FIELDS:return TL.decode_inputs(q,decode)
     need(type(d) is dict and set(d)=={'metric_work','intrinsic','metric_returns','segment_model','audio_intent','narrator_timing'},'exact continuation inputs')
     out={k:decode(d[k]) for k in ('metric_work','intrinsic','audio_intent','narrator_timing')}
     rows=d['metric_returns']

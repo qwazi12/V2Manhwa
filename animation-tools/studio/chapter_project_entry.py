@@ -140,7 +140,8 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
     need(type(spec) is dict and set(spec)<=fields and spec.get('format')==FORMAT and isinstance(spec.get('name'),str) and ID.fullmatch(spec['name']) and home.is_dir(),'invalid entry spec')
     need(spec.get('mode') in ('typed-text','chapter'),'mode must be typed-text or chapter')
     f=spec.get('factory');allowed={'fps','width','height','sensor_width_mm','metric_constraints','metric_layout','adaptive_layout','scene_native_metrics','scene_native_world','scene_native_transition','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','population_work_orders','panel_state_work_orders','recurring_state_work_orders','typed_scene_pipeline','typed_scene_source_authority','chapter_scene_pipeline','chapter_scene_source_authority'}
-    typed_inputs={'provider_tool_inputs','typed_scene_design_choices','typed_scene_design_profile'}
+    from studio import typed_layout_inputs as TLI
+    typed_inputs={TLI.FIELD,'provider_tool_inputs','typed_scene_design_choices','typed_scene_design_profile'}
     allowed.update(typed_inputs|{'chapter_design_tools','department_profile'})
     need(type(f) is dict and set(f)<=allowed and 'fps' in f,'explicit factory options required; source/plan/reader overrides refused')
     authority=f.get('typed_scene_source_authority') is True
@@ -328,6 +329,7 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
             hold('department-setup','exact production choices required for remaining department orders')
         from studio import design_work_inputs as DWI
         from studio import typed_audio_intent as TAI
+        TLI.prepare(fs,home,F)
         TAI.prepare(fs,home,write)
         DWI.prepare(fs,character_setup,home,write,hold)
         fs_raw=PF.canon(fs);fs_ref=publish('factory-spec.json',fs_raw)
