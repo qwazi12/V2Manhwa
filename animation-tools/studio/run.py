@@ -147,6 +147,7 @@ def articulation_guard_worker(st):
     elif worker=='motion/layout.py' and snapshot and '--diagnostic' in args and st.get('diagnostic') is True:mode='layout'
     elif worker=='world/visibility_worker.py' and snapshot:mode='visibility'
     elif worker=='finish/layerplan.py' and args[:1]==['build'] and fileout(4):mode='picture'
+    elif worker==NATIVE_GUIDE_WORKER and args==[NATIVE_GUIDE_MODE] and coordinator_mode(st)==NATIVE_GUIDE_MODE:mode='guides'
     elif worker=='finish/native_guides.py' and snapshot and '--diagnostic' in args and st.get('diagnostic') is True:mode='guides'
     elif worker=='finish/soundplan.py' and args[:1]==['build'] and fileout(3):mode='sound-plan'
     elif worker==SOUND_WORKER and args==['sound-stems'] and coordinator_mode(st)=='sound-stems':mode='sound-stems'
@@ -220,6 +221,8 @@ POSE_RASTER_MEDIA=('articulation-pose-layer','articulation-pose-picture','articu
 POSE_RASTER_MODES=POSE_RASTER_META+POSE_RASTER_MEDIA
 ARTICULATION_WORKER='assets/articulation_pipeline.py'
 ARTICULATION_MODES=('articulation-assembly-jobs','articulation-pose-evidence','articulation-adopt')
+NATIVE_GUIDE_WORKER='finish/native_guide_worker.py'
+NATIVE_GUIDE_MODE='native-guide-record'
 CHAR_REUSE_WORKER='assets/native_character_reuse.py'
 CHAR_REUSE_MODE='native-character-reuse-proof'
 RIG_SUCCESSOR_WORKER='assets/rig_successors.py'
@@ -234,7 +237,7 @@ PERFORMANCE_MODES=('performance-exposure','performance-work-orders','speech-perf
 DESIGN_MEDIA=('design-art-return-bytes','design-art-raw')
 DESIGN_METADATA=('design-candidate-batch','design-candidate-pack')
 DESIGN_ADOPTION=('character-sheet-recipe','candidate-design-adoption')
-CODE_GUARD_MODES=AMODAL_INTAKE_MODES+POSE_ACQUISITION_MODES+(CHAR_REUSE_MODE,)+NARRATION_MODES+POSE_OBSERVER_MODES+POSE_RASTER_MODES+ARTICULATION_MODES+RIG_SUCCESSOR_MODES+C2_METADATA_MODES+DESIGN_MEDIA+DESIGN_METADATA+DESIGN_ADOPTION+PERFORMANCE_MODES+CONTINUITY_MODES+COMPONENT_META+RANK_MODES+(RANK_PROVIDER_MODE,)+ENVIRONMENT_MODES+(ENV_RANK_MODE,ACTOR_SHADOW_MODE,EFFECT_WORK_MODE)+EFFECT_GEOMETRY_MODES+ENV_RANK_MEDIA+('c2-unsigned-package',)+('component-materialized','design-view-materialized')+('local-stems','local-master')+('original-source','local-sfx-plan','reviewed-sfx-binding','sound-stems','sound-master','design-jobs','design-art-jobs','raster','ledger','candidate','intent','master')
+CODE_GUARD_MODES=(NATIVE_GUIDE_MODE,)+AMODAL_INTAKE_MODES+POSE_ACQUISITION_MODES+(CHAR_REUSE_MODE,)+NARRATION_MODES+POSE_OBSERVER_MODES+POSE_RASTER_MODES+ARTICULATION_MODES+RIG_SUCCESSOR_MODES+C2_METADATA_MODES+DESIGN_MEDIA+DESIGN_METADATA+DESIGN_ADOPTION+PERFORMANCE_MODES+CONTINUITY_MODES+COMPONENT_META+RANK_MODES+(RANK_PROVIDER_MODE,)+ENVIRONMENT_MODES+(ENV_RANK_MODE,ACTOR_SHADOW_MODE,EFFECT_WORK_MODE)+EFFECT_GEOMETRY_MODES+ENV_RANK_MEDIA+('c2-unsigned-package',)+('component-materialized','design-view-materialized')+('local-stems','local-master')+('original-source','local-sfx-plan','reviewed-sfx-binding','sound-stems','sound-master','design-jobs','design-art-jobs','raster','ledger','candidate','intent','master')
 MEDIA_MODES=AMODAL_INTAKE_MODES+POSE_ACQUISITION_MODES+ENV_RANK_MEDIA+POSE_RASTER_MEDIA+DESIGN_MEDIA+('depth-rank-raster',)+('design-view-materialized','component-materialized','local-stems','sound-stems','raster','ledger','candidate','master')
 def design_draws(d):
     role=lambda x:isinstance(x,str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}',x) is not None
@@ -242,7 +245,7 @@ def design_draws(d):
 
 def coordinator_mode(st):
     """Closed in-process workers; no arbitrary Python callback."""
-    cmd=st.get('run');workers={AMODAL_INTAKE_WORKER:AMODAL_INTAKE_MODES,EFFECT_GEOMETRY_WORKER:EFFECT_GEOMETRY_MODES,POSE_ACQUISITION_WORKER:POSE_ACQUISITION_MODES,CHAR_REUSE_WORKER:(CHAR_REUSE_MODE,),EFFECT_WORKER:(EFFECT_WORK_MODE,),POSE_OBSERVER_WORKER:POSE_OBSERVER_MODES,ACTOR_SHADOW_WORKER:(ACTOR_SHADOW_MODE,),ENV_RANK_CONSUMER:ENV_RANK_MEDIA,POSE_RASTER_WORKER:POSE_RASTER_MODES,ENV_RANK_WORKER:(ENV_RANK_MODE,),ENVIRONMENT_WORKER:ENVIRONMENT_MODES,ARTICULATION_WORKER:ARTICULATION_MODES,NARRATION_WORKER:NARRATION_MODES,RIG_SUCCESSOR_WORKER:RIG_SUCCESSOR_MODES,C2_METADATA_WORKER:C2_METADATA_MODES,DEPTH_RANK_WORKER:RANK_MODES,C2_PACKAGE_WORKER:('c2-unsigned-package',),DESIGN_VIEW_WORKER:('design-view-materialized',),CONTINUITY_WORKER:CONTINUITY_MODES,REVIEWED_SOUND_WORKER:('build',),COMPONENT_WORKER:COMPONENT_META+('component-materialized',),PERFORMANCE_WORKER:PERFORMANCE_MODES,LOCAL_PACKAGE_WORKER:('local-stems','local-master'),LOCAL_SFX_WORKER:('plan',),ORIGINAL_SOURCE_WORKER:('original-source',),DESIGN_ADOPTION_WORKER:DESIGN_ADOPTION,DESIGN_RETURN_WORKER:DESIGN_MEDIA+DESIGN_METADATA,SOUND_WORKER:('sound-stems','sound-master'),DESIGN_ART_WORKER:('design-art-jobs',),DESIGN_JOB_WORKER:('design-jobs',),CEL_WORKER:('jobs','returns'),RASTER_WORKER:('raster','ledger'),CANDIDATE_WORKER:('candidate',RANK_PROVIDER_MODE),MUX_WORKER:('intent','master')}
+    cmd=st.get('run');workers={NATIVE_GUIDE_WORKER:(NATIVE_GUIDE_MODE,),AMODAL_INTAKE_WORKER:AMODAL_INTAKE_MODES,EFFECT_GEOMETRY_WORKER:EFFECT_GEOMETRY_MODES,POSE_ACQUISITION_WORKER:POSE_ACQUISITION_MODES,CHAR_REUSE_WORKER:(CHAR_REUSE_MODE,),EFFECT_WORKER:(EFFECT_WORK_MODE,),POSE_OBSERVER_WORKER:POSE_OBSERVER_MODES,ACTOR_SHADOW_WORKER:(ACTOR_SHADOW_MODE,),ENV_RANK_CONSUMER:ENV_RANK_MEDIA,POSE_RASTER_WORKER:POSE_RASTER_MODES,ENV_RANK_WORKER:(ENV_RANK_MODE,),ENVIRONMENT_WORKER:ENVIRONMENT_MODES,ARTICULATION_WORKER:ARTICULATION_MODES,NARRATION_WORKER:NARRATION_MODES,RIG_SUCCESSOR_WORKER:RIG_SUCCESSOR_MODES,C2_METADATA_WORKER:C2_METADATA_MODES,DEPTH_RANK_WORKER:RANK_MODES,C2_PACKAGE_WORKER:('c2-unsigned-package',),DESIGN_VIEW_WORKER:('design-view-materialized',),CONTINUITY_WORKER:CONTINUITY_MODES,REVIEWED_SOUND_WORKER:('build',),COMPONENT_WORKER:COMPONENT_META+('component-materialized',),PERFORMANCE_WORKER:PERFORMANCE_MODES,LOCAL_PACKAGE_WORKER:('local-stems','local-master'),LOCAL_SFX_WORKER:('plan',),ORIGINAL_SOURCE_WORKER:('original-source',),DESIGN_ADOPTION_WORKER:DESIGN_ADOPTION,DESIGN_RETURN_WORKER:DESIGN_MEDIA+DESIGN_METADATA,SOUND_WORKER:('sound-stems','sound-master'),DESIGN_ART_WORKER:('design-art-jobs',),DESIGN_JOB_WORKER:('design-jobs',),CEL_WORKER:('jobs','returns'),RASTER_WORKER:('raster','ledger'),CANDIDATE_WORKER:('candidate',RANK_PROVIDER_MODE),MUX_WORKER:('intent','master')}
     if not isinstance(cmd,list) or len(cmd)<2 or not isinstance(cmd[1],str) or cmd[1] not in workers:return None
     path=cmd[1];modes=workers[path]
     if len(cmd)!=3 or cmd[0]!='{py}' or cmd[2] not in modes:raise ValueError('invalid trusted coordinator mode')
@@ -252,6 +255,11 @@ def coordinator_mode(st):
         ins=st.get('inputs')
         if st.get('diagnostic') or st.get('cwd','.')!='.' or not isinstance(ins,list) or not all(type(i) is str and i for i in ins) or len(set(ins))!=len(ins) or len(ins)!=(3 if mode==AMI.SOURCE else 4) or not isinstance(makes,list) or len(makes)!=1:raise ValueError('exact independent amodal packet selected role set and signed output required')
         AMI.validate_declaration(mode,makes[0]);return mode
+    if mode==NATIVE_GUIDE_MODE:
+        from finish import native_guide_worker as NGW
+        ins=st.get('inputs');gs=st.get('guard_inputs')
+        if st.get('diagnostic') or st.get('cwd','.')!='.' or not isinstance(ins,list) or len(ins)<6 or len(ins)!=len(set(ins)) or not all(isinstance(i,str) for i in ins) or not isinstance(gs,list) or not gs or not isinstance(makes,list) or len(makes)!=1:raise ValueError('exact non-diagnostic native guide selected geometry and articulation guards required')
+        NGW.declaration(makes[0]);return mode
     if mode in POSE_ACQUISITION_MODES:
         from assets import articulation_acquisition as ACQ
         ins=st.get('inputs')
@@ -469,6 +477,9 @@ def _coordinator_call(mode,m,project,selected,guards,output,*,declared=None,appr
     if mode in ARTICULATION_MODES:
         from assets import articulation_pipeline as worker
         return worker.stage(m,R,project,selected,guards,output,declared,mode=mode,code_only=False)
+    if mode==NATIVE_GUIDE_MODE:
+        from finish import native_guide_worker as worker
+        return worker.stage(m,R,project,selected,guards,output,declared,code_only=False)
     if mode==CHAR_REUSE_MODE:
         from assets import native_character_reuse as worker
         return worker.stage(m,R,project,selected,guards,output,declared,code_only=False)

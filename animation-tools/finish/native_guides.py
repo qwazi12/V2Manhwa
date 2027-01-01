@@ -18,7 +18,7 @@ import motion_camera as MC,layerplan as LP,xsheet as XS,rendered as RD
 from assets import pack_gate as PG
 from grey3d.motion3_clock import MotionClock
 
-RULES='native-guides-4'
+RULES='native-guides-5'
 FORMAT='native-guide-scene-1'
 KIND='native-guides'
 EPS=1e-7
@@ -333,7 +333,15 @@ def derive(c,m,rec,a,documents=None):
                 authority='NUMERICAL_GUIDE_ONLY',production_eligible=False,limitations=limits+['sparse finite-surface/capsule ray samples, not complete pixel occlusion','no hair/cloth/effect/photo/art/lighting inference; no renderer used'])
 
 def make(c):
-    m,rec,a=CEL.parent_scope(c,KIND);out=derive(c,m,rec,a);CEL.unchanged(c,m,rec);return out
+    m,rec,a=CEL.parent_scope(c,KIND)
+    # A producer marker is not proof. Re-derive from the exact registered
+    # trusted stage and independent current approval scope.
+    doc=CEL.read(c.file)
+    if 'registered_scope' in doc or 'numerical_guide_approved_inputs' in doc:
+        from finish import native_guide_worker as GW
+        GW.stage_declared(c,a);out=GW.derive(c,m,rec,a)
+    else:out=derive(c,m,rec,a)
+    CEL.unchanged(c,m,rec);return out
 
 def prepare(m,parent_ids,root,project):
     """No stub registration or external invocation; same native parent replay."""
@@ -358,8 +366,13 @@ def gate(c):
     try:
         d=make(c);need(same(d,CEL.read(c.file)),'native guide differs from exact replay')
     except (Exception,SystemExit) as e:return [finding(c,'NGD-01','FAIL',str(e)[:300],[c.id])]
-    return [finding(c,'NGD-01','PASS',f"{len(d['frames'])} native export-union samples; exact projection, finite surfaces and sparse depth", [x['i'] for x in d['frames']]),
-            finding(c,'NGD-02','NEEDS REVIEW','; '.join(d['limitations'])[:500],[c.id],'declared')]
+    F=[finding(c,'NGD-01','PASS',f"{len(d['frames'])} native export-union samples; exact projection, finite surfaces and sparse depth", [x['i'] for x in d['frames']])]
+    if d.get('numerical_guide_approved_inputs') is True:
+        # This proves only the signed and independently witnessed numerical
+        # source scope. PVP-05 remains a separate non-waivable renderer hold.
+        F.append(finding(c,'NGD-02','PASS','approved exact numerical input scope; no pixel, renderer, art or final release claim',[x['i'] for x in d['frames']]))
+    else:F.append(finding(c,'NGD-02','NEEDS REVIEW','; '.join(d['limitations'])[:500],[c.id],'declared'))
+    return F
 def snapshot_worker(inputs,output,*,diagnostic=False):
     """Runner immutable {inputs} → bounded native-guides.json. No media.
     Signed source packs need a fresh in-process C2/C3 witness, so the
@@ -396,6 +409,6 @@ def main(argv=None):
 
 REGISTRY=[
  dict(id='NGD-01',family='native-guide',purpose='exact native projection and finite scene guide replay',applies_to=['studio'],inputs=['stage','motion','camera','xsheet','picture-plan','skeleton','native-guides'],unit='sample',tolerance='exact native inputs and numerical validation',tolerance_source='motion camera decomposition and finite geometry',department='layout',severity='blocking',controls=['native_guides:test_two_numeric_stories'],faults=['native_guides:test_world_shape_mutation','native_guides:test_artifact_tamper'],checker='finish/native_guides.py:gate'),
- dict(id='NGD-02',family='native-guide',purpose='sparse numeric diagnostic not verified visual art or execution',applies_to=['studio'],inputs=['native-guides'],unit='sample',tolerance='no visual claim',tolerance_source='independent renderer and art review absent',department='layout',severity='blocking',controls=['native_guides:test_two_numeric_stories'],faults=['native_guides:test_two_numeric_stories'],checker='finish/native_guides.py:gate')]
+ dict(id='NGD-02',family='native-guide',purpose='sparse numeric diagnostic not verified visual art or execution',applies_to=['studio'],inputs=['native-guides'],unit='sample',tolerance='no visual claim',tolerance_source='independent renderer and art review absent',department='layout',severity='blocking',controls=['native_guides:test_two_numeric_stories','native_guide_production:test_two_actual_numeric_replays_with_simulated_input_approval'],faults=['native_guide_production:test_unapproved_missing_foreign_draft_and_stale_guards'],checker='finish/native_guides.py:gate',note='Only numerical registered source scope may pass NGD-02. Actual independent renderer proof PVP-05 remains held; mock approval controls do not claim production visual standing.')]
 
 if __name__=='__main__':raise SystemExit(main())

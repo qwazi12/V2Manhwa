@@ -139,7 +139,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     r('shots','planning','shot-plan',direct=('plan','stage','motion','audio-intent',*narr),workers=('finish/shot_plan.py',))
     r('exposure','animation','xsheet',direct=('motion','shots'),workers=('finish/xsheet.py',))
     r('picture','compositing','picture-plan',direct=('motion','camera','exposure',*rigs),guards=tuple(arts) if native else (),workers=('finish/layerplan.py',))
-    r('guides','layout','native-guides',direct=('stage','motion','camera','exposure','picture',*rigs),guards=tuple(arts) if native else (),workers=('finish/native_guides.py',))
+    r('guides','layout','native-guides',direct=('stage','motion','camera','exposure','picture',*rigs),guards=tuple(arts) if native else (),workers=('finish/native_guide_worker.py',) if native else ('finish/native_guides.py',))
     # Diagnostic side branch: must not become an upstream production input.
     for f in rates:
         p=r(f'preview-plan@{f}','layout','native-preview-plan',direct=('guides',),mode='diagnostic',rate=f,workers=('motion/blender_preview_worker.py',))
@@ -369,6 +369,7 @@ def project_structure(p,policy,root,home):
     return by,out,edges,closure(by,edges),selected,guards
 
 def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',character_mode='supplied',source_mode='typed-text'):
+    if character_mode!='supplied' and role=='guides':return 'native-guide-record'
     if character_mode=='native-reuse' and role=='design-work-orders':return 'design-jobs'
     if character_mode=='native-reuse' and role.startswith('character-reuse-proof@'):return 'native-character-reuse-proof'
     if character_mode=='native-generated':

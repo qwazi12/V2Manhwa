@@ -272,7 +272,7 @@ ROUTES={
  'native-preview-plan':{'preview-plan':(BP.gate,['motion/blender_preview_worker.py','finish/native_guides.py','finish/cel_on_record.py','grey3d/motion3_clock.py','studio/manifest.py']),'visual':(PRV.plan_visual_gate,PREVIEW)},
  'native-preview-frame':{'identity':(PRV.frame_gate,PREVIEW)},
  'native-preview-proof':{'proof':(PRV.gate,PREVIEW)},
- 'native-guides':{'native-guides':(NGUIDE.gate,['finish/native_guides.py','finish/cel_on_record.py','world/background_plan.py','gates/motion_camera.py','finish/layerplan.py','finish/xsheet.py','assets/pack_gate.py']),'renderer':(PRV.guide_renderer_gate,PREVIEW)},
+ 'native-guides':{'native-guides':(NGUIDE.gate,['finish/native_guide_worker.py','finish/production_cels.py','finish/production_cel_worker.py','gates/bodies.py','finish/native_guides.py','finish/cel_on_record.py','world/background_plan.py','gates/motion_camera.py','finish/layerplan.py','finish/xsheet.py','assets/pack_gate.py']),'renderer':(PRV.guide_renderer_gate,PREVIEW)},
  'shot-plan':{'shots':(SHOTS.gate,['finish/shot_plan.py','finish/speech_performance.py','narration/source_review.py','narration/timing_record.py','narration/plan_timing.py','motion/worker.py','grey3d/motion3_clock.py','narration/align.py','gates/rendered.py'])},
  'xsheet':{'xsheet':(XS.gate,['finish/xsheet.py','grey3d/motion3_clock.py','gates/rendered.py'])},
  'picture-plan':{'layerplan':(LP.gate,['finish/layerplan.py','finish/xsheet.py','grey3d/motion3_clock.py','gates/rendered.py'])},

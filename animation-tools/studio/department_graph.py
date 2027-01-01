@@ -18,6 +18,7 @@ def identifier(x):
 # role schemas, current receipts and owner permissions are independently replayed
 # at runtime by their actual coordinators.
 SINGLE={
+ 'native-guide-record':(RUN.NATIVE_GUIDE_WORKER,'layout','native-guides','native-guides.json'),
  'native-character-reuse-proof':(RUN.CHAR_REUSE_WORKER,'character-design','native-character-reuse-proof','native-character-reuse-proof.json'),
  'articulation-assembly-jobs':(RUN.ARTICULATION_WORKER,'character-design','articulation-assembly-jobs','articulation-assembly-jobs.json'),
  'articulation-pose-evidence':(RUN.ARTICULATION_WORKER,'character-design','articulation-pose-evidence','articulation-pose-evidence.json'),
@@ -112,7 +113,7 @@ def declaration(mode,sid,params):
         EF.declaration(out)
         return RUN.ENVIRONMENT_WORKER,'background',[out]
     if mode in SINGLE:
-        scopable=mode==RUN.CHAR_REUSE_MODE or mode in RUN.ARTICULATION_MODES+RUN.RIG_SUCCESSOR_MODES+RUN.C2_METADATA_MODES+RUN.COMPONENT_META+RUN.DESIGN_METADATA+RUN.DESIGN_ADOPTION+('c2-unsigned-package','design-jobs','design-art-jobs')
+        scopable=mode in (RUN.CHAR_REUSE_MODE,RUN.NATIVE_GUIDE_MODE) or mode in RUN.ARTICULATION_MODES+RUN.RIG_SUCCESSOR_MODES+RUN.C2_METADATA_MODES+RUN.COMPONENT_META+RUN.DESIGN_METADATA+RUN.DESIGN_ADOPTION+('c2-unsigned-package','design-jobs','design-art-jobs')
         need(set(params)=={'output_id'} or scopable and set(params)=={'output_id','scoped'} and params['scoped'] is True,'exact metadata output identity or explicit artifact scope required')
         worker,dept,kind,path=SINGLE[mode]
         if params.get('scoped') is True:
