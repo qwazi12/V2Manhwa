@@ -109,6 +109,9 @@ class Tests(unittest.TestCase):
                             a['path']='sound/worker/'+name
                     elif mode=='sound-master':o['path']='sound/master/sound-master.json'
                     elif mode=='sound-procurement':o['path']='sound-procurement.json'
+                    elif mode=='sound-delivery-credit-work':
+                        from finish import sound_delivery_credit as SDC
+                        o['path']=SDC.PATH
                     elif mode=='reviewed-sfx-binding':o['path']='sound/reviewed-bindings/reviewed-sfx-binding.json'
                     elif mode=='local-sfx-plan':o['path']='sound/local-mix-plan/local-sfx-mix-plan.json'
                     elif mode=='local-stems':
