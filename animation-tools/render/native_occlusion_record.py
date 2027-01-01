@@ -17,7 +17,7 @@ KIND='native-occlusion-observation'
 COVER='native-actor-coverage-observation'
 DEPTH='native-actor-depth-observation'
 FORMAT='native-occlusion-observation-1'
-RULE='NOC-01';HOLD='NOC-02'
+RULE='NOC-01';HOLD='NOC-02';COVER_RULE='NOC-COVER-01';DEPTH_RULE='NOC-DEPTH-01'
 need=PC.need
 keys=PC.keys
 pin=PC.pin
@@ -205,20 +205,20 @@ def gate(c):
     except PC.Hold as e:return [f(HOLD,'NEEDS REVIEW',str(e))]
     except (Exception,SystemExit) as e:return [f(RULE,'FAIL',str(e)[:300])]
 
-def support_gate(c):
+def support_gate(c,rule,expected_kind):
     """Individual typed measurement admission, never independent visual proof.
     Scope ties to exact raster/request/layer; aggregate derives actual world
     camera/expectation. Missing metric observer stays REVIEW."""
     def f(v,msg):
         a=c.m.d['artifacts'][c.id]
-        return dict(rule=HOLD,verdict=v,entity=c.id,unit='native-occlusion-frame',shot=a.get('shot') or 'all',frames=a.get('frames'),
+        return dict(rule=rule,verdict=v,entity=c.id,unit='native-occlusion-frame',shot=a.get('shot') or 'all',frames=a.get('frames'),
             units=[],missing=[c.id],observed=msg,
             expected='exact native measurement input plus independent enrolled observer',
             evidence=dict(kind='declared' if v=='NEEDS REVIEW' else 'measured',source='actual selected native actor measurement inputs',
                 artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],checker='render/native_occlusion_record.py',checker_version=RULES))
     try:
         m=G.Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=G.closure(m,c.id,G.declared_paths(c));p,a=rec[c.id];kind=a['kind']
-        need(kind in (COVER,DEPTH) and p==Path(c.file).resolve() and all(c.m.d['artifacts'].get(i)==b for i,(_,b) in rec.items()),'wrong/stale actor observation')
+        need(kind==expected_kind and kind in (COVER,DEPTH) and p==Path(c.file).resolve() and all(c.m.d['artifacts'].get(i)==b for i,(_,b) in rec.items()),'wrong/stale actor observation')
         selected=PC.noncode(a,rec);need(len(selected)==len(PC.selected(a)) and len(selected)==3,'exact selected actor measurement parents required')
         by={rec[i][1]['kind']:i for i in selected}
         need(set(by)=={'renderrequest','bloodshot-raster','picture-plan' if kind==COVER else COVER},'foreign selected actor measurement role')
@@ -253,15 +253,30 @@ def support_gate(c):
     except PC.Hold as e:return [f('NEEDS REVIEW',str(e))]
     except (Exception,SystemExit) as e:return [f('FAIL',str(e)[:300])]
 
+def coverage_gate(c):
+    return support_gate(c,COVER_RULE,COVER)
+
+def depth_gate(c):
+    return support_gate(c,DEPTH_RULE,DEPTH)
+
 REGISTRY=[
- dict(id=RULE,family='render',department='compositing',purpose='exact native source and independently constrained actor/environment per-pixel depth ordering',
+ dict(id=RULE,token='RULE',family='render',department='compositing',purpose='exact native source and independently constrained actor/environment per-pixel depth ordering',
       applies_to=['character','environment','frame'],checker='render/native_occlusion_record.py:gate',
       inputs=[KIND,COVER,DEPTH,'bloodshot-raster','renderrequest',ER.KIND,EV.KIND],unit='native-occlusion-frame',
       tolerance='exact source, support and rank recipe pixel replay',tolerance_source='registered native actor recipe and finite environment depth intervals',
       severity='blocking',controls=['native_occlusion_record:test_declared_numeric','native_occlusion_record:test_distinct_rank_passes'],
       faults=['native_occlusion_record:test_candidate_self_support','native_occlusion_record:test_source_swap','native_occlusion_record:test_stale_scope']),
- dict(id=HOLD,family='render',department='compositing',purpose='unknown individual source/alpha/metric depth and missing independent runtime observer never credited',
+ dict(id=HOLD,token='HOLD',family='render',department='compositing',purpose='unknown individual source/alpha/metric depth and missing independent runtime observer never credited',
       applies_to=['character','environment','frame'],checker='render/native_occlusion_record.py:gate',
       inputs=[KIND,COVER,DEPTH],unit='native-occlusion-frame',tolerance='independent observer and complete source evidence mandatory',
       tolerance_source='approved current source and observer runtime capability',severity='blocking',
-      controls=['native_occlusion_record:test_declared_numeric'],faults=['native_occlusion_record:test_alpha_unknown','native_occlusion_record:test_fake_depth_witness','native_occlusion_record:test_registered_missing'])]
+      controls=['native_occlusion_record:test_declared_numeric'],faults=['native_occlusion_record:test_alpha_unknown','native_occlusion_record:test_fake_depth_witness','native_occlusion_record:test_registered_missing']),
+ dict(id=COVER_RULE,token='COVER_RULE',family='render',department='compositing',purpose='separate exact native actor support input and current independent reviewer',
+      applies_to=['character','frame'],checker='render/native_occlusion_record.py:coverage_gate',inputs=[COVER,'bloodshot-raster','picture-plan','renderrequest'],unit='native-occlusion-frame',
+      tolerance='independent expected coverage exact native input scope; no self-certification',tolerance_source='registered source and independent reviewed geometry',
+      severity='blocking',controls=['native_occlusion_record:test_declared_numeric'],faults=['native_occlusion_record:test_coverage_gate_missing','native_occlusion_record:test_candidate_self_support']),
+ dict(id=DEPTH_RULE,token='DEPTH_RULE',family='render',department='compositing',purpose='separate exact native actor alpha and metric depth input, independent capability unresolved',
+      applies_to=['character','frame'],checker='render/native_occlusion_record.py:depth_gate',inputs=[DEPTH,COVER,'bloodshot-raster','renderrequest'],unit='native-occlusion-frame',
+      tolerance='current independent metric-depth and alpha evidence mandatory',tolerance_source='exact source raster and independent observer enrollment',
+      severity='blocking',controls=['native_occlusion_record:test_declared_numeric'],faults=['native_occlusion_record:test_depth_gate_missing','native_occlusion_record:test_fake_depth_witness'])]
+

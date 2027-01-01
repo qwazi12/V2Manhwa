@@ -14,7 +14,7 @@ RULES='environment-surface-recipe-1'
 KIND='environment-surface-package'
 PROP_KIND='environment-prop-rgba'
 FORMAT='environment-surface-package-1'
-RULE='ENV-RECIPE-01'
+RULE='ENV-RECIPE-01';HOLD='ENV-RECIPE-02'
 need=PC.need
 keys=PC.keys
 pin=PC.pin
@@ -200,22 +200,25 @@ def expected_memory(c,loaded,rate,shot,i):
     return out,receipt(a,q,uses,out,rows)
 
 def gate(c):
-    def f(v,msg):
+    def f(rule,v,msg):
         a=c.m.d['artifacts'][c.id]
-        return dict(rule=RULE,verdict=v,entity=c.id,unit='artifact',shot=a.get('shot') or 'all',frames=a.get('frames'),
+        return dict(rule=rule,verdict=v,entity=c.id,unit='artifact',shot=a.get('shot') or 'all',frames=a.get('frames'),
             units=[c.id] if v=='PASS' else [],missing=[] if v=='PASS' else [c.id],observed=msg,
             expected='exact current native source package and independent owner/reviewer',
             evidence=dict(kind='measured' if v!='NEEDS REVIEW' else 'declared',source='selected native ancestry and independently signed observed source',
             artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],checker='render/environment_recipe.py',checker_version=RULES))
     try:
         load(c)
-        return [f('PASS','exact signed source and decoded surface package'),
-                f('NEEDS REVIEW','production projection consumer, actor/prop occlusion and visual execution not admitted')]
-    except PC.Hold as e:return [f('NEEDS REVIEW',str(e))]
-    except (Exception,SystemExit) as e:return [f('FAIL',str(e)[:300])]
+        return [f(RULE,'PASS','exact signed source and decoded surface package'),
+                f(HOLD,'NEEDS REVIEW','production projection consumer, actor/prop occlusion and visual execution not admitted')]
+    except PC.Hold as e:return [f(HOLD,'NEEDS REVIEW',str(e))]
+    except (Exception,SystemExit) as e:return [f(RULE,'FAIL',str(e)[:300])]
 
-REGISTRY=[dict(id=RULE,family='world',department='background',purpose='exact selected environment source art and native projection handoff',
+REGISTRY=[dict(id=RULE,token='RULE',family='world',department='background',purpose='exact selected environment source art and native projection handoff',
  applies_to=['studio','environment'],checker='render/environment_recipe.py:gate',inputs=[KIND,PROP_KIND,'renderrequest','background-layout','background-plate-catalog','plate'],
  unit='artifact',tolerance='exact current source pins and independently signed decoded ownership',
  tolerance_source='registered native geometry/source roster and exact source RGB/alpha observation',
- severity='blocking',controls=['environment_recipe:test_control'],faults=['environment_recipe:test_foreign_source','environment_recipe:test_manifest_refusal','environment_recipe:test_alpha_contamination'])]
+ severity='blocking',controls=['environment_recipe:test_control'],faults=['environment_recipe:test_foreign_source','environment_recipe:test_manifest_refusal','environment_recipe:test_alpha_contamination']),
+ dict(id=HOLD,token='HOLD',family='world',department='background',purpose='unobserved source art and independent production visual/depth remain held',
+ applies_to=['studio','environment'],checker='render/environment_recipe.py:gate',inputs=[KIND,PROP_KIND],unit='artifact',tolerance='independent source/visual evidence mandatory',
+ tolerance_source='current registered source and independent capability',severity='blocking',controls=['environment_recipe:test_unknown_review'],faults=['environment_recipe:test_signature_required'])]

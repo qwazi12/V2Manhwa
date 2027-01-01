@@ -11,16 +11,58 @@ import numpy as np
 ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT),str(ROOT/'studio')]
 from finish import production_cels as PC,background_observation as V,layers as L
 from world import background_gate as G,background_plan as B
-from render import native_occlusion_record as N,native_raster_worker as W,raster_provenance as RPV,request as RQ,proof_on_record as P,bloodshot_scene as BS
+from render import native_occlusion_record as N,native_raster_worker as W,raster_provenance as RPV,request as RQ,proof_on_record as P,bloodshot_scene as BS,bloodshot_layers as BL
 RULES='depth-ranked-consumer-1'
 KIND='depth-ranked-layer-ledger'
 RASTER='depth-ranked-raster'
 FORMAT='depth-ranked-layer-ledger-1'
-RULE='DRC-01';HOLD='DRC-02'
+RULE='DRC-01';HOLD='DRC-02';RASTER_RULE='DRC-RASTER-01';RASTER_HOLD='DRC-RASTER-02'
 need=PC.need
 keys=PC.keys
 pin=PC.pin
 MAX_PIXELS=100_000_000
+
+def verified_request(m,c,rec,qid):
+    """Use the actual NRW production request standing/role check, not merely
+    a semantic request ID. This does not invoke a renderer or imply approved
+    rank materialization. RPV/BSR keep their existing fixed-role source pair."""
+    need(rec[qid][1]['kind']=='renderrequest' and rec[qid][1].get('draft') is False,'rank input requires non-draft renderrequest')
+    PC.approved(c,m,[qid])
+    current,q,F=W.request_scope(m,c,rec,[qid])
+    need(current==qid,'verified request scope changed')
+    return q,F
+
+def rank_source_lineage(m,rec,qref,oref,expected):
+    """Independent typed rank proof joins exact NOC source roles to current
+    registered actor BSR/RPV source pairs. No alias to bloodshot-raster."""
+    line=expected['lineage'];keys(line,'request package environment_observation actor_sources scope observation','rank source lineage')
+    need(line['request']==qref and line['observation']==oref,'foreign source lineage')
+    oa=rec[oref['id']][1];selected=set(PC.selected(oa))
+    def exact(r,kind):
+        j=r['id'];need(j in selected and j in rec and r==pin(rec[j][1]) and rec[j][1]['kind']==kind,'rank source not exact selected current observation role')
+        return j
+    exact(qref,'renderrequest');exact(line['package'],N.ER.KIND);exact(line['environment_observation'],N.EV.KIND)
+    used=set()
+    for layer,row in line['actor_sources'].items():
+        keys(row,'raster coverage depth recipe','rank actor source')
+        ri=exact(row['raster'],'bloodshot-raster');ci=exact(row['coverage'],N.COVER);di=exact(row['depth'],N.DEPTH)
+        need(not ({ri,ci,di}&used) and PC.hx(row['recipe']),'duplicate or missing native actor source recipe');used.update((ri,ci,di))
+        # Actual actor source remains exact production cel + return-set, not a
+        # newly labelled rank artifact. N.recipe already replayed NRW/RPV pair.
+        roles=BL.raster_roles(m,rec[ri][1],qref['id'])
+        need(set(roles)=={'renderrequest',PC.CEL_KIND,PC.RETURN_KIND},'rank actor source lacks production BSR/RPV pair')
+    noncode={j for j in selected if rec[j][1]['kind']!='code'}
+    need(noncode==used|{qref['id'],line['package']['id'],line['environment_observation']['id']},'rank source observation has unused/omitted selected role')
+    return B.digest(line)
+
+def decoded_rank(rec,rid,q):
+    """Use the existing actual BSR technical PNG/dimension/alpha measurement
+    and RPV decoded array; rank provenance is a different registered kind."""
+    raw=RPV.stable(rec,rid,P.MAX_PNG)
+    measure=BL.raster_pixels(raw,q)
+    bgra=RPV.decode_image(raw,q['size'],'raster')
+    need(measure['decoded_bgra_sha256']==P.sha(bgra.tobytes()),'BSR/RPV decoded rank measurement differs')
+    return bgra[:,:,[2,1,0,3]].copy(),measure
 
 def rank_spec(qref,oref,rate,frame,i,shot,row):
     """Stable exact registered rank ID. No raster path in a caller document."""
@@ -144,9 +186,7 @@ def inspect(c):
     selected=PC.noncode(a,rec);need(len(selected)==len(PC.selected(a)),'code must be guard-only')
     by={k:[i for i in selected if rec[i][1]['kind']==k] for k in ('renderrequest',N.KIND,RASTER)}
     need(len(by['renderrequest'])==1 and by[N.KIND] and by[RASTER] and len(selected)==sum(map(len,by.values())),'exact selected native request/occlusion/rank source roster required')
-    qid=by['renderrequest'][0];qref=pin(rec[qid][1]);q=RPV.jd(rec,qid)
-    PC.approved(c,m,[qid])
-    F={k:RPV.jd(rec,q['inputs'][k]['id']) for k in RQ.ROLES};want=expected_frames(q,F)
+    qid=by['renderrequest'][0];qref=pin(rec[qid][1]);q,F=verified_request(m,c,rec,qid);want=expected_frames(q,F)
     doc=RPV.jd(rec,c.id);keys(doc,'format request rates authority','depth rank ledger')
     need(doc['format']==FORMAT and doc['request']==qref and doc['authority']=='INDEPENDENT_RANK_COMPARISON_ONLY' and set(doc['rates'])==set(q['rates']),'foreign rank ledger request/rate/authority')
     seen_ob=set();seen_raster=set();rows={}
@@ -159,24 +199,30 @@ def inspect(c):
             ref=row['observation'];oid=ref['id'];need(oid in by[N.KIND] and oid not in seen_ob and ref==pin(rec[oid][1]),'foreign/stale/reused occlusion observation');seen_ob.add(oid)
             obs=RPV.jd(rec,oid);need((obs['rate'],obs['shot'],obs['i'])==(rate,row['shot'],row['i']),'occlusion observation from other native rate/tick')
             child=Ctx(c.root,c.project,rec[oid][0],m=m,id=oid);expected,expected_pixels,owners=N.recipe(child)
+            lineage_hash=rank_source_lineage(m,rec,qref,ref,expected)
             need(len(expected_pixels)==len(row['passes']),'missing/extra rank raster')
             need(q['size'][0]*q['size'][1]*len(owners)<=MAX_PIXELS,'rank frame pixel resource cap; no sampled fallback')
-            records={};actual={}
+            records={};actual={};technical={}
             for j,pp in enumerate(row['passes']):
                 rr=pp['raster'];rid=rr['id']
                 need(rid in by[RASTER] and rid not in seen_raster,'omitted/foreign/duplicated rank source');seen_raster.add(rid)
                 records[rid]=rec[rid][1]
                 need(pp['rank']==j and rr==pin(records[rid]),'rank reference/order changed')
                 validate_raster(records[rid],rank_spec(qref,ref,rate,n,row['i'],row['shot'],expected['passes'][j]))
-                actual[rid]=RPV.decode_image(RPV.stable(rec,rid,P.MAX_PNG),q['size'],'raster')[:,:,[2,1,0,3]].copy()
+                actual[rid],technical[rid]=decoded_rank(rec,rid,q)
             result=frame_recipe(qref,ref,f,expected,row['passes'],records,actual,owners)
             # Actual decoded rank pixels equal independently derived buffers,
             # not merely a caller-provided hash.
             need(all(np.array_equal(actual[p['raster']['id']],v) for p,v in zip(row['passes'],expected_pixels)),'actual rank raster differs from independent source pass')
+            result['rank_source_lineage_sha256']=lineage_hash
+            result['bsr_measurements_sha256']=B.digest(technical)
             rows[key]=result
     need(seen_ob==set(by[N.KIND]) and seen_raster==set(by[RASTER]),'unused selected rank/observation source')
-    mapping=hybrid2_mapping(q,F,rows);now=G.Manifest(m.path,project=m.project,trust=m.trust)
-    need(G.closure(now,c.id,G.declared_paths(c))==rec,'rank source changed during replay');PC.approved(c,now,[qid])
+    mapping=hybrid2_mapping(q,F,rows)
+    mapping['verified_request']=qref
+    mapping['rank_provenance_sha256']=B.digest([rows[k] for k in sorted(rows,key=lambda x:(int(x[0]),x[1]))])
+    now=G.Manifest(m.path,project=m.project,trust=m.trust)
+    need(G.closure(now,c.id,G.declared_paths(c))==rec,'rank source changed during replay');verified_request(now,c,rec,qid)
     return mapping,rows
 
 def export_mapping(c):
@@ -217,26 +263,36 @@ def rank_gate(c):
         need(a['kind']==RASTER and a.get('draft') is True and p==Path(c.file).resolve() and all(c.m.d['artifacts'].get(i)==b for i,(_,b) in rec.items()),'wrong/stale draft rank raster')
         selected=PC.noncode(a,rec);need(len(selected)==len(PC.selected(a))==2,'exact selected rank source pair required')
         by={rec[i][1]['kind']:i for i in selected};need(set(by)=={'renderrequest',N.KIND},'foreign rank source role')
-        qid,oid=by['renderrequest'],by[N.KIND];qref,oref=pin(rec[qid][1]),pin(rec[oid][1]);q=RPV.jd(rec,qid)
-        PC.approved(c,m,[qid]);obs=RPV.jd(rec,oid)
+        qid,oid=by['renderrequest'],by[N.KIND];qref,oref=pin(rec[qid][1]),pin(rec[oid][1]);q,F=verified_request(m,c,rec,qid)
+        obs=RPV.jd(rec,oid)
         child=Ctx(c.root,c.project,rec[oid][0],m=m,id=oid);expected,passes,owners=N.recipe(child)
+        rank_source_lineage(m,rec,qref,oref,expected)
         d=a.get('draws') or {};need(set(d)=={'rate','n','i','rank'} and type(d['rank']) is int and 0<=d['rank']<len(passes),'rank scope missing or invalid')
         scope=expected['lineage']['scope'];need(expected['lineage']['request']==qref and expected['lineage']['observation']==oref and (d['rate'],d['n'],d['i'],a['shot'])==(obs['rate'],scope['frame'],scope['i'],scope['shot']),'rank native observation scope differs')
         r=rank_spec(qref,oref,d['rate'],d['n'],d['i'],a['shot'],expected['passes'][d['rank']]);validate_raster(a,r)
-        actual=RPV.decode_image(RPV.stable(rec,c.id,P.MAX_PNG),q['size'],'raster')[:,:,[2,1,0,3]].copy()
+        actual,measure=decoded_rank(rec,c.id,q)
         need(np.array_equal(actual,passes[d['rank']]) and V.digest(actual)==r['rgba_sha256'] and V.digest(owners[d['rank']].astype('<i4'))==r['ownership_sha256'],'actual source rank pixels/ownership differ')
-        now=G.Manifest(m.path,project=m.project,trust=m.trust);need(G.closure(now,c.id,G.declared_paths(c))==rec,'rank source changed');PC.approved(c,now,[qid])
-        return [f(RULE,'PASS','exact current draft rank source pixels and independently derived ownership'),f(HOLD,'NEEDS REVIEW','production independent source/observer/backend proof and native rank consumer not admitted')]
-    except PC.Hold as e:return [f(HOLD,'NEEDS REVIEW',str(e))]
-    except (Exception,SystemExit) as e:return [f(RULE,'FAIL',str(e)[:300])]
+        now=G.Manifest(m.path,project=m.project,trust=m.trust);need(G.closure(now,c.id,G.declared_paths(c))==rec,'rank source changed');verified_request(now,c,rec,qid)
+        return [f(RASTER_RULE,'PASS','exact current draft rank source pixels and independently derived ownership'),f(RASTER_HOLD,'NEEDS REVIEW','production independent source/observer/backend proof and native rank consumer not admitted')]
+    except PC.Hold as e:return [f(RASTER_HOLD,'NEEDS REVIEW',str(e))]
+    except (Exception,SystemExit) as e:return [f(RASTER_RULE,'FAIL',str(e)[:300])]
 
 REGISTRY=[
- dict(id=RULE,family='render',department='compositing',purpose='exact registered rank source and independent integer pixel reconstruction',
+ dict(id=RULE,token='RULE',family='render',department='compositing',purpose='exact registered rank source and independent integer pixel reconstruction',
       applies_to=['character','environment','frame'],checker='render/depth_rank_consumer.py:gate',inputs=[KIND,RASTER,N.KIND,'renderrequest'],unit='native-rank-frame',
       tolerance='exact native frame/ownership/decoded pixel digest',tolerance_source='registered native occlusion recipe and existing integer alpha composition',
       severity='blocking',controls=['depth_rank_consumer:test_independent_rank_replay','depth_rank_consumer:test_native_multirate_mapping'],
       faults=['depth_rank_consumer:test_rank_pixels_changed','depth_rank_consumer:test_wrong_owner_map','depth_rank_consumer:test_wrong_clock']),
- dict(id=HOLD,family='render',department='compositing',purpose='rank source/observer/backend unverified and legacy fixed-order not admitted',
+ dict(id=HOLD,token='HOLD',family='render',department='compositing',purpose='rank source/observer/backend unverified and legacy fixed-order not admitted',
       applies_to=['frame'],checker='render/depth_rank_consumer.py:gate',inputs=[KIND,RASTER,N.KIND],unit='native-rank-frame',
       tolerance='no unresolved independent source/depth/visual/runtime proof',tolerance_source='current observer and renderer capability',
-      severity='blocking',controls=['depth_rank_consumer:test_native_multirate_mapping'],faults=['depth_rank_consumer:test_export_held','depth_rank_consumer:test_registered_missing'])]
+      severity='blocking',controls=['depth_rank_consumer:test_native_multirate_mapping'],faults=['depth_rank_consumer:test_export_held','depth_rank_consumer:test_registered_missing']),
+ dict(id=RASTER_RULE,token='RASTER_RULE',family='render',department='compositing',purpose='one exact current rank raster technical BSR pixel measurement and distinct native RPV source proof',
+      applies_to=['frame'],checker='render/depth_rank_consumer.py:rank_gate',inputs=[RASTER,N.KIND,'renderrequest'],unit='native-rank-frame',
+      tolerance='exact decoded rank source and registered native lineage',tolerance_source='BSR technical pixels and independent NOC source recipe',severity='blocking',
+      controls=['depth_rank_consumer:test_independent_rank_replay'],faults=['depth_rank_consumer:test_rank_gate_missing','depth_rank_consumer:test_rank_pixels_changed','depth_rank_consumer:test_rank_raster_swap']),
+ dict(id=RASTER_HOLD,token='RASTER_HOLD',family='render',department='compositing',purpose='individual rank remains diagnostic with independent source/depth/backend proof held',
+      applies_to=['frame'],checker='render/depth_rank_consumer.py:rank_gate',inputs=[RASTER,N.KIND],unit='native-rank-frame',
+      tolerance='no independent source/depth/backend proof omitted',tolerance_source='registered source and renderer capability',severity='blocking',
+      controls=['depth_rank_consumer:test_independent_rank_replay'],faults=['depth_rank_consumer:test_wrong_production_kind','depth_rank_consumer:test_rank_gate_missing'])]
+

@@ -174,14 +174,14 @@ def gate(c):
     except (Exception,SystemExit) as e:return [f(RULE,'FAIL',str(e)[:300],[c.id])]
 
 REGISTRY=[
- dict(id=RULE,family='world',department='background',purpose='independent finite ray depth and exact source-derived layer RGBA/ownership',
+ dict(id=RULE,token='RULE',family='world',department='background',purpose='independent finite ray depth and exact source-derived layer RGBA/ownership',
       applies_to=['environment','frame'],checker='render/environment_visual.py:gate',
       inputs=[KIND,RAW_KIND,OBS_KIND,R.KIND,'renderrequest'],unit='environment-layer',
       tolerance='exact RGBA and observed ownership; finite camera depth ±1e-6m',
       tolerance_source='independent finite polygon ray intersection and registered source observation',
       severity='blocking',controls=['environment_visual:test_control','environment_visual:test_scalar_ray_oracle'],
       faults=['environment_visual:test_changed_candidate','environment_visual:test_mask_forgery','environment_visual:test_depth_forgery','environment_visual:test_forged_expected']),
- dict(id=UNKNOWN_RULE,family='world',department='background',purpose='missing independent observer/metric depth and actor overlap never credited',
+ dict(id=UNKNOWN_RULE,token='UNKNOWN_RULE',family='world',department='background',purpose='missing independent observer/metric depth and actor overlap never credited',
       applies_to=['environment','frame'],checker='render/environment_visual.py:gate',
       inputs=[KIND,OBS_KIND,R.KIND],unit='environment-layer',
       tolerance='independent capability and complete verified ownership mandatory',tolerance_source='observer enrollment, exact source and scope',

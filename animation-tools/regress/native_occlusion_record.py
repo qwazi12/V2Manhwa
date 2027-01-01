@@ -61,6 +61,13 @@ class Test(unittest.TestCase):
     def test_unresolved_export_refused(self):
         with patch.object(R,'recipe',return_value=({'holds':['independent depth missing'],'unresolved_pixels':0},[],[])):
             with self.assertRaises(PC.Hold):R.export_passes(None)
+    def support_missing(self,kind,gate,rule):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);m=Manifest(root/'manifest.json',project='original');p=root/'obs.json';p.write_text('{}');m.register('obs',kind,'obs.json')
+            c=Ctx(ROOT,{'name':'original'},p,m=m,id='obs')
+            f=gate(c);self.assertEqual(f[0]['rule'],rule);self.assertEqual(f[0]['verdict'],'FAIL')
+    def test_coverage_gate_missing(self):self.support_missing(R.COVER,R.coverage_gate,R.COVER_RULE)
+    def test_depth_gate_missing(self):self.support_missing(R.DEPTH,R.depth_gate,R.DEPTH_RULE)
     def test_registered_missing(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);m=Manifest(root/'manifest.json',project='original');p=root/'obs.json';p.write_text('{}');m.register('obs',R.KIND,'obs.json')

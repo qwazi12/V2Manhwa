@@ -69,6 +69,38 @@ class Test(unittest.TestCase):
             self.assertEqual([f['n'] for c in z['chunks'] for f in c['commands']],list(range(z['frames_n'])))
         partial=dict(rows);partial.pop(next(iter(partial)))
         with self.assertRaisesRegex(PC.Invalid,'coverage'):C.hybrid2_mapping(q,F,partial)
+    def test_rank_gate_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);m=Manifest(root/'manifest.json',project='original');p=root/'rank.json';p.write_text('{}');m.register('rank',C.RASTER,'rank.json',draft=True)
+            c=Ctx(ROOT,{'name':'original'},p,m=m,id='rank')
+            f=C.rank_gate(c)
+            self.assertEqual(f[0]['verdict'],'FAIL');self.assertEqual(f[0]['rule'],C.RASTER_RULE)
+    def test_actual_source_role_proof(self):
+        # Real manifest lineage with metadata placeholders; not real pixels,
+        # approval, returned art or renderer proof.
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);m=Manifest(root/'manifest.json',project='original')
+            def reg(id,kind,parents=()):
+                (root/(id+'.json')).write_text('{}');m.register(id,kind,id+'.json',parents)
+            reg('q','renderrequest');reg('p',N.ER.KIND);reg('e',N.EV.KIND)
+            reg('cel',PC.CEL_KIND);reg('ret',PC.RETURN_KIND);reg('raw','bloodshot-raster',['q','cel','ret'])
+            reg('cover',N.COVER,['q','raw']);reg('depth',N.DEPTH,['q','raw','cover'])
+            reg('obs',N.KIND,['q','p','e','raw','cover','depth'])
+            rec={i:(m.file(i),a) for i,a in m.d['artifacts'].items()};p=lambda i:C.pin(rec[i][1])
+            expected=dict(lineage=dict(request=p('q'),package=p('p'),environment_observation=p('e'),actor_sources={'arm':dict(raster=p('raw'),coverage=p('cover'),depth=p('depth'),recipe='3'*64)},scope={},observation=p('obs')))
+            self.assertTrue(PC.hx(C.rank_source_lineage(m,rec,p('q'),p('obs'),expected)))
+            m.register('raw','bloodshot-raster','raw.json',['q'])
+            m.register('cover',N.COVER,'cover.json',['q','raw']);m.register('depth',N.DEPTH,'depth.json',['q','raw','cover'])
+            m.register('obs',N.KIND,'obs.json',['q','p','e','raw','cover','depth'])
+            rec={i:(m.file(i),a) for i,a in m.d['artifacts'].items()}
+            expected['lineage']['actor_sources']['arm'].update(raster=p('raw'),coverage=p('cover'),depth=p('depth'))
+            expected['lineage']['observation']=p('obs')
+            with self.assertRaisesRegex(PC.Invalid,'production BSR/RPV'):C.rank_source_lineage(m,rec,p('q'),p('obs'),expected)
+    def test_actual_unsigned_request_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);m=Manifest(root/'manifest.json',project='original');p=root/'q.json';p.write_text('{}');m.register('q','renderrequest','q.json')
+            c=Ctx(ROOT,{'name':'original'},p,m=m,id='q')
+            with self.assertRaises(PC.Hold):C.verified_request(m,c,{'q':(p,m.d['artifacts']['q'])},'q')
     def test_registered_missing(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);m=Manifest(root/'manifest.json',project='original');p=root/'ledger.json';p.write_text('{}');m.register('ledger',C.KIND,'ledger.json',draft=True)
