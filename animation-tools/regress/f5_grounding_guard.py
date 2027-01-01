@@ -68,6 +68,19 @@ class Test(unittest.TestCase):
                   a+[ev('e','walks','walk','nia',places=[['under','tree']])],'place')
 
 class Integration(unittest.TestCase):
+    def test_exact_fronted_single_event_locative(self):
+        for t,person in [('In a station, a clerk waits.','a clerk'),('A clerk waits in a station.','A clerk')]:
+            a=[ent('station','a station','place'),ent('clerk',person)]
+            good=a+[ev('e','waits','wait','clerk',places=[['in','station']])]
+            self.assertEqual(check(t,good),[]);self.assertIn('place',{x['relation'] for x in check(t,a+[ev('e','waits','wait','clerk',places=[['at','station']])])})
+            c=self.compare(t,good,self.another(good));self.assertFalse(c['ungrounded']);self.assertFalse(c['reading']['unresolved'])
+            p=planner.make(story.text_source(t,'typed story'),reading=c['reading']);self.assertEqual(p['places'][0]['prov']['kind'],'source');self.assertEqual(p['places'][0]['name'],'station')
+        t='A hall. A guard. In a station, a clerk waits.';a=[ent('hall','A hall','place'),ent('guard','A guard',u=2),ent('station','a station','place',3),ent('clerk','a clerk',u=3)]
+        self.assertEqual(check(t,a+[ev('e','waits','wait','clerk',3,places=[['in','station']])]),[]);self.assertIn('place',{x['relation'] for x in check(t,a+[ev('e','waits','wait','clerk',3,places=[['in','hall']])])})
+        self.assertIn('actor',{x['relation'] for x in check(t,a+[ev('e','waits','wait','guard',3,places=[['in','station']])])})
+        t='In a station, a clerk waits while a guard walks.';a=[ent('station','a station','place'),ent('clerk','a clerk'),ent('guard','a guard'),ev('wait','waits','wait','clerk',places=[['in','station']]),ev('walk','walks','walk','guard')]
+        self.assertIn('place',{x['relation'] for x in check(t,a)})
+        c=self.compare(t,a,self.another(a));self.assertTrue(c['reading']['unresolved'])
     def compare(self,t,aa,bb):
         files=[json.dumps(dict(format=R.FORMAT,reader=name,kind='person',recorded_as='fixture',
              made_at='2026-01-01T00:00:00Z',source_sha256=R.sha_bytes(t.encode()),records=rs)).encode()

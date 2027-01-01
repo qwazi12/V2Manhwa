@@ -211,7 +211,18 @@ def evaluate(records, text, *, verified_corroborations=()):
                 if re.search(r'(?<!\w)'+re.escape(prep)+r'\s*(?:the\s+|a\s+|an\s+)?$',left,re.I):
                     attached=True;break
             if not attached:
-                hold(e,'place',f'no clause-local "{prep}" predicate attached to {ident}')
+                # A sentence-initial *locative adjunct* can precede a comma
+                # while still modifying the only following explicit subject
+                # and finite event: 'In a station, a clerk waits.' This is a
+                # narrow source grammar, not attachment by nearby nouns.
+                # Reject other clauses, competing predicates/entities, passive
+                # subjects and non-locative prepositions rather than infer.
+                own=[x for x in events.values() if x['unit']==e['unit']]
+                subject=[s for s,ids in mentions[e['unit']] if set(ids)=={e['actor']} and lo<=s[0] and s[1]<=v and re.fullmatch(r'\s*',line[lo:s[0]]) and re.fullmatch(r'\s*',line[s[1]:v])]
+                locs=[s for s,ids in mentions[e['unit']] if set(ids)=={ident} and s[1]<lo and re.fullmatch(r'\s*'+re.escape(prep)+r'\s+(?:(?:the|a|an)\s+)?',line[:s[0]],re.I) and re.fullmatch(r'\s*,\s*',line[s[1]:lo])]
+                attached=(prep in {'in','at','on','under','beside','near'} and entities[ident]['what'] in ('place','surface') and kind!='world' and len(own)==1 and len({tuple(s) for s in subject})==len({tuple(s) for s in locs})==1 and matched and sum(t.k=='w' and t.l in X.VERB_FORMS for t in story.tokens(line))==1)
+            if not attached:
+                hold(e,'place',f'no clause-local or exact single-event fronted locative "{prep}" predicate attached to {ident}')
     for unit,line in units.items():
         for q,possible,ambiguous in coordinated_predicates(line,unit,events,mentions):
             accounted=any(r['unit']==unit and r['span'][0]<=q.s and q.e<=r['span'][1] and
