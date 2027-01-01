@@ -46,9 +46,16 @@ class Cases(unittest.TestCase):
             d=SM.assemble(D,B,refs,paths);self.assertEqual(d['format'],SM.FORMAT);self.assertEqual(d['clock']['samples_per_channel'],48000);self.assertEqual(d['soundtrack'],S);self.assertEqual(d['authority'],'EXACT_EXISTING_SOUND_MASTER_INPUT_ONLY_NO_FILM_OR_RELEASE')
             paths['mix']='/foreign/mix.wav';self.assertRaises(SM.Refused,SM.assemble,D,B,refs,paths)
     def test_original_word_receipt_binding(self):
-        M,P,R,A,E,V,Y=fixture(True);B={'narration_'+k:('mock-'+k).encode() for k in ('text','audio','words','scope','plan')};refs={k:dict(id=k,sha256=SM.sha(b)) for k,b in B.items()};refs['narration']={'id':'archive-narrator'};Q=dict(format='narration-set-1',**{k:refs['narration_'+k]['sha256'] for k in ('text','audio','words','scope','plan')});D={'narration':Q};aligned=dict(duration=[1,1],words=[dict(i=0,text='original',time=[[1,2],[3,5]]),dict(i=1,text='source',time=[[3,5],[4,5]]),dict(i=2,text='words',time=[[4,5],[1,1]])]);R['source_voice']=dict(set='archive-narrator',source_audio='narration_audio',sha256=Q['audio'],aligned_sha256=SM.sha(SM.enc(aligned)))
+        M,P,R,A,E,V,Y=fixture(True);B={'narration_'+k:('mock-'+k).encode() for k in ('text','audio','words','scope','plan')};refs={k:dict(id=k,sha256=SM.sha(b)) for k,b in B.items()};refs['narration']={'id':'archive-narrator'};Q=dict(format='narration-set-1',**{k:refs['narration_'+k]['sha256'] for k in ('text','audio','words','scope','plan')});from finish import shot_plan as SH
+        aligned=dict(format='narration-aligned-timing-1',hz=[240,1],samples_n=241,duration=[1,1],shots=[dict(id='quiet',native_range=[0,120],word_range=[0,0]),dict(id='voice',native_range=[120,240],word_range=[0,3])],words=[dict(i=0,text='original',shot_id='voice',time=[[1,2],[3,5]]),dict(i=1,text='source',shot_id='voice',time=[[3,5],[4,5]]),dict(i=2,text='words',shot_id='voice',time=[[4,5],[1,1]])])
+        S=dict(format='shots-1',version=SH.VERSION,shots=[dict(id='quiet',i=[0,120]),dict(id='voice',i=[120,240])],dialogue=[],narration_timing_sha256=SH.W.sha(SH.canon(aligned)))
+        S['narration']=SH.aligned_slots(S['shots'],aligned,SH.MotionClock.from_motion(M))
+        P['slots']=[dict(x,kind='narration') for x in S['narration']];R['voice_slots'][0]['id']='narration:voice';D={'narration':Q,'shots':S};R['source_voice']=dict(set='archive-narrator',source_audio='narration_audio',sha256=Q['audio'],aligned_sha256=SM.sha(SM.enc(aligned)))
         with patch.object(SM.AL,'align',return_value=aligned),patch.object(SM,'pcm',return_value=V):
-            x,voice=SM._narration(D,B,refs,M,P,R,48000,R['voice_slots']);self.assertTrue(np.array_equal(x,V));self.assertEqual(voice,R['source_voice']);R['source_voice']['sha256']='f'*64;self.assertRaises(SM.Refused,SM._narration,D,B,refs,M,P,R,48000,R['voice_slots'])
+            x,voice=SM._narration(D,B,refs,M,P,R,48000,R['voice_slots']);self.assertTrue(np.array_equal(x,V));self.assertEqual(voice,R['source_voice'])
+            badD=copy.deepcopy(D);badP=copy.deepcopy(P);badD['shots']['narration'][0]['i']=[0,240];badP['slots'][0]['i']=[0,240]
+            self.assertRaisesRegex(SM.Refused,'exact aligned shot partition',SM._narration,badD,B,refs,M,badP,R,48000,R['voice_slots'])
+            R['source_voice']['sha256']='f'*64;self.assertRaises(SM.Refused,SM._narration,D,B,refs,M,P,R,48000,R['voice_slots'])
         bad=copy.deepcopy(aligned);bad['words'][0]['time'][0]=[0,1]
         with patch.object(SM.AL,'align',return_value=bad):self.assertRaises(SM.Refused,SM._narration,D,B,refs,M,P,R,48000,R['voice_slots'])
     def test_same_generation_snapshot(self):

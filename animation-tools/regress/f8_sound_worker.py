@@ -19,12 +19,18 @@ def fixture(calm=True,events=True,spoken=False):
 
 def snapshot(base,spoken=False,calm=True,events=True):
     M,S,W,C,pin,wind,P,A=fixture(calm,events,spoken); m=Manifest(base/'manifest.json',project='synthetic');D={}
+    if spoken:
+        from finish import shot_plan as SH
+        parts=list(FN.fixture());audio=SW.wav_bytes(np.zeros((96000,2),np.int16));parts[1]=audio;data,hashes=FN.pack(*parts)
+        al=SW.AL.align(*data,hashes,M['hz']);S['version']=SH.VERSION
+        S['shots']=[dict(id=r['id'],i=r['native_range']) for r in al['shots']]
+        S['narration']=SH.aligned_slots(S['shots'],al,SH.MotionClock.from_motion(M));S['narration_timing_sha256']=SH.W.sha(SH.canon(al))
+        P=SW.SP.build(M,S,wind,{},SW.sha(SW.enc(M)))
     def put(i,k,value,parents=(),ext='.json'):
         b=value if isinstance(value,bytes) else SW.enc(value);p=base/(i+ext);p.write_bytes(b);a=m.register(i,k,p.name,parents=parents);D[i]=dict(path=str(p),sha256=a['sha256'],version=a['version'],fingerprint=a['fp'],kind=k,parents=a['parents']);return b
-    for i,k,v in [('motion','motion',M),('shots','data',S),('wind','data',W),('contract','data',C),('pin','data',pin),('intent','audio-intent',A)]:put(i,k,v)
+    for i,k,v in [('motion','motion',M),('shots','shot-plan',S),('wind','data',W),('contract','data',C),('pin','data',pin),('intent','audio-intent',A)]:put(i,k,v)
     put('soundplan','sound-plan',P,['motion','shots','wind','contract','pin'])
     if spoken:
-        parts=list(FN.fixture());audio=SW.wav_bytes(np.zeros((96000,2),np.int16));parts[1]=audio; data,hashes=FN.pack(*parts)
         for k,b in zip(('text','audio','words','scope','plan'),data):put(k,'narration-source-audio' if k=='audio' else 'data',b,ext='.wav' if k=='audio' else '.txt' if k=='text' else '.json')
         put('narration','narration',dict(format='narration-set-1',**hashes),['text','audio','words','scope','plan'])
     return m,D

@@ -19,7 +19,7 @@ from motion3_clock import MotionClock
 from manifest import Manifest,gates_for,record_fingerprint,dependency_refs,_stable_source_sha
 import align as AL
 from finish import narrator_inputs as NI
-FORMAT='sound-master-1'; RULES=VERSION='sound-master-5'; LISTEN_RULES='sound-master-listening-5'; RATE=48000; MAX_N=RATE*900
+FORMAT='sound-master-1'; RULES=VERSION='sound-master-6'; LISTEN_RULES='sound-master-listening-6'; RATE=48000; MAX_N=RATE*900
 BASE={'motion':'motion','shots':'shot-plan','sound_plan':'sound-plan','report':'sound-worker-report','effects':'sound-worker-pcm','voice':'sound-worker-pcm','mix':'sound-worker-pcm','soundtrack':'soundtrack','audio_intent':'audio-intent'}
 NARR={'narration':'narration'}|{'narration_'+k:v for k,v in NI.KINDS.items()}
 class Refused(ValueError):pass
@@ -146,11 +146,10 @@ def _narration(D,B,refs,M,P,R,N,slots):
     if not slots:need(R.get('source_voice') is None and not set(NARR)&set(D),'foreign narration in wordless intent');return None,None
     need(set(NARR)<=set(refs) and (set(NARR)-{'narration'})<=set(B) and 'narration' in D,'missing original narration records');Q=D['narration'];need(Q.get('format')=='narration-set-1','wrong narrator set')
     keys=('text','audio','words','scope','plan'); hashes={k:refs['narration_'+k]['sha256'] for k in keys};need(all(Q[k]==hashes[k] for k in keys),'stale original narrator parent')
-    aligned=AL.align(*(B['narration_'+k] for k in keys),hashes,M['hz']);need(aligned['duration']==P['seconds_exact'],'archived narration clock differs');seen=[]
-    C=MotionClock.from_motion(M)
-    for s in P['slots']:
-        a,b=(C.time(i) for i in s['i']);W=[w for w in aligned['words'] if a<=Fraction(*w['time'][0]) and Fraction(*w['time'][1])<=b];need(bool(W) and ' '.join(w['text'] for w in W)==' '.join(s['text'].split()),'original word timing/text does not match slot');seen.extend(w['i'] for w in W)
-    need(seen==list(range(len(aligned['words']))),'archived words not exactly covered')
+    aligned=AL.align(*(B['narration_'+k] for k in keys),hashes,M['hz']);need(aligned['duration']==P['seconds_exact'],'archived narration clock differs')
+    from finish import shot_plan as SH
+    try:SH.verify_sound_narration(D['shots'],P,aligned,SH.MotionClock.from_motion(M))
+    except (ValueError,TypeError,KeyError,AttributeError,ArithmeticError) as x:raise Refused(str(x)) from x
     voice=dict(set=refs['narration']['id'],source_audio=refs['narration_audio']['id'],sha256=hashes['audio'],aligned_sha256=sha(enc(aligned)));need(voice==R['source_voice'],'report source narrator differs from exact archive')
     return pcm(B['narration_audio'],N,mono=True),voice
 

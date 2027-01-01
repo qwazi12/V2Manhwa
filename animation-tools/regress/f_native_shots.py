@@ -36,10 +36,32 @@ class Tests(unittest.TestCase):
             with self.subTest(k=k),self.assertRaises(ValueError):S.derive(p,s,m,a)
     def test_spoken_exact_metadata_adapter_no_voice_creation(self):
         p,s,m,a=self.docs();a['narration']='spoken';q=p['shots'][0]
-        al=dict(format='narration-aligned-timing-1',hz=[240,1],samples_n=721,duration=[3,1],shots=[dict(id=q['id'],native_range=[0,720],source_ids=q['units'],word_range=[0,2])],words=[dict(i=0,text='A',shot_id=q['id']),dict(i=1,text='guard',shot_id=q['id'])])
+        al=dict(format='narration-aligned-timing-1',hz=[240,1],samples_n=721,duration=[3,1],shots=[dict(id=q['id'],native_range=[0,720],source_ids=q['units'],word_range=[0,2])],words=[dict(i=0,text='A',shot_id=q['id'],time=[[0,1],[1,2]]),dict(i=1,text='guard',shot_id=q['id'],time=[[1,2],[1,1]])])
         # Pure adapter only. compile_entries never trusts this mock; it must
         # replay registered narration-set source bytes through align().
         x=S.derive(p,s,m,a,aligned=al);self.assertEqual(x['narration'],[dict(id='narration:01',i=[0,720],text='A guard')])
         al['shots'][0]['source_ids']=['foreign']
         with self.assertRaises(ValueError):S.derive(p,s,m,a,aligned=al)
+    def test_spoken_cross_cut_rejected(self):
+        C=S.MotionClock(240,481)
+        aligned=dict(format='narration-aligned-timing-1',hz=[240,1],samples_n=481,duration=[2,1],
+          shots=[dict(id='a',native_range=[0,240],word_range=[0,1],source_ids=['source-a']),dict(id='b',native_range=[240,480],word_range=[1,2],source_ids=['source-b'])],
+          words=[dict(i=0,text='open',shot_id='a',time=[[1,4],[1,2]]),dict(i=1,text='close',shot_id='b',time=[[5,4],[3,2]])])
+        shots=dict(format=S.FORMAT,version=S.VERSION,shots=[dict(id='a',i=[0,240]),dict(id='b',i=[240,480])],dialogue=[],narration_timing_sha256=S.W.sha(S.canon(aligned)))
+        shots['narration']=S.aligned_slots(shots['shots'],aligned,C)
+        sound=dict(slots=[dict(x,kind='narration') for x in shots['narration']])
+        self.assertEqual(S.verify_sound_narration(shots,sound,aligned,C),shots['narration'])
+        for f in ('narrow','merge','wrong-cut','foreign-word','duration','digest','crossing-word','wrong-slot-id'):
+            h=copy.deepcopy(shots);p=copy.deepcopy(sound);al=copy.deepcopy(aligned)
+            if f=='narrow':h['narration'][0]['i']=[60,240];p['slots'][0]['i']=[60,240]
+            elif f=='merge':h['narration']=[dict(id='narration:a',text='open close',i=[0,480])];p['slots']=[dict(h['narration'][0],kind='narration')]
+            elif f=='wrong-cut':h['shots'][0]['i'][1]=250;h['shots'][1]['i'][0]=250
+            elif f=='foreign-word':al['words'][0]['shot_id']='b'
+            elif f=='duration':al['duration']=[199,100]
+            elif f=='digest':h['narration_timing_sha256']='a'*64
+            elif f=='crossing-word':al['words'][0]['time'][1]=[5,4]
+            else:h['narration'][0]['id']='narration:foreign';p['slots'][0]['id']='narration:foreign'
+            if f in ('foreign-word','duration','crossing-word'):h['narration_timing_sha256']=S.W.sha(S.canon(al))
+            with self.subTest(f=f),self.assertRaises(ValueError):S.verify_sound_narration(h,p,al,C)
+
 if __name__=='__main__':unittest.main(verbosity=2)

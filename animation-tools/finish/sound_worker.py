@@ -14,8 +14,8 @@ from studio import media_authority as MA
 from finish import narrator_inputs as NI
 import soundplan as SP, soundtrack as ST, align as AL
 from rendered import steady
-RATE=48000; VERSION=RULES='sound-worker-2'; MAX_SAMPLES=RATE*900; MAX_CUES=5000
-PCM_RULES='sound-worker-pcm-2'
+RATE=48000; VERSION='sound-worker-2'; RULES='sound-worker-3'; MAX_SAMPLES=RATE*900; MAX_CUES=5000
+PCM_RULES='sound-worker-pcm-3'
 class Refused(ValueError):pass
 
 def need(ok,why):
@@ -122,17 +122,16 @@ def from_inputs(snapshot):
     sk={a:D[i] for a,x in D[m].get('skeletons',{}).items() for i in by_parent if isinstance(D.get(i),dict) and D[i].get('format')=='skeleton-1' and snapshot[i]['sha256']==x.get('sha256')}
     N=at(SP.XS.Motion(D[m]).clock.duration);v=pick('narration-set-1',True);voice=None;voice_ref=None
     if v:
-        need(snapshot[v]['kind']=='narration' and not snapshot[v].get('draft') and D[a]['narration']=='spoken' and D[a].get('source_speech')!='diegetic_dialogue','foreign narration set/intent or unsupported actor dialogue');q=D[v];keys=NI.KEYS
+        need(snapshot[s]['kind']=='shot-plan' and snapshot[v]['kind']=='narration' and not snapshot[v].get('draft') and D[a]['narration']=='spoken' and D[a].get('source_speech')!='diegetic_dialogue','foreign narration set/intent or unsupported actor dialogue');q=D[v];keys=NI.KEYS
         refs=NI.select(q,snapshot[v]['parents'],snapshot,snapshot,need=need)
         aligned=AL.align(*(B[refs[k]] for k in keys),{k:q[k] for k in keys},D[m]['hz'])
         need(aligned['duration']==D[p]['seconds_exact'],'narration clock differs from sound plan')
-        # Every measured word must be in an exact original narration slot and
-        # the slot's literal text must match its corresponding archived words.
-        M=SP.XS.Motion(D[m]); slots=D[p]['slots'];need(all(x['kind']=='narration' for x in slots),'multiple dialogue voices need separately authorized timing; no inferred voice identity')
-        words=aligned['words']; covered=[]
-        for slot in slots:
-            a_,b_=(M.clock.time(i) for i in slot['i']); w=[x for x in words if a_<=Fraction(*x['time'][0]) and Fraction(*x['time'][1])<=b_];need(w and ' '.join(x['text'] for x in w)==' '.join(slot['text'].split()),'exact source voice words do not match narration slot');covered.extend(x['i'] for x in w)
-        need(covered==list(range(len(words))),'spoken words outside/duplicated across exact narration slots')
+        # A word-containment-only check allowed changed full-shot slot
+        # protection. Independently replay exact aligned archive cut ownership
+        # before opening any source PCM or invoking effect synthesis.
+        from finish import shot_plan as SH
+        try:SH.verify_sound_narration(D[s],D[p],aligned,SH.MotionClock.from_motion(D[m]))
+        except (ValueError,TypeError,KeyError,AttributeError,ArithmeticError) as x:raise Refused(str(x)) from x
         voice=wav_read(B[refs['audio']],N);voice_ref=dict(set=v,source_audio=refs['audio'],sha256=q['audio'],aligned_sha256=sha(enc(aligned)))
     # The ordinary runner also supplies its static code closure. Code is hash-
     # verified above, never interpreted as source/audio data or a cue.
@@ -204,7 +203,7 @@ def _registry(id,purpose,unit,tolerance,checker,controls,faults,severity='blocki
     return dict(id=id,family='sound-worker',purpose=purpose,applies_to=['studio','sound-cue'],inputs=['sound-plan-2','motion-3','shots-1','audio-intent-1','sound-worker-report-1','soundtrack-1','PCM'],unit=unit,tolerance=tolerance,tolerance_source='exact worker/source/event replay; separate independent listening',department='sound',severity=severity,checker='finish/sound_worker.py:'+checker,controls=controls,faults=faults)
 REGISTRY=[
     _registry('SWP-01','exact registered intermediate PCM stem independently rederived from source/event inputs','stem','byte equality','pcm_gate',['sound_worker_registry:test_pcm_callback_match'],['sound_worker_registry:test_pcm_callback_mismatch']),
-    _registry('SW-01','exact source/event worker report, three stems and soundtrack bundle independently replayed','report','byte and metadata equality','gate',['sound_worker_registry:test_report_callback_match'],['sound_worker_registry:test_report_callback_mismatch','f8_sound_worker:test_forged_cue','f8_sound_worker:test_stale_plan','f8_sound_worker:test_standalone_build_retired']),
+    _registry('SW-01','exact source/event worker report, three stems and soundtrack bundle independently replayed','report','byte and metadata equality','gate',['sound_worker_registry:test_report_callback_match','narration_cut_sound:test_worker_exact_aligned_cut_entry'],['narration_cut_sound:test_worker_refuses_shifted_or_cross_cut_before_audio','sound_worker_registry:test_report_callback_mismatch','f8_sound_worker:test_forged_cue','f8_sound_worker:test_stale_plan','f8_sound_worker:test_standalone_build_retired']),
     _registry('SW-02','propagate every nonpassing independent soundtrack finding without downgrading FAIL','soundtrack finding','exact verdict retention','gate',['sound_worker_registry:test_soundtrack_review_preserved'],['sound_worker_registry:test_soundtrack_fail_preserved']),
     _registry('SW-03','every unresolved effect/voice input explicitly requires review','unresolved input','no unresolved disposition is PASS','gate',['sound_worker_registry:test_unresolved_report_review'],['sound_worker_registry:test_unresolved_report_review','f8_sound_worker:test_missing_voice']),
     _registry('SW-04','procedural effects and supplied voice require independent listening and picture review','listening requirement','always REVIEW on exact worker replay','gate',['sound_worker_registry:test_report_callback_match'],['sound_worker_registry:test_unresolved_report_review'],severity='review'),
