@@ -80,10 +80,9 @@ def selected(m,root,project,ids,mode,scene=None):
 
 def row(c,rule,v,msg,kind='measured'):
     a=c.m.d['artifacts'][c.id];return dict(rule=rule,verdict=v,entity=c.id,shot='all',unit='item',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=str(msg)[:300],expected='exact independent current canonical scene input, native numerical replay, separate world scope; no media approval',evidence=dict(kind=kind,source='actual registered independent source and scene-native replay',checker='plan/chapter_native_record.py',checker_version=RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))
-RULE={SCHEDULE:'CNS-01',LOCAL:'CNS-02',BUNDLE:'CNS-03',PLACEMENT:'CNS-04'}
 def gate(c):
     from world import state_gate as WG
-    a=c.m.d['artifacts'][c.id];mode=a['kind'];rule=RULE.get(mode,'CNS-01')
+    a=c.m.d['artifacts'][c.id];mode=a['kind'];rule={SCHEDULE:'CNS-01',LOCAL:'CNS-02',BUNDLE:'CNS-03',PLACEMENT:'CNS-04'}[mode]
     try:
         m,S=WG.snapshot(c);a=S[c.id][0];need(a['draft'],'chapter-local native record is diagnostic only');scene=declaration(mode,dict(id=c.id,kind=mode,path=c.id+'.json'));d=selected(m,c.root,c.project,direct(m,c.id),mode,scene);exact(m,c.id,d);need(WG.snapshot(c)[1]==S,'native scene source/metric/rig scope changed')
         return [row(c,rule,'PASS','exact independent currently registered native scene replay'),row(c,'CNS-05','NEEDS REVIEW','separate source continuity, world directives, measured narration and rendered visual/audio still required','declared')]

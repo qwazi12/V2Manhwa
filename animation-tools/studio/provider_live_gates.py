@@ -74,7 +74,7 @@ def derive(c):
     return result
 
 def gate(c):
-    ar=c.m.d['artifacts'][c.id];rule=KINDS[ar['kind']]
+    ar=c.m.d['artifacts'][c.id];rule={'provider-terminal-delivery-evidence':'PLC-01','provider-terminal-attestation':'PLC-02','provider-charge-attestation':'PLC-03'}[ar['kind']]
     def row(verdict,msg):return dict(rule=rule,verdict=verdict,shot='all',entity=c.id,unit='record',units=[c.id] if verdict=='PASS' else [],missing_units=[] if verdict=='PASS' else [c.id],observed=str(msg)[:300],expected='exact actual independently enrolled source and current durable runtime evidence; never dispatch or charge',evidence=dict(kind='measured' if verdict=='PASS' else 'declared',source='current selected signed provider provenance and actual durable live journal',checker='studio/provider_live_gates.py',checker_version=RULES,artifact=c.id,version=ar['version'],fingerprint=ar['fp'],sha256=ar['sha256']))
     try:return [row('PASS',derive(c))]
     except (Exception,SystemExit) as e:return [row('NEEDS REVIEW',e)]
