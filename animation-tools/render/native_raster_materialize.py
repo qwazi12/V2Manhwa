@@ -142,6 +142,8 @@ def materialize_memory(c,*,code_only=True):
     roles before decode/encoding. Caller must register returned byte buffers
     separately with exact intended parents, never use this as visual proof."""
     need(code_only is False,'code-only mode: no materialization')
+    from studio import media_authority as MA
+    MA.active('raster','ledger')
     m,rec,q,d=current(c);qid=d['request']['id'];require_execution(code_only,m,c,qid)
     need(d['complete_source_roster'] and not d['blocked'],'missing native layer source(s); refusing partial materialization')
     W,H=q['size'];need(len(d['recipe_roster'])*W*H*4<=MAX_TOTAL,'bounded decoded memory; use separate approved scopes, never truncate')

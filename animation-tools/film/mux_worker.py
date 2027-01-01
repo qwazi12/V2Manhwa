@@ -236,6 +236,8 @@ def execute(m,policy,intent_id,out,exe,exe_sha,probe,probe_sha,*,production_enab
     and master in the normal runner and run final gate before release.
     """
     need(production_enable is True,'production mux execution is not explicitly enabled')
+    from studio import media_authority as MA
+    MA.active('master')
     import final_on_record as FIN
     need(policy.get('gates',{}).get('film',{}).get('final-decoded')==FIN.RULES,'current independent final decoder policy missing/stale')
     need(type(timeout) in (int,float) and 0<timeout<=1800,'invalid bounded mux timeout')

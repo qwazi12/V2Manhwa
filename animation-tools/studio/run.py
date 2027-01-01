@@ -234,6 +234,14 @@ def coordinator_execution(mode):
     return {'component-materialized':'in-process-component-materialization','local-stems':'in-process-sound','local-master':'in-process-sound','design-art-return-bytes':'in-process-design-return','design-art-raw':'in-process-design-return','sound-stems':'in-process-sound','sound-master':'in-process-sound','raster':'in-process-raster','ledger':'in-process-raster','candidate':'in-process-render','master':'in-process-mux'}.get(mode,'in-process-metadata' if mode else 'subprocess')
 
 def coordinator_call(mode,m,project,selected,guards,output,*,declared=None,approved_media=False,mux_tools=None,timeout=1800):
+    if mode in MEDIA_MODES:
+        if approved_media is not True:raise ValueError('code-only: real media worker execution not authorized')
+        from studio import media_authority as MA
+        with MA.stage_scope(m,project,mode,declared):
+            return _coordinator_call(mode,m,project,selected,guards,output,declared=declared,approved_media=approved_media,mux_tools=mux_tools,timeout=timeout)
+    return _coordinator_call(mode,m,project,selected,guards,output,declared=declared,approved_media=approved_media,mux_tools=mux_tools,timeout=timeout)
+
+def _coordinator_call(mode,m,project,selected,guards,output,*,declared=None,approved_media=False,mux_tools=None,timeout=1800):
     if mode=='design-art-jobs':
         from assets import design_dispatch as worker
         return worker.stage_jobs(m,R,project,selected,guards,output,declared=declared,code_only=False)
@@ -243,7 +251,10 @@ def coordinator_call(mode,m,project,selected,guards,output,*,declared=None,appro
     if mode in ('jobs','returns'):
         from finish import production_cel_worker as worker
         return (worker.run_jobs if mode=='jobs' else worker.run_returns)(m,R,project,selected,guards,output,code_only=False)
-    if mode in MEDIA_MODES and approved_media is not True:raise ValueError('code-only: real media worker execution not authorized')
+    if mode in MEDIA_MODES:
+        if approved_media is not True:raise ValueError('code-only: real media worker execution not authorized')
+        from studio import media_authority as MA
+        MA.active(mode)
     if mode=='component-materialized' or mode in COMPONENT_META:
         from assets import component_catalog as worker
         if mode=='component-materialized':return worker.stage_materialized(m,R,project,selected,guards,output,declared,approved_media=True)
@@ -409,19 +420,34 @@ class DagFixture:
     def __init__(self,backend,clock=time.monotonic,sleep=time.sleep,budget_seconds=60,workers=1):
         self.backend=backend;self.clock=clock;self.sleep=sleep;self.budget_seconds=budget_seconds;self.workers=workers
 
-def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,mux_tools=None):
+def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,mux_tools=None,media_authorization=None):
     """Scope ALL downstream witness/replay calls to the same exact codec policy.
     Default code-only runs never launch a codec through the soundtrack gate.
     An authorized media run with pins has one bounded 30-minute codec scope;
     nested sound stages may tighten, never extend, that deadline.
     """
     from finish import sound_worker as SW
-    context=SW.ST.no_codec_scope() if approved_media is not True or mux_tools is None else SW.ST.codec_scope(mux_tools,time.monotonic()+1800)
+    from studio import media_authority as MA
+    from contextlib import nullcontext
+    from studio import signer as SG
+    authctx=nullcontext()
     try:
-        with context:
+        if approved_media is True:
+            if media_authorization is None:raise MA.Refused('media run requested without separate signed owner authorization')
+            P,home,target=load(project,out)
+            mp=target/'manifest.json'
+            if not mp.is_file():raise MA.Refused('prepare and sign the exact current project source before requesting media')
+            raw=Path(project).read_bytes()
+            live=Manifest(mp,project=P['name'],trust=SG.PINNED)
+            MA.verify(live,P,raw,media_authorization,mux_tools,coordinator_mode,MEDIA_MODES)
+            authctx=MA.scope(media_authorization,raw,mux_tools,coordinator_mode,MEDIA_MODES,Path(project).resolve())
+        context=SW.ST.no_codec_scope() if approved_media is not True or mux_tools is None else SW.ST.codec_scope(mux_tools,time.monotonic()+1800)
+        with authctx,context:
             return _run(project,out,quiet,release,dag,approved_media,mux_tools)
-    except SW.ST.Bad as e:
-        return dict(project=str(Path(project).name),stages=[],released=None,release=dict(blocked=True,source_authorised=False,problems=[dict(code='CODEC_SCOPE_BLOCKED',artifact='project',gate=None,detail=str(e))])),3
+    except (SW.ST.Bad,MA.Refused) as e:
+        return dict(project=str(Path(project).name),stages=[],released=None,release=dict(blocked=True,source_authorised=False,problems=[dict(code='MEDIA_AUTHORITY_BLOCKED',artifact='project',gate=None,detail=str(e))])),3
+    except Invalid as e:
+        return dict(project=str(Path(project).name),invalid=e.args[0],stages=[],release=dict(blocked=True,source_authorised=False,problems=[])),2
 
 def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,mux_tools=None):
     try: P,home,out=load(project,out)
@@ -547,6 +573,8 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
             if dead: row.update(state='BLOCKED',why=[f'needs stage {n}, which did not complete' for n in dead]); log('WARN','blocked',stage=sid,state='BLOCKED'); continue
             dependency_ids=list(dict.fromkeys(i for n in need for i in made[n]))
             mode=coordinator_mode(st)
+            if approved_media is True and media_stage(st) and mode not in MEDIA_MODES:
+                row.update(state='BLOCKED',why=['legacy or nontrusted media worker cannot run under a media authorization']);log('WARN','untrusted media worker',stage=sid,state='BLOCKED');continue
             if approved_media is not True and media_stage(st):
                 row.update(state='BLOCKED',why=['code-only: actual media materialization requires explicit approved media run']);log('WARN','media authorization required',stage=sid,state='BLOCKED');continue
             ins=selected_inputs(st,made); cwd=R/st.get('cwd','.')
@@ -774,7 +802,13 @@ if __name__=='__main__':
         f=Path(a[a.index('--mux-tools')+1]);h=a[a.index('--mux-tools-sha256')+1];b=f.read_bytes()
         if hashlib.sha256(b).hexdigest()!=h:sys.exit('mux tool pins changed')
         tools=json.loads(b)
-    rep,code=run(a[0],out,release=rel,dag=True if '--dag' in a else None,approved_media='--approved-media-run' in a,mux_tools=tools)
+    auth=None
+    if '--media-authorization' in a:
+        if '--media-authorization-sha256' not in a:sys.exit('independent media authorization file pin required')
+        f=Path(a[a.index('--media-authorization')+1]);b=f.read_bytes();h=a[a.index('--media-authorization-sha256')+1]
+        if hashlib.sha256(b).hexdigest()!=h:sys.exit('media authorization bytes changed')
+        auth=json.loads(b)
+    rep,code=run(a[0],out,release=rel,dag=True if '--dag' in a else None,approved_media='--approved-media-run' in a,mux_tools=tools,media_authorization=auth)
     if code==2: print('\nthe project file is not valid; nothing was run'); sys.exit(2)
     if rel: print(f"{rel[0]}: {'RELEASED to '+rel[1] if rep.get('released') else 'NOT RELEASED'}")
     print(f"\n{rep['project']}: release {'BLOCKED' if rep['release']['blocked'] else 'CLEAR'}; report in {Path(out or R/'out'/rep['project'])/'gate-report.md'}"); sys.exit(code)

@@ -178,6 +178,8 @@ def staged_recipe(m,root,project,selected,guards,output,declared,*,code_only=Tru
     recipe_hash in its immutable run receipt, register only declared output
     with same selected+guard pins, then run BSR/RPV independently."""
     need(code_only is False,'code-only mode: no raster materialization')
+    from studio import media_authority as MA
+    MA.active('raster')
     p=CW.attempt_folder(m,output);live,c,rec=stage_scope(m,root,project,selected,guards)
     qid,q,F=request_scope(live,c,rec,selected);s=derive_recipe(live,c,rec,selected,qid,q,F)
     need(list(selected)==[x['id'] for x in s['parents']],'selected exact parent role order differs')
@@ -253,6 +255,8 @@ def staged_ledger(m,root,project,selected,guards,output,declared,*,code_only=Tru
     has actual current source/pixel proof and no layer roles are missing.
     Runner still independently executes official ledger/RPV gates."""
     need(code_only is False,'code-only mode: no ledger staging')
+    from studio import media_authority as MA
+    MA.active('ledger')
     p=CW.attempt_folder(m,output)
     need(isinstance(declared,dict) and declared.get('kind')=='bloodshotlayers' and declared.get('path')==LEDGER_FILE and isinstance(declared.get('id'),str) and declared['id'],'wrong exact ledger stage declaration')
     doc,sources,live,c,rec,qid=prepare_ledger(m,root,project,selected,guards)

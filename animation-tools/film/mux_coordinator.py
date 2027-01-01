@@ -123,6 +123,8 @@ def tool_pins(tools):
 def run_master(m,root,project,selected,guards=(),output=None,*,declared=None,approved_media=False,tools=None,timeout=1800):
     # No file/manifest/tool reads or codec before trusted execution enable.
     need(approved_media is True,'code-only hold: actual master mux not explicitly authorized')
+    from studio import media_authority as MA
+    MA.active('master')
     p=CW.attempt_folder(m,output)
     stage,_=declaration('master',project,declared)
     need(type(timeout) in (int,float) and math.isfinite(timeout) and 0<timeout<=1800,'invalid trusted master timeout')

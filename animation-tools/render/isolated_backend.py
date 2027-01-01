@@ -131,6 +131,8 @@ class Supervisor:
     arbitrary callback accepted by production RW.render."""
     def __init__(self,c,*,approved_media=False):
         need(approved_media is True,'explicit approved media invocation required')
+        from studio import media_authority as MA
+        MA.active('candidate')
         m,rec,d,exe=authorize(c);self.c=c;self.d=d;self.exe=exe;self.records=rec;self.invocations=[]
     def verify_current(self,m,request,ledger,exe,exe_sha):
         from gateset import Ctx

@@ -75,6 +75,8 @@ def staged_candidate(m,root,project,selected,guards,output,declared,*,approved_m
     work or tests. Private output stays in current staging attempt until
     ordinary immutable runner registration and existing BSW/RPO/RPV gates."""
     need(approved_media is True,'no explicit approved media invocation')
+    from studio import media_authority as MA
+    MA.active('candidate')
     p=CW.attempt_folder(m,output)
     need(isinstance(declared,dict) and declared.get('kind')=='bloodshot-render-candidate' and declared.get('path')==CANDIDATE and isinstance(declared.get('id'),str) and declared['id'],'exact declared candidate output required')
     need(type(timeout) is int and 0<timeout<=RW.MAX_TIME,'bounded explicit render timeout')

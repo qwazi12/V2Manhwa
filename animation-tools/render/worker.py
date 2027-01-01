@@ -74,6 +74,9 @@ def render(m,policy,request,ledger,out,exe,exe_sha,timeout=MAX_TIME,host_cwd=Non
     Nothing is started unless the exact registered request and ledger permit it."""
     from render.isolated_backend import Supervisor
     req(approved_media is True,'explicit approved media invocation required')
+    from studio import media_authority as MA
+    MA.active('candidate')
+    req(diagnostic_legacy is False,'legacy unisolated renderer is retired; use the current isolated candidate')
     # Explicit old diagnostic path can never be a production candidate.
     req(type(diagnostic_legacy) is bool and ((type(supervisor) is Supervisor and not diagnostic_legacy and host_cwd is None) or (supervisor is None and diagnostic_legacy)),'verified fixed isolated supervisor required; no unisolated production fallback')
     if supervisor is not None:supervisor.verify_current(m,request,ledger,exe,exe_sha)
