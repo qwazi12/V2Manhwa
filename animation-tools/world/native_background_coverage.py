@@ -9,7 +9,7 @@ from motion import worker as W
 from studio import media_authority as MA,role_output as RO
 from manifest import Manifest
 WORKER='world/native_background_coverage.py';PLAN='native-background-requests';OBS='native-background-observation';MODES=(PLAN,OBS)
-RULES='native-background-coverage-1'
+RULES='native-background-coverage-2'
 need=PC.need;wait=PC.wait
 def declaration(mode,id):
     need(mode in MODES,'invalid native background mode')
@@ -69,7 +69,8 @@ def build(m,c,rec,selected,guards,mode):
     Ld,M,C,P=(A.data(rec,i) for i in geo);clock=B.MotionClock.from_motion(M)
     byrate={r:B.Layout(M,Ld,P,C,clock,B.export_rate(int(r)),*P['size']) for r in work['rates']}
     wait(P['size'][0]*P['size'][1]<=2_100_000,'single source view exceeds full-resolution pixel cap')
-    results=[];cache={};measured={}
+    from world import set_landmark_continuity as SLC
+    results=[];cache={};measured={};landmark_measures={};continuity_rows=[]
     for r in rows:
         i=r['plate']['id'];oid=r['observation']['id'];D=A.data(rec,oid);A.current_review(m,rec,D)
         p=rec[i][0];key=rec[i][1]['sha256']
@@ -90,9 +91,11 @@ def build(m,c,rec,selected,guards,mode):
             surfaces=A.visual_readback({'guide':D['guide']},obs,rgba,byrate[u['rate']])
             need(surfaces==D['surface_ids'],'source surface roster differs at exact target')
             measured[r['job']]=dict(surface_ids=surfaces,rgba_sha256=obs['rgba_sha256'],known=int(rgba.shape[0]*rgba.shape[1]),unknown=0)
+            landmark_measures[r['job']]=SLC.check(D['guide'],obs.get('landmarks'),surfaces)
         for u in r['uses']:
             results.append(dict(use=u,plate=r['plate'],observation=r['observation'],**measured[r['job']]))
-    return dict(format=OBS+'-1',plan=PC.pin(rec[pi][1]),inputs=plan['inputs'],rates=plan['rates'],frames=results,authority='EXACT_BACKGROUND_SOURCE_ART_PIXELS_ONLY_NOT_FINAL_COMPOSITE',production_release=False)
+            continuity_rows.append((u,D['guide']['landmark_checks'],landmark_measures[r['job']]))
+    return dict(format=OBS+'-2',plan=PC.pin(rec[pi][1]),inputs=plan['inputs'],rates=plan['rates'],frames=results,landmark_continuity=SLC.sequence_summary(continuity_rows),authority='EXACT_BACKGROUND_SOURCE_ART_PIXELS_ONLY_NOT_FINAL_COMPOSITE',production_release=False)
 def stage(m,root,project,selected,guards,output,declared,*,mode,approved_media=False):
     need(approved_media is True and mode in MODES,'signed current background source scope required');MA.active(mode)
     need(RO.matches(declared,declaration(mode,declared['id'])),'wrong native coverage declaration')
@@ -125,4 +128,4 @@ def obs_gate(c):
     return O.gate(c)
 
 # Only actual data-level controls named here. No actual live/visual positive receipt exists yet.
-REGISTRY=[{'id': 'NBC-01', 'family': 'world', 'department': 'background', 'purpose': 'exact all-rate native background source view roster', 'applies_to': ['studio'], 'checker': 'world/native_background_coverage.py:gate', 'inputs': ['background-layout', 'environment-art-work-orders', 'environment-art-observation', 'plate'], 'unit': 'artifact', 'tolerance': 'exact current registered source/geometry and independent scope; unresolved evidence blocks', 'tolerance_source': 'native background source contract', 'severity': 'blocking', 'controls': ['f_native_environment:test_all_rates_and_exact_view_roster'], 'faults': ['f_native_environment:test_missing_duplicate_foreign_view']}, {'id': 'NBC-02', 'family': 'world', 'department': 'background', 'purpose': 'full native source pixel coverage from current independent artwork', 'applies_to': ['studio'], 'checker': 'world/native_background_coverage.py:gate', 'inputs': ['background-layout', 'environment-art-work-orders', 'environment-art-observation', 'plate'], 'unit': 'artifact', 'tolerance': 'exact current registered source/geometry and independent scope; unresolved evidence blocks', 'tolerance_source': 'native background source contract', 'severity': 'blocking', 'controls': [], 'faults': []}]
+REGISTRY=[{'id': 'NBC-01', 'family': 'world', 'department': 'background', 'purpose': 'exact all-rate native background source view roster', 'applies_to': ['studio'], 'checker': 'world/native_background_coverage.py:gate', 'inputs': ['background-layout', 'environment-art-work-orders', 'environment-art-observation', 'plate'], 'unit': 'artifact', 'tolerance': 'exact current registered source/geometry and independent scope; unresolved evidence blocks', 'tolerance_source': 'native background source contract', 'severity': 'blocking', 'controls': ['f_native_environment:test_all_rates_and_exact_view_roster'], 'faults': ['f_native_environment:test_missing_duplicate_foreign_view','set_landmark_continuity:test_cross_cut_actual_displacement_summary']}, {'id': 'NBC-02', 'family': 'world', 'department': 'background', 'purpose': 'full native source pixel coverage from current independent artwork', 'applies_to': ['studio'], 'checker': 'world/native_background_coverage.py:gate', 'inputs': ['background-layout', 'environment-art-work-orders', 'environment-art-observation', 'plate'], 'unit': 'artifact', 'tolerance': 'exact current registered source/geometry and independent scope; unresolved evidence blocks', 'tolerance_source': 'native background source contract', 'severity': 'blocking', 'controls': [], 'faults': []}]

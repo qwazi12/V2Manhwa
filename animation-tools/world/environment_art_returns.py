@@ -15,8 +15,8 @@ from studio.art_terminal_verifier import signed
 from manifest import Manifest
 WORKER='world/environment_art_returns.py'
 OBS='environment-art-observation';PLATE='environment-plate-materialize';PROP='environment-prop-materialize';PROP_KIND='environment-prop-rgba'
-MODES=(OBS,PLATE,PROP);RULES='environment-art-return-1'
-PACKET='environment-art-observation-input-1';REVIEW='design-measurement-intake';REVIEW_RULE='design-measurement-intake-1';OWNER='environment-art-owner';OWNER_RULE=OWNER+'-1'
+MODES=(OBS,PLATE,PROP);RULES='environment-art-return-2'
+PACKET='environment-art-observation-input-2';REVIEW='design-measurement-intake';REVIEW_RULE='design-measurement-intake-1';OWNER='environment-art-owner';OWNER_RULE=OWNER+'-1'
 class Hold(ValueError):pass
 def need(v,msg):
     if not v:raise ValueError(msg)
@@ -43,9 +43,11 @@ def packet_scope(p,jobpin,packpin,jobs):
     rows=p['observations'];need(type(rows) is list and len(rows)==len(jobs),'incomplete per-environment-job independent observation roster')
     by={r['job']:r for r in rows};need(set(by)==set(jobs) and len(by)==len(rows),'duplicate/foreign observed environment job')
     for i,x in by.items():
-        j=jobs[i];need(type(x) is dict and set(x)=={'job','raw','use','surface_runs','rgba_sha256','surface_rgba','source_refs','review'} and x['source_refs']==j['guide']['source_refs'] and x['use'] in j['uses'] and W.ishex(x['rgba_sha256']),'exact environment source/native artwork observation differs')
+        j=jobs[i];need(type(x) is dict and set(x)=={'job','raw','use','surface_runs','rgba_sha256','surface_rgba','source_refs','review','landmarks'} and x['source_refs']==j['guide']['source_refs'] and x['use'] in j['uses'] and W.ishex(x['rgba_sha256']),'exact environment source/native artwork observation differs')
         q=x['review'];need(type(q) is dict and set(q)=={'source_design','palette_and_light','actor_prop_free','visible_surface_ownership'} and all(v in ('OBSERVED_MATCH','UNKNOWN','MISMATCH') for v in q.values()),'wrong independent environment observation status')
         need('MISMATCH' not in q.values(),'independent source/art/material mismatch');wait('UNKNOWN' not in q.values(),'independent environment visual source review unresolved')
+        from world import set_landmark_continuity as SLC
+        SLC.check(j['guide'],x['landmarks'])
     return by
 def signed_packet(m,rec,pack,jid,jobs):
     a=rec[pack][1];v=signed(m,a,REVIEW,REVIEW_RULE,'reviewer');e=v['evidence']
@@ -77,6 +79,8 @@ def visual_readback(j,o,rgba,L):
     for sid in ids:
         mask=observed==g['ids'].index(sid);v[sid]=dict(pixels=int(mask.sum()),rgba_sha256=W.sha(np.ascontiguousarray(rgba[mask]).tobytes()))
     need(o['surface_rgba']==v,'actual independently observed per-surface pixel evidence differs')
+    from world import set_landmark_continuity as SLC
+    SLC.verify_pixels(guide,o.get('landmarks'),rgba,ids,observed,g['ids'])
     return sorted(ids)
 def observation(m,c,rec,selected,guards,job):
     ids=[i for i in selected if rec[i][1]['kind']!='code'];kinds=(DD.JOB_KIND,DR.PACK_KIND,DD.RAW_KIND,EJ.KIND)
@@ -99,6 +103,11 @@ def observation(m,c,rec,selected,guards,job):
 def current_review(m,rec,D):
     a=rec[D['candidate_pack']['id']][1];v=signed(m,a,REVIEW,REVIEW_RULE,'reviewer');e=v['evidence']
     need(PC.pin(a)==D['candidate_pack'] and len(e)==1 and 'packet' in e[0] and e==evidence(e[0]['packet']) and D['review']==dict(pack=PC.pin(a),event=v['event'],packet_sha256=W.sha(W.canon(e[0]['packet'])),reviewer_key_id=v['key_id']),'independent reviewer packet changed since environment observation')
+    need(D.get('format')==RULES and e[0]['packet'].get('format')==PACKET,'legacy review cannot supply landmark-continuous source art')
+    rows=[x for x in e[0]['packet']['observations'] if x.get('job')==D['job']]
+    need(len(rows)==1 and rows[0]==D['observation'],'registered landmark observation differs from exact independently signed source row')
+    from world import set_landmark_continuity as SLC
+    SLC.check(D['guide'],D['observation'].get('landmarks'))
     return True
 def materialized(m,c,rec,selected,guards,o,mode):
     ids=[i for i in selected if rec[i][1]['kind']!='code'];oi=one(rec,ids,OBS);ri=one(rec,ids,DD.RAW_KIND)
@@ -220,4 +229,4 @@ def catalog_visual_gate(c):
     except (Exception,SystemExit) as e:return row('FAIL',str(e)[:250])
 
 # Only actual data-level controls named here. No actual live/visual positive receipt exists yet.
-REGISTRY=[{'id': 'EAR-01', 'family': 'world', 'department': 'background', 'purpose': 'independent signed returned-art scope and actual pixel proof', 'applies_to': ['studio'], 'checker': 'world/environment_art_returns.py:gate', 'inputs': ['background-layout', 'environment-art-work-orders', 'environment-art-observation', 'plate'], 'unit': 'artifact', 'tolerance': 'exact current registered source/geometry and independent scope; unresolved evidence blocks', 'tolerance_source': 'native background source contract', 'severity': 'blocking', 'controls': [], 'faults': ['f_environment_art_jobs:test_packet_scope']}, {'id': 'EAR-02', 'family': 'world', 'department': 'background', 'purpose': 'exact owner-scoped typed background/prop raster materialization', 'applies_to': ['studio'], 'checker': 'world/environment_art_returns.py:gate', 'inputs': ['background-layout', 'environment-art-work-orders', 'environment-art-observation', 'plate'], 'unit': 'artifact', 'tolerance': 'exact current registered source/geometry and independent scope; unresolved evidence blocks', 'tolerance_source': 'native background source contract', 'severity': 'blocking', 'controls': [], 'faults': ['f_environment_art_jobs:test_no_media_scope']}, {'id': 'EAR-03', 'family': 'world', 'department': 'background', 'purpose': 'current approved catalog art, independent review and exact current owner signatures', 'applies_to': ['studio'], 'checker': 'world/environment_art_returns.py:catalog_visual_gate', 'inputs': ['background-layout', 'environment-art-work-orders', 'environment-art-observation', 'plate'], 'unit': 'artifact', 'tolerance': 'exact current registered source/geometry and independent scope; unresolved evidence blocks', 'tolerance_source': 'native background source contract', 'severity': 'blocking', 'controls': [], 'faults': []}]
+REGISTRY=[{'id': 'EAR-01', 'family': 'world', 'department': 'background', 'purpose': 'independent signed returned-art scope and actual pixel proof', 'applies_to': ['studio'], 'checker': 'world/environment_art_returns.py:gate', 'inputs': ['background-layout', 'environment-art-work-orders', 'environment-art-observation', 'plate'], 'unit': 'artifact', 'tolerance': 'exact current registered source/geometry and independent scope; unresolved evidence blocks', 'tolerance_source': 'native background source contract', 'severity': 'blocking', 'controls': [], 'faults': ['f_environment_art_jobs:test_packet_scope','set_landmark_continuity:test_within_surface_painted_feature_slips','set_landmark_continuity:test_featureless_visible_object_hold','set_landmark_continuity:test_source_motion_offscreen_not_removed','set_landmark_continuity:test_patch_hash_exact_byte_contract']}, {'id': 'EAR-02', 'family': 'world', 'department': 'background', 'purpose': 'exact owner-scoped typed background/prop raster materialization', 'applies_to': ['studio'], 'checker': 'world/environment_art_returns.py:gate', 'inputs': ['background-layout', 'environment-art-work-orders', 'environment-art-observation', 'plate'], 'unit': 'artifact', 'tolerance': 'exact current registered source/geometry and independent scope; unresolved evidence blocks', 'tolerance_source': 'native background source contract', 'severity': 'blocking', 'controls': [], 'faults': ['f_environment_art_jobs:test_no_media_scope']}, {'id': 'EAR-03', 'family': 'world', 'department': 'background', 'purpose': 'current approved catalog art, independent review and exact current owner signatures', 'applies_to': ['studio'], 'checker': 'world/environment_art_returns.py:catalog_visual_gate', 'inputs': ['background-layout', 'environment-art-work-orders', 'environment-art-observation', 'plate'], 'unit': 'artifact', 'tolerance': 'exact current registered source/geometry and independent scope; unresolved evidence blocks', 'tolerance_source': 'native background source contract', 'severity': 'blocking', 'controls': [], 'faults': []}]

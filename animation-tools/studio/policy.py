@@ -199,13 +199,13 @@ POLICY=dict(
   'optical-calibrated-view-intent':{'calibrated-source-input':'optical-calibrated-acquisition-1'},
   'optical-calibrated-reference-intent':{'calibrated-source-input':'optical-calibrated-acquisition-1'},
   ENV.KIND:{'optical-metric-writer':'optical-metric-writer-1','environment-source':ENV.RULES,'production-visual':'optical-independent-metric-1'},
-  ENV.PROP_KIND:{'source-art':'environment-art-return-1','environment-art-owner':'environment-art-owner-1'},
+  ENV.PROP_KIND:{'source-art':'environment-art-return-2','environment-art-owner':'environment-art-owner-1'},
   'background-layout-authoring-request':{'layout-authoring-request':'native-layout-authoring-2','layout-authoring-owner':'layout-authoring-owner-1','layout-source-review':'layout-source-review-1'},
   'background-layout-authoring-result':{'layout-authoring-result':'native-layout-authoring-2'},
   'environment-art-intent-request':{'environment-intent-request':'native-environment-intent-1','environment-intent-owner':'environment-intent-owner-1','environment-intent-review':'environment-intent-review-1'},
   'environment-art-dispatch-intent':{'environment-intent-result':'native-environment-intent-1'},
-  'environment-art-work-orders':{'environment-art-jobs':'environment-art-work-orders-1'},
-  'environment-art-observation':{'environment-art-observation':'environment-art-return-1'},
+  'environment-art-work-orders':{'environment-art-jobs':'environment-art-work-orders-2'},
+  'environment-art-observation':{'environment-art-observation':'environment-art-return-2'},
   RC.PROVIDER:{'rank-provider':RC.RULES,'ranked-runtime':'not-built'},
   RC.CANDIDATE:{'rank-candidate-pixels':RC.RULES,'ranked-runtime':'not-built','production-visual':'not-built'},
   DRC.KIND:{'rank-ledger':DRC.RULES,'production-depth':'not-built'},
@@ -290,8 +290,8 @@ POLICY=dict(
   'provider-billing-record':{'source-record':PSR.RULES},
   'background-layout':{'layout':BGC.RULES,'source-proof':WSP.RULES},
   'background-plate-catalog':{'catalog':BGC.RULES,'visual-art':'environment-native-plate-catalog-1'},
-  'background-requests':{'background-plan':BG.RULES,'visual':'native-background-coverage-1'},
-  'background-observation':{'background-observation':BGO.RULES,'production-visual':'native-background-coverage-1'},
+  'background-requests':{'background-plan':BG.RULES,'visual':'native-background-coverage-2'},
+  'background-observation':{'background-observation':BGO.RULES,'production-visual':'native-background-coverage-2'},
   'background-projection-preflight':{'background-projection-preflight':BPP.RULES,'actual-raster':'not-built'},
   'camera-intent':{'intent':CAMI.RULES},
   'shot-plan':{'shots':SHOTS.RULES},
@@ -337,7 +337,7 @@ POLICY=dict(
   'narration':{'narration':voice.RULES,NRW.GATE:NRW.RULES},          # the voice, its words and their times, against the shots
   'conversion':{'conversion':conversion.RULES},   # the receipt of older left-handed geometry turned into the right-handed world, once (gates/conversion.py)
   'preview':{'review':'review-1'},                # a grey preview is for looking at: only a reviewer's recorded look could clear it, and it is never the film
-  'plate': {'plate':LEG.RULES,'migration':'environment-art-return-1','environment-art-owner':'environment-art-owner-1'},                 # no background check exists yet: blocks until one is built (M3)
+  'plate': {'plate':LEG.RULES,'migration':'environment-art-return-2','environment-art-owner':'environment-art-owner-1'},                 # no background check exists yet: blocks until one is built (M3)
   'sound': {'sound':LEG.RULES,'migration':'not-built'},                 # no sound check exists yet: blocks until one is built (M4)
   'rendered':  {'rendered':rendered.RULES+'+'+bodies.RULES+'+'+OBR.RULES},       # the finished pictures, part by part (F4)
   'soundtrack':{'soundtrack':soundtrack.RULES},   # the planned cues against the decoded sound (F4)

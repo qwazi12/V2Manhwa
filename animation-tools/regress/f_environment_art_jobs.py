@@ -11,6 +11,9 @@ class Tests(unittest.TestCase):
     def setUp(self):
         self.f=Fixtures('/tmp',None);self.ref=dict(id='source',version=1,sha256=H,fingerprint=H)
         self.proof={'claims':{'/locations/0/id':{'scope':[0,40],'value_sha256':H,'relation':'source-quote','evidence':{'artifact':self.ref,'unit':'u'}}}}
+        for n,a in enumerate(self.f.l['anchors']):
+            for k in ('id','surface','local'):
+                self.proof['claims'][f'/anchors/{n}/{k}']=dict(scope=[0,40],value_sha256=J.SP.digest(a[k]),relation='engineering-assumption',evidence={'artifact':self.ref,'unit':'u'})
         self.stage={'things':[{'id':'cart','material':'wood','shape':{'width_m':.4}}]}
         self.tracks={'props':[{'id':'cart','samples':[{'i':i,'state':{'mode':'free','owner':None,'attachment':None,'source':'story'}} for i in range(41)]}]}
     def work(self):
@@ -37,7 +40,7 @@ class Tests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'edited'):D.recipe(w,self.ref,i,self.ref,[self.ref])
     def packet(self):
         w,i=self.dispatch();a=D.recipe(w,self.ref,i,self.ref,[self.ref]);jobs={j['id']:j for j in a['jobs']}
-        p=dict(format=E.PACKET,job_set=self.ref,candidate_pack=self.ref,observations=[dict(job=id,raw=self.ref,use=j['uses'][0],surface_runs={},rgba_sha256=H,surface_rgba={},source_refs=j['guide']['source_refs'],review=dict.fromkeys(('source_design','palette_and_light','actor_prop_free','visible_surface_ownership'),'OBSERVED_MATCH')) for id,j in jobs.items()])
+        p=dict(format=E.PACKET,job_set=self.ref,candidate_pack=self.ref,observations=[dict(job=id,raw=self.ref,use=j['uses'][0],surface_runs={},rgba_sha256=H,surface_rgba={},source_refs=j['guide']['source_refs'],landmarks=[dict(id=z['id'],object=z['object'],surface=z['surface'],status='OBSERVED_MATCH' if z['status']=='VISIBLE' else 'NOT_VISIBLE',pixel=z['pixel'] if z['status']=='VISIBLE' else None,patch_sha256=H if z['status']=='VISIBLE' else None,claims_sha256=J.SP.digest(z['claims'])) for z in j['guide']['landmark_checks']],review=dict.fromkeys(('source_design','palette_and_light','actor_prop_free','visible_surface_ownership'),'OBSERVED_MATCH')) for id,j in jobs.items()])
         return p,jobs
     def test_packet_scope(self):
         p,j=self.packet();self.assertEqual(set(E.packet_scope(p,self.ref,self.ref,j)),set(j))

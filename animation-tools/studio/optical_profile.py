@@ -208,7 +208,7 @@ def exact_roles(role,kinds,*,native=False):
     return True
 
 GATES={
- ER.KIND:{'environment-source':ER.RULES,'production-visual':'not-built'},ER.PROP_KIND:{'source-art':'environment-art-return-1','environment-art-owner':'environment-art-owner-1'},
+ ER.KIND:{'environment-source':ER.RULES,'production-visual':'not-built'},ER.PROP_KIND:{'source-art':'environment-art-return-2','environment-art-owner':'environment-art-owner-1'},
  EV.RAW_KIND:{'source-art':'not-built'},EV.OBS_KIND:{'independent-depth':'not-built'},EV.KIND:{'environment-visual':EV.RULES,'production-visual':'not-built'},
  N.COVER:{'coverage-observation':N.RULES,'independent-observer':'not-built'},N.DEPTH:{'depth-observation':N.RULES,'independent-observer':'not-built'},N.KIND:{'native-occlusion':N.RULES,'production-depth':'not-built'},
  OP.DELIVERY:{'optical-input':OP.RULES,'production-optical-delivery-owner':'owner-1'},OP.INTENT:{'optical-input':OP.RULES},OP.BACKEND:{'optical-input':OP.RULES},OP.RAW:{'optical-raw-copy':OP.RULES},

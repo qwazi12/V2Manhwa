@@ -6,12 +6,12 @@ requested tick remains explicit. Prop art is separate and needs exact current
 ownership, attachment, shape and material. Unknown is a blocker.
 """
 from pathlib import Path
-from world import background_plan as B,background_contracts as BC,source_proof as SP
+from world import background_plan as B,background_contracts as BC,source_proof as SP,set_landmark_continuity as SLC
 from finish import production_cels as PC,production_cel_worker as CW,cel_on_record as CEL
 from motion import worker as W
 from studio import role_output as RO
 from manifest import Manifest
-LAYOUT_MODE='background-layout-adopt';KIND='environment-art-work-orders';FORMAT=KIND+'-1';RULES=FORMAT
+LAYOUT_MODE='background-layout-adopt';KIND='environment-art-work-orders';FORMAT=KIND+'-2';RULES=FORMAT
 WORKER='world/environment_art_jobs.py';MODES=(LAYOUT_MODE,KIND);MAX_JOBS=20000;MAX_USES=150000
 class Hold(ValueError):pass
 def need(ok,msg):
@@ -96,7 +96,8 @@ def recipe(M,C,P,L,proof,pins,*,stage=None,tracks=None):
                     prop=prop_data(stage,tracks,oid,i,faces);items.append(('prop',oid,faces,prop,[oid],None))
                 for kind,identity,faces,prop,objects,sky in items:
                     refs,claim_digest=source_claims(proof,L,loc,set(objects),i)
-                    scope=dict(role=kind,identity=identity,scene=R.scene,location=loc,state={k:state[k] for k in ('id','weather','lighting')},camera=cam,canvas=[w,h],surfaces=faces,sky=sky,palette=R.locations[loc]['palette'],prop=prop,source_refs=refs,actor_placeholders=False,transparent_outside_prop=kind=='prop')
+                    anchors=SLC.expected(R,L,proof,sid,i,objects,role=kind)
+                    scope=dict(landmark_checks=anchors,role=kind,identity=identity,scene=R.scene,location=loc,state={k:state[k] for k in ('id','weather','lighting')},camera=cam,canvas=[w,h],surfaces=faces,sky=sky,palette=R.locations[loc]['palette'],prop=prop,source_refs=refs,actor_placeholders=False,transparent_outside_prop=kind=='prop')
                     # Camera/tick/shot identity remains in uses. Reuse only
                     # when exact world/material/light/view/owner all match.
                     key=W.sha(W.canon(scope));g=groups.setdefault(key,dict(scope=scope,uses=[]))
@@ -178,4 +179,4 @@ def gate(c):
     except (Exception,SystemExit) as e:return row('FAIL',str(e)[:250])
 
 # Only actual data-level controls named here. No actual live/visual positive receipt exists yet.
-REGISTRY=[{'id': 'EAJ-01', 'family': 'world', 'department': 'background', 'purpose': 'exact scoped background/prop work jobs', 'applies_to': ['studio'], 'checker': 'world/environment_art_jobs.py:gate', 'inputs': ['background-layout', 'environment-art-work-orders', 'environment-art-observation', 'plate'], 'unit': 'artifact', 'tolerance': 'exact current registered source/geometry and independent scope; unresolved evidence blocks', 'tolerance_source': 'native background source contract', 'severity': 'blocking', 'controls': ['f_environment_art_jobs:test_work_exact_reuse'], 'faults': ['f_environment_art_jobs:test_missing_source']}]
+REGISTRY=[{'id': 'EAJ-01', 'family': 'world', 'department': 'background', 'purpose': 'exact scoped background/prop work jobs', 'applies_to': ['studio'], 'checker': 'world/environment_art_jobs.py:gate', 'inputs': ['background-layout', 'environment-art-work-orders', 'environment-art-observation', 'plate'], 'unit': 'artifact', 'tolerance': 'exact current registered source/geometry and independent scope; unresolved evidence blocks', 'tolerance_source': 'native background source contract', 'severity': 'blocking', 'controls': ['f_environment_art_jobs:test_work_exact_reuse'], 'faults': ['f_environment_art_jobs:test_missing_source','set_landmark_continuity:test_wrong_or_missing_source']}]
