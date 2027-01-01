@@ -143,6 +143,8 @@ def whole_source_admission(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require
     for i in sorted(si):
         scope=({i}|actual_ancestors(m,i))&expected
         need((({i}|actual_ancestors(m,i,guards=True))&set(plan_decls))<=expected,'foreign local source plan hidden in whole-source selected ancestry')
+        if m.d['artifacts'][i]['kind'] in GLOBAL_ADMISSION_MODES or m.d['artifacts'][i]['kind'] in GLOBAL_SOURCE_MODES:
+            shared.append(pin(m,i));continue
         # A same-scene local audio intent has RT.PLAN ancestry but no
         # ordinary plan ancestor. Assign it using exact current runtime pin,
         # not a guessed actor/location or first scene.
@@ -255,7 +257,7 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
     wit=witness or (lambda i,g:NRS.witness_default(m,i,g))
     out=dict(format=RULES,applicable=False,scope=None,roles={},source_roles={},rates={},projection_rate=None,pending_roles=[],problems=[],lanes=[],global_composition_verified=False,production_release=False)
     plan_decls={i:p for i,p in D.items() if p[0].get('run')==['{py}',OP.WORKER,OP.MODE]}
-    if not plan_decls and not (inputs is not None and construction in GLOBAL_SOURCE_MODES):return out
+    if not plan_decls and not (inputs is not None and construction in (GLOBAL_SOURCE_MODES|GLOBAL_ADMISSION_MODES)):return out
     out['applicable']=True
     def issue(about,why,role='plan',code='NOT ON RECORD'):
         out['problems'].append(dict(code=code,about=about,detail=str(why)[:300],role={'layout':'plan','stage':'movement','actor-binding':'asset','native-obligation-intent':'film'}.get(role,role)))

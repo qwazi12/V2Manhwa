@@ -9,6 +9,7 @@ ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT),str(ROOT/'studi
 from studio import scene_production_roles as Q,obligations as OB,run as RUN
 from finish import scene_global_audio_production as A,scene_local_audio_intent as LI,scene_local_effects_master as LM
 from narration import global_narrator_production as GN
+from film import scene_global_visual_admission as V
 from series import scene_asset_source as SAS
 from regress.scene_production_roles import fixture_graph
 from motion import worker as W
@@ -49,6 +50,30 @@ class Tests(unittest.TestCase):
                 li='duplicate-local-audio-0';registration(m,P,li,LI.KIND,{},['runtime-0','audio-intent'],LI.WORKER,LI.MODE,LI.declaration(li));m.d['source']={'event':w['source_event']}
                 bad=admission(w,[i if i!='local-audio-1' else li for i in st['inputs']]);P['stages'][-2]=bad
                 z=select(m,P,bad);self.assertIsNone(z['scope']);self.assertIn('same-scene',str(z['problems']))
+    def test_exact_global_visual_declared_rates_and_all_scene_scope(self):
+        with tempfile.TemporaryDirectory() as temp:
+            for n,single in ((0,False),(1,True)):
+                h=Path(temp)/str(n);h.mkdir();m,P,w=fixture_graph(h,n,single=single)
+                ids=['work']
+                for j in range(len(w['scenes'])):
+                    pi=f'plan-{j}';ids.append(pi)
+                    for k in (*V.LOCAL[1:], 'video'):
+                        for r in ((24,48,60) if k=='video' else (None,)):
+                            i=f'visual-{j}-{k}'+(f'-{r}' if r else '')
+                            o=dict(id=i,kind=k,path=i+'.json')
+                            if r:o['fps']=r
+                            registration(m,P,i,k,{},[pi], Q.MOTION_WORKER if k in ('motion','camera') else 'fixture.py', Q.MOTION if k=='motion' else Q.CAMERA if k=='camera' else 'fixture',o);ids.append(i)
+                m.d['source']={'event':w['source_event']}
+                def decl(ids):
+                    return dict(id='global-visual',run=['{py}',V.WORKER,V.MODE],makes=[V.declaration('visual-admission')],inputs=ids,diagnostic=False)
+                st=decl(ids);P['stages'].append(st)
+                self.assertEqual(RUN.coordinator_mode(st),V.MODE)
+                z=select(m,P,st);self.assertEqual(z['scope'],'whole-source-construction',z['problems'])
+                self.assertFalse(z['roles']);self.assertFalse(z['global_composition_verified'])
+                # Same number of videos, but repeat 48fps rather than 60.
+                d=next(s['makes'][0] for s in P['stages'] if s['makes'][0]['id']=='visual-0-video-60')
+                d['fps']=48
+                z=select(m,P,st);self.assertIsNone(z['scope']);self.assertIn('delivery rate',str(z['problems']))
     def test_single_canonical_source_and_original_narrator_separate(self):
         with tempfile.TemporaryDirectory() as temp:
             m,P,w=fixture_graph(Path(temp),0,single=True);local_audio(m,P,w)
