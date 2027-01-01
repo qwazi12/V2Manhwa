@@ -91,7 +91,12 @@ class Tests(unittest.TestCase):
         self.assertNotIn('design-work-orders', binding)
         rows = self.propose(home, second['project'], second['scope'])
         self.assertNotIn(TS.CONTEXT, rows)
-        self.assertIsNone(rows['original-design-intent']['proposal'])
+        intent = rows['original-design-intent']
+        self.assertEqual(intent['status'], TS.READY)
+        self.assertEqual(intent['proposal']['mode'],'original-design-intent')
+        self.assertFalse(intent['execution_authorized'])
+        self.assertEqual(binding['original-design-choices'],['src-scene-design-choices'])
+        self.assertEqual(intent['proposal']['needs'],[sid,'src-story','auto-plan','src-scene-design-choices'])
         self.assertIn('original-design-intent', rows['design-work-orders']['missing'])
         bad = deepcopy(second['project'])
         wrong = R.stage(bad,sid)

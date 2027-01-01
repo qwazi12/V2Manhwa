@@ -25,7 +25,8 @@ def prepared_scope(project_raw, work, home):
     cast = sorted(work['actors'])
     roles = PC.requirements(source_mode='typed-text',cast=cast,rates=work['rates'],**profile)
     bindings = {}
-    roots = {'source':'src-story', 'reader-first':'src-reader-first', 'reader-second':'src-reader-second',
+    roots = {'original-design-choices':'src-scene-design-choices',
+             'source':'src-story', 'reader-first':'src-reader-first', 'reader-second':'src-reader-second',
              'reader-review':'src-reading-review', 'reader-attestations':'src-reader-attestations',
              'reader-roster':'src-reader-roster', 'reader-register':'src-reader-register',
              'department-work-profile':'src-department-profile'}

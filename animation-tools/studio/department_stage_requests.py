@@ -25,7 +25,8 @@ TERMINAL = {'source-ambient-response','precipitation-contact-budget','prop-conti
 TYPED = ('typed-story-scene-assembly','typed-story-scene-jobs','typed-story-scene-join',
          'typed-scene-department-roster')
 FRAMES = {'ordinary-prop-actor-frame-semantics','face-hand-frame-proof','native-frame-observation'}
-ROOTS = {'source':'src-story', 'reader-first':'src-reader-first', 'reader-second':'src-reader-second',
+ROOTS = {'original-design-choices':'src-scene-design-choices',
+         'source':'src-story', 'reader-first':'src-reader-first', 'reader-second':'src-reader-second',
          'reader-register':'src-reader-register', 'reader-review':'src-reading-review',
          'reader-attestations':'src-reader-attestations', 'reader-roster':'src-reader-roster',
          'department-work-profile':'src-department-profile'}
@@ -157,7 +158,8 @@ def _source_graph(project, home, profile, graph):
     by,out,_,_,selected,guards = graph
     bound = {}
     for name,sid in ROOTS.items():
-        if sid not in by:
+        if sid not in by or (name=='original-design-choices' and
+                             (profile['source_mode']!='typed-text' or profile['character_mode']!='native-generated')):
             continue
         need(len(out[sid])==1 and out[sid][0].get('source') and out[sid][0]['kind']=='data'
              and PC.hash_ok(out[sid][0]['hash']) and not by[sid].get('diagnostic'),

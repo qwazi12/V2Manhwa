@@ -25,7 +25,7 @@ PROFILE = dict(audio_mode='wordless', sound_mode='procedural', character_mode='n
                render_mode='ordinary-prop', environment_mode='native-generated')
 # Only these exact fixture inputs have PC equivalents. An arbitrary data
 # file, placeholder review, or group dispatch cannot fill a different role.
-INPUTS = {'source': 'story', 'reader-first': 'reader-first', 'reader-second': 'reader-second',
+INPUTS = {'original-design-choices': 'scene-design-choices', 'source': 'story', 'reader-first': 'reader-first', 'reader-second': 'reader-second',
           'reader-review': 'reading-review', 'reader-attestations': 'reader-attestations'}
 SUMMARY = []
 
