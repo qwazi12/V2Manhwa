@@ -114,7 +114,7 @@ from world import geometry_roles as WGR
 from assets import environment_reuse_catalog as HERC
 from render import ordinary_prop_visual_story_review as OVS
 from film import ordinary_prop_master as OPM,ordinary_prop_playback as OPAV
-from world import environment_layout_seed as ESEED,source_reaction_scope as REACT,supplied_background_adoption as SBGA,supplied_background_projection as SBGP
+from world import environment_layout_seed as ESEED,source_reaction_scope as REACT,supplied_background_adoption as SBGA,supplied_background_projection as SBGP,supplied_background_frame_proof as SBFP
 from motion import head_action_record as HEAD,hand_wave_record as WAVE,standing_bow_record as BOW,hand_point_record as POINT,passive_support_record as PASSIVE
 from finish import source_scene_sound_record as TSSW
 from narration import scene_narration_record as SNR
@@ -603,6 +603,7 @@ ROUTES={
  'sheet':{'sheet':(LEG.artifact,LEGCODE)},
  'cel':{'cel':(LEG.artifact,LEGCODE)},
  'plate':{'plate':(environment_plate_gate,LEGCODE+ENVART+PRODUCTIONCEL),'migration':(environment_return_gate,ENVART+PRODUCTIONCEL)},
+ 'supplied-background-frame-proof':{'supplied-background-frame-proof':(SBFP.gate,ENVART+PRODUCTIONCEL+['world/supplied_background_frame_proof.py','render/native_occlusion_record.py','render/environment_visual.py','render/optical_metric_proof.py','render/optical_qualification.py','render/optical_production.py','render/observed_render.py','render/proof_on_record.py'])},
  'supplied-background-projection-request':{'supplied-projection-request':(SBGP.gate,ENVART+PRODUCTIONCEL+['world/supplied_background_projection.py'])},
  'supplied-background-projection-candidate':{'supplied-projection-candidate':(SBGP.gate,ENVART+PRODUCTIONCEL+['world/supplied_background_projection.py','finish/background_projection_preflight.py','finish/background_raster.py'])},
  'supplied-background-projection-observation':{'supplied-projection-observation':(SBGP.gate,ENVART+PRODUCTIONCEL+['world/supplied_background_projection.py','finish/background_projection_preflight.py','finish/background_raster.py'])},

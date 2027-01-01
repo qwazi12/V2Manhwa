@@ -39,7 +39,7 @@ def verify_data_graph(project):
         except (ValueError,TypeError,KeyError) as e:raise Held('invalid trusted metadata coordinator: '+str(e)) from e
         need(mode!=RUN.SCENE_ACTOR_INTRINSIC_MODE,"actual private actor ancestry requires exact signed media read scope")
         need(mode!=RUN.SEMANTIC_REVIEW_MODE,'actual private final film review requires owner signed media scope')
-        need(mode not in (RUN.SUPPLIED_PROJECTION_PLATE,)+RUN.SUPPLIED_PROJECTION_MEDIA+RUN.SUPPLIED_BACKGROUND_MEDIA_MODES+(RUN.SUPPLIED_BACKGROUND_PLATE_MODE,),'actual supplied source observation/adoption requires authorized media scope')
+        need(mode not in (RUN.SUPPLIED_FRAME_PROOF,RUN.SUPPLIED_PROJECTION_PLATE)+RUN.SUPPLIED_PROJECTION_MEDIA+RUN.SUPPLIED_BACKGROUND_MEDIA_MODES+(RUN.SUPPLIED_BACKGROUND_PLATE_MODE,),'actual supplied source observation/adoption requires authorized media scope')
         need(mode not in RUN.ENV_ART_RETURN_MODES+RUN.NATIVE_BG_MODES+(RUN.ENV_PACKAGE_MODE,),'signed actual environment artwork scope required')
         need(mode not in (RUN.OPTICAL_MOUTH_MODE,RUN.OPTICAL_FACE_HAND_MODE)+RUN.FACE_HAND_MODES+RUN.MOUTH_MODES+RUN.ORDINARY_AUX_MODES+RUN.NATIVE_OBS_MODES+RUN.VISUAL_FINISH_MODES,'signed actual visual media scope required')
         need(mode not in RUN.PREVIEW_VISUAL_MODES,'independent image-only preview observation requires exact signed media stage')

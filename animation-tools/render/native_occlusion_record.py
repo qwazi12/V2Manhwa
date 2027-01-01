@@ -86,7 +86,7 @@ def require_source_scope(c,kind):
     from assets import historical_character_archive as HA
     from render import optical_metric_worker as OMW
     try:
-        MA.active(kind,KIND,'production-optical-source-proof')
+        MA.active(kind,KIND,'production-optical-source-proof','supplied-background-frame-proof')
         HA.require_read_scope(c.m,c.project,c.id,OMW.WORKER,kind)
     except (MA.Refused,HA.Hold) as e:raise PC.Hold('independently signed current native optical actor/occlusion source read scope required') from e
 

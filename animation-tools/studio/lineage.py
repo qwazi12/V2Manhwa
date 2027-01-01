@@ -433,6 +433,19 @@ def precipitation_matches(st,w,files,inputs,guards):
         return [q['id'] for q in w['selected']]==st['inputs'] and PP.roles(mode,[q['kind'] for q in w['selected']]) and roster(w['selected'])==roster(inputs) and roster(w['guards'])==roster(guards) and all(q['kind'] in ('code','report') for q in w['guards'])
     except (KeyError,TypeError,ValueError,AttributeError):return False
 
+def supplied_frame_proof_matches(st,w,files,inputs,guards):
+    try:
+        from world import supplied_background_frame_proof as SFP
+        o=st['makes'][0]
+        if st.get('diagnostic') or st.get('run')!=['{py}',SFP.WORKER,SFP.KIND] or o!=SFP.declaration(o['id']):return False
+        if set(w)!={'format','mode','output','selected','guards','authority','production_release'} or w['format']!=SFP.RULES or w['mode']!=SFP.KIND or w['authority']!='EXACT_CURRENT_INDEPENDENT_SUPPLIED_SOURCE_ORDERED_FRAME_PROOF_ONLY' or w['production_release'] is not False:return False
+        if set(files)!={o['path']} or w['output']!=dict(o,sha256=files[o['path']]['sha256']):return False
+        def roster(rows):
+            if not isinstance(rows,list) or any(set(q)!={'id','kind','version','fp','sha256'} for q in rows) or len(set(q['id'] for q in rows))!=len(rows):raise ValueError('invalid receipt roster')
+            return {q['id']:q for q in rows}
+        return bool(SFP.roles([q['kind'] for q in w['selected']])) and [q['id'] for q in w['selected']]==st['inputs'] and roster(w['selected'])==roster(inputs) and roster(w['guards'])==roster(guards) and all(q['kind']=='code' for q in w['guards'])
+    except (KeyError,TypeError,ValueError,AttributeError):return False
+
 def supplied_projection_matches(st,w,files,inputs,guards):
     try:
         from world import supplied_background_projection as SBP
@@ -605,6 +618,7 @@ def write_receipt(m,st,key,run,attempt,inputs,folder,command,started,guard_ids=(
     if execution=='in-process-design-return' and not design_return_matches(st,worker_proof,o['files']):raise ValueError('exact derived design-return receipt missing or wrong')
     if execution=='in-process-sound' and not sound_proof_matches(st,worker_proof,o['files']):raise ValueError('exact sound package receipt missing or wrong')
     if guard_ids:o['guards']=[{k:A[i][k] for k in ('id','kind','version','fp','sha256')} for i in sorted(guard_ids)]
+    if RUN.coordinator_mode(st)==RUN.SUPPLIED_FRAME_PROOF and (execution!='in-process-metadata' or not supplied_frame_proof_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact supplied frame proof receipt missing or wrong')
     if RUN.coordinator_mode(st) in (RUN.SUPPLIED_PROJECTION_REQUEST,RUN.SUPPLIED_PROJECTION_PLATE)+RUN.SUPPLIED_PROJECTION_MEDIA and (execution!='in-process-metadata' or not supplied_projection_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact supplied projection receipt missing or wrong')
     if RUN.coordinator_mode(st)==RUN.SUPPLIED_BACKGROUND_PLATE_MODE and (execution!='in-process-metadata' or not supplied_background_plate_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact supplied plate materialization receipt missing or wrong')
     if RUN.coordinator_mode(st)==RUN.SCENE_ACTOR_INTRINSIC_MODE and (execution!='in-process-metadata' or not scene_actor_intrinsic_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact actor intrinsic metadata receipt missing or wrong')
@@ -635,6 +649,7 @@ def broken(m,i,st):
     mode=RUN.coordinator_mode(st);expected=RUN.coordinator_execution(mode)
     if r.get('execution','subprocess')!=expected:return 'broken','receipt execution mode differs from declared worker'
     if mode and r.get('ran')!=['in-process',st['run'][1],mode]:return 'broken','internal worker identity differs'
+    if mode==RUN.SUPPLIED_FRAME_PROOF and (a.get('draft') or not supplied_frame_proof_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact supplied frame proof receipt missing or wrong'
     if mode in (RUN.SUPPLIED_PROJECTION_REQUEST,RUN.SUPPLIED_PROJECTION_PLATE)+RUN.SUPPLIED_PROJECTION_MEDIA and (a.get('draft') or not supplied_projection_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact supplied projection receipt missing or wrong'
     if mode==RUN.SUPPLIED_BACKGROUND_PLATE_MODE and (a.get('draft') or not supplied_background_plate_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact supplied plate materialization receipt missing or wrong'
     if mode==RUN.SCENE_ACTOR_INTRINSIC_MODE and (a.get('draft') or not scene_actor_intrinsic_matches(st,r.get('worker_proof'),r.get('files',{}),r.get('inputs',[]),r.get('guards',[]))):return 'broken','exact actor intrinsic metadata receipt missing or wrong'

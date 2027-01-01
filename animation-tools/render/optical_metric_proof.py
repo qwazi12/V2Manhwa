@@ -186,7 +186,7 @@ def current_reference(m,c,rec,refid,expected,clock,layer):
     return d
 
 def active():
-    return MA.active(*M.MODES,Q.SOURCE)
+    return MA.active(*M.MODES,Q.SOURCE,'supplied-background-frame-proof')
 
 def env_observation(m,c,rec,v,g,e,receipt,size,clock):
     ri=v['raster']['id'];need(ref(rec,ri)==v['raster'],'foreign observed layer raster')

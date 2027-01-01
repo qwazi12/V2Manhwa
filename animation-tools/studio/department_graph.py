@@ -307,6 +307,10 @@ def declaration(mode,sid,params):
         from motion import grounded_jump_authority as GJA
         need(set(params)=={'output_id'},'exact grounded jump source calibration role')
         return RUN.GROUND_JUMP_AUTH_WORKER,'layout',[GJA.declaration(mode,params['output_id'])]
+    if mode==RUN.SUPPLIED_FRAME_PROOF:
+        from world import supplied_background_frame_proof as SFP
+        need(set(params)=={'output_id'},'exact supplied source/frame proof output')
+        return SFP.WORKER,'visual-qc',[SFP.declaration(params['output_id'])]
     if mode==RUN.SUPPLIED_PROJECTION_PLATE:
         from world import supplied_background_projection as SBP
         need(set(params)=={'output_id','job','use'},'exact projected target plate use')
@@ -740,6 +744,10 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             auth=sum(c[k] for k in MR.SOURCE_KINDS);need(auth<=1,"exact one documentary source authority")
             if mode==MR.REQUEST:need(sum(c.values())==2+auth and set(selected)==available,"exact direct metric work-order roles")
             else:need(c[MR.REQUEST]==1 and c["skeleton"]>0 and c[RUN.GENERATED_METRIC_MODE]<=1 and c["data"]+c[RUN.GENERATED_METRIC_MODE]>=5 and all(kinds[i]=="articulation" for i in available-set(selected)),"exact work order, measured inputs and articulation guards")
+        if mode==RUN.SUPPLIED_FRAME_PROOF:
+            from world import supplied_background_frame_proof as SFP
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            need(SFP.roles([kinds[i] for i in selected]) and set(selected)==available,'exact source/renderer/independent occlusion proof inputs')
         if mode==RUN.SUPPLIED_PROJECTION_PLATE:
             from world import supplied_background_projection as SBP
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
