@@ -34,6 +34,7 @@ MAGIC = (b'\x89PNG', b'IHDR', b'IDAT', b'RIFF', b'WAVEfmt', b'ftyp', b'moov')
 MEDIA_EXT = re.compile(r'(?i)\.(png|jpe?g|webp|gif|exr|tiff?|bmp|mp4|mov|mkv|webm|avi|m4v|wav|mp3|aac|m4a|flac|ogg)(?![a-z0-9])')
 DATA_ONLY_REVIEWED = frozenset({
     'finish_list.py',
+    'chapter_join.py',
     'chapter_visual_requests.py',
     'chapter_narrator_selector.py',
     'chapter_reuse.py',

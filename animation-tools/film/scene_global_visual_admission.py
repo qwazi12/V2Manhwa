@@ -198,11 +198,48 @@ def chapter_semantic_roster(visual,rate):
     return rows
 
 
+def verify_chapter_frames(admission, rate):
+    """Replay the admission's ordered chapter frame digest from source shots.
+
+    A scene's pixel list and its local hash can change together. The original
+    global roster also binds scene, delivery ordinal, native tick and shot.
+    Identical pixels at distinct approved addresses are legitimate holds.
+    """
+    need(admission.get('origin') == 'canonical-chapter-panels' and type(rate) is int
+         and rate in RATES, 'expected a canonical chapter delivery rate')
+    key = str(rate)
+    total = admission['rates'][key]['frames']
+    need(type(total) is int and 0 < total <= VV.MAX_FRAMES, 'invalid chapter frame count')
+    rows = []
+    seen = set()
+    for scene in admission['scenes']:
+        sid = scene['scene']
+        frame = scene['rates'][key]
+        start, end = frame['destination_frames']
+        hashes = frame['ordered_bgr_sha256']
+        need(sid not in seen and type(start) is type(end) is int and
+             start == len(rows) < end <= total and len(hashes) == end - start,
+             'missing, reordered or repeated chapter scene')
+        seen.add(sid)
+        for shot in scene['source_shots']:
+            lo, hi = shot['new_global_frames']
+            need(type(lo) is type(hi) is int and lo * rate == 24 * len(rows) and
+                 hi > lo and hi * rate % 24 == 0 and hi * rate // 24 <= end,
+                 'missing, reordered or off-grid chapter shot')
+            for ordinal in range(len(rows), hi * rate // 24):
+                rows.append([sid, ordinal, ordinal * (240 // rate),
+                             shot['local_shot'], hashes[ordinal - start]])
+        need(len(rows) == end, 'chapter shot roster does not cover its full scene')
+    need(len(rows) == total and hashrows(rows) == admission['rates'][key]['ordered_frame_roster_sha256'],
+         'chapter frame order, source address or pixel digest changed')
+
+
 def verify_decoded_rows(intent,rate,rows):
     """Future isolated global decoder must supply its actual framehash list.
     This pure kernel validates every source-derived BGR digest and timestamp.
     It is not a codec invocation, evidence enrollment, or final visual gate."""
     need(intent['format']==RULES and intent['actual_video_written'] is False and rate in RATES,'wrong exact visual assembly source intent/rate')
+    if intent.get('origin')=='canonical-chapter-panels':verify_chapter_frames(intent,rate)
     k=str(rate);expect=[pix for s in intent['scenes'] for pix in s['rates'][k]['ordered_bgr_sha256']]
     need(len(rows)==len(expect)==intent['rates'][k]['frames'],'global decoded frame count differs')
     w,h=intent['canvas']
