@@ -48,7 +48,7 @@ def source(m,ids,guards=()):
     sem=[i for i in N.data_ids(m,ids) if m.d['artifacts'][i]['kind']!='report'];reports=[i for i in [*ids,*guards] if m.d['artifacts'][i]['kind']=='report'];qi=N.one(m,sem,SR.KIND);q,Q=N.read(m,qi,SR.KIND);N.ancestry(m,qi)
     need(m.d['artifacts'][qi]['draft'] is True and Q['format']==SR.FORMAT and Q['status']=='REPRODUCED_NATIVE_DIAGNOSTIC' and Q['source_authority']=='UNVERIFIED' and Q['production_eligible'] is False,'not exact current draft native seat cycle proof')
     all_direct=N.direct(m,qi);direct={i:p for i,p in all_direct.items() if p['kind'] not in ('code','report')}
-    inherited=report_siblings(m,list(direct),[i for i,p in all_direct.items() if p['kind']=='report'])
+    inherited=report_siblings(m,list(direct),[i for i,p in all_direct.items() if p['kind']=='report']+[N.ref(m,r)['id'] for r in m.d['artifacts'][qi].get('guard_parents',[]) if m.d['artifacts'][r['id']]['kind']=='report'])
     selected_reports=report_siblings(m,list(direct),reports)
     need(Q['parents']==direct and set(sem)=={qi,*direct},'missing/foreign exact directly selected native seat proof roles')
     roles={k:N.one(m,list(direct),k) for k in ('plan-2','metric-layout','stage','motion','skeleton','data')}

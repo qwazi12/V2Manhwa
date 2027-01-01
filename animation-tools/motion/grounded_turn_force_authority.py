@@ -68,7 +68,7 @@ def diagnostic_source_base(m,ids,guards=()):
     need(all(m.d['artifacts'][i]['kind'] in ('code','report') for i in guards),'foreign diagnostic force guard')
     ids=[i for i in selected_data(m,ids) if m.d['artifacts'][i]['kind']!='report'];qi=N.one(m,ids,GR.KIND);q,Q=read(m,qi,GR.KIND)
     need(m.d['artifacts'][qi]['draft'] is True and Q['format']==GR.FORMAT and Q['status']=='REPRODUCED_NATIVE_DIAGNOSTIC' and Q['production_eligible'] is False,'positive independently reproduced diagnostic target turn required')
-    N.ancestry(m,qi);direct=N.direct(m,qi);need(Q['parents']=={i:v for i,v in direct.items() if m.d['artifacts'][i]['kind']!='code'},'exact proof source parent roster differs')
+    N.ancestry(m,qi);all_direct=N.direct(m,qi);direct={i:v for i,v in all_direct.items() if m.d['artifacts'][i]['kind'] not in ('code','report')};need(Q['parents']==direct,'exact proof source parent roster differs')
     need(set(ids)=={qi,*Q['parents']},'missing/foreign direct actual source turn proof inputs')
     roles={k:N.one(m,ids,k) for k in ('plan-2','metric-layout','stage','motion')}
     p,P=read(m,roles['plan-2'],'plan-2');l,L=read(m,roles['metric-layout'],'metric-layout');s,S=read(m,roles['stage'],'stage');n,M=read(m,roles['motion'],'motion')
@@ -78,7 +78,7 @@ def diagnostic_source_base(m,ids,guards=()):
     need(set(order['turns'])==set(rigs) and all(order['turns'][a]['rig_sha256']==q['sha256'] for a,q in rigs.items()),'wrong exact source turn measurement subset')
     need(set(ids)=={qi,*roles.values(),*model,*[v['id'] for v in scene.values()]},'foreign or missing direct actual source force scene scope')
     siblings=report_siblings(m,list(direct),reports)
-    inherited=report_siblings(m,list(direct),[N.ref(m,r)['id'] for r in m.d['artifacts'][qi].get('guard_parents',[]) if m.d['artifacts'][r['id']]['kind']=='report'])
+    inherited=report_siblings(m,list(direct),[i for i,v in all_direct.items() if v['kind']=='report']+[N.ref(m,r)['id'] for r in m.d['artifacts'][qi].get('guard_parents',[]) if m.d['artifacts'][r['id']]['kind']=='report'])
     technical=N.live(m,qi,'grounded-turn',GR.RULES)
     return dict(nonsemantic_report_siblings=dict(selected={i:dict(pin=N.pin(m,i),sibling_of=j,role='guard' if i in guards else 'selected') for i,j in siblings.items()},proof={i:dict(pin=N.pin(m,i),sibling_of=j) for i,j in inherited.items()}),proof=q,plan=p,layout=l,stage=s,motion=n,scene_rigs=scene,rigs=rigs,model=N.pin(m,model[0]),technical=technical,recipe=order,parents=pins(m,ids)),P,S,M
 def diagnostic_work_payload(m,ids,guards=()):
