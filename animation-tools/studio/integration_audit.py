@@ -120,6 +120,8 @@ def gate_inventory(M):
 def receipt_binding(M,modes_by_worker):
     """Static: class-level receipt checkers and the modes they never name."""
     RUN,LN=M['RUN'],M['LN'];checkers={'in-process-visual-finish':'visual_finish_matches','in-process-preview-visual':'preview_visual_matches','in-process-preview-media':'preview_media_matches','in-process-environment-metadata':'environment_matches','in-process-sound':'sound_proof_matches','in-process-depth-rank':'depth_rank_matches','in-process-design-view':'design_view_matches','in-process-component-materialization':'component_materialization_matches','in-process-design-return':'design_return_matches'}
+    try:owns=importlib.import_module('studio.receipt_binding').owns
+    except (ImportError,AttributeError):owns=None
     out={}
     for cls,fn in checkers.items():
         f=getattr(LN,fn,None)
@@ -141,7 +143,8 @@ def receipt_binding(M,modes_by_worker):
                 if isinstance(v,str):known.add(v)
                 elif isinstance(v,(tuple,list,set,frozenset,dict)):known.update(x for x in v if isinstance(x,str))
         mine=sorted(m for ms in modes_by_worker.values() for m in ms if RUN.coordinator_execution(m)==cls)
-        out[cls]=dict(checker='studio/lineage.py:'+fn,modes=len(mine),unnamed=sorted(set(mine)-known))
+        exact={m for m in mine if owns and owns(m)}      # bound per mode by studio/receipt_binding.py where that module exists
+        out[cls]=dict(checker='studio/lineage.py:'+fn,modes=len(mine),exactly_bound=len(exact),unnamed=sorted(set(mine)-known-exact))
     return out
 
 def sample_literals(M,generic_limit=15):
