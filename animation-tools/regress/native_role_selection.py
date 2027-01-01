@@ -4,10 +4,11 @@ from pathlib import Path
 R=Path(__file__).resolve().parents[1];sys.path[:0]=[str(R/'studio'),str(R)]
 from studio import native_role_selection as S,obligations as O
 from manifest import Manifest
+from keys import make
 from motion import worker as W
 class Tests(unittest.TestCase):
     def fixture(self,profile,retime,projection):
-        td=tempfile.TemporaryDirectory();self.addCleanup(td.cleanup);h=Path(td.name).resolve();m=Manifest(h/'manifest.json',project='role-fixture')
+        td=tempfile.TemporaryDirectory();self.addCleanup(td.cleanup);base=Path(td.name).resolve();h=base/'project';h.mkdir();trust,sign=make(base/'disposable-keys',{'fixture-owner':'owner'});m=Manifest(h/'manifest.json',project='role-fixture',trust=trust)
         p=dict(name=m.project,fps=[24,48,60],render_mode=profile,stages=[]);live=set()
         def source(i,k,v):
             f=h/(i+'.json');f.write_bytes(W.canon(v));m.register(i,k,str(f))
@@ -36,6 +37,7 @@ class Tests(unittest.TestCase):
             i='master-'+str(r);path=f'masters/{r}/master.mov' if profile=='bloodshot' else f'optical-masters/{r}/master.mov'
             out(i,'film',path,S.FILM_WORKER[profile],('motion','sound'),fps=r);live.update({(i,'timeline'),(i,'final-decoded')})
         out('soundtrack','soundtrack','soundtrack.json',('{py}','finish/sound_coordinator.py','sound-worker'),('motion','sound'));live.add(('soundtrack','soundtrack'))
+        m.source('disposable metadata fixture; no actual production authorization',True,sign['fixture-owner'])
         def select(project=p):return S.select(m,project,O.files_now(m),witness=lambda i,g:(i,g) in live)
         return m,p,live,select
     def test_two_explicit_profiles_and_all_rate_rosters(self):
@@ -64,6 +66,10 @@ class Tests(unittest.TestCase):
         # Pending final registration; no fallback to original or visual-only video.
         m.file('final-plan').unlink();q=select();self.assertNotIn('plan',q['roles']);self.assertNotIn('film',q['roles']);self.assertIn('plan',q['pending_roles'])
         self.assertFalse(select({'name':'legacy','stages':[]})['applicable'])
+    def test_revoked_source_ignores_previous_witness(self):
+        m,p,live,select=self.fixture('bloodshot',True,24);self.assertEqual(select()['roles']['plan'],'final-plan')
+        m.source('disposable source revoked',False)
+        q=select();self.assertNotIn('plan',q['roles']);self.assertNotIn('film',q['roles']);self.assertTrue(q['problems'])
     def test_current_actual_witness_required_not_mocked_by_default(self):
         m,p,live,_=self.fixture('bloodshot',False,24);q=S.select(m,p,O.files_now(m));self.assertNotIn('plan',q['roles']);self.assertNotIn('film',q['roles'])
 if __name__=='__main__':unittest.main(verbosity=2)

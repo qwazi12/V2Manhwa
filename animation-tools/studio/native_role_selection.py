@@ -54,6 +54,7 @@ def select(m,project,files,*,witness=None):
         noi_decls={i:p for i,p in D.items() if p[1]['kind']=='native-obligation-intent' and tuple(p[0].get('run',[]))==NOI_WORKER and not p[0].get('diagnostic')}
         if not plan_decls and not noi_decls:return out
         out['applicable']=True
+        need(m.source_ok(),'current exact owner source permission required for canonical projection')
         rates=PC.rates_of(project);profile=project.get('render_mode','bloodshot');need(profile in ('bloodshot','optical','ordinary-prop'),'unsupported explicit render profile')
         out['rates']={str(r):dict(expected_frames=None,film=None,video=None) for r in rates}
         original=[i for i,p in plan_decls.items() if tuple(p[0]['run'])==PLAN_WORKERS[0]];retimed=[i for i,p in plan_decls.items() if tuple(p[0]['run'])==PLAN_WORKERS[1]]
