@@ -6,7 +6,10 @@ PASS, no actual observer/codec execution, audio or release.
 from collections import Counter
 from pathlib import Path
 from fractions import Fraction
-import copy
+import copy,sys
+ROOT=Path(__file__).resolve().parents[1]
+for p in (ROOT,ROOT/'studio',ROOT/'film'):
+    if str(p) not in sys.path:sys.path.insert(0,str(p))
 from manifest import Manifest
 from film import scene_global_visual_admission as V,scene_global_visual_master as G,semantic_manual_review as SEM
 from finish import production_cels as PC,production_cel_worker as CW
@@ -127,3 +130,39 @@ def gate(c):
     except (PC.Hold,MA.Refused) as e:return row('NEEDS REVIEW',e)
     except (Exception,SystemExit) as e:return row('FAIL',e)
 REGISTRY=[dict(id='TSGVR-01',family='source-global-visual-review',department='final',purpose='complete actual independent whole source visual/continuity/return review after exact independent decoded visual proof',applies_to=['studio'],inputs=[V.KIND,G.CLIP,G.MASTER],unit='artifact',tolerance='exact all source-visible frames and cut/return scope, distinct enrolled reviewer',tolerance_source='current source-locked actual decoded whole visual clip and independent reviewer observations',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='actual enrolled independent whole visual evidence/reviewer unavailable',faults=['scene_global_visual_master:test_exact_two_source_clip_descriptor','scene_global_visual_review:test_review_scope_and_observation_faults'])]
+
+def main(argv=None):
+    """Actual manual work-order / submit entry point. Exact existing signed
+    private stage grant required before reading any predecessor/clip hash.
+    This CLI never invokes a codec, renders, reviews media automatically or
+    grants release. Reviewer supplies observations after actual playback."""
+    import argparse,json,sys
+    from studio import production_launch as PL,run as RUN
+    import gateset
+    q=argparse.ArgumentParser(description=__doc__);sub=q.add_subparsers(dest='action',required=True)
+    for cmd in ('request','submit'):
+        p=sub.add_parser(cmd)
+        for k in ('project','project-sha256','manifest','manifest-sha256','authorization','authorization-sha256','review-stage'):p.add_argument('--'+k,required=True)
+        p.add_argument('--tools');p.add_argument('--tools-sha256')
+        if cmd=='submit':
+            for k in ('request','request-sha256','observations','observations-sha256','reviewer-principal','reviewer-key'):p.add_argument('--'+k,required=True)
+    n=q.parse_args(argv)
+    try:
+        pp,raw=PL.pinned(n.project,n.project_sha256);P=PL.PC.strict(raw);mp,mraw=PL.pinned(n.manifest,n.manifest_sha256,pp.parent)
+        doc=PL.PC.strict(PL.pinned(n.authorization,n.authorization_sha256,pp.parent)[1]);need((n.tools is None)==(n.tools_sha256 is None),'exact codec tools document and pin together required')
+        tools=PL.PC.strict(PL.pinned(n.tools,n.tools_sha256,pp.parent)[1]) if n.tools is not None else None
+        MA.ordinary_scene_graph_before_read(P,raw,doc,tools,RUN.coordinator_mode,RUN.MEDIA_MODES)
+        m=Manifest(mp,project=P['name'],trust=SG.PINNED);hs=[st for st in P['stages'] if st.get('id')==n.review_stage and RUN.coordinator_mode(st)==MODE]
+        need(len(hs)==1 and not hs[0].get('diagnostic') and len(hs[0]['makes'])==1 and pp.read_bytes()==raw and mp.read_bytes()==mraw,'exact current review stage/project/manifest required')
+        st=hs[0];o=st['makes'][0]
+        with MA.scope(doc,raw,tools,RUN.coordinator_mode,RUN.MEDIA_MODES,pp):
+            with MA.stage_scope(m,P,MODE,o):
+                live,c,rec=TREE.selected_tree(m,RUN.R,P,st['inputs'],[]);registered_scope(P,o,st['inputs'],[],rec)
+                req=request(c,live,rec,st['inputs'],[],o,recorded=True)
+                if n.action=='request':out=req
+                else:
+                    req0=PL.PC.strict(PL.pinned(n.request,n.request_sha256,pp.parent)[1]);obs=PL.PC.strict(PL.pinned(n.observations,n.observations_sha256,pp.parent)[1]);need(req==req0,'stale whole visual reviewer packet')
+                    reviewer=SG.Signer(n.reviewer_key,n.reviewer_principal);out=submit(c,live,rec,st['inputs'],[],o,req0,obs,reviewer)
+        print(json.dumps(out,indent=1));return 0
+    except (Exception,SystemExit) as e:print(json.dumps(dict(status='BLOCKED',reason=str(e)[:300],production_release=False)));return 3
+if __name__=='__main__':raise SystemExit(main())

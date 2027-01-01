@@ -32,6 +32,36 @@ class Tests(unittest.TestCase):
                     elif fault=='wrong-clock':b['global_samples'][1]+=1
                     else:b['whole_visual_reviewed']=True
                     with self.subTest(fault=fault):self.assertRaises(ValueError,M.expected_rows,b,24)
+    def test_registered_per_rate_modes_and_exact_clip_receipt(self):
+        from studio import run as RUN,department_graph as DG,scene_runtime_receipts as RR,policy as PL,studio_app as APP,lineage as LN
+        from film import scene_global_visual_review as Q,mux_coordinator as MC
+        import gateset as GS
+        for rate in V.RATES:
+            for mode,keys,gate,ver in [(M.CLIP,[V.KIND,'video','video'],'global-visual-clip',M.CLIP_RULE),(M.MASTER,[V.KIND,M.CLIP],'global-visual-master',M.MASTER_RULE),(Q.MODE,[V.KIND,M.CLIP,M.MASTER],'global-visual-review',Q.RULES)]:
+                worker=Q.WORKER if mode==Q.MODE else M.WORKER;o=Q.declaration('global',rate) if mode==Q.MODE else M.declaration(mode,'global',rate);ids=['in'+str(i) for i in range(len(keys))];st=dict(id='global',run=['{py}',worker,mode],makes=[o],inputs=ids)
+                self.assertEqual(RUN.coordinator_mode(st),mode);self.assertTrue(RUN.media_stage(st));self.assertIn(mode,RUN.PRIVATE_GATE_READ_MODES);self.assertIn(mode,RUN.CODE_GUARD_MODES);self.assertIn(mode,M.MA.ORDINARY_SCENE_PRIVATE)
+                self.assertEqual(DG.declaration(mode,'global',{'output_id':'global','fps':rate})[2],[o]);self.assertIs(GS.ROUTES[mode][gate][0],Q.gate if mode==Q.MODE else M.gate);self.assertEqual(PL.POLICY['gates'][mode][gate],ver);self.assertRaises(APP.Held,APP.verify_data_graph,{'stages':[st]})
+                self.assertEqual(M.MA.roster({'stages':[st]},['global'],RUN.coordinator_mode,RUN.MEDIA_MODES)[0]['mode'],mode)
+                for bad in (dict(st,diagnostic=True),dict(st,guard_inputs=['foreign']),dict(st,inputs=[ids[0]]*len(ids)),dict(st,makes=[dict(o,path='foreign.json')])):
+                    self.assertRaises(ValueError,RUN.coordinator_mode,bad)
+                guards=['src:'+worker,'src:studio/scene_runtime_receipts.py'];rec={i:(None,dict(pin(i,k),draft=False)) for i,k in [*zip(ids,keys),*[(i,'code') for i in guards]]}
+                # Receipt only: inert metadata file identity; no media file
+                # produced or registered and no approval/decoder implied.
+                raw=b'inert receipt-only bytes';f=dict(sha256=M.W.sha(raw),bytes=len(raw));files={o['path']:f};S=MC.selected_pins(rec,ids);G=MC.selected_pins(rec,guards)
+                if mode==M.CLIP:
+                    w=MC.result(mode,rec,ids,guards,o,f);self.assertTrue(LN.visual_finish_matches(st,w,files,S,G));self.assertFalse(LN.visual_finish_matches(st,dict(w,mode='visual-video'),files,S,G));self.assertFalse(LN.visual_finish_matches(st,w,{o['path']:dict(f,bytes=1)},S,G))
+                else:
+                    w=RR.build(mode,False,o,raw,rec,ids,guards);self.assertTrue(RR.matches(st,w,files,S,G,{i:z[1] for i,z in rec.items()}));self.assertFalse(RR.matches(st,dict(w,rules='wrong'),files,S,G,{i:z[1] for i,z in rec.items()}))
+        self.assertEqual(PL.POLICY['human'][Q.HUMAN],'reviewer')
+        # Actual static producer/rate binding (no execution): alternative
+        # valid declaration of another rate must fail the selected successor.
+        oa=V.declaration('admission');a=dict(id='admission',run=['{py}',V.WORKER,V.MODE],makes=[oa],inputs=['x'+str(i) for i in range(10)])
+        def local(i,r):
+            from studio import role_output as RO
+            return dict(id='local'+str(i),run=['{py}','film/visual_video.py','visual-video'],makes=[dict(id='clip'+str(i),kind='video',path=RO.scoped('clip'+str(i),f'visual-{r}.mov'),fps=r)],inputs=['candidate','motion','shots'])
+        clips=[local(0,24),local(1,24)];out=M.declaration(M.CLIP,'global',24);st=dict(id='global',run=['{py}',M.WORKER,M.CLIP],makes=[out],inputs=['admission','clip0','clip1'],needs=['admission','local0','local1'])
+        self.assertTrue(RUN.global_visual_successor_inputs(st,[a,*clips],st['inputs']))
+        self.assertRaises(ValueError,RUN.global_visual_successor_inputs,st,[a,clips[0],local(1,48)],st['inputs'])
     def test_no_private_scope(self):
         for mode in M.MODES:
             c=NS(m=NS(d={'artifacts':{'test':dict(kind=mode,draft=False,version=1,sha256='a'*64,fp='b'*64)}}),id='test')

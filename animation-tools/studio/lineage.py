@@ -493,10 +493,10 @@ def preview_visual_matches(st,w,files):
 
 def visual_finish_matches(st,w,files,inputs=None,guards=None):
     try:
-        from film import visual_video as VV,mux_coordinator as MC
+        from film import visual_video as VV,mux_coordinator as MC,scene_global_visual_master as GVM
         from render import observed_render as OR,native_render_acquisition as NRA,ordinary_auxiliary as OA
         mode=RUN.coordinator_mode(st)
-        if mode not in (VV.MODE,OR.MODE,*NRA.MODES,*OA.MODES) or RUN.coordinator_execution(mode)!='in-process-visual-finish' or len(st['makes'])!=1:return False
+        if mode not in (VV.MODE,OR.MODE,GVM.CLIP,*NRA.MODES,*OA.MODES) or RUN.coordinator_execution(mode)!='in-process-visual-finish' or len(st['makes'])!=1:return False
         o=st['makes'][0];f=exact_file_evidence(files,o['path']);S,G=exact_receipt_inputs(st,w,inputs,guards)
         common={'format','mode','release','provider_authorized','selected','guards','output'}
         records={i:(None,r) for i,r in S.items()};ids=[i for i,r in S.items() if r['kind']!='code']
@@ -509,7 +509,10 @@ def visual_finish_matches(st,w,files,inputs=None,guards=None):
             OR.declaration(o);roles=OR.group(records,ids);rv=OR.RULES
             if not roles.get(OR.NA.PLATE):return False
         else:
-            VV.declaration(o);VV.roles(records,ids);rv=MC.RULES
+            if mode==GVM.CLIP:
+                if o!=GVM.declaration(mode,o['id'],o['fps']) or not GVM.roles(mode,[S[i]['kind'] for i in ids]) or any(x['kind']!='code' for x in G.values()) or 'src:'+GVM.WORKER not in G:return False
+            else:VV.declaration(o);VV.roles(records,ids)
+            rv=MC.RULES
             if w.get('authority')!='STAGED_CANDIDATE_ONLY_EXISTING_RUNNER_MUST_REGISTER_AND_GATE':return False
             common|={'authority'}
         return set(w)==common and w['format']==rv and w['mode']==mode and w['release'] is False and w['provider_authorized'] is False and RB.same(w['output'],dict(o,**f)) and set(files)=={o['path']}

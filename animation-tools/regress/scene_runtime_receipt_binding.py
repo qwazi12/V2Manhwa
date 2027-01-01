@@ -28,6 +28,8 @@ def kinds(mode,n):
         'chapter-scene-local-metric-work-orders':['chapter-scene-design-work-orders','approved-chapter-scene-actor-intrinsic-binding','approved-chapter-environment-documentary-binding']+(['approved-chapter-scene-prop-intrinsic-binding'] if n>1 else []),
         'approved-scene-ordinary-actor-binding':['plan-2','metric-layout','stage','approved-typed-scene-intrinsic-asset-binding']+list(R.module('assets/scene_ordinary_actor_binding.py').ROLES.values())*n,
         'approved-scene-global-state-admission':['typed-scene-local-metric-work-orders']+['approved-native-state-join']*n,
+        'approved-scene-global-visual-master':['approved-scene-global-visual-admission','scene-global-visual-clip'],
+        'approved-scene-global-visual-review':['approved-scene-global-visual-admission','scene-global-visual-clip','approved-scene-global-visual-master'],
         'approved-scene-global-visual-admission':['typed-scene-local-metric-work-orders']+['plan-2','motion','camera','shot-plan','native-obligation-intent','rendered','video','video','video']*n,
         'approved-scene-ordinary-plan':[R.PLAN],
         'approved-global-narrator-request':['story-source','story-reading','audio-intent','scene-narration-alignment-metadata'],
@@ -69,7 +71,7 @@ def kinds(mode,n):
 class Case:
     def __init__(self,root,mode,story,n):
         self.root=Path(root).resolve();self.mode=mode;self.story=story;worker,draft,draft_roles=R.SPECS[mode];self.u=R.module(worker)
-        o=R.declaration(mode,{'id':'out-'+story},self.u);self.o=o
+        o=R.declaration(mode,{'id':'out-'+story,'fps':24 if n==1 else 60},self.u);self.o=o
         ks=kinds(mode,n);inputs=[f'{story}-in-{i:02}' for i in reversed(range(len(ks)))];guards=['src:'+worker,'src:studio/scene_runtime_receipts.py','src:other-code.py']
         semguards=([('calibration-'+story,'data')] if mode=='approved-scene-ordinary-motion' else [('art-'+story+'-'+str(i),'articulation') for i in range(n)] if mode=='approved-scene-ordinary-camera' else [])
         self.st=dict(id='stage-'+story,run=['{py}',worker,mode],inputs=inputs,makes=[o],diagnostic=draft)
@@ -99,6 +101,10 @@ class Case:
                 q.enter_context(patch.object(self.u.CW,'snapshot_same'))
                 self.m.path=self.root/'inert-manifest';self.m.trust=None
                 q.enter_context(patch.object(self.u,'Manifest',return_value=self.m))
+            elif mode=='approved-scene-global-visual-master':
+                q.enter_context(patch.object(self.u,'readback',return_value=fixture));q.enter_context(patch.object(self.u.CW,'snapshot_same'))
+            elif mode=='approved-scene-global-visual-review':
+                q.enter_context(patch.object(self.u,'derive',return_value=fixture));q.enter_context(patch.object(self.u.CW,'snapshot_same'))
             elif worker in (R.CHAPTER_PROP,R.CHAPTER_ENV):q.enter_context(patch.object(self.u,'review' if mode==self.u.REVIEW else 'binding',return_value=fixture))
             elif mode=='chapter-local-metric-scope':q.enter_context(patch.object(self.u,'registered',return_value=fixture))
             else:q.enter_context(patch.object(self.u,'derive',return_value=fixture))

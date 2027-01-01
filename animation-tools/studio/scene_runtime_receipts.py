@@ -33,6 +33,8 @@ SPECS={
  'approved-chapter-scene-ordinary-plan':('studio/chapter_scene_ordinary.py',False,()),
  'approved-chapter-scene-ordinary-layout':('studio/chapter_scene_ordinary.py',False,()),
  'approved-chapter-scene-ordinary-stage':('studio/chapter_scene_ordinary.py',False,()),
+ 'approved-scene-global-visual-master':('film/scene_global_visual_master.py',False,()),
+ 'approved-scene-global-visual-review':('film/scene_global_visual_review.py',False,()),
  'approved-scene-global-visual-admission':('film/scene_global_visual_admission.py',False,()),
  'chapter-scene-local-metric-review':('motion/chapter_scene_local_metric.py',False,()),
  'approved-chapter-scene-local-metric-return':('motion/chapter_scene_local_metric.py',False,()),
@@ -100,10 +102,12 @@ def roster(rows):
     need(ids==sorted(set(ids)),'runtime receipt parent roster not unique and canonical')
     return rows
 def rules(mode,u):
-    return u.rules(mode) if SPECS[mode][0] in MULTI_MODE_WORKERS else u.RULES
+    return u.MASTER_RULE if mode=='approved-scene-global-visual-master' else u.rules(mode) if SPECS[mode][0] in MULTI_MODE_WORKERS else u.RULES
 def roles(mode,kinds,u):
-    return u.roles(mode,kinds) if SPECS[mode][0] in MULTI_MODE_WORKERS else u.roles(kinds)
+    return u.roles(mode,kinds) if mode=='approved-scene-global-visual-master' or SPECS[mode][0] in MULTI_MODE_WORKERS else u.roles(kinds)
 def declaration(mode,o,u):
+    if mode=='approved-scene-global-visual-master':return u.declaration(mode,o['id'],o['fps'])
+    if mode=='approved-scene-global-visual-review':return u.declaration(o['id'],o['fps'])
     return u.declaration(mode,o['id']) if SPECS[mode][0] in MULTI_MODE_WORKERS else u.declaration(o['id'])
 def inputs_ok(mode,S,G,A,*,st=None):
     worker,draft,draft_roles=SPECS[mode];u=module(worker)

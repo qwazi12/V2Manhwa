@@ -911,6 +911,11 @@ ROUTES[CSRT.STAGE]={'chapter-runtime-stage':(CSRT.gate,_csrt_code)}
 for _kind,_key in (('plan-2','plan'),('metric-layout','layout'),('stage','stage')):
     _fn,_files=ROUTES[_kind][_key]
     ROUTES[_kind][_key]=(_fn,list(dict.fromkeys(_files+_csrt_code)))
+from film import scene_global_visual_master as TSGVM,scene_global_visual_review as TSGVR
+_tsgvm_code=list(dict.fromkeys(_tsgva_code+[TSGVM.WORKER,'film/mux_coordinator.py','film/mux_worker.py','film/visual_video.py','film/final_on_record.py','studio/media_authority.py','studio/scene_runtime_receipts.py']))
+ROUTES[TSGVM.CLIP]={'global-visual-clip':(TSGVM.gate,_tsgvm_code)}
+ROUTES[TSGVM.MASTER]={'global-visual-master':(TSGVM.gate,_tsgvm_code)}
+ROUTES[TSGVR.KIND]={'global-visual-review':(TSGVR.gate,list(dict.fromkeys(_tsgvm_code+[TSGVR.WORKER,'film/semantic_manual_review.py','film/finished_review.py','studio/lineage.py'])))}
 def routed(kind,gate): return ROUTES.get(kind,{}).get(gate)
 def run_gates(m,i,policy,ctx):
     """answer every routed gate the policy requires of this file. Every gate is run every time: a verdict already on record is never taken

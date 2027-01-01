@@ -242,6 +242,10 @@ def declaration(mode,sid,params):
         if mode in N.MODES:return N.WORKER,'sound',[N.declaration(mode,params['output_id'])]
         if mode in M.MODES:return M.WORKER,'sound',[M.declaration(mode,params['output_id'])]
         return A.WORKER,'sound',[A.declaration(params['output_id'])]
+    if mode in RUN.GLOBAL_VISUAL_MODES:
+        from film import scene_global_visual_master as G,scene_global_visual_review as Q
+        need(set(params)=={'output_id','fps'},'exact global visual source per-rate identity')
+        return (Q.WORKER if mode==Q.MODE else G.WORKER),'final',[Q.declaration(params['output_id'],params['fps']) if mode==Q.MODE else G.declaration(mode,params['output_id'],params['fps'])]
     if mode==RUN.SCENE_GLOBAL_VISUAL_ADMISSION_MODE:
         from film import scene_global_visual_admission as A
         need(set(params)=={'output_id'},'exact whole-source visual admission identity')
@@ -1168,6 +1172,8 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             ks=[kinds[i] for i in selected]
             ok=(N.roles(mode,ks) and (mode!=N.NARRATOR or ks==[N.REQUEST,N.AUDIO])) if mode in N.MODES else M.roles(mode,ks) if mode in M.MODES else A.roles(ks)
             need(ok and set(selected)==available,'exact current approved source-global audio/narrator roles only')
+        if mode in RUN.GLOBAL_VISUAL_MODES:
+            need(RUN.global_visual_successor_inputs(q,list(by.values()),selected) and set(selected)==available,'exact current whole-source visual per-rate source producers required')
         if mode==RUN.SCENE_GLOBAL_VISUAL_ADMISSION_MODE:
             need(RUN.scene_global_visual_admission_inputs(q,list(by.values()),selected) and set(selected)==available,'exact all-source native local visual producers required')
         if mode==RUN.SCENE_GLOBAL_AUDIO_ASSEMBLY_MODE:

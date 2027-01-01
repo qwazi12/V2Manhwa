@@ -91,6 +91,9 @@ def chapter_scene_graph_before_read(project,project_raw,doc,tools,mode_fn,media_
 # workers share a pre-registration fence; normal legacy plan/layout/motion
 # output kinds alone do not opt a project into this private source profile.
 ORDINARY_SCENE_PRIVATE={
+    'scene-global-visual-clip':('film/scene_global_visual_master.py','scene-global-visual-clip'),
+    'approved-scene-global-visual-master':('film/scene_global_visual_master.py','approved-scene-global-visual-master'),
+    'approved-scene-global-visual-review':('film/scene_global_visual_review.py','approved-scene-global-visual-review'),
     'approved-scene-global-state-admission':('world/scene_global_state_admission.py','approved-scene-global-state-admission'),
     'approved-scene-global-visual-admission':('film/scene_global_visual_admission.py','approved-scene-global-visual-admission'),
     'approved-chapter-scene-ordinary-plan':('studio/chapter_scene_ordinary.py','plan-2'),
