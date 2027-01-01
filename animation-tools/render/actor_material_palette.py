@@ -22,9 +22,17 @@ def source(appearance,part,lighting):
         if plain in x['joins'] and (plain in ('head','neck','torso','pelvis') or x['side']==side):materials.append(x['material'])
     h=appearance['hair']
     if h['status']=='present' and part=='head':materials.append(h['material'])
-    exact={};missing=[]
+    exact={};missing=[];declared={}
     for m in materials:
-        k=label(m['palette_key']);need(k and k not in exact,'ambiguous distinct approved material role')
+        k=label(m['palette_key']);need(k,'missing approved material role')
+        # Distinct independently drawn physical parts may share one exact
+        # approved palette key (bilateral costume joins on a centre owner,
+        # or hair explicitly using head material). Deduplicate colour roles,
+        # never art/geometry or identity. A normalized alias or conflicting
+        # light variant under the same key remains an ambiguity.
+        if k in declared:
+            need(PC.same(m,declared[k]),'ambiguous conflicting approved material role or light variants');continue
+        declared[k]=m
         rgb=m['rgb_by_light'].get(lighting)
         if rgb is None:missing.append(k);exact[k]=None;continue
         need(type(rgb) is list and len(rgb)==3 and all(type(x) in (int,float) and math.isfinite(x) and 0<=x<=255 for x in rgb),'invalid approved source RGB palette')

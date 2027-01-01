@@ -45,4 +45,44 @@ class Tests(unittest.TestCase):
             docs['work']['inputs']['camera']['sha256']='0'*64
             with patch.object(RP,'jd',side_effect=lambda r,i:docs[i]):
                 with self.assertRaisesRegex(ValueError,'foreign source palette'):P.bind(q,M,sc,rec,'q')
+    def test_overlapping_current_actor_identity_two_lighting_states(self):
+        for actor,other,light,body,cloth,distinct in [('station-clerk','teacher','dusk',[150,100,90],[155,100,90],[20,220,220]),('harbor-worker','sailor','studio',[45,80,190],[48,80,190],[230,200,10])]:
+            a,g=observer_fixture();r=a['regions'][0];r['runs']=[[0,10]];r['samples'][0]['rgb']=cloth;r['material']='glove';g=next(iter(g.values()));g['runs']=[[0,10]];g['colours']=[cloth[::-1]]
+            def appearance(who,body_rgb,cloth_rgb,*,missing=False):
+                return dict(actor=who,part=dict(id='Lhand',side='L',material={'palette_key':'hand','rgb_by_light':{'neutral':body,**({} if missing else {light:body_rgb})}}),costume=[dict(name='glove',side='L',joins=['hand'],material={'palette_key':'glove','rgb_by_light':{'neutral':cloth,**({} if missing else {light:cloth_rgb})}})],hair={'status':'absent'})
+            # Source A 100% and overlapping B 80% share the same observed
+            # source material palette and both projected hand landmarks. The
+            # old 15%-difference winner could pass the wrong visible actor.
+            one=actor+'.Lhand';two=other+'.Lhand';g['actor_palette']=P.source(appearance(actor,body,cloth),'Lhand',light);b=copy.deepcopy(g);b.update(state='occluded',runs=[[0,8]],actor_palette=P.source(appearance(other,body,cloth),'Lhand',light));geo={one:g,two:b}
+            d=N.associate(a,geo,N.CAPS);self.assertFalse(d['associated']);self.assertIn('ambiguous-actor-material-identity:'+one+':'+two,d['unknown'])
+            # A different approved palette for this exact lighting/state
+            # (not neutral or an invented correction) excludes B by colour.
+            b['actor_palette']=P.source(appearance(other,distinct,distinct),'Lhand',light);self.assertEqual(N.associate(a,geo,N.CAPS)['unknown'],[])
+            # Missing B's actual named palette cannot exclude the rival.
+            b['actor_palette']=P.source(appearance(other,distinct,distinct,missing=True),'Lhand',light);self.assertTrue(any('ambiguous-actor-material-identity' in x for x in N.associate(a,geo,N.CAPS)['unknown']))
+            # Real independent landmark separation resolves the rival even
+            # where the current colour reference coincides.
+            b['actor_palette']=P.source(appearance(other,body,cloth),'Lhand',light);b['joints']={'wrist':[5,5],'finger':[6,5]};self.assertEqual(N.associate(a,geo,N.CAPS)['unknown'],[])
+            # Below the ordinary association geometry threshold, near-colour
+            # another actor isn't enough to create a new false hold.
+            b['joints']=copy.deepcopy(g['joints']);b['runs']=[[0,3]];self.assertEqual(N.associate(a,geo,N.CAPS)['unknown'],[])
+    def test_shared_approved_material_roles_not_false_hold(self):
+        # Actual C3 component-workorder contract supports hair using head
+        # material and separately sourced L/R costume pieces sharing one
+        # material name. No art generated; these are public synthetic source
+        # fixture metadata and actual deterministic recipe validation.
+        from f_component_jobs import data,C
+        from assets import pack as PK
+        S,K,D,O,A,I,pins,refs=data();I['hair']=dict(status='present',material='head',source_fact='hair');A['facts'][0]['value']=dict(status='present',material='head')
+        jobs=C.recipe(S,K,D,O,A,I,pins,refs);self.assertEqual(sum(j['role'].startswith('component-hair:') for j in jobs['jobs']),4)
+        m=PK.material('head',S);ap=dict(part=dict(id='head',side='C',material=m),costume=[],hair=dict(status='present',material=copy.deepcopy(m)))
+        got=P.source(ap,'head','neutral');self.assertEqual(got['materials'],{'head':m['rgb_by_light']['neutral']});self.assertEqual(len(got['colours']),1)
+        ap['hair']['material']['rgb_by_light']['dusk']=[1,2,3]
+        with self.assertRaisesRegex(ValueError,'conflicting'):P.source(ap,'head','neutral')
+        S,K,D,O,A,I,pins,refs=data();S['costume']=[dict(name='lapel',side=s,anchor='neck',joins=['torso']) for s in 'LR'];S['palette']['neutral']['lapel']=[40,50,60]
+        jobs=C.recipe(S,K,D,O,A,I,pins,refs);self.assertEqual(sum(j['role'].startswith('component-costume:lapel:') for j in jobs['jobs']),8)
+        c=PK.material('lapel',S);ap=dict(part=dict(id='torso',side='C',material=PK.material('torso',S)),costume=[dict(**x,material=copy.deepcopy(c)) for x in S['costume']],hair=dict(status='absent'))
+        got=P.source(ap,'torso','neutral');self.assertEqual(set(got['materials']),{'torso','lapel'});self.assertEqual(got['materials']['lapel'],[40,50,60])
+        ap['costume'][1]['material']['palette_key']='LAPEL'
+        with self.assertRaisesRegex(ValueError,'conflicting'):P.source(ap,'torso','neutral')
 if __name__=='__main__':unittest.main(verbosity=2)

@@ -17,7 +17,7 @@ import observer as OB
 import rendered as RD
 ROOT=Path(__file__).resolve().parents[1];WORKER='render/native_render_acquisition.py'
 CAP='native-render-observer-capability';ACQ='native-render-visible-acquisition';FRAME='native-render-frame-observation';MODES=(ACQ,FRAME)
-CAP_RULE=CAP+'-2';ACQ_RULE=ACQ+'-3';FRAME_RULE=FRAME+'-3'
+CAP_RULE=CAP+'-2';ACQ_RULE=ACQ+'-4';FRAME_RULE=FRAME+'-4'
 REVIEW='native-render-capability-review';REVIEW_RULE=REVIEW+'-2'
 ANSWER='native-render-blind-answer-2';CAPS=('visible-region','part-class','side','landmark','palette-sample','occlusion-order','nonactor-class','nonactor-source-colour','nonactor-occlusion','nonactor-material');ENROLLED=MappingProxyType({})
 # Internal provenance token (not serialized). Never accept supplied detached process identity.
@@ -116,6 +116,24 @@ def scope(c,m,rec,ids,d):
         geoms[k]=g
     bound=dict(motion=rec[mi][1]['sha256'],camera=rec[cam][1]['sha256'],plan=rec[pi][1]['sha256'],skeleton={a:x['sha256'] for a,x in motion['skeletons'].items()},layers=f['layers'])
     return dict(clock=dict(shot=q['id'],frame=n,i=i,fps=[r,1]),canvas=[P.w,P.h],image=image,pixels_sha256=z['decoded_bgr_sha256'],bound_to=bound,expected=dict(source='plan+projection',parts=rows),projection=dict(matrix=M.tolist()),scope=f,geometry=geoms,owed=owed,nonactor_geometry=ng,source_pixels=sources,source_holds=source_holds)
+def plausible_actor_rival(region,rival,canvas):
+    """An overlapping same-side source body is not excluded by its planned
+    hidden state or by a renderer/observer role label alone. Independent
+    actual landmark separation or a distinct current named source palette
+    can exclude it. Ambiguous lighting, material or missing evidence cannot.
+    """
+    ap=rival.get('actor_palette')
+    if ap is not None and not ap['unknown'] and region['samples']:
+        expected=[rgb for rgb in ap['materials'].values() if rgb is not None]
+        if expected and any(all(max(abs(a-b) for a,b in zip(z['rgb'],rgb))>RD.TOL['palette'] for rgb in expected) for z in region['samples']):return False
+    # Even if a different role name is given, near-identical observed source
+    # RGB and shared spatial support do not establish different identities.
+    # Don't infer actual occlusion from planned hidden landmarks.
+    for k,point in rival.get('joints',{}).items():
+        z=region['landmarks'].get(k)
+        if z is not None and z['state']=='visible' and math.dist(z['pixel'],point)>RD.landmark_limit(k,canvas[1]):return False
+    return True
+
 def associate(ans,geo,caps,*,source_pixels=None,source_holds=()):
     """Unique geometry + independently reported class/side; never choose a
     closest label when another actor/part is plausibly interchangeable."""
@@ -132,6 +150,15 @@ def associate(ans,geo,caps,*,source_pixels=None,source_holds=()):
         if not matches or matches[0][0]<.75:unknown.add('unassociated-region:'+r['id']);continue
         if len(matches)>1 and matches[0][0]-matches[1][0]<.15:unknown.add('ambiguous-region:'+r['id']);continue
         _,lid=matches[0];g=geo[lid]
+        if g.get('actor_palette') is not None:
+            # The old winner-takes-most geometric rule could accept a
+            # 100%/80% overlap even when neither visible landmarks nor current
+            # source C3 colours distinguish the two actual actors. The same
+            # exact per-light wardrobe context must exclude every rival that
+            # could itself meet the normal 75% association threshold.
+            ambiguous=[j for overlap,j in matches[1:] if overlap>=.75 and not geo[j].get('source') and plausible_actor_rival(r,geo[j],ans['canvas'])]
+            if ambiguous:
+                unknown.add('ambiguous-actor-material-identity:'+lid+':'+','.join(sorted(ambiguous)));continue
         if lid in associated:unknown.add('duplicate-association:'+lid);continue
         if g['state'] in ('occluded','out'):unknown.add('visible-when-expected-hidden:'+lid)
         associated[lid]=dict(region=r['id'],runs=r['runs'],landmarks=r['landmarks'],samples=r['samples'],material=r['material']);used.add(r['id'])
@@ -336,5 +363,5 @@ def stage(m,root,project,selected,guards,output,declared,*,mode,approved_media=F
     return dict(format=ACQ_RULE if mode==ACQ else FRAME_RULE,mode=mode,release=False,provider_authorized=False,selected=MC.selected_pins(rec,selected),guards=MC.selected_pins(rec,guards),output=dict(d,sha256=RP.sha(raw),bytes=len(raw)))
 REGISTRY=[dict(id=id,family='native-render-acquisition',purpose=purpose,applies_to=['studio'],inputs=['registered native rendered candidate and independent evaluator'],unit='record',tolerance='exact source, scope, receipt and independent observer mapping',tolerance_source='native plan/clock and observed specific image',department='visual-qc',severity='blocking',checker=WORKER+':'+checker,controls=[] if id!='NRA-02' else ['native_render_acquisition:test_unique_association'],no_control_reason='no actual authorized media or production independent enrolment',faults=['native_render_acquisition:test_ambiguity_and_missing_never_clear','native_render_acquisition:test_no_authority']) for id,purpose,checker in [('NRA-01','independent capability and runtime','capability_gate'),('NRA-02','exact blind current source and reconciled acquisition','gate'),('NRA-03','complete typed independent frame observation','gate')]]
 REGISTRY.append(dict(id='NNO-01',family='native-nonactor-observation',purpose='exact source-bound independent set/prop/effect/shadow frame measurement',applies_to=['studio'],inputs=['current native independent source-approved nonactor geometry and masks'],unit='record',tolerance='exact source identity/geometry, visible and amodal coverage and approved opaque RGB',tolerance_source='independent blind current observation and exact finite source',department='visual-qc',severity='blocking',checker=WORKER+':gate',controls=[],no_control_reason='no actual independently enrolled visual observer or authorized media',faults=['native_nonactor_observation:test_masks_unknown','native_nonactor_observation:test_ambiguous_and_material']))
-next(x for x in REGISTRY if x['id']=='NRA-02')['faults'].append('f_actor_material_palette:test_actual_material_light_scope_two_contexts')
+next(x for x in REGISTRY if x['id']=='NRA-02')['faults'].extend(['f_actor_material_palette:test_actual_material_light_scope_two_contexts','f_actor_material_palette:test_overlapping_current_actor_identity_two_lighting_states','f_actor_material_palette:test_shared_approved_material_roles_not_false_hold'])
 if __name__=='__main__':raise SystemExit('trusted signed ordinary runner only')
