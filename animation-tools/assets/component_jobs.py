@@ -29,7 +29,7 @@ def validate_intent(d,*,historical=False):
     need(type(d['props']) is list,'explicit prop attachment roster required')
     return d
 
-def recipe(S,K,D,observed,asof,intent,pins,refs,*,original=None,historical=False):
+def recipe(S,K,D,observed,asof,intent,pins,refs,*,original=None,historical=False,mouth=None):
     from assets import design_dispatch as DD
     I=validate_intent(intent,historical=historical);need(not historical or original is None,'historical geometry only for chapter reuse');actor=S['character'];entity=observed['canonical_entity'];state=I['active_state']
     need(observed['actor']==actor==K['character']==D['subject'] and observed['state']==state and not observed['holds'] and not S['fixture'] and not K['fixture'],'wrong approved observed actor/state or unresolved geometry')
@@ -69,6 +69,24 @@ def recipe(S,K,D,observed,asof,intent,pins,refs,*,original=None,historical=False
             if kind=='head':
                 e=[i for i,z in have.items() if z.get('role')=='expression:neutral'];need(len(e)==1,'neutral approved head reference missing');ids+=e
             emit('component-body:'+part+':'+v,v,side,g,mat,approved(ids,kind,side),dict(part=part,socket=g['frame']))
+    # Optional exact source-speaker role extension, determined before motion.
+    # One role is reused across repeated phones/events; no second provider path.
+    mouth_basis=None
+    if mouth is not None:
+        from finish import mouth_source_requirements as MS,speech_performance as SP
+        need(type(mouth) is dict and mouth.get('format')==MS.RULES and mouth['provider_authorized'] is mouth['art_approved'] is mouth['production_release'] is False and W.ishex(pins['mouth_source']['sha256']),'current typed mouth source requirements needed')
+        spec=mouth['requirements'];need(spec['authority']=='SOURCE_MOUTH_WORK_ONLY_NOT_ART_GEOMETRY_OR_APPROVAL' and spec['views']==list(MS.VIEWS) and actor in spec['actors'],'foreign mouth source actor/view roster')
+        rr=spec['actors'][actor];need(type(rr) is list and len(rr)==len({z['role'] for z in rr}),'duplicate exact source mouth role')
+        need(spec['mode']=='diegetic_dialogue' or not rr,'narrator/no-source speech cannot acquire actor mouth components')
+        mouth_basis=dict(requirements=pins['mouth_source'],roles=sorted(z['role'] for z in rr),authority='SOURCE_BOUND_COMPONENT_CANDIDATES_ONLY')
+        for row in rr:
+            need(set(row)=={'role','view','expression','viseme','events'} and row['view'] in MS.VIEWS and row['viseme'] in set(SP.PHONE.values()) and row['role']=='mouth:'+row['view']+':'+row['expression']+':'+row['viseme'] and row['events'] and len(row['events'])==len(set(row['events'])),'wrong exact required mouth component role')
+            v=row['view'];ex=[i for i,z in have.items() if z.get('role')=='expression:'+row['expression']]
+            need(len(ex)==1,'exact independently approved expression source absent for source mouth requirement')
+            yaw=S.get('views',{}).get(v,{}).get('yaw')
+            need(type(yaw) in (float,int) and math.isfinite(yaw) and -180<=yaw<=180,'exact independently approved directional source yaw absent')
+            g=K['parts']['head'];need(g['frame']=='head','exact canonical head-local geometry required')
+            emit(row['role'],v,'C',g,'head',approved([turn[v],*ex],'head','C'),dict(part='head',socket=g['frame'],mouth=dict(view=v,view_yaw=yaw,expression=row['expression'],viseme=row['viseme'],events=row['events'],palette_authority='APPROVED_HEAD_PALETTE_AND_EXACT_SOURCE_EXPRESSION_REFERENCE_NO_GUESSED_LIP_COLOUR',geometry_authority='APPROVED_HEAD_ENVELOPE_ONLY_NEW_INDEPENDENT_MOUTH_LANDMARK_CALIBRATION_REQUIRED')))
     for side in 'LR':
         for v in ('sole','profile'):
             q=[b for b in observed['bindings'] if b['role']=='foot:'+side+':'+v];need(len(q)==1,'exact independent observed foot reference missing')
@@ -110,6 +128,7 @@ def recipe(S,K,D,observed,asof,intent,pins,refs,*,original=None,historical=False
              component_basis=dict(sheet=pins['sheet'],skeleton=pins['skeleton'],candidate_recipe=pins['recipe'],state=state,source_record=pins['source_record'],hair_source=hf['id'],hair_status=hair['status'],hair_material=hair['material'],active_views=list(VIEWS)),
              provider_authorized=False,art_approved=False,production_release=False)
     if original is not None:out['component_basis']['original_intent']=original['intent']
+    if mouth_basis is not None:out['component_basis']['mouth_source']=mouth_basis
     out['jobs_sha256']=AD.digest(out);return out
 
 def derive_selected(m,c,rec,selected,guards,intent_id,I,*,historical=False):
@@ -117,7 +136,11 @@ def derive_selected(m,c,rec,selected,guards,intent_id,I,*,historical=False):
     ids=[i for i in selected if rec[i][1]['kind']!='code']
     def one(kind):
         hits=[i for i in ids if rec[i][1]['kind']==kind];need(len(hits)==1,'exact selected '+kind+' required');return hits[0]
-    si=one('character-sheet');ki=one('skeleton');ri=one(DA.RECIPE_KIND);original=None;extra=set()
+    si=one('character-sheet');ki=one('skeleton');ri=one(DA.RECIPE_KIND);original=None;extra=set();mouth=None
+    from finish import mouth_source_requirements as MS
+    mids=[i for i in ids if rec[i][1]['kind']==MS.KIND];need(len(mids)<=1,'ambiguous source mouth requirements')
+    need(not any(rec[i][1]['kind']==MS.KIND for i in guards),'source mouth requirement must be exact selected, never guard-only')
+    if any(m.d['artifacts'][i]['kind']=='narration' for i in m._upstream(ri)):need(len(mids)==1,'reviewed spoken C2 source requires exact selected source mouth requirements')
     if any(rec[i][1]['kind']=='original-story-source-record' for i in ids):
         from assets import original_authoring as OA,original_provenance as OP
         ci=one('original-story-source-record');ai=one(OA.KIND);q=W.exact_json(rec[ci][0].read_bytes(),'current original typed source');owner=W.exact_json(rec[ai][0].read_bytes(),'current owner design intent');pi=q['source']['id'];extra.add(ai)
@@ -139,7 +162,12 @@ def derive_selected(m,c,rec,selected,guards,intent_id,I,*,historical=False):
     else:
         a=W.exact_json(rec[pi][0].read_bytes(),'chapter package')['request']['chapter_context']['world_reference']['catalog_as_of']
         need(q['as_of_sha256']==a['answer_sha256'],'foreign authorized as-of evidence')
+    if mids:
+        mi=mids[0];extra.add(mi);need(DA.approved_live(m,mi,'mouth-source-requirements'),'current independently replayed exact source mouth roster required')
+        mouth=W.exact_json(rec[mi][0].read_bytes(),'source mouth requirements');pl=mouth['inputs']['plan']['id']
+        need(pl in rec and pi in m._upstream(pl) and (original is None or q['plan']['id']==pl or q['plan']['id'] in m._upstream(pl)),'mouth source from a foreign source or retimed plan')
     refs=set(ids)-{si,ki,ri,ci,pi,intent_id}-extra
     need(refs and refs<=(m._all_upstream(si)|m._all_upstream(ri)),'reference image not independently approved C2/observed candidate ancestry')
     pins={k:PC.pin(rec[i][1]) for k,i in dict(sheet=si,skeleton=ki,recipe=ri,source_record=ci,intent=intent_id).items()}
-    return recipe(S,K,D,O,a,I,pins,[PC.pin(rec[i][1]) for i in sorted(refs)],original=original,historical=historical)
+    if mids:pins['mouth_source']=PC.pin(rec[mids[0]][1])
+    return recipe(S,K,D,O,a,I,pins,[PC.pin(rec[i][1]) for i in sorted(refs)],original=original,historical=historical,mouth=mouth)

@@ -73,7 +73,7 @@ def actor_of(role):
     if name in ('pose-plan','pose-layer','pose-picture','pose-renderer-mask','pose-mask','pose-observation','pose-evidence','pose-observer-job','pose-observer-acquisition','pose-observer-response','pose-visible-mask','pose-observer-return','pose-amodal-packet','pose-amodal-source','pose-amodal-mask','pose-amodal-proof'):return actor.rsplit(':',1)[0]
     return actor
 
-def build(r,source_mode,cast):
+def build(r,source_mode,cast,*,mouth_source=()):
     """Called after plan; returns exact per-actor (sheet/rig/articulation/pack)."""
     from itertools import chain
     original=source_mode=='typed-text'
@@ -135,7 +135,7 @@ def build(r,source_mode,cast):
         sh=v('character-sheet','character-sheet',direct=(pkg,recipe,des,model,uns,sig),workers=('assets/c2_metadata.py',),exact_parents=kind_counts('c2-unsigned-package','character-sheet-recipe','c2-design-set','c2-model-sheet','c2-sheet-unsigned','c2-sheet-signature'));sheets.append(sh)
         sk=v('skeleton','skeleton',direct=(sh,),workers=('assets/rig_successors.py',),exact_parents={'character-sheet':1});rigs.append(sk)
         ci=v('component-dispatch-intent','data',mode='source')
-        cj=v('component-art-jobs','design-art-job-set',direct=(sh,sk,recipe,ci,*context),any_=(view,),workers=('assets/design_dispatch.py',))
+        cj=v('component-art-jobs','design-art-job-set',direct=(sh,sk,recipe,ci,*context,*mouth_source),any_=(view,),workers=('assets/design_dispatch.py',))
         cr,cp=transport('component',a,cj)
         co=v('component-observation','component-art-observation',direct=(cj,cp,sh,sk),workers=('assets/generated_design_observation.py',),exact_parents=kind_counts('design-art-job-set','design-art-candidate-pack','character-sheet','skeleton'))
         cre=v('component-recipe','component-catalog-recipe',direct=(cj,cp,sh,sk,co),workers=('assets/component_catalog.py',),exact_parents=kind_counts('design-art-job-set','design-art-candidate-pack','character-sheet','skeleton','component-art-observation'))
@@ -177,7 +177,7 @@ def _pose_chain(r,a,sh,sk,pack,multi,link,adopt,co,cm):
     ar=v('articulation','articulation',direct=(sh,sk,jobs,*evs),workers=('assets/articulation_pipeline.py',),exact_parents={'character-sheet':1,'skeleton':1,'articulation-assembly-jobs':1,'articulation-pose-evidence':len(evs)})
     return ar
 
-def build_reuse(r,source_mode,cast):
+def build_reuse(r,source_mode,cast,*,mouth_source=()):
     """Actual historical archive transfer -> current independent re-observation.
     Initial design work orders depend ONLY on current source/plan; they cannot
     depend on the future re-adopted pack. No provider artwork stages or old
@@ -213,7 +213,7 @@ def build_reuse(r,source_mode,cast):
         sh=v('character-sheet','character-sheet',direct=(pkg,recipe,des,model,uns,sig),workers=('assets/c2_metadata.py',),exact_parents=kind_counts('c2-unsigned-package','character-sheet-recipe','c2-design-set','c2-model-sheet','c2-sheet-unsigned','c2-sheet-signature'));sheets.append(sh)
         sk=v('skeleton','skeleton',direct=(sh,),workers=('assets/rig_successors.py',),exact_parents={'character-sheet':1});rigs.append(sk)
         ci=v('historical-component-geometry-intent','data',mode='source')
-        geom=v('historical-component-geometry','historical-current-component-geometry',direct=(work,sh,sk,recipe,ci,'character-source-context','source'),any_=(view,),workers=('assets/historical_character_observation.py',))
+        geom=v('historical-component-geometry','historical-current-component-geometry',direct=(work,sh,sk,recipe,ci,'character-source-context','source',*mouth_source),any_=(view,),workers=('assets/historical_character_observation.py',))
         input3=v('historical-component-submission','data',mode='source',many=True)
         ind3=v('historical-component-observation','historical-character-asset-observation',direct=(work,'character-source-context',geom,sh,sk),any_=(cr,input3),many=True,workers=('assets/historical_character_observation.py',),exact_parents=kind_counts('historical-character-readoption-jobs','chapter-source-record','historical-current-component-geometry','character-sheet','skeleton','historical-character-asset-candidate','data'))
         co=v('component-observation','component-art-observation',direct=(work,geom,sh,sk,ind3),workers=('assets/historical_character_observation.py',))

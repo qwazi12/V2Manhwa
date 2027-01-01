@@ -42,6 +42,11 @@ def recipe(jobs,pack,obs,S,K,D,pins):
         if kind=='component-body' and v=='front':
             part=c['part'];need(part in K['parts'] and g==K['parts'][part] and c['socket']==g['frame'],'base canonical body geometry mismatch')
             body.append(dict(actor=actor,part=part,side=side,socket=c['socket'],geometry=g,material=m,art=art))
+        elif kind=='mouth':
+            mm=c.get('mouth');need(type(mm) is dict and j['role']=='mouth:'+v+':'+mm['expression']+':'+mm['viseme'] and side=='C' and c['part']=='head' and c['socket']=='head' and g==K['parts']['head'] and m=='head' and mm['view']==v,'mouth returned role not exact approved head source requirement')
+            need(basis.get('mouth_source') and j['role'] in basis['mouth_source']['roles'],'unrequested returned mouth role')
+            # Remains a distinct directional catalogue entry, not base torso,
+            # head replacement or proof of independently calibrated lip geometry.
         elif kind=='component-foot':
             need(v in ('sole','profile') and 'observed_foot' in c,'missing exact observed foot role')
             feet.append(dict(side=side,view=v,part=c['part'],socket=c['socket'],art=art))
@@ -52,6 +57,7 @@ def recipe(jobs,pack,obs,S,K,D,pins):
         elif kind=='component-prop' and v=='front':
             need(len(c['source_roles'])==1,'prop needs distinct source role')
             props.append(dict(id=c['prop'],owner=actor,side=side,socket=g['socket'],grip_patch=g['grip_patch'],hand_grip_point=g['hand_grip_point'],prop_grip_point=g['prop_grip_point'],source=c['source_roles'][0],art=art))
+    need(sorted(x['role'] for x in entries if x['role'].startswith('mouth:'))==(basis.get('mouth_source') or {}).get('roles',[]),'missing or extra exact observed mouth roles')
     need({x['part'] for x in body}==set(K['parts']) and len(body)==len(K['parts']),'base C3 body part inventory incomplete')
     need({(x['side'],x['view']) for x in feet}=={(s,v) for s in 'LR' for v in ('sole','profile')} and len(feet)==4,'exact observed foot roles incomplete')
     need({(x['name'],x['side']) for x in costume}=={(x['name'],x['side']) for x in S['costume']} and len(costume)==len(S['costume']),'base costume attachment roster incomplete')

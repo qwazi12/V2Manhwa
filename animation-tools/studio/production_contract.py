@@ -108,8 +108,12 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     if chapter:
         r('coverage','planning','coverage',anc=('plan','chapter-panels'))
         if native:r('chapter-coverage','planning','chapter-coverage',direct=('source','character-source-context','series-research','original-plan' if audio_mode=='spoken' else 'plan'),mode='diagnostic',workers=('series/chapter_coverage_record.py',),exact_parents={'data':1,'chapter-source-record':1,'series-research':1,'plan-2':1})
-    if character_mode=='native-generated':sheets,rigs,arts,packs=NC.build(r,source_mode,cast)
-    elif character_mode=='native-reuse':sheets,rigs,arts,packs=NC.build_reuse(r,source_mode,cast)
+    mouth_source=()
+    if native and audio_mode=='spoken':
+        from finish import mouth_source_requirements as MSR
+        mouth_source=(r('mouth-source-requirements','planning',MSR.KIND,direct=('plan','audio-intent','narration'),workers=(MSR.WORKER,),exact_parents={'plan-2':1,'audio-intent':1,'narration':1}),)
+    if character_mode=='native-generated':sheets,rigs,arts,packs=NC.build(r,source_mode,cast,mouth_source=mouth_source)
+    elif character_mode=='native-reuse':sheets,rigs,arts,packs=NC.build_reuse(r,source_mode,cast,mouth_source=mouth_source)
     else:
         sheets=[];rigs=[];arts=[];packs=[]
         for a in cast:
@@ -337,7 +341,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
             from finish import mouth_frame_proof as MF,mouth_coverage as MC,mouth_calibration as CL
             # Genuine C2/C3 acquisition remains explicitly held; no fabricated
             # generic mouth/nearest view or automatic candidate owner approval.
-            r('mouth-calibration','visual-qc',CL.KIND,many=True,optional=True,
+            r('mouth-calibration','visual-qc',CL.KIND,many=True,optional=True,workers=(CL.WORKER,),
                 exact_parents={'asset-pack':1,'approved-multiview-asset-pack':1,'multiview-component-catalog':1,'component-materialized':1})
             r('mouth-frame-proof','visual-qc',MF.KIND,direct=('plan','stage','motion','audio-intent','narration','camera'),any_=('native-frame-observation','mouth-calibration'),many=True,optional=True,workers=(MF.WORKER,),exact_parents={k:1 for k in MF.ROLE})
             r('mouth-coverage','visual-qc',MC.KIND,direct=('plan','stage','motion','audio-intent','narration','render-candidate'),any_=('mouth-frame-proof',),workers=(MC.WORKER,))
@@ -373,6 +377,7 @@ def closure(nodes,edges):
 # Non-negotiable minimum gate inventory, independent of the policy a caller
 # supplies. Removing an entire gate from policy is not a legitimate completion.
 GATE_FLOOR={
+ 'mouth-source-requirements':{'mouth-source-requirements'},
  'speech-mouth-frame-proof':{'mouth-frame-proof'},'speech-mouth-coverage':{'mouth-coverage'},'mouth-component-calibration':{'mouth-calibration','mouth-component-review'},
  **{k:{'source-record'} for k in ('provider-executable','provider-config','provider-command','provider-model')},
  **{k:{'source-record',k+'-review'} for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')},
@@ -518,6 +523,8 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
         if name in NC.MODES:return NC.MODES[name]
     if role=='native-visible-acquisition':return 'native-render-visible-acquisition'
     if role in ('mouth-frame-proof','mouth-coverage'):return 'speech-'+role
+    if role=='mouth-source-requirements':return role
+    if role=='mouth-calibration':return 'mouth-component-calibration'
     if role=='native-frame-observation':return 'native-render-frame-observation'
     if role.startswith('visual-video@'):return 'visual-video'
     if role.startswith('semantic-review-jobs@'):return 'semantic-review-job-set'

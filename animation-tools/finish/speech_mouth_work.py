@@ -98,6 +98,10 @@ def prepare(m,speech_id,performance_id,guide_id,root,project,*,roles,numeric_id=
     No new gate, provider, registration or work dispatch.
     """
     from finish import performance_work_orders as PO
+    if calibration_ids:
+        from studio import media_authority as MA
+        from finish import mouth_calibration as MC
+        MA.active(MC.KIND,'speech-mouth-frame-proof') # do not hash private calibration/asset bytes during a diagnostic run
     live=Manifest(m.path,project=m.project,trust=m.trust);need(live.d==m.d,'manifest changed before mouth work')
     A=live.d['artifacts'];a=A[speech_id];need(a['kind']==SP.KIND and a['draft'],'exact speech diagnostic required')
     SM.security_closure(live,[speech_id,performance_id,guide_id]+([numeric_id] if numeric_id else [])+list(calibration_ids))
@@ -109,7 +113,7 @@ def prepare(m,speech_id,performance_id,guide_id,root,project,*,roles,numeric_id=
     from finish import mouth_calibration as MC
     records={}
     for i in calibration_ids:
-        z=MC.registered(live,i);k=(z['actor'],z['view'],z['expression'],z['viseme']);need(k not in records,'duplicate mouth calibration role');records[k]=(i,z)
+        z=MC.registered(live,i,project=project);k=(z['actor'],z['view'],z['expression'],z['viseme']);need(k not in records,'duplicate mouth calibration role');records[k]=(i,z)
     used=set()
     for row in d['jobs']:
         for req in row['required_components']:

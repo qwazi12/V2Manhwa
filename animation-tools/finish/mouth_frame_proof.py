@@ -146,7 +146,7 @@ def registered(c,m,ids):
     need(frame['format']=='parts-2' and frame['observed']['source']=='observer','actual independently observed render frame required')
     need({role['motion'],role['camera']}<=set(PC.selected(A[role['frame']])) and frame['bound_to']['motion']==A[role['motion']]['sha256'] and frame['bound_to']['camera']==A[role['camera']]['sha256'],'foreign actual selected observed frame source')
     speech=SP.derive_registered(m,[role[k] for k in ('plan','stage','motion','intent','narration')])
-    mdoc=doc('motion');cal=MC.registered(m,role['calibration']);sk=SK.Skeleton(doc('skeleton'))
+    mdoc=doc('motion');cal=MC.registered(m,role['calibration'],project=c.project);sk=SK.Skeleton(doc('skeleton'))
     ref=mdoc['skeletons'][cal['actor']]
     need(ref['sha256']==A[role['skeleton']]['sha256'] and frame['bound_to']['skeleton'][cal['actor']]==ref['sha256'] and role['skeleton'] in m._upstream(role['motion']),'foreign rig/actor for actual native mouth')
     # Selected calibration's approved asset pack itself must be tied to this rig.

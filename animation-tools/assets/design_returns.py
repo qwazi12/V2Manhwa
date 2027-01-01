@@ -29,7 +29,7 @@ def draws(j):
     actor=j['subject']['canonical_entity'];role=j['role'];need(type(actor) is str and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}',actor) is not None,'invalid canonical entity role')
     need(type(role) is str and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}',role) is not None and W.ishex(j['id']),'invalid candidate role or job')
     parts=role.split(':');side=parts[1] if len(parts)>1 and parts[0] in ('hand','foot') and parts[1] in ('L','R') else 'C'
-    if role.startswith('component-'):
+    if role.startswith(('component-','mouth:')):
         need(j.get('independent_component_art') is True and j.get('side') in ('L','R','C'),'invalid exact component side provenance');side=j['side']
     return dict(actor=actor,side=side,part=role,item=j['id'])
 def declaration(j,artifact_id):

@@ -11,7 +11,8 @@ from motion import worker as W
 from finish import speech_performance as SP,sound_master as SM
 from narration import source_review as SR
 from studio.manifest import Manifest
-KIND='mouth-component-calibration';RULES='mouth-component-calibration-1';REVIEW='mouth-component-review';REVIEW_RULE='mouth-component-review-1'
+KIND='mouth-component-calibration';RULES='mouth-component-calibration-2';REVIEW='mouth-component-review';REVIEW_RULE='mouth-component-review-1'
+WORKER='finish/mouth_calibration.py';RAW_REVIEW='mouth-component-raw-calibration';RAW_RULE=RAW_REVIEW+'-1'
 MARKS=('left_corner','right_corner','upper_lip','lower_lip')
 VIEWS={'front','side','threequarter'} # rear-view lips are not visible
 
@@ -56,47 +57,101 @@ def validate_metadata(d,pack,link,multi,entry,rgba):
     return True
 
 
-def registered(m,id,*,review=True):
-    """Current exact future reviewed calibration. No new PNGs; actual bytes
-    decoded only if a complete independently approved C3 mouth role exists.
-    Current C3 cannot reach this branch, and metadata flags cannot waive it.
-    """
-    from assets import design_adoption as DA,component_catalog as CC
+def direct(m,selected):
+    A=m.d['artifacts'];types={'pack':'asset-pack','link':'approved-multiview-asset-pack','multiview':'multiview-component-catalog','component':'component-materialized'}
+    ids=[i for i in selected if A[i]['kind']!='code']
+    need(len(ids)==len(set(ids))==4 and {A[i]['kind'] for i in ids}==set(types.values()) and all(not A[i]['draft'] for i in ids),'exact four current approved component calibration roles required')
+    return {k:next(i for i in ids if A[i]['kind']==v) for k,v in types.items()}
+
+def authorization(m,project,*,id=None,declared=None):
+    from studio import media_authority as MA
+    from assets import historical_character_archive as HA
+    from finish import production_cels as PC
+    try:
+        MA.active(KIND,'speech-mouth-frame-proof')
+        if id is not None:HA.require_read_scope(m,project,id,WORKER,KIND)
+        else:MA.require(m,project,KIND,declared)
+    except (MA.Refused,HA.Hold) as e:raise PC.Hold('current signed private mouth calibration source read scope required') from e
+
+def raw_measurement(m,artifact,role,view,entry):
     from studio.art_terminal_verifier import signed
-    A=m.d['artifacts'];a=A[id];need(a['kind']==KIND and not a['draft'] and m.source_ok(),'current exact source permission and calibration required')
-    SM.security_closure(m,[id]);d=W.exact_json(SM.read(m.file(id),a['sha256']),'mouth calibration')
-    types={'pack':'asset-pack','link':CC.LINK_KIND,'multiview':CC.MULTI_KIND,'component':'component-materialized'}
-    need(set(d['inputs'])==set(types),'calibration needs exact four direct roles')
-    ids={k:v['id'] for k,v in d['inputs'].items()};need(len(set(ids.values()))==4 and set(ids.values())=={p['id'] for p in a['parents'] if A[p['id']]['kind']!='code'},'calibration has missing/foreign selected role')
-    for k,i in ids.items():need(A[i]['kind']==types[k] and not A[i]['draft'] and d['inputs'][k]==pin(m,i),'stale/foreign calibration '+k)
+    from finish import production_cels as PC
+    try:v=signed(m,artifact,RAW_REVIEW,RAW_RULE,'reviewer')
+    except Exception as e:raise PC.Hold('independent raw mouth local geometry calibration absent') from e
+    need(len(v['evidence'])==1,'one explicit independently measured mouth role required')
+    r=v['evidence'][0];need(set(r)=={'rule','verdict','observed','measurement'} and r['rule']==RAW_REVIEW and r['verdict']=='PASS','wrong raw calibration review scope')
+    d=r['measurement'];need(set(d)=={'role','view','component_sha256','decoded_pixel_sha256','landmarks','mouth_plane','observation','source_roles','source_material','palette_observed'} and d['role']==role and d['view']==view and d['component_sha256']==artifact['sha256'] and d['decoded_pixel_sha256']==entry['decoded_pixel_sha256'],'foreign raw calibration actor component/pixels/view')
+    need(d['source_roles']==entry['art']['sources'] and d['source_material']==entry['component']['material'] and type(d['palette_observed']) is str and len(d['palette_observed'].strip())>=20,'independent actual source-palette observation required; no guessed lip colours')
+    return d
+
+def derive(m,ids):
+    """Unsigned deterministic metadata projection from actual independently
+    observed raw local calibration and approved exact component, no new art."""
+    from assets import design_adoption as DA
+    from studio.art_terminal_verifier import signed
+    from finish import production_cels as PC
+    A=m.d['artifacts'];need(m.source_ok(),'current actual source permission required')
     need(all(DA.approved_live(m,ids[k],gate) for k,gate in [('pack','pack'),('pack','visual-art'),('link','approved-multiview-link'),('multiview','multiview-component-data'),('component','component-materialized')]),'current independently approved C2/C3 component proof missing')
     signed(m,A[ids['multiview']],'multiview-component-owner','owner-multiview-component-1','owner')
     docs={k:W.exact_json(SM.read(m.file(i),A[i]['sha256']),'calibration '+k) for k,i in ids.items() if k!='component'}
     pack,link,multi=(docs[k] for k in ('pack','link','multiview'))
-    from finish import production_cels as PC
     need(link['asset_pack']==PC.pin(A[ids['pack']]) and link['multiview']==PC.pin(A[ids['multiview']]),'approved directional source link differs')
-    hit=[x for x in multi['entries'] if x['role']==d['role']];need(len(hit)==1,'C2/C3 lacks exact independently approved mouth role; acquisition required')
-    x=hit[0];i=ids['component'];need(i in m._upstream(ids['multiview']) and x['art']['sha256']==A[i]['sha256'] and (m.root/x['art']['file']).resolve()==m.file(i).resolve(),'component not exact materialized approved directional source')
-    # Source view/expression bytes must be registered ancestry, not only hash
-    # strings in a request. The pack gate independently checks actual images.
-    for k in ('source_view','source_expression'):
-        need(sum(A[j]['sha256']==d[k]['sha256'] for j in m._upstream(ids['pack']))==1,'exact source view/expression bytes not uniquely registered')
+    i=ids['component'];hit=[x for x in multi['entries'] if x['role'].startswith('mouth:') and x['art']['sha256']==A[i]['sha256'] and (m.root/x['art']['file']).resolve()==m.file(i).resolve()]
+    need(len(hit)==1 and i in m._upstream(ids['multiview']),'exact independently approved returned mouth role not registered')
+    x=hit[0];_,view,expression,viseme=x['role'].split(':');mm=x['component']['mouth']
+    need(mm['view']==view and mm['expression']==expression and mm['viseme']==viseme and x['component']['part']=='head' and x['component']['socket']=='head','exact source mouth candidate role/geometry missing')
+    raw=raw_measurement(m,A[i],x['role'],view,x)
+    refs=pack['source_views'];need(view in refs['turnarounds'] and expression in refs['expressions'],'exact C2 source mouth view/expression missing')
+    source_view=refs['turnarounds'][view];source_expression=refs['expressions'][expression]
+    for z in (source_view,source_expression):need(sum(A[j]['sha256']==z['sha256'] for j in m._upstream(ids['pack']))==1,'exact source view/expression bytes not uniquely registered')
+    need(mm['view_yaw']==source_view['yaw'],'source directional calibration differs')
+    d=dict(format=RULES,inputs={k:pin(m,j) for k,j in ids.items()},actor=pack['actor'],view=view,expression=expression,viseme=viseme,role=x['role'],view_yaw=source_view['yaw'],source_view=source_view,source_expression=source_expression,component_sources=x['art']['sources'],decoded_pixel_sha256=raw['decoded_pixel_sha256'],landmarks=raw['landmarks'],mouth_plane=raw['mouth_plane'],head_geometry=x['component']['geometry'],observation=raw['observation']+'; source palette: '+raw['palette_observed'])
     import cv2
-    raw=SM.read(m.file(i),A[i]['sha256']);rgba=cv2.imdecode(np.frombuffer(raw,dtype=np.uint8),cv2.IMREAD_UNCHANGED)
-    need(rgba is not None,'component decode failed');validate_metadata(d,pack,link,multi,x,rgba)
+    b=SM.read(m.file(i),A[i]['sha256']);rgba=cv2.imdecode(np.frombuffer(b,dtype=np.uint8),cv2.IMREAD_UNCHANGED)
+    need(rgba is not None,'actual mouth component decode failed');validate_metadata(d,pack,link,multi,x,rgba)
+    return d
+
+def registered(m,id,*,review=True,project=None):
+    from assets import design_adoption as DA
+    from studio.art_terminal_verifier import signed
+    from finish import production_cels as PC
+    A=m.d['artifacts'];a=A[id];need(a['kind']==KIND and not a['draft'],'current calibration required')
+    ids=direct(m,PC.selected(a));authorization(m,project,id=id)
+    SM.security_closure(m,[id]);d=W.exact_json(SM.read(m.file(id),a['sha256']),'mouth calibration')
+    need(d==derive(m,ids),'calibration differs from exact independently observed approved component')
     if review:
         need(DA.approved_live(m,id,'mouth-calibration'),'independent current calibration machine witness missing');signed(m,a,REVIEW,REVIEW_RULE,'reviewer')
     need(Manifest(m.path,project=m.project,trust=m.trust).d==m.d,'calibration changed during replay')
     return d
 
+def declaration(o):
+    from studio import role_output as RO
+    need(RO.matches(o,dict(id=o.get('id'),kind=KIND,path=KIND+'.json')),'exact scoped calibration declaration');return o
+
+def stage(m,root,project,selected,guards,output,declared,*,mode,approved_media=False):
+    from studio import media_authority as MA
+    from finish import production_cel_worker as CW,production_cels as PC
+    from film import mux_coordinator as MC
+    from render import proof_on_record as RP
+    need(mode==KIND and approved_media is True,'code-only hold');MA.active(KIND)
+    d=declaration(declared);ids=direct(m,selected);authorization(m,project,declared=d)
+    p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
+    PC.approved(c,live,[*selected,*guards]);doc=derive(live,ids)
+    CW.snapshot_same(live,c,rec,selected,guards);MA.active(KIND)
+    q=MC.target(p,d);raw=RP.canonical(doc);MC.create_parent(p,q)
+    with q.open('xb') as f:f.write(raw)
+    MC.assert_only(p,q)
+    return dict(format=RULES,mode=KIND,release=False,provider_authorized=False,selected=MC.selected_pins(rec,selected),guards=MC.selected_pins(rec,guards),output=dict(d,sha256=RP.sha(raw),bytes=len(raw)))
 
 def gate(c):
     from world import state_gate as WG
-    from finish import performance_record as PR
-    def row(v,msg):
-        r=PR.row(c,'MOUTH-CAL-01',v,msg);r['evidence'].update(checker='finish/mouth_calibration.py',checker_version=RULES);return r
+    from finish import performance_record as PR,production_cels as PC
+    def row(v,msg,kind='measured'):
+        r=PR.row(c,'MOUTH-CAL-01',v,msg,kind);r['evidence'].update(checker='finish/mouth_calibration.py',checker_version=RULES);return r
     try:
-        m,S=WG.snapshot(c);registered(m,c.id,review=False);need(WG.snapshot(c)[1]==S,'mouth calibration lineage changed')
+        a=c.m.d['artifacts'][c.id];direct(c.m,PC.selected(a));authorization(c.m,c.project,id=c.id)
+        m,S=WG.snapshot(c);registered(m,c.id,review=False,project=c.project);need(WG.snapshot(c)[1]==S,'mouth calibration lineage changed')
         return [row('PASS','exact existing component bytes, source references and measured landmark geometry; independent mouth review separate')]
+    except PC.Hold as e:return [row('NEEDS REVIEW',str(e),'declared')]
     except (Exception,SystemExit) as e:return [row('FAIL',str(e))]
 REGISTRY=[dict(id='MOUTH-CAL-01',family='mouth-calibration',purpose='exact character/source view, expression, viseme, existing component bytes and head-local landmark geometry',applies_to=['studio'],inputs=['asset-pack','approved-multiview-asset-pack','component-materialized',KIND],unit='item',tolerance='exact role/source/bytes/landmark scope; separate independent reviewer',tolerance_source='current independently approved C2/C3 source and component observation',department='assets',severity='blocking',checker='finish/mouth_calibration.py:gate',controls=['mouth_calibration:test_numeric_contract'],faults=['mouth_calibration:test_wrong_role_geometry_source','mouth_calibration:test_actual_missing_artwork_gate'])]
