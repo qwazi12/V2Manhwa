@@ -679,7 +679,11 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
                             if o['kind'] in POL['raw'] and media_signature(p):
                                 raise ValueError('media bytes disguised as raw output: '+o['id'])
                             os.chmod(p,0o444)
-                        mode=coordinator_mode(st);ran=['in-process',st['run'][1],mode] if mode else [fmt(x,sd) for x in st['run']]
+                        mode=coordinator_mode(st)
+                        if mode in MEDIA_MODES:
+                            from studio import media_authority as MA
+                            MA.require(m,P,mode,st['makes'] if mode in ('sound-stems','local-stems') else st['makes'][0])
+                        ran=['in-process',st['run'][1],mode] if mode else [fmt(x,sd) for x in st['run']]
                         slip=lineage.write_receipt(m,st,key,rid,row['attempts'],ins,sd,ran,began,guard_ids=omitted,execution=coordinator_execution(mode),worker_proof=worker_proof); gen.parent.mkdir(parents=True,exist_ok=True); os.rename(sd,gen); seal(gen)
                         for o in st['makes']: m.register(o['id'],o['kind'],os.path.relpath(gen/o['path'],out),parents=ins,shot=o.get('shot'),frames=o.get('frames'),draft=draft,note=f"stage {sid}; receipt {slip}; key {key}",draws=o.get('draws'),guard_parents=omitted)
                         row['state']='RAN'

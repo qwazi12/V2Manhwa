@@ -66,11 +66,15 @@ def stage_scope(m,project,mode,declared):
     need(_CTX.get() is not None,'no independently signed media execution scope')
     need(Path(m.trust).resolve()==Path(SG.PINNED).resolve(),'actual media stage requires pinned enrolled production trust, never a caller fixture registry')
     require(m,project,mode,declared)
-    token=_ACTIVE.set(mode)
+    token=_ACTIVE.set((mode,Path(m.path),m.project,project,declared))
     try:yield
     finally:_ACTIVE.reset(token)
 def active(*modes):
     """Lower-level actual media code requires a currently verified stage token."""
     cur=_ACTIVE.get()
-    need(cur is not None and cur in modes,'actual media operation requires exact independently authorized current stage')
-    return cur
+    need(cur is not None and cur[0] in modes,'actual media operation requires exact independently authorized current stage')
+    from manifest import Manifest
+    mode,path,project_name,project,declared=cur
+    live=Manifest(path,project=project_name,trust=SG.PINNED)
+    require(live,project,mode,declared)
+    return mode
