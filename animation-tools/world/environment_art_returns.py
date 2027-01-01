@@ -53,8 +53,12 @@ def signed_packet(m,rec,pack,jid,jobs):
     packet=e[0]['packet'];rows=packet_scope(packet,PC.pin(rec[jid][1]),PC.pin(a),jobs)
     return rows,dict(pack=PC.pin(a),event=v['event'],packet_sha256=W.sha(W.canon(packet)),reviewer_key_id=v['key_id'])
 def isolated_rays(L,shot,i,prop=None):
-    if prop is None:return V.rays(L,shot,i)
     loc=L.shotloc[shot]['location'];g=L.geometry(loc,i)
+    if prop is None:
+        # Background art has no actor/prop silhouettes; front ties between
+        # moving props cannot contaminate independent static-source proof.
+        proxy=SimpleNamespace(shotloc=L.shotloc,cams=L.cams,w=L.w,h=L.h,locations=L.locations,geometry=lambda *_:{k:v for k,v in g.items() if v['role']!='prop'})
+        return V.rays(proxy,shot,i)
     # Independent finite prop self-visibility only; no compositing against
     # other world/actor masks or inferred hidden surfaces.
     proxy=SimpleNamespace(shotloc=L.shotloc,cams=L.cams,w=L.w,h=L.h,locations={loc:{**L.locations[loc],'sky':None}},geometry=lambda *_:{k:v for k,v in g.items() if v['object']==prop})
@@ -86,7 +90,8 @@ def observation(m,c,rec,selected,guards,job):
     measured,raw=DR.measure_png(rec[ri][0],j);need(measured==rows[0]['measurement'],'actual independently registered candidate pixel measurement changed')
     import cv2,numpy as np
     rgba=cv2.imdecode(np.frombuffer(raw,np.uint8),cv2.IMREAD_UNCHANGED)
-    if rgba.shape[2]==3:need(j['guide']['role']=='background','prop source lacks exact alpha');rgba=cv2.cvtColor(rgba,cv2.COLOR_BGR2BGRA)
+    if rgba.shape[2]==3:need(j['guide']['role']=='background','prop source lacks exact alpha');rgba=cv2.cvtColor(rgba,cv2.COLOR_BGR2RGBA)
+    else:rgba=cv2.cvtColor(rgba,cv2.COLOR_BGRA2RGBA)
     inputs=work['inputs'];L,M,C,P=(data(rec,inputs[k]['id']) for k in ('background-layout','motion','camera','picture-plan'))
     R=B.Layout(M,L,P,C,B.MotionClock.from_motion(M),B.export_rate(int(o['use']['rate'])),*P['size'])
     surfaces=visual_readback(j,o,rgba,R)
@@ -160,6 +165,22 @@ def native_plate_row(rec,i,c,m):
     """Current exact signed owner manifest record, not invented detached B signatures."""
     row,op,D=plate_unsigned(rec,i,c,m);a=rec[i][1];v=signed(m,a,OWNER,OWNER_RULE,'owner');need(v['evidence']==owner_evidence(row,op) and v['key_id']!=D['review']['reviewer_key_id'],'current exact owner scope or reviewer independence differs')
     return {**row,'approval':dict(format=NATIVE_OWNER,artifact=PC.pin(a),owner_event=v['event'],reviewer_observation=op,evidence_sha256=W.sha(W.canon(v['evidence'])))}
+def prop_unsigned(rec,i,c,m):
+    a=rec[i][1];need(a['kind']==PROP_KIND,'wrong typed prop artwork')
+    try:o=HA.require_read_scope(m,c.project,i,WORKER,PROP)
+    except HA.Hold as e:raise Hold('current signed native prop source scope absent') from e
+    declaration_shape(PROP,o);s=PC.selected(a);oi=one(rec,s,OBS);D=data(rec,oi);current_review(m,rec,D)
+    need(D['job']==o['job'] and o['use'] in D['uses'] and D['guide']['role']=='prop' and a['sha256']==D['raw']['sha256'],'wrong independently reviewed prop source identity')
+    ids={k:one(rec,s,t) for k,t in (('motion','motion'),('camera','camera'),('plan','picture-plan'),('layout','background-layout'))}
+    row=dict(id=i,version=a['version'],asset=BC.G.pin(a),parents={k:BC.G.pin(rec[j][1]) for k,j in ids.items()},use=o['use'],scene=D['guide']['scene'],location=D['guide']['location'],state=D['guide']['state'],prop=D['guide']['prop'],surface_ids=D['surface_ids'],source_refs=D['guide']['source_refs'],role='independent-prop')
+    return row,PC.pin(rec[oi][1]),D
+
+def native_prop_row(rec,i,c,m):
+    row,op,D=prop_unsigned(rec,i,c,m);a=rec[i][1]
+    v=signed(m,a,OWNER,OWNER_RULE,'owner')
+    need(v['evidence']==owner_evidence(row,op) and v['key_id']!=D['review']['reviewer_key_id'],'current exact prop owner scope or reviewer independence differs')
+    return {**row,'approval':dict(format=NATIVE_OWNER,artifact=PC.pin(a),owner_event=v['event'],reviewer_observation=op,evidence_sha256=W.sha(W.canon(v['evidence'])))}
+
 def catalog(m,c,rec,selected,guards):
     s=[i for i in selected if rec[i][1]['kind']!='code'];common={k:one(rec,s,t) for k,t in (('motion','motion'),('camera','camera'),('plan','picture-plan'),('layout','background-layout'))}
     plates=[i for i in s if rec[i][1]['kind']=='plate'];need(plates and set(s)=={*common.values(),*plates},'exact current native plate catalog selected role roster')
@@ -197,3 +218,6 @@ def catalog_visual_gate(c):
         return row('PASS','current exact independent source/visual reviews and distinct owner-approved same-view plate roster; no final shot quality claim')
     except (Hold,HA.Hold,PC.Hold,MA.Refused) as e:return row('NEEDS REVIEW',str(e)[:250])
     except (Exception,SystemExit) as e:return row('FAIL',str(e)[:250])
+
+# Only actual data-level controls named here. No actual live/visual positive receipt exists yet.
+REGISTRY=[{'id': 'EAR-01', 'family': 'world', 'department': 'background', 'purpose': 'independent signed returned-art scope and actual pixel proof', 'applies_to': ['studio'], 'checker': 'world/environment_art_returns.py:gate', 'inputs': ['background-layout', 'environment-art-work-orders', 'environment-art-observation', 'plate'], 'unit': 'artifact', 'tolerance': 'exact current registered source/geometry and independent scope; unresolved evidence blocks', 'tolerance_source': 'native background source contract', 'severity': 'blocking', 'controls': [], 'faults': ['f_environment_art_jobs:test_packet_scope']}, {'id': 'EAR-02', 'family': 'world', 'department': 'background', 'purpose': 'exact owner-scoped typed background/prop raster materialization', 'applies_to': ['studio'], 'checker': 'world/environment_art_returns.py:gate', 'inputs': ['background-layout', 'environment-art-work-orders', 'environment-art-observation', 'plate'], 'unit': 'artifact', 'tolerance': 'exact current registered source/geometry and independent scope; unresolved evidence blocks', 'tolerance_source': 'native background source contract', 'severity': 'blocking', 'controls': [], 'faults': ['f_environment_art_jobs:test_no_media_scope']}, {'id': 'EAR-03', 'family': 'world', 'department': 'background', 'purpose': 'current approved catalog art, independent review and exact current owner signatures', 'applies_to': ['studio'], 'checker': 'world/environment_art_returns.py:catalog_visual_gate', 'inputs': ['background-layout', 'environment-art-work-orders', 'environment-art-observation', 'plate'], 'unit': 'artifact', 'tolerance': 'exact current registered source/geometry and independent scope; unresolved evidence blocks', 'tolerance_source': 'native background source contract', 'severity': 'blocking', 'controls': [], 'faults': []}]

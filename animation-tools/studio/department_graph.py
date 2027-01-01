@@ -71,6 +71,14 @@ SINGLE={
  'sound-procurement':(RUN.SOUND_WORKER,'sound','sound-procurement-draft','sound-procurement.json'),
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 def declaration(mode,sid,params):
+    if mode in RUN.NATIVE_BG_MODES:
+        from world import native_background_coverage as NB
+        need(set(params)=={'output_id'},'exact native background coverage request')
+        return RUN.NATIVE_BG_WORKER,'background' if mode==NB.PLAN else 'visual-qc',[NB.declaration(mode,params['output_id'])]
+    if mode==RUN.ENV_PACKAGE_MODE:
+        from render import native_environment_package as EP
+        need(set(params)=={'output_id'},'exact native environment package request')
+        return RUN.ENV_PACKAGE_WORKER,'background',[EP.declaration(params['output_id'])]
     if mode in RUN.OPTICAL_PARTS_MODES:
         from render import optical_parts as OPART
         if mode in (OPART.PLATE,OPART.VIDEO):

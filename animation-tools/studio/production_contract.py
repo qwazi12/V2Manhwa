@@ -216,14 +216,23 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     r('cel-transparent','drawing','production-cel',direct=('cel-jobs',),many=True,optional=True,exact_parents={'production-cel-job-set':1},workers=('finish/production_cel_delivery.py',))
     r('cel-sequence','drawing','native-cel-sequence-observation',direct=('cel-jobs','cel-painted','cel-transparent','cel-observed'),workers=('finish/cel_independent_observer.py',))
     r('cel-returns','drawing','production-cel-return-set',direct=('cel-jobs','cel-painted','cel-transparent','cel-sequence'),workers=('finish/production_cel_worker.py',))
-    r('background-layout','background','background-layout',direct=('motion','camera','picture'),any_=('world-source-evidence',),anc=('world-directives',),workers=('world/background_contracts.py','studio/project_factory.py'))
-    # Actual plate catalog includes typed exact approved plate asset parents.
-    # Current migration gates on legacy plate artifacts therefore remain held.
-    r('background-plates','background','plate',direct=('background-layout','motion','camera','picture'),many=True)
-    r('background-catalog','background','background-plate-catalog',direct=('background-layout','background-plates','motion','camera','picture'),workers=('world/background_contracts.py',))
-    r('background-requests','background','background-requests',direct=('background-layout','background-catalog','motion','camera','picture'),workers=('world/background_gate.py','world/background_plan.py'))
-    r('background-observation','visual-qc','background-observation',direct=('background-requests',),anc=('background-plates','background-layout'),workers=('finish/background_observation.py',))
-    r('background-projection','background','background-projection-preflight',direct=('background-requests','background-observation'),mode='diagnostic',workers=('finish/background_projection_preflight.py',))
+    if native:
+        from studio import native_environment_contract as NEC
+        NEC.build(r,source_mode,tool,att)
+    else:
+        r('background-layout','background','background-layout',direct=('motion','camera','picture'),any_=('world-source-evidence',),anc=('world-directives',),workers=('world/background_contracts.py','studio/project_factory.py'))
+        # Actual plate catalog includes typed exact approved plate asset parents.
+        # Current migration gates on legacy plate artifacts therefore remain held.
+        r('background-plates','background','plate',direct=('background-layout','motion','camera','picture'),many=True)
+        r('background-catalog','background','background-plate-catalog',direct=('background-layout','background-plates','motion','camera','picture'),workers=('world/background_contracts.py',))
+    if native:
+        common_bg=('background-layout','background-catalog','motion','camera','picture','environment-art-work-orders')
+        r('background-requests','background','background-requests',direct=common_bg,workers=('world/native_background_coverage.py',))
+        r('background-observation','visual-qc','background-observation',direct=(*common_bg,'background-requests'),anc=('background-plates',),workers=('world/native_background_coverage.py',))
+    else:
+        r('background-requests','background','background-requests',direct=('background-layout','background-catalog','motion','camera','picture'),workers=('world/background_gate.py','world/background_plan.py'))
+        r('background-observation','visual-qc','background-observation',direct=('background-requests',),anc=('background-plates','background-layout'),workers=('finish/background_observation.py',))
+        r('background-projection','background','background-projection-preflight',direct=('background-requests','background-observation'),mode='diagnostic',workers=('finish/background_projection_preflight.py',))
     r('sound-plan','sound','sound-plan',direct=('motion','shots',*rigs,'wind-source','wind-contract','wind-pin','wind-field'),guards=tuple(arts) if native else (),workers=('finish/soundplan.py',))
     native_sound=('source-normalized','reading-comparison','plan','stage','motion','shots','audio-intent','sound-plan','wind-source','wind-contract','wind-pin','wind-field',*rigs)
     # Advisory source/acoustic work-order coverage only. Neither mode may
@@ -252,6 +261,8 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     # Current NRP gate exists, but worker/materializer have no ordinary
     # output-registration route. The roster is diagnostic, never a production
     # raster ancestor; exact selected RPV source pairs remain the authority.
+    if native:
+        r('native-environment-surface-package','background','environment-surface-package',direct=('render-request','background-layout','background-catalog'),any_=('environment-props',),workers=('render/native_environment_package.py',),optional=True)
     r('native-raster-plan','compositing','native-raster-plan',direct=('render-request','cel-jobs','cel-returns','background-catalog'),mode='diagnostic',workers=('render/native_raster_plan.py',))
     r('actor-raster','compositing','bloodshot-raster',direct=('render-request','cel-returns'),any_=('cel-painted',),many=True,exact_parents={'renderrequest':1,'production-cel':1,'production-cel-return-set':1},workers=('render/native_raster_worker.py',))
     r('background-raster','compositing','bloodshot-raster',direct=('render-request','background-catalog'),any_=('background-plates',),many=True,exact_parents={'renderrequest':1,'plate':1,'background-plate-catalog':1},workers=('render/native_raster_worker.py',))
@@ -330,7 +341,7 @@ GATE_FLOOR={
  'provider-executor-attestation':{'executor-isolation'},'provider-process-start-attestation':{'executor-started'},'provider-terminal-delivery-evidence':{'executor-delivery-content','live-provider-content'},'provider-terminal-attestation':{'executor-terminal','live-executor-attestation'},'provider-charge-source':{'provider-charge-source'},'provider-charge-attestation':{'provider-art-charge','live-provider-charge'},'provider-settlement-attestation':{'executor-settlement'},
  'native-cel-observer-capability':{'cel-observer-capability','cel-observer-capability-review'},'native-cel-picture-observation':{'cel-picture-observation'},'native-cel-sequence-observation':{'cel-sequence-observation','cel-sequence-review'},
  'production-art-raw':{'raw-delivery','live-delivery'},'production-cel-delivery':{'delivery','live-delivery'},'production-cel':{'visual-art'},'production-cel-return-set':{'visual-art'},
- 'background-layout':{'layout','source-proof'},'background-plate-catalog':{'catalog','visual-art'},'background-requests':{'background-plan','visual'},'background-observation':{'background-observation','production-visual'},
+ 'plate':{'plate','migration','environment-art-owner'},'environment-surface-package':{'environment-source','production-visual'},'environment-art-work-orders':{'environment-art-jobs'},'environment-art-observation':{'environment-art-observation'},'environment-prop-rgba':{'source-art','environment-art-owner'},'background-layout':{'layout','source-proof'},'background-plate-catalog':{'catalog','visual-art'},'background-requests':{'background-plan','visual'},'background-observation':{'background-observation','production-visual'},
  'story-source':{'normalize-source'},'story-reading':{'normalize-reading'},
  'sound-editorial':{'editorial','acoustic-review'},'sound-procurement-draft':{'procurement','source-asset-clearance'},'reviewed-sfx-binding':{'reviewed-binding'},'local-sfx-mix-plan':{'mix-intent'},'local-sfx-source':{'source','source-rights','source-listening','rights-listening'},'local-sfx-stem-pcm':{'pcm'},'local-sfx-stem-report':{'package','listening'},'local-sfx-master':{'master'},
  'sound-plan':{'soundplan'},'sound-worker-pcm':{'sound-worker-pcm'},'sound-worker-report':{'sound-worker-report','listening'},'sound-master':{'sound-master'},'soundtrack':{'soundtrack'},
@@ -343,8 +354,8 @@ from studio import native_character_contract as NC
 GATE_FLOOR.update(NC.GATES)
 from studio import optical_profile as OPT
 GATE_FLOOR.update({k:set(v) for k,v in OPT.GATES.items()})
-OWNER_FLOOR=NC.OWNERS|OPT.OWNERS|{'ordinary-auxiliary-authority','preview-technical-owner','source-rights','playback','render','bloodshot-art','master-mux','preview-render','art-dispatch','bloodshot-execute'}
-REVIEWER_FLOOR=NC.REVIEWERS|OPT.REVIEWERS|{'ordinary-auxiliary-design-review','ordinary-auxiliary-art-review','native-render-capability-review','native-amodal-packet-review','preview-observer-capability-review','preview-backend-isolation','preview-scene-review','narration-witness','source-listening',*(k + '-review' for k in ('provider-auth-attestation', 'provider-billing-attestation', 'provider-quota-attestation', 'studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation','cel-sequence-review','cel-observer-capability-review'}
+OWNER_FLOOR=NC.OWNERS|OPT.OWNERS|{'environment-art-owner','ordinary-auxiliary-authority','preview-technical-owner','source-rights','playback','render','bloodshot-art','master-mux','preview-render','art-dispatch','bloodshot-execute'}
+REVIEWER_FLOOR=NC.REVIEWERS|OPT.REVIEWERS|{'semantic-review-queue-ack','ordinary-auxiliary-design-review','ordinary-auxiliary-art-review','native-render-capability-review','native-amodal-packet-review','preview-observer-capability-review','preview-backend-isolation','preview-scene-review','narration-witness','source-listening',*(k + '-review' for k in ('provider-auth-attestation', 'provider-billing-attestation', 'provider-quota-attestation', 'studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation','cel-sequence-review','cel-observer-capability-review'}
 def finishing_gate_versions():
     """Use actual shipped implementations, not old hardcoded rule strings.
     Static scope still cannot confer machine/reviewer/owner approval."""
@@ -430,6 +441,11 @@ def project_structure(p,policy,root,home):
 
 def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',character_mode='supplied',source_mode='typed-text',render_mode='bloodshot'):
     if render_mode=='optical' and OPT.coordinator(role):return OPT.coordinator(role)
+    if character_mode!='supplied':
+        from studio import native_environment_contract as NEC
+        if role in NEC.MODES:return NEC.MODES[role]
+        if role=='native-environment-surface-package':return role
+        if role in ('background-requests','background-observation'):return 'native-'+role
     if character_mode!='supplied' and role in ('series-research','chapter-coverage'):return role
     if character_mode!='supplied' and role=='guides':return 'native-guide-numerical-record'
     if character_mode!='supplied':
@@ -552,6 +568,11 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                     selected_decl=[x for v in acqs for dep in by.values() for x in dep.get('makes',[]) if x['id']==v['id']]
                     if len(selected_decl)!=1 or any(selected_decl[0].get(k)!=own.get(k) for k in ('fps','shot','frames')):
                         issue('NATIVE_OBSERVATION_SCOPE',role,'exact one current matching rate/shot/tick acquisition required',i)
+            elif character_mode!='supplied' and role in ('background-plates','environment-props'):
+                for x in st.get('makes',[]):
+                    u=x.get('use',{})
+                    if x.get('fps') not in s['rates'] or u.get('rate')!=str(x.get('fps')) or x.get('frames')!=[u.get('i'),u.get('i')] or x.get('frame')!=u.get('frame') or x.get('shot')!=u.get('shot'):
+                        issue('NATIVE_ENVIRONMENT_SOURCE_SCOPE',role,'exact per-use native source view/tick/rate required',i)
             elif any(x['fps'] is not None and x['kind'] in expected and x['kind'] not in RAW for x in o):
                 issue('GLOBAL_ROLE_RATE_NARROWED',role,'shared all-rate artifact must not be declared one rate only; actual gates verify entire rate set',i)
             # Exact predecessor requirements and anti-cycle/dependency ancestry.

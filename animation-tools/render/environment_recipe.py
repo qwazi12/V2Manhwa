@@ -27,13 +27,13 @@ def frame_record(L,shot,i):
         surface_materials={sid:L.mat[sid] for sid in g},palette=L.locations[loc]['palette'],object_ledger=L.ledger(i),
         no_surface_objects=[o for o,r in L.roles.items() if r['location']==loc and not any(s['object']==o for s in L.surfaces.values())])
 
-def roles(rec,a):
+def roles(rec,a,*,native=False):
     direct=PC.noncode(a,rec)
     need(len(direct)==len(PC.selected(a)),'implementation code must be guard-only')
-    result={k:[i for i in direct if rec[i][1]['kind']==k] for k in ('renderrequest','background-layout','background-plate-catalog',PROP_KIND,'panel','data')}
+    result={k:[i for i in direct if rec[i][1]['kind']==k] for k in ('renderrequest','background-layout','background-plate-catalog',PROP_KIND,'panel','data',*(('character-sheet','asset-catalog') if native else ())) }
     need(all(len(result[k])==1 for k in ('renderrequest','background-layout','background-plate-catalog')),'exact selected request/layout/catalog required')
     need(len(direct)==sum(map(len,result.values())),'foreign selected package kind')
-    need(result['panel'] or result['data'],'missing selected source evidence')
+    need(result['panel'] or result['data'] or (native and (result['character-sheet'] or result['asset-catalog'])),'missing selected source evidence')
     need(all(rec[i][1].get('draft') is False for i in direct),'draft source cannot supply environment recipe')
     return result
 
@@ -113,10 +113,13 @@ def load(c):
     """Read and independently verify current package; approve upstream before
     any source decode. No detached source maps or caller codec override."""
     from policy import POLICY
+    from render import native_environment_package as NEP
+    native=NEP.source_scope(c.m,c,c.id)
+    if native:NEP.require(c,c.m,c.id)
     m=G.Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=G.closure(m,c.id,G.declared_paths(c));p,a=rec[c.id]
     need(all(c.m.d['artifacts'].get(i)==b for i,(_,b) in rec.items()),'stale manifest snapshot')
     need(a['kind']==KIND and a.get('draft') is False and Path(c.file).resolve()==p and a.get('frames') is None and a.get('shot') in (None,'all'),'exact non-draft whole-source package required')
-    r=roles(rec,a);qid=r['renderrequest'][0];lid=r['background-layout'][0];cid=r['background-plate-catalog'][0]
+    r=roles(rec,a,native=native);qid=r['renderrequest'][0];lid=r['background-layout'][0];cid=r['background-plate-catalog'][0]
     q=RPV.jd(rec,qid);PC.wait(not RQ.verify(m,POLICY,q),'native request not current approved')
     PC.approved(c,m,PC.selected(a)+PC.guarded(a))
     catalog,ids=RPV.plate_catalog(m,rec,cid,RPV.Context(c,POLICY))
@@ -128,17 +131,18 @@ def load(c):
         need(rate in q['rates'],'foreign output/source rate')
         return B.Layout(data['motion'],layout,data['plan'],data['camera'],L0.clock,B.export_rate(int(rate)),L0.w,L0.h)
     allowed=set(G.closure(m,lid,G.declared_paths(c)))|set(G.closure(m,qid,G.declared_paths(c)))
-    rows=typed_rows(RPV.jd(rec,c.id),r,rec,catalog,allowed)
+    rows=NEP.replay(c,m,rec,a) if native else typed_rows(RPV.jd(rec,c.id),r,rec,catalog,allowed)
     background_obs={};back={};digests={};faces=[]
     need(L0.w*L0.h*len(rows)<=100_000_000,'source package pixel resource cap')
     for row in rows:
         j=row['asset']['id'];b=rec[j][1];kind=b['kind']
-        reviewer=verify_signature(m,row,b,'reviewer');owner=verify_signature(m,row,b,'owner')
-        need(reviewer!=owner,'surface review must be independent of owner approval')
+        if not native:
+            reviewer=verify_signature(m,row,b,'reviewer');owner=verify_signature(m,row,b,'owner')
+            need(reviewer!=owner,'surface review must be independent of owner approval')
         if kind=='plate':
             z=catalog[j]
             need((row['shot'],row['i'],row['location'],row['state']['id'])==(z['guide_shot'],z['guide_i'],z['location'],z['state']) and set(row['surface_ids'])<=set(z['surfaces']),'foreign source plate camera/surface')
-            need(reviewer!=z['approval']['key_id'],'reviewer cannot independently observe own approved plate')
+            if not native:need(reviewer!=z['approval']['key_id'],'reviewer cannot independently observe own approved plate')
         L=layout_at(row['rate']);sf=frame_record(L,row['shot'],row['i'])
         raw=RPV.stable(rec,j,P.MAX_PNG);rgba=RPV.decode_image(raw,[L.w,L.h],'plate' if kind=='plate' else 'raster')[:,:,[2,1,0,3]].copy()
         ob,ff=decode_observation(L,sf,row,rgba,kind)

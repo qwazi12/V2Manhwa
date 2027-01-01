@@ -148,3 +148,6 @@ def gate(c):
         return row('PASS','complete exact source-approved art work scope and native use roster; no artwork approval')
     except (Hold,PC.Hold,SP.Hold) as e:return row('NEEDS REVIEW',str(e)[:250])
     except (Exception,SystemExit) as e:return row('FAIL',str(e)[:250])
+
+# Only actual data-level controls named here. No actual live/visual positive receipt exists yet.
+REGISTRY=[{'id': 'EAJ-01', 'family': 'world', 'department': 'background', 'purpose': 'exact scoped background/prop work jobs', 'applies_to': ['studio'], 'checker': 'world/environment_art_jobs.py:gate', 'inputs': ['background-layout', 'environment-art-work-orders', 'environment-art-observation', 'plate'], 'unit': 'artifact', 'tolerance': 'exact current registered source/geometry and independent scope; unresolved evidence blocks', 'tolerance_source': 'native background source contract', 'severity': 'blocking', 'controls': ['f_environment_art_jobs:test_work_exact_reuse'], 'faults': ['f_environment_art_jobs:test_missing_source']}]
