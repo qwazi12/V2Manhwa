@@ -16,9 +16,28 @@ from studio import typed_return_requests as T
 TD,PC,DD,DR,RUN = T.TD,T.PC,T.DD,T.DR,T.RUN
 
 
+def _prepared_projection(test):
+    """Share only the initial CLI projection within a class, never a test mutation."""
+    cls = type(test)
+    if '_prepared_cast' not in vars(cls):
+        maker = F.Tests()
+        cls.addClassCleanup(maker.doCleanups)
+        home,p,s = maker.prepared()
+        doc = maker.compose(home,p,s,128)
+        cls._prepared_cast = home,doc,PC.sha((home/'successor.json').read_bytes())
+        cls.addClassCleanup(delattr,cls,'_prepared_cast')
+    home,doc,digest = cls._prepared_cast
+    result = deepcopy(doc)
+    loaded,_,_ = RUN.load(home/'successor.json',home/'out',expected_project_sha=digest)
+    F.F.APP.verify_data_graph(loaded)
+    test.assertEqual(loaded,result['project'])
+    test.assertEqual(result['project_sha256'],PC.digest(loaded))
+    test.assertEqual(result['scope_sha256'],PC.digest(result['scope']))
+    return home,result
+
+
 def _base(test):
-    home,p,s = F.Tests.prepared(test)
-    result = test.compose(home,p,s,128)
+    home,result = _prepared_projection(test)
     p,s = result['project'],result['scope']
     jobs = F.design_document(p,home,s)
     added = {d['role']:d['stage'] for d in result['added']}
@@ -70,8 +89,7 @@ class Tests(unittest.TestCase):
     prepared = F.Tests.prepared
 
     def test_ordinary_setup_holds(self):
-        h,p,s = self.prepared()
-        result = self.compose(h,p,s,128)
+        h,result = _prepared_projection(self)
         hold, = [r for r in result['remaining'] if r['role']==T.SOURCE]
         self.assertEqual(hold['blocker'],'CURRENT_SETTLED_DESIGN_REQUIRED')
         self.assertFalse(hold['proposal'] or hold.get('proposals') or hold['execution_authorized']
