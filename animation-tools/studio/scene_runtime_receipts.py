@@ -27,6 +27,7 @@ STAGE='approved-typed-scene-runtime-stage'
 SPECS={
  'approved-scene-ordinary-layout':(SCENE_ORDINARY_GEOMETRY,False,()),
  'approved-scene-ordinary-stage':(SCENE_ORDINARY_GEOMETRY,False,()),
+ 'approved-scene-local-audio-intent':('finish/scene_local_audio_intent.py',False,()),
  'chapter-scene-prop-geometry-review':(CHAPTER_PROP,False,()),
  'approved-chapter-scene-prop-intrinsic-binding':(CHAPTER_PROP,False,()),
  'approved-scene-ordinary-plan':('studio/scene_ordinary_plan.py',False,()),

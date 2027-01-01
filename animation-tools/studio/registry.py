@@ -264,6 +264,7 @@ SUITES = {
     'scene_runtime_camera':'regress/scene_runtime_camera.py',
     'scene_runtime_acoustic_work':'regress/scene_runtime_acoustic_work.py',
     'scene_runtime_sound_roster':'regress/scene_runtime_sound_roster.py',
+    'scene_local_audio_intent':'regress/scene_local_audio_intent.py',
     'scene_runtime_sound':'regress/scene_runtime_sound.py',
     'scene_actor_global_work':'regress/scene_actor_global_work.py',
     'scene_actor_view_work':'regress/scene_actor_view_work.py',
