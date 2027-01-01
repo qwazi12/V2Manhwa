@@ -18,7 +18,7 @@ from series import reader_bridge as RB
 from assets import pack as PACK
 from character import sheet as SH,skeleton as SK
 
-FORMAT='design-job-set-1';RULES='design-job-set-7';INTENT='design-authoring-intent-1';SELECTION='design-job-selection-1'
+FORMAT='design-job-set-1';RULES='design-job-set-8';INTENT='design-authoring-intent-1';SELECTION='design-job-selection-1'
 KIND='design-job-set'
 class Invalid(ValueError):pass
 def need(ok,msg):
@@ -55,21 +55,70 @@ def _source_spans(row,P,ctx):
     matches=[x for x in pan['spans'] if x['at'][0]<=own['at'][0] and own['at'][1]<=x['at'][1]]
     if not matches:return []
     return [dict(own,panel=pan['panel'],chapter=ctx['chapter'],crop_sha256=pan['crop_sha256'],record_sha256=x['record_sha256'],field=x['field']) for x in matches]
-def identities(row,kind,ctx,spans):
-    if ctx is None:return [],None
-    if not spans:return [],None
-    # Source panel must actually contain this role. Exact normalized label
-    # only; no substring or name-only registry matching across chapters.
-    entries=ctx['registry_context'];label=RB.norm(row['name']);hits=set()
-    for panel in ctx['panels']:
-        if panel['panel'] not in {x['panel'] for x in spans}:continue
-        candidates=panel['figures'] if kind=='character' else panel['elements'] if kind=='prop' else [panel.get('location') or {}]
-        for c in candidates:
-            i=c.get('entity')
+def source_occurrence(row,kind,ctx,spans,*,indexed=True):
+    """Resolve a plan subject in the exact current source-panel occurrence.
+    Indexed analysis fields identify a specific figure/element; generic
+    descriptions cannot decide among same-name or unresolved visible figures.
+    Registry labels alone never establish presence on a different panel.
+    """
+    if ctx is None or not spans:return dict(candidates=[],entity=None,unresolved=True,occurrences=[])
+    entries=ctx['registry_context'];label=RB.norm(row['name']);possible=set();hit=[];unknown=False
+    field_pattern={'character':r'characters\[(\d+)\]\.', 'prop':r'elements\[(\d+)\]\.'}.get(kind)
+    for pid in sorted({x['panel'] for x in spans}):
+        pp=[p for p in ctx['panels'] if p['panel']==pid]
+        if len(pp)!=1:unknown=True;continue
+        panel=pp[0];scope=[x for x in spans if x['panel']==pid]
+        if any(x.get('chapter')!=ctx['chapter'] or x.get('crop_sha256')!=panel['crop_sha256'] or not any(v['field']==x['field'] and v['record_sha256']==x['record_sha256'] and v['at'][0]<=x['at'][0] and x['at'][1]<=v['at'][1] for v in panel['spans']) for x in scope):unknown=True;continue
+        rows=panel['figures'] if kind=='character' else panel['elements'] if kind=='prop' else [panel.get('location') or {}]
+        ids={int(z.group(1)) for x in scope for z in [re.match(field_pattern,x['field']) if indexed and field_pattern else None] if z}
+        if ids:rows=[c for c in rows if c.get('index') in ids]
+        matched=[]
+        for c in rows:
             if kind=='prop' and c.get('kind')!='prop':continue
-            if i in entries and entries[i]['kind']==kind and label in {RB.norm(x) for x in [c.get('label'),entries[i].get('name'),*(entries[i].get('aliases') or [])] if x}:
-                hits.add(i)
-    return sorted(hits),next(iter(hits)) if len(hits)==1 else None
+            raw=c.get('candidates') or [];i=c.get('entity')
+            candidates={j for j in raw if j in entries and entries[j]['kind']==kind};valid=i in candidates and len(set(raw))==len(raw)==len(candidates)
+            keys={i} if valid else candidates
+            names={RB.norm(x) for j in keys for x in [entries[j].get('name'),*(entries[j].get('aliases') or [])] if x}
+            if c.get('label'):names.add(RB.norm(c['label']))
+            if label not in names:continue
+            matched.append(c)
+            possible.update({i} if valid else candidates)
+            hit.append(dict(panel=pid,index=c.get('index'),entity=i if valid else None,candidates=sorted(candidates),label=c.get('label')))
+            if not valid:unknown=True
+        # One plan occurrence cannot choose two same-name visible figures,
+        # even when a registry mistakenly maps both to one canonical entity.
+        if not matched or len(matched)!=1 or (ids and {c.get('index') for c in matched}!=ids):unknown=True
+    resolved=next(iter(possible)) if len(possible)==1 and not unknown else None
+    return dict(candidates=sorted(possible),entity=resolved,unresolved=unknown or resolved is None,occurrences=hit)
+
+def identities(row,kind,ctx,spans):
+    result=source_occurrence(row,kind,ctx,spans)
+    return result['candidates'],result['entity']
+
+def identity_coverage(row,kind,P,ctx,intro_spans):
+    """All literal action roles in the current chapter must agree with the
+    original subject occurrence; inferred actions cannot establish identity.
+    A target/recipient uses its own matching visible role, not the indexed
+    speaker/acting figure of another person.
+    """
+    if ctx is None:return dict(candidates=[],entity=None,unresolved=False,records=[],source_spans=intro_spans)
+    introduction=source_occurrence(row,kind,ctx,intro_spans);records=[dict(relation='introduction',action=None,source_spans=intro_spans,**introduction)]
+    entity=introduction['entity'];possible=set(introduction['candidates']);verified=list(intro_spans);holds=set()
+    if introduction['unresolved']:holds.add('INTRODUCTION_IDENTITY_UNRESOLVED')
+    for action in P['actions']:
+        if action.get('prov',{}).get('kind')!='source':continue
+        relations=[k for k in ('actor','target','recipient') if action.get(k)==row['id']]
+        for relation in relations:
+            spans=_source_spans(action,P,ctx);result=source_occurrence(row,kind,ctx,spans,indexed=relation=='actor')
+            records.append(dict(relation=relation,action=action['id'],source_spans=spans,**result));possible.update(result['candidates'])
+            if result['unresolved']:holds.add('SOURCE_ACTION_IDENTITY_UNRESOLVED')
+            elif entity is not None and result['entity']!=entity:holds.add('SOURCE_ACTION_CANONICAL_IDENTITY_CHANGED')
+            elif entity is not None:
+                for z in spans:
+                    if z not in verified:verified.append(z)
+    if kind=='character' and row.get('count')!=1:holds.add('GROUP_IDENTITY_REQUIRES_DISTINCT_CANONICAL_ACTORS')
+    return dict(candidates=sorted(possible),entity=None if holds else entity,unresolved=bool(holds),holds=sorted(holds),records=records,source_spans=verified)
+
 def _state_facts(entity,asof):
     if entity is None:return []
     return [x for x in asof.get('facts',[]) if x['kind']=='fact' and x['subject']==entity and x['field'] in ('costume','state','hair','palette','appearance','condition')]
@@ -210,15 +259,16 @@ def build(m,plan_id,source_id,*,source_mode,source_record_id=None,reader_ids=(),
     jobs=[];used=set()
     def job(kind,row):
         ident=row['id'];need(ident not in used,'duplicate design subject');used.add(ident)
-        spans=_source_spans(row,P,ctx);possible,entity=identities(row,kind,ctx,spans);facts=_state_facts(entity,asof)
+        spans=_source_spans(row,P,ctx);coverage=identity_coverage(row,kind,P,ctx,spans);possible,entity=coverage['candidates'],coverage['entity'];spans=coverage['source_spans'];facts=_state_facts(entity,asof)
         req=_requirements(kind,row,P,entity,facts)
+        if ctx is not None:req['identity_occurrences']=coverage['records']
         if ctx is None and authorized and spans:entity=OA.entity(sp['sha256'],ident);possible=[entity]
         authored=original.get(ident) if original else None
         if authored:
             req['original_authoring']=dict(intent=original_pin,subject=authored,authority='OWNER_AUTHORED_NOT_CANON_OR_SOURCE_IMAGE')
             if kind=='character':req['costume_variants']=[dict(fact_id=authored['state'],value_sha256=W.sha(W.canon(authored['costume'])),source_spans=spans)]
         scope=dict(series_id=(ctx or {}).get('series_id'),chapter=(ctx or {}).get('chapter'),plan_subject=ident,canonical_entity=entity,kind=kind)
-        status='NEW_DESIGN_REQUIRED';holds=[]
+        status='NEW_DESIGN_REQUIRED';holds=list(coverage.get('holds',[]))
         if not spans:holds.append('MISSING_EXACT_SOURCE_ROLE')
         if ctx is not None and not entity:holds.append('AMBIGUOUS_OR_UNKNOWN_CANONICAL_IDENTITY')
         if ctx is not None and not authorized:holds.append('CURRENT_SOURCE_AUTHORITY_NOT_WITNESSED')
@@ -280,4 +330,4 @@ def gate(c):
             PC.approved(c,m,[*ids,*guards])
         return row('PASS','exact complete design work-order inventory; held/unsolved jobs remain explicitly blocked and no dispatch authorized')
     except (Exception,SystemExit):return row('FAIL','design work-order source/identity/eligibility replay failed')
-REGISTRY=[dict(id='DJ-01',family='design-jobs',purpose='exact preproduction design work scope derived from current source and plan',applies_to=['studio'],inputs=['plan-2','chapter-source-record','design-authoring-intent-1','design-job-selection-1'],unit='item',tolerance='exact inventory and scope',tolerance_source='source-bound plan and current asset gate replay',department='assets',severity='blocking',checker='assets/design_jobs.py:gate',controls=['f_design_jobs:test_two_sources'],faults=['f_design_jobs:test_stale_and_foreign','f_design_jobs:test_missing_subject_refused','f_source_palette:test_native_reuse_current_wardrobe_palette_change'])]
+REGISTRY=[dict(id='DJ-01',family='design-jobs',purpose='exact preproduction design work scope derived from current source and plan',applies_to=['studio'],inputs=['plan-2','chapter-source-record','design-authoring-intent-1','design-job-selection-1'],unit='item',tolerance='exact inventory and scope',tolerance_source='source-bound plan and current asset gate replay',department='assets',severity='blocking',checker='assets/design_jobs.py:gate',controls=['f_design_jobs:test_two_sources'],faults=['f_design_jobs:test_stale_and_foreign','f_design_jobs:test_missing_subject_refused','f_source_palette:test_native_reuse_current_wardrobe_palette_change','f_source_identity:test_same_name_indexed_control_and_later_conflict','f_source_identity:test_generic_same_name_unresolved_and_missing_index','f_source_identity:test_target_role_uses_own_source_not_acting_index','f_source_identity:test_group_and_foreign_panel_pin','f_source_identity:test_registered_design_workorder_blocks_reuse_on_conflict'])]

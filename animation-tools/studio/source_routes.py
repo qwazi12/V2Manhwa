@@ -3,7 +3,7 @@ from pathlib import Path
 from world import state_gate as WG
 from motion import worker as W
 CSR_RULE='chapter-source-record-1'
-DJ_RULE='design-job-set-7'
+DJ_RULE='design-job-set-8'
 DAJ_RULE='design-art-jobs-2'
 DAC_RULE='design-art-candidate-set-2'
 DRS_RULE='design-return-source-1'
