@@ -8,8 +8,9 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT),str(ROOT/'studio')]
 from regress.source_fixture_helpers import pin
+from studio import chapter_pipeline_requests as CP
 from studio import chapter_department_orders as DO, chapter_prop_requests as PRQ
-from studio import department_work_roster as DW, chapter_pipeline_requests as CP
+from studio import department_work_roster as DW
 from studio import run as RUN, production_contract as PC, department_graph as DG
 from world import environment_art_returns as EAR, environment_art_jobs as EJ
 from world import native_layout_authoring as NLA

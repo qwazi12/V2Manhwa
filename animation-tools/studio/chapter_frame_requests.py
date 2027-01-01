@@ -238,12 +238,23 @@ def _authorized(m,project,graph,pins,ids,stages,envelope):
         st = by[sid]
         mode = RUN.coordinator_mode(st)
         o, = st['makes']
-        with MA.stage_scope(m,project,mode,o):
-            MA.active(mode)
+        def read_current():
             e,d = envelope(o['id'],o['kind'],mode)
             ref,doc = SP.document(e,o['kind'],pins)
             need(ref==pins[o['id']] and doc==d,'foreign current prop metadata')
-            result.append(doc)
+            return doc
+        if mode==RP.MODE and mode not in RUN.MEDIA_MODES:
+            # The independently guarded request is coordinator metadata.
+            # Its private predecessors still require the signed roster above.
+            need(o['kind']==RP.KIND and st['run']==['{py}',RP.WORKER,RP.MODE],
+                 'wrong independent render request producer')
+            RP.declaration(o)
+            result.append(read_current())
+        else:
+            need(mode in RUN.MEDIA_MODES,'unrecognized private prop metadata mode')
+            with MA.stage_scope(m,project,mode,o):
+                MA.active(mode)
+                result.append(read_current())
     return result
 
 
