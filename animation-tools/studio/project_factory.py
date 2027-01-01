@@ -280,7 +280,7 @@ def create(spec_bytes,spec_sha256,home):
             stage('motion','motion',['plan',layout_sid,'stage',*rig_stages,model_ref['stage']],args,[output('motion','motion','motion/motion.json'),output('motion-evidence','report','motion/receipt.json')]);motion_ready=True
     width,height,sw=s.get('width'),s.get('height'),s.get('sensor_width_mm');camera_ready=False
     if motion_ready and type(width) is int and width>0 and type(height) is int and height>0 and type(sw) in (int,float) and math.isfinite(sw) and sw>0:
-        stage('camera','camera',['plan','stage','motion'],['motion/worker.py','--inputs','{inputs}','--mode','camera','--stage','metric-stage','--motion','motion','--output','{stage}/camera','--width',str(width),'--height',str(height),'--sensor-width-mm',str(sw),'--diagnostic'],[output('camera','camera','camera/camera.json'),output('camera-evidence','report','camera/receipt.json')]);camera_ready=True
+        stage('camera','camera',['plan','stage','motion',*rig_stages],['motion/worker.py','--inputs','{inputs}','--mode','camera','--stage','metric-stage','--motion','motion','--output','{stage}/camera','--width',str(width),'--height',str(height),'--sensor-width-mm',str(sw),'--diagnostic'],[output('camera','camera','camera/camera.json'),output('camera-evidence','report','camera/receipt.json')]);camera_ready=True
     else:hold('camera','motion or explicit resolution/sensor metrics missing')
     if motion_ready and s.get('world_directives') is not None:
         wr=source_stage('world-directives',s['world_directives']);d=json_candidate('world-directives',raws[wr['id']])
