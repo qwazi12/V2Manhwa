@@ -128,8 +128,9 @@ def adopt(inputs,source_id,sha256,kind,output,*,bound=(),source_mode=None,story_
 def create(spec_bytes,spec_sha256,home):
     s=pin(spec_bytes,spec_sha256);home=Path(home).resolve();need(home.is_dir(),'explicit project directory required')
     fields={'format','name','source','plan','derive_plan','scene_plan','scene_native_plan','chapter_scene_pipeline','chapter_scene_source_authority','scene_native_metrics','scene_native_world','scene_native_transition','typed_scene_assets','typed_scene_pipeline','typed_scene_source_authority','typed_scene_design_choices','typed_scene_design_dispatch','chapter_coverage','reader_pair','reading_review','reader_attestations','reader_roster','chapter_source','source_integrity_only','population_work_orders','panel_state_work_orders','recurring_state_work_orders','prior_chapter','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
-    fields.add('chapter_design_tools')
+    fields.update({'chapter_design_tools','typed_scene_design_profile'})
     need(type(s) is dict and set(s)<=fields and s.get('format')==FORMAT and isinstance(s.get('name'),str) and ID.fullmatch(s['name']),'invalid factory spec/name')
+    need('typed_scene_design_profile' not in s or s.get('typed_scene_source_authority') is True,'typed design profile requires exact original source authority route')
     fps=s.get('fps');need(type(fps) is list and bool(fps) and len(set(fps))==len(fps) and all(type(x) is int and x in (24,48,60) for x in fps),'explicit export rates required')
     holds=[];stages=[];inputs={};raws={};ids={};st_ids=set();source_paths=set()
     def hold(stage,why,author='source/production owner'):
@@ -338,16 +339,28 @@ def create(spec_bytes,spec_sha256,home):
                 stages[-1]['diagnostic']=False;stages[-1]['inputs']=[sr['id'],'story-source','story-reading']
                 stage(SAS.WORK,'planning',[SAS.SOURCE],[SAS.WORKER,SAS.WORK],[SAS.declaration(SAS.WORK,SAS.WORK)])
                 stages[-1]['diagnostic']=False;stages[-1]['inputs']=[SAS.SOURCE]
+                raw=None
                 if s.get('typed_scene_design_choices') is not None:
                     from assets import scene_design_intent_worker as SI,design_dispatch as DD
                     from studio import role_output as RO
                     ch=source_stage('scene-design-choices',s['typed_scene_design_choices']);raw=W.exact_json(raws[ch['id']],'explicit source-first owner creative choices');need(raw.get('format')==SI.CHOICES and raw.get('source_sha256')==sr['sha256'],'foreign source-first creative choices')
                     stage(SI.MODE,'character-design',[SAS.SOURCE,SAS.WORK,sr['stage'],ch['stage']],[SI.WORKER,SI.MODE],[SI.declaration(SI.MODE)])
                     stages[-1]['diagnostic']=False;stages[-1]['inputs']=[SAS.SOURCE,SAS.WORK,sr['id'],ch['id']]
-                    if s.get('typed_scene_design_dispatch') is not None:
-                        di=source_stage('scene-design-dispatch',s['typed_scene_design_dispatch']);DD.validate_intent(W.exact_json(raws[di['id']],'exact source-first candidate dispatch intent'))
-                        stage('scene-design-art-jobs','character-design',[SAS.WORK,SI.MODE,sr['stage'],di['stage']],['assets/design_dispatch.py','design-art-jobs'],[dict(id='scene-design-art-jobs',kind=DD.JOB_KIND,path=RO.scoped('scene-design-art-jobs','design-art-jobs.json'))]);stages[-1]['diagnostic']=False;stages[-1]['inputs']=[SAS.WORK,SI.MODE,sr['id'],di['id']]
-                else:need(s.get('typed_scene_design_dispatch') is None,'source-first candidate work requires exact authored choices')
+                dispatch=None
+                if s.get('typed_scene_design_dispatch') is not None:
+                    need(raw is not None,'source-first candidate work requires exact authored choices')
+                    di=source_stage('scene-design-dispatch',s['typed_scene_design_dispatch'])
+                    dispatch=DD.validate_intent(W.exact_json(raws[di['id']],'exact source-first candidate dispatch intent'))
+                if 'typed_scene_design_profile' in s:
+                    # Recompute at prepare and resume. A changed profile or a
+                    # hand-edited job list cannot replace the source roster.
+                    from studio import character_setup as CS
+                    profile=W.exact_json(ref_bytes(s['typed_scene_design_profile'],home,'typed design profile'),'typed design profile')
+                    need(type(profile) is dict,'typed design profile object required')
+                    _,expected=CS.typed(text,sr['sha256'],R,raw,profile)
+                    need(dispatch==expected,'candidate work differs from the exact derived character roster')
+                if dispatch is not None:
+                    stage('scene-design-art-jobs','character-design',[SAS.WORK,SI.MODE,sr['stage'],di['stage']],['assets/design_dispatch.py','design-art-jobs'],[dict(id='scene-design-art-jobs',kind=DD.JOB_KIND,path=RO.scoped('scene-design-art-jobs','design-art-jobs.json'))]);stages[-1]['diagnostic']=False;stages[-1]['inputs']=[SAS.WORK,SI.MODE,sr['id'],di['id']]
                 hold(SAS.WORK,'source authority only after actual owner-signed original typed source grant and current independent reader evidence; actual owner creative intent, design/rig and prop material calibration required')
             else:need(s.get('typed_scene_design_choices') is None and s.get('typed_scene_design_dispatch') is None,'source-first design choices require actual approved source authority stage')
             scene_prediction=None

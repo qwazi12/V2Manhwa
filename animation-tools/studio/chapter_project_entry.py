@@ -140,8 +140,16 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
     need(type(spec) is dict and set(spec)<=fields and spec.get('format')==FORMAT and isinstance(spec.get('name'),str) and ID.fullmatch(spec['name']) and home.is_dir(),'invalid entry spec')
     need(spec.get('mode') in ('typed-text','chapter'),'mode must be typed-text or chapter')
     f=spec.get('factory');allowed={'fps','width','height','sensor_width_mm','metric_constraints','metric_layout','adaptive_layout','scene_native_metrics','scene_native_world','scene_native_transition','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','population_work_orders','panel_state_work_orders','recurring_state_work_orders','typed_scene_pipeline','typed_scene_source_authority','chapter_scene_pipeline','chapter_scene_source_authority'}
-    allowed.add('chapter_design_tools')
+    typed_inputs={'typed_scene_design_choices','typed_scene_design_profile'}
+    allowed.update(typed_inputs|{'chapter_design_tools'})
     need(type(f) is dict and set(f)<=allowed and 'fps' in f,'explicit factory options required; source/plan/reader overrides refused')
+    authority=f.get('typed_scene_source_authority') is True
+    need(not authority or spec['mode']=='typed-text','typed source authority requires original text')
+    need(not (typed_inputs & f.keys()) or authority,'typed design inputs require typed source authority')
+    if authority:
+        # A single location needs the same source-local work as a multi-location story.
+        need(f.get('typed_scene_pipeline',True) is True,'typed source authority requires scene planning')
+        f=dict(f,typed_scene_pipeline=True)
     seconds=spec.get('seconds');need(f.get('chapter_scene_pipeline') is not True or (spec['mode']=='chapter' and seconds=='natural'),'canonical chapter source-local schedule requires natural duration and chapter origin');need(seconds=='natural' or type(seconds) in (int,float) and math.isfinite(seconds) and 0<seconds<36000,'explicit positive seconds or natural required')
     # Real CLI time is observed locally, never supplied by the project file.
     # An injected clock is for disposable fixture tests only.
@@ -245,6 +253,43 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
                     # proof of motion/visual semantics or owner authorization.
                     if any(x['verdict']=='NEEDS REVIEW' for x in findings):hold('plan-review','native plan gates still require review')
         fs=dict(f,format=PF.FORMAT,name=name,source=dict(format=source_mode,ref=source_ref))
+        character_setup=None
+        if authority:
+            from studio import character_setup as CS
+            def design_input(k):
+                if k not in f:return None
+                value=parse(pin(F,f[k],k),k)
+                need(type(value) is dict,'expected pinned design object for '+k)
+                return value
+            grounded=bool(comparison and not (comparison['disagreements'] or comparison['ungrounded']
+                                             or read['unresolved']) and read['recorded_as']=='live')
+            missing_location=grounded and not any(e['kind']=='place' for e in read['entities'])
+            if missing_location:grounded=False
+            if grounded:
+                choices=design_input('typed_scene_design_choices')
+                profile=design_input('typed_scene_design_profile')
+                character_setup,dispatch=CS.typed(text,source_ref['sha256'],read,choices,profile)
+                write('character-setup.json',character_setup)
+                if character_setup['questions']:hold('character-setup','resolve listed character questions before candidate work')
+                if profile is None:hold('character-setup','pinned design model, tool and canvas required for candidate work')
+            else:
+                hold('character-setup','exact source location required' if missing_location else 'two grounded independent live readings required for character work')
+                questions=[dict(unit=r.get('unit'),words=r.get('words'),question=r['why']) for r in
+                           (read['unresolved'] if comparison else [])]
+                if not questions:
+                    questions.append(dict(question='Where does the action take place?' if missing_location else
+                                          'Which independent readings establish the source identities and locations?'))
+                character_setup=dict(format='typed-character-setup-1',source_sha256=source_ref['sha256'],
+                                     orders={},bindings={},questions=questions,provider_authorized=False,
+                                     art_approved=False,production_release=False)
+            if not grounded or not spec.get('reading_review') or not spec.get('reader_attestations'):
+                hold('reader-accountability','independent reading review and reader attestations required before source work')
+                F.verify()
+                report=dict(format='chapter-project-entry-report-1',name=name,entry_spec_sha256=spec_sha,
+                            permissions_checked_at=checked_at,status='BLOCKED',source=source_status,holds=holds,
+                            character_setup=character_setup,project=None,outputs=dict(out),production_blocking=True)
+                write('entry-report.json',report);return report
+            if dispatch is not None:fs['typed_scene_design_dispatch']=write('character-dispatch.json',dispatch)
         if pair is not None:fs['reader_pair']=pair
         if spec.get('reading_review') is not None:fs['reading_review']=spec['reading_review']
         if spec.get('reader_attestations') is not None:fs['reader_attestations']=spec['reader_attestations']
@@ -271,6 +316,7 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
             need(current==package and current_status==source_status,'source/analysis/catalog or permission changed during entry')
         report=dict(format='chapter-project-entry-report-1',name=name,entry_spec_sha256=spec_sha,permissions_checked_at=checked_at,reading_review_sha256=(spec.get('reading_review') or {}).get('sha256'),status='NEEDS REVIEW' if plan else 'BLOCKED',source=source_status,
                     holds=holds,factory_holds=freport.get('holds',[]),candidate_plan=plan_ref,project=pr,outputs=dict(out),production_blocking=True)
+        if character_setup is not None:report['character_setup']=character_setup
         write('entry-report.json',report);return report
     except BaseException:
         for p in reversed(created):p.unlink(missing_ok=True)
