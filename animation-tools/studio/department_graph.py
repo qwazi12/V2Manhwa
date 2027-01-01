@@ -45,6 +45,10 @@ def declaration(mode,sid,params):
         need(set(params)=={'output_id'},'exact metadata output identity required')
         worker,dept,kind,path=SINGLE[mode]
         return worker,dept,[dict(id=params['output_id'],kind=kind,path=path)]
+    if mode=='design-view-materialized':
+        need(set(params)=={'output_id','role'} and isinstance(params['role'],str) and re.fullmatch(r'(turnaround|expression|hand|foot):[A-Za-z0-9][A-Za-z0-9._:-]{0,127}',params['role']),'exact derived design view role required')
+        from assets import design_adoption as DA
+        return RUN.DESIGN_VIEW_WORKER,'character-design',[dict(id=params['output_id'],kind=mode,path=DA.viewfile(params['role']))]
     if mode=='component-materialized':
         need(set(params)=={'output_id','job'} and isinstance(params['job'],str) and re.fullmatch('[a-f0-9]{64}',params['job']),'exact derived component job required')
         return RUN.COMPONENT_WORKER,'character-design',[dict(id=params['output_id'],kind=mode,path='component-'+params['job']+'.png')]
