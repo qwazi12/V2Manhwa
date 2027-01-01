@@ -3,7 +3,7 @@ Exact existing sound-plan cue timing is replayed. Source actions and secondary
 materials are obligations, not acoustic evidence. Never invent source events,
 ambience, dialogue, impact, music or waveforms; preserve unknowns.
 """
-import argparse,hashlib,json,sys,math
+import argparse,hashlib,json,sys,math,re
 from fractions import Fraction
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
@@ -13,7 +13,7 @@ from motion import worker as W
 from world import record_worker as REC,source_state_effects as SSE,state_gate as WG
 from finish import sound_world_events as SWORLD
 import soundplan as SP,sound_worker as SW,shot_plan as SH
-RULES='sound-editorial-4';KIND='sound-editorial';FORMAT=KIND+'-1'
+RULES='sound-editorial-5';KIND='sound-editorial';FORMAT=KIND+'-1'
 FILENAME='sound-editorial.json'
 # Conservative semantic questions only, not sound profile assignment.
 FAMILIES={
@@ -39,6 +39,24 @@ def equivalent_source(source,plan):
     if not same(source,bound):
         need(source.get('kind')==bound.get('kind')=='text' and source.get('title')=='typed story' and bound.get('title')=='untitled' and same({k:v for k,v in source.items() if k!='title'},{k:v for k,v in bound.items() if k!='title'}),'registered source differs from sealed plan beyond deterministic placeholder title')
     return bound,dict(registered_title=source.get('title'),plan_title=bound.get('title'),registered_source_sha256=W.sha(W.canon(source)),plan_source_sha256=W.sha(W.canon(bound)),same_units_sha256=source.get('sha256'),placeholder_title_equivalent=not same(source,bound))
+# Bounded sentinel vocabulary, not a general semantic/acoustic reader.
+# Exact source words can lie outside the reader's action-verb anchor.
+ACOUSTIC_CLAIM=re.compile(r'\b(?:sounds?|noises?|noisy|noisily|audible|inaudible|silence|silent(?:ly)?|quiet(?:ly)?|loud(?:ly)?|hear(?:s|ing|d)?|heard|listen(?:s|ed|ing)?|bang(?:s|ed|ing)?|clatter(?:s|ed|ing)?|thud(?:s|ded|ding)?|click(?:s|ed|ing)?|squeak(?:s|ed|ing)?|rattle(?:s|d|ing)?|clang(?:s|ed|ing)?|crash(?:es|ed|ing)?|ring(?:s|ing)?|rang|echo(?:es|ed|ing)?|hiss(?:es|ed|ing)?|whistle(?:s|d|ing)?)\b',re.I)
+def acoustic_source_obligations(units,source_rows,shots=()):
+    """One raw-source acoustic question per unit, retaining every exact hit.
+    Lexical evidence may describe a sound, its absence, dialogue, a name or
+    metaphor. No claim that it was audible, and no guessed onset, emitter,
+    scene-wide acoustic continuity, silence or duplicated scheduled cue.
+    """
+    result=[]
+    for uid,u in units.items():
+        hits=[SSE.source_anchor(units,uid,m.group(),list(m.span())) for m in ACOUSTIC_CLAIM.finditer(u['text'])]
+        if not hits:continue
+        actions=[dict(event=x['id'],action=x['action'],actor=x['actor'],native_window=x['native_window'],sample_window=x['sample_window'],candidate_cues=x['candidate_cues'],intersecting_native_shots=[s['id'] for s in shots if max(x['native_window'][0],s['i'][0])<min(x['native_window'][1],s['i'][1])]) for x in source_rows if x['source']['unit']==uid]
+        result.append(dict(id='source-acoustics:'+uid,field='source_acoustic_language',source_unit=uid,source_text_sha256=W.sha(u['text'].encode('utf-8')),source_spans=hits,related_source_actions=actions,
+            scheduled_cues=[],acoustic_onset_sample=None,acoustic_end_sample=None,audible_source=None,quiet_verified=False,status='HOLD',reason='Exact acoustic-language evidence requires independent meaning/emitter/timing review; an action verb, same-unit cue or quiet expression does not resolve this source claim. No sound or cancellation scheduled.'))
+    return result
+
 def build_ledger(source,plan,reading,stage,motion,shots,intent,sound,motion_sha,wind,skeletons,weather=None):
     bound,source_binding=equivalent_source(source,plan)
     units,events,actions,independent=SSE.event_map(bound,plan,reading)
@@ -128,6 +146,14 @@ def build_ledger(source,plan,reading,stage,motion,shots,intent,sound,motion_sha,
             key=f'{prop}:event:{j}';cp=byobj.get(key)
             props.append(dict(id=key,prop=prop,record=e,sample=sample(i),status='HOLD',**({'controlled_placement':cp['id']} if cp else {}),reason='controlled load transfer does not establish an impact; exact no-added-impact review only' if cp else 'object event has no canonical exact contact/event audio mapping; no derived audible impact'))
     env=[dict(id='acoustics:'+p['id'],field='place_acoustics',entity=p['id'],status='HOLD',reason='source place identity is not a measured room tone, exterior noise, reverb, listener or acoustic receiver; no generic ambience scheduled') for p in plan['places']]
+    acoustic=acoustic_source_obligations(units,srcrows,shots['shots'])
+    env.extend(acoustic)
+    for x in srcrows:
+        linked_acoustic=[q['id'] for q in acoustic if q['source_unit']==x['source']['unit']]
+        if linked_acoustic:
+            x['source_acoustic_holds']=linked_acoustic
+            x['status']='HOLD'
+            x['reason']+='; source unit contains independently unresolved acoustic language'
     for o in obligations['obligations']:
         if o['field'] in ('precipitation','residual_water','wind_state','precipitation_cessation','condition','aperture','forced_grip_loss'):
             env.append(dict(id=o['id'],source=o['source'],field=o['field'],event=o['event'],entity=o['entity'],value=o['value'],status='HOLD',reason=o.get('compiler_hold') or 'independent material and acoustic event proof required'))
@@ -184,7 +210,7 @@ def gate(c):
         need(WG.snapshot(c)[1]==S,'parent changed during independent replay')
         return [row('SE-01','PASS',f"{len(D['source_events'])} exact source-event work orders and {len(D['cues'])} exact native candidate cues"),row('SE-02','NEEDS REVIEW',f"{len(D['holds'])} cue holds; {len(D['environment'])} environment and {len(D['object_events'])} object-event reviews; source, material, listening, voice and production acceptance separate")]
     except (Exception,SystemExit) as e:return [row('SE-01','FAIL',e)]
-REGISTRY=[dict(id=i,family='sound-editorial',department='sound',purpose=p,applies_to=['studio','sound-cue'],checker='finish/sound_editorial.py:gate',inputs=['story-source-1','plan-2','motion-3','shots-1','sound-plan-2'],unit='source-event',tolerance='exact source/native clock and candidate cue replay',tolerance_source='source action and native record; no measured acoustics',severity='blocking',controls=['sound_editorial:test_two_native','sound_world_events:test_two_actual_controlled_placements','sound_world_events:test_weather_two_unrelated_and_false_timing','sound_wind_clock:test_two_original_source_persistent_beds','sound_wind_clock:test_exact_voice_protection_and_no_quiet_claim'],faults=['sound_editorial:test_tamper','sound_editorial:test_deterministic_placeholder_title_only','sound_world_events:test_false_onset_material_or_load','sound_wind_clock:test_overlapping_wrong_source_clock_does_not_link']) for i,p in [('SE-01','complete exact source/native editorial cue inventory'),('SE-02','material, environment, voice and acoustic uncertainty remain explicit hold')]]
+REGISTRY=[dict(id=i,family='sound-editorial',department='sound',purpose=p,applies_to=['studio','sound-cue'],checker='finish/sound_editorial.py:gate',inputs=['story-source-1','plan-2','motion-3','shots-1','sound-plan-2'],unit='source-event',tolerance='exact source/native clock and candidate cue replay',tolerance_source='source action and native record; no measured acoustics',severity='blocking',controls=['sound_editorial:test_two_native','sound_world_events:test_two_actual_controlled_placements','sound_world_events:test_weather_two_unrelated_and_false_timing','sound_wind_clock:test_two_original_source_persistent_beds','sound_wind_clock:test_exact_voice_protection_and_no_quiet_claim','sound_acoustic_source:test_two_real_native_source_units'],faults=['sound_editorial:test_tamper','sound_editorial:test_deterministic_placeholder_title_only','sound_world_events:test_false_onset_material_or_load','sound_wind_clock:test_overlapping_wrong_source_clock_does_not_link','sound_acoustic_source:test_no_waiver_or_fabricated_timing']) for i,p in [('SE-01','complete exact source/native editorial cue inventory'),('SE-02','material, environment, voice and acoustic uncertainty remain explicit hold')]]
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--inputs',required=True);p.add_argument('--output',required=True);p.add_argument('--diagnostic',action='store_true');a=p.parse_args()
     try:
