@@ -27,12 +27,91 @@ for _d in('studio','gates','grey3d','finish'):
 from manifest import Manifest,gates_for,sha
 from rendered import finding as _finding,digest,stamp_all,on_record
 
-VERSION=RULES='rq-1.0'; FORMAT='render-1'
+VERSION='rq-1.0'; RULES='rq-1.1'; FORMAT='render-1'
 ROLES=dict(movement='motion-3',xsheet='xsheet-2',layerplan='picture-plan-2',camera='camera-1')      # role -> the format its file must have; `designs` is a list of approved design packs
 MAY=['draw']; MAY_NOT=['movement','timing','camera']
 class Refused(Exception):
     """the request is not made. reasons: every exact reason, one line each"""
     def __init__(s,reasons): s.reasons=list(reasons); super().__init__('render request refused:\n'+'\n'.join('  '+r for r in s.reasons))
+
+def pack_authority(m,policy,i):
+    """C3 is a deterministic derivative, not a second owner decision.
+    Its exact current selected catalog and sheet carry the owner signatures;
+    the actual technical gate independently re-derives those bytes and the
+    separate visual gate requires current signed per-finding reviews.
+    No raw pack claim or on-record-only machine verdict grants authority.
+    """
+    from assets import pack as PK,pack_gate as PG,pack_visual_review as PAV
+    import gateset as GS
+    def need(ok,msg):
+        if not ok:raise ValueError(msg)
+    try:
+        A=m.d['artifacts'];a=A[i]
+        def only(parent,kind):
+            ids=[r['id'] for r in A[parent]['parents'] if A[r['id']]['kind']==kind]
+            need(len(ids)==1,'exact direct selected '+kind+' required');return ids[0]
+        need(a['kind']=='asset-pack' and a.get('draft') is False,'current non-draft C3 pack required')
+        sid,kid,cid=(only(i,k) for k in ('character-sheet','skeleton','asset-catalog'))
+        need(only(cid,'character-sheet')==sid and only(cid,'skeleton')==kid and only(kid,'character-sheet')==sid,'pack and catalog have foreign selected sheet/rig ancestors')
+        p,S,K,C=[json.loads(m.file(j).read_text()) for j in (i,sid,kid,cid)]
+        need(p['format']==PK.PACK and p['actor']==S['character']==K['character']==C['actor'] and S['fixture'] is False,'foreign or fixture pack/sheet/catalog actor')
+        need(p['sheet']['sha256']==A[sid]['sha256']==C['sheet_sha256'] and p['skeleton']['sha256']==A[kid]['sha256']==C['skeleton_sha256'] and p['catalog']['sha256']==A[cid]['sha256'],'pack references foreign signed catalog, sheet or rig bytes')
+        need(p['sheet']['id']==S['id'] and p['sheet']['version']==S['version'] and p['catalog']['id']==C['id'] and p['catalog']['version']==C['version'],'pack source identity/version differs')
+        # Embedded approval facts are independently checked by PG; recheck the
+        # actual owner role and exact signature envelope against current metadata.
+        ledger=dict(m.ledger())
+        need(PK.decision_matches(S.get('approval'),PK.SH.approval_facts(S)) and not PK.CM.signature_problem(S['approval'],'owner',m.trust,ledger),'current exact owner-signed character sheet absent')
+        need(PK.decision_matches(C.get('approval'),PK.approval_facts(C)) and not PK.CM.signature_problem(C['approval'],'owner',m.trust,ledger),'current exact owner-signed asset catalog absent')
+        need(m.source_ok(),'current owner source authorization missing')
+        # The shipped gates, not a Caller-specified PASS or a user-added human
+        # gate on the pack itself, attest actual source bytes and completeness.
+        def rows(j,g,rv,fn):
+            b=A[j];r=GS.routed(b['kind'],g)
+            need(policy.get('gates',{}).get(b['kind'],{}).get(g)==rv and r and r[0] is fn,'exact current trusted '+g+' route not installed')
+            q=GS.witness_rows(m,j,b['version'],b['fp'],g,rv)
+            need(q and not any(x['verdict']=='FAIL' for x in q),'fresh current '+g+' machine witness absent or failed');return q
+        # Bare-name bindings used by the runner may resolve to the same module
+        # by a different import path; use the actual registered callback module.
+        import bodies as BODY
+        sh=rows(sid,'character-sheet',PK.SH.VERSION,BODY.character_sheet)
+        need(any(x['rule']=='SHT-09' and x['verdict']=='PASS' for x in sh),'fresh sheet owner-approval witness missing')
+        for j,g,f in ((cid,'catalog',PG.catalog),(i,'pack',PG.gate)):
+            q=rows(j,g,PG.RULES,f)
+            need(all(any(x['rule']==rule and x['verdict']=='PASS' for x in q) for rule in ('PAC-01','PAC-02')),'exact technical pack/catalog witness missing')
+        q=rows(i,'visual-art',PAV.RULES,PAV.gate)
+        need(any(x['rule']=='PAV-01' and x['verdict']=='PASS' for x in q) and any(x['rule']=='PAV-02' for x in q) and not any(x['rule']=='PAV-03' for x in q),'complete current independently reviewed pack visual scope absent')
+        # problems() verifies every exact finding resolution signature and all
+        # ancestors. A PAV NEEDS REVIEW is not waived wholesale.
+        need(not m.findings(i,'visual-art',rule_version=PAV.RULES),'unresolved current pack visual findings')
+        need(not m.unwitnessed([i],policy,GS.witness(m)),'pack ancestor has no current independent witness')
+        return []
+    except (Exception,SystemExit) as e:return ['design: '+i+': '+str(e)]
+
+def pack_roster(m,policy,motion_id,M,designs):
+    """Use the same canonical actor/adoption/rig mapping as CEL preparation.
+    A separately approved foreign same-shape pack cannot replace a source role.
+    """
+    from finish import cel_on_record as CEL
+    from assets import pack as PK
+    A=m.d['artifacts']
+    def need(ok,msg):
+        if not ok:raise ValueError(msg)
+    try:
+        need(len(designs)==len(set(designs)) and all(A[i]['kind']=='asset-pack' for i in designs),'native pack roster contains duplicate/mixed design roles')
+        scope={motion_id,*m._all_upstream(motion_id)}
+        for i in designs:scope|={i}|m._all_upstream(i)
+        rec={i:(m.file(i),A[i]) for i in scope};identity=CEL.actor_scope(None,m,rec,motion_id,M);seen=set()
+        for i in designs:
+            p=json.loads(m.file(i).read_text());stable=p['actor'];matches=[a for a in M['skeletons'] if CEL.asset_actor(a,identity)==stable]
+            need(p['format']==PK.PACK and len(matches)==1 and matches[0] not in seen,'foreign or duplicate native source actor pack')
+            actor=matches[0];seen.add(actor);kid=CEL.one(A[i],rec,'skeleton')
+            need(kid in CEL.direct(A[motion_id],rec,'skeleton') and p['skeleton']['sha256']==A[kid]['sha256']==M['skeletons'][actor]['sha256'],'foreign selected motion rig for native pack')
+            if identity:
+                row=identity[actor];ad=json.loads(m.file(row['adoption']['id']).read_text())
+                CEL.match_adopted_pack(actor,identity,p,CEL.pin(A[i]),CEL.pin(A[kid]),ad)
+        need(seen==set(M['skeletons']),'missing native source actor pack')
+        return []
+    except (Exception,SystemExit) as e:return ['designs: '+str(e)]
 
 def _approved(m,policy,role,i,owner=False):
     """reasons why this file on record is not current and approved (none: it is)"""
@@ -41,7 +120,9 @@ def _approved(m,policy,role,i,owner=False):
     R=[f"{role}: {p['code']} {p['artifact']}"+(f" [{p['gate']}]" if p.get('gate') else '')+f": {p['detail'][:160]}" for p in m.problems([i],policy)]
     G,_=gates_for(policy,a['kind'])
     if a['kind'] in policy.get('raw',[]) or not G: R.append(f"{role}: {i} is of kind '{a['kind']}', which no gate checks: it is registered, not approved")
-    if owner and not any(policy.get('human',{}).get(g)=='owner' for g in G): R.append(f"{role}: no gate of kind '{a['kind']}' is the owner's to sign, so {i} cannot have been approved as a design")
+    if owner and a['kind']=='asset-pack':
+        if not R:R+=pack_authority(m,policy,i)
+    elif owner and not any(policy.get('human',{}).get(g)=='owner' for g in G): R.append(f"{role}: no gate of kind '{a['kind']}' is the owner's to sign, so {i} cannot have been approved as a design")
     return R
 def _read(m,i):
     try: return json.loads(m.file(i).read_text())
@@ -66,6 +147,7 @@ def collect(m,policy,roles):
         if (P.get(k) or {}).get('sha256')!=h[r]: R.append(f'layerplan: it was made for another {r} file than the one named')
     if {a:s.get('sha256') for a,s in P.get('skeletons',{}).items()}!={a:s.get('sha256') for a,s in M.get('skeletons',{}).items()}: R.append('layerplan: its skeletons are not the ones the movement names')
     if set(X.get('rates',{}))!=set(P.get('expected',{})): R.append('layerplan: it does not cover the rates of the exposure sheet')
+    if any(m.d['artifacts'][i]['kind']=='asset-pack' for i in designs): R+=pack_roster(m,policy,roles['movement'],M,designs)
     return dict({r:_name(m,roles[r]) for r in ROLES},designs=[_name(m,i) for i in designs]),D,R
 def build(m,policy,roles):
     """-> render-1, or raises Refused with every exact reason. roles: {movement, xsheet, layerplan, camera: artifact id; designs: [ids]}"""
@@ -101,7 +183,7 @@ WHAT='a request that says exactly what the approved files on record give'
 def gate(c):
     """for studio/gateset.py (kind of a request, gate `request`): the render-1 file c.file against the manifest as it stands"""
     import policy as PL
-    me=on_record(c.m,c.id,c.file); f=lambda v,o,fault='':_finding('RQ-01',v,o,WHAT,entity='request',units=['request'],unit='request',source='the request against the manifest',checker=('render/request.py',VERSION),artifact=me,fault=fault,at=fault or 'request')
+    me=on_record(c.m,c.id,c.file); f=lambda v,o,fault='':_finding('RQ-01',v,o,WHAT,entity='request',units=['request'],unit='request',source='the request against the manifest',checker=('render/request.py',RULES),artifact=me,fault=fault,at=fault or 'request')
     try: q=json.loads(Path(c.file).read_text())
     except ValueError: return stamp_all([f('FAIL','the request cannot be read','format')],me)
     R=verify(c.m,PL.POLICY,q); par={p['id'] for p in c.m.d['artifacts'][c.id]['parents']}
