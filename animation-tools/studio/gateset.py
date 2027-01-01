@@ -109,6 +109,7 @@ from render import ordinary_prop_visual_story_review as OVS
 from film import ordinary_prop_master as OPM,ordinary_prop_playback as OPAV
 from plan import story_scene_record as TSA,story_scene_jobs_record as TSJ,story_scene_join_record as TSC
 from world import finite_fracture as FFR
+from studio import renderer_profile_advice as RPA
 from gates import swept_body as SWB,swept_world_support as SWW,swept_world_solids as SWO
 from world import swept_body_authority as SBA,swept_clearance_authority as SCA
 from motion import terminal_route as TR,grounded_turn_record as GTR
@@ -391,6 +392,7 @@ ROUTES={
  **{k:{g:(whole_prop_scene_media_gate,['render/ordinary_prop_scene_media.py','render/ordinary_prop_scene_bridge.py','render/ordinary_prop_amodal.py','render/ordinary_prop_runtime.py','render/native_render_media_worker.py','render/native_render_acquisition.py','render/native_layer_provenance.py','studio/media_authority.py','studio/manifest.py','studio/signer.py'])} for k,g in (('ordinary-prop-scene-visible-mask','observer-delivery'),('ordinary-prop-scene-amodal-job','amodal-job'),('ordinary-prop-scene-amodal-mask','independent-amodal'),('ordinary-prop-scene-empty-plate','plate-replay'))},
  'typed-story-scene-jobs':{'typed-story-scene-jobs':(TSJ.gate,['plan/story_scene_jobs_record.py','plan/story_scene_jobs.py','plan/story_scene_record.py','plan/story_scene_assembly.py','motion/layout_requirements.py','motion/stage.py','studio/source_normalization.py','studio/manifest.py','studio/signer.py'])},
  'typed-story-scene-join':{'typed-story-scene-join':(TSC.gate,['plan/story_scene_join_record.py','plan/story_scene_join.py','plan/story_scene_jobs_record.py','plan/story_scene_jobs.py','plan/story_scene_record.py','plan/story_scene_assembly.py','narration/align.py','studio/manifest.py','studio/signer.py'])},
+ 'renderer-profile-recommendation':{'renderer-advice':(RPA.gate,['studio/renderer_profile_advice.py','studio/production_contract.py','studio/optical_profile.py','studio/source_normalization.py','studio/native_gates.py','world/source_state_effects.py','world/source_proof.py','world/source_fixed_support.py','render/prop_render_work.py','studio/manifest.py','studio/signer.py','finish/production_cel_worker.py','finish/production_cels.py'])},
  'finite-fracture-candidate':{'finite-fracture':(FFR.gate,['world/finite_fracture.py','world/source_state_effects.py','world/source_proof.py','world/background_plan.py','gates/articulated_collision.py','studio/manifest.py','studio/signer.py'])},
  'department-work-roster':{'department-roster':(department_roster_gate,['studio/department_work_roster_record.py','studio/department_work_roster.py','studio/production_contract.py','studio/department_graph.py','studio/production_desk.py','studio/source_normalization.py','studio/plan_compilation.py','plan/story_scene_join_record.py','studio/manifest.py','studio/signer.py'])},
  'grounded-turn-proof':{'grounded-turn':(GTR.gate,['motion/grounded_turn_record.py','motion/grounded_turn.py','motion/stage.py','motion/solve.py','motion/worker.py','gates/support.py','gates/foot_clearance.py','gates/temporal.py','gates/grasp.py'])},

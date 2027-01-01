@@ -103,6 +103,7 @@ SUITES = {
     'review_retake':'regress/review_retake.py',
     'ci_source_cache':'regress/ci_source_cache.py',
     'environment_light_calibration':'regress/environment_light_calibration.py',
+    'renderer_profile_advice':'regress/renderer_profile_advice.py',
     'finite_fracture':'regress/finite_fracture.py',
     'terminal_scene_diagnostic_routes':'regress/terminal_scene_diagnostic_routes.py',
     'typed_story_scene_factory':'regress/typed_story_scene_factory.py',

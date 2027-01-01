@@ -123,6 +123,8 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     reader_extra=('reader-review','reader-attestations',*(('reader-work-orders','reader-reveal-set','reader-reveal-register','reader-reveal-comparison') if native else ('reader-register',)))
     reader_kinds={'data':5 if native else 6,'story-source':1,**({'reader-work-orders':1,'reader-reveal-set':1,'reader-reveal-register':1,'reader-reveal-comparison':1} if native else {})}
     r('reading-comparison','planning','story-reading',direct=('source','source-normalized','reader-first','reader-second',*reader_extra),workers=('studio/source_normalization.py',),exact_parents=reader_kinds)
+    r('renderer-profile-intent','render','data',mode='source',optional=True)
+    r('renderer-profile-recommendation','render','renderer-profile-recommendation',direct=('source-normalized','reading-comparison','plan','renderer-profile-intent'),mode='diagnostic',optional=True,workers=('studio/renderer_profile_advice.py',),exact_parents={'story-source':1,'story-reading':1,'plan-2':1,'data':1})
     r('department-work-profile','planning','data',mode='source',optional=True)
     r('department-work-roster','planning','department-work-roster',direct=('source-normalized','reading-comparison','plan','department-work-profile'),mode='diagnostic',optional=True,workers=('studio/department_work_roster_record.py',),exact_parents={'story-source':1,'story-reading':1,'plan-2':1,'data':1})
     if not chapter:r('typed-scene-department-roster','planning','department-work-roster',direct=('typed-story-scene-join','department-work-profile'),mode='diagnostic',optional=True,workers=('studio/department_work_roster_record.py',),exact_parents={'typed-story-scene-join':1,'data':1})
@@ -588,6 +590,7 @@ GATE_FLOOR={
  'ordinary-prop-actor-frame-semantics':{'actor-frame-semantics'},'ordinary-prop-actor-sequence-semantics':{'actor-sequence-semantics'},
  'actor-perception-envelope':{'perception-envelope'},
  'historical-environment-source-proof':{'historical-environment','historical-env-prior-owner','historical-env-prior-reviewer'},'historical-environment-candidate':{'historical-environment','historical-env-current-owner','historical-env-current-reviewer'},'historical-environment-readoption':{'historical-environment'},
+ 'renderer-profile-recommendation':{'renderer-advice'},
  'department-work-roster':{'department-roster'},
  'grounded-turn-proof':{'grounded-turn'},
  'typed-story-scene-jobs':{'typed-story-scene-jobs'},'typed-story-scene-join':{'typed-story-scene-join','typed-scene-editorial-review'},'terminal-route-proposal':{'terminal-proposal'},'terminal-route-proof':{'terminal-proof'},'finite-fracture-candidate':{'finite-fracture'},
@@ -778,6 +781,7 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
         if role in NEC.MODES:return NEC.MODES[role]
         if role=='native-environment-surface-package':return role
         if role in ('background-requests','background-observation'):return 'native-'+role
+    if role=='renderer-profile-recommendation':return role
     if role in ('department-work-roster','typed-scene-department-roster'):return 'department-work-roster'
     if role in ('typed-story-scene-assembly','typed-story-scene-jobs','typed-story-scene-join','finite-fracture-candidate'):return role
     if role=='source-normalized':return 'normalize-source'
@@ -1004,6 +1008,9 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                 # Only code closure extras usable for strict mux/final roles.
                 actual=Counter(x['kind'] for x in direct_outputs if x['kind']!='code')
                 want=dict(v.exact_parent_kinds)
+                if role=='renderer-profile-recommendation' and actual.get('prop-render-work'):
+                    want['prop-render-work']=1
+                    if not all(dep in ids('prop-render-work') for dep,x in selected[i].values() if x['kind']=='prop-render-work'):issue('RENDERER_ADVICE_PROP_SCOPE',role,'optional native prop work must be current canonical prop-render-work',i)
                 if role=='finite-world-occlusion-candidate' and ids('world-geometry-role-candidate'):want['world-geometry-role-candidate']=1
                 if character_mode!='supplied' and role in ('optical-environment-layer','optical-environment-measurement'):
                     is_prop=st.get('makes',[{}])[0].get('logical')!=OPT.EV.BACKGROUND

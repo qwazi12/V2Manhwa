@@ -202,6 +202,8 @@ def declaration(id):
 def stage_declared(c,a):
     stages=[s for s in c.project.get('stages',[]) if a['id'] in {o['id'] for o in s.get('makes',[])}]
     need(len(stages)==1 and stages[0].get('diagnostic') is True and stages[0].get('run')==['{py}',WORKER,KIND] and stages[0].get('makes')==[declaration(a['id'])],'exact diagnostic source renderer recommendation stage')
+    from studio import run as RUN
+    need(RUN.coordinator_mode(stages[0])==KIND,'current exact trusted diagnostic renderer advice declaration required')
     return stages[0]
 def stage_metadata(m,root,project,s,g,output,declared,*,mode=KIND,code_only=True):
     need(mode==KIND and type(code_only) is bool,'exact recommendation metadata mode')
@@ -229,4 +231,4 @@ def gate(c):
     except (PC.Hold,SP.Hold) as e:return [line('RENDERER-ADVICE-01','NEEDS REVIEW',e)]
     except (Exception,SystemExit) as e:return [line('RENDERER-ADVICE-01','FAIL',e)]
 
-REGISTRY=[dict(id=i,family='studio',purpose=p,applies_to=['studio'],inputs=[KIND,*ROLES,PROP_WORK_KIND],unit='artifact',tolerance='exact source role and independently witnessed native prop scope, explicit optical opt-in, canonical work roles',tolerance_source='source reader/plan, current native prop work and production_contract supported profile',department='render',severity='blocking',checker=WORKER+':gate',controls=['renderer_profile_advice:test_two_source_recommendations','renderer_profile_advice:test_registered_advice','renderer_profile_advice:test_later_native_prop'],faults=['renderer_profile_advice:test_optical_explicit_source_need','renderer_profile_advice:test_later_native_prop','renderer_profile_advice:test_registered_advice']) for i,p in [('RENDERER-ADVICE-01','exact source-derived renderer recommendation and canonical work roles'),('RENDERER-ADVICE-02','actual profile selection, media, art and release approval separately held')]]
+REGISTRY=[dict(id=i,family='studio',purpose=p,applies_to=['studio'],inputs=[KIND,*ROLES,PROP_WORK_KIND],unit='artifact',tolerance='exact source role and independently witnessed native prop scope, explicit optical opt-in, canonical work roles',tolerance_source='source reader/plan, current native prop work and production_contract supported profile',department='render',severity='blocking',checker=WORKER+':gate',controls=['renderer_profile_advice:test_two_source_recommendations','renderer_profile_advice:test_registered_advice','renderer_profile_advice:test_later_native_prop','renderer_profile_advice:test_ordinary_route_declaration'],faults=['renderer_profile_advice:test_optical_explicit_source_need','renderer_profile_advice:test_later_native_prop','renderer_profile_advice:test_registered_advice','renderer_profile_advice:test_ordinary_route_declaration']) for i,p in [('RENDERER-ADVICE-01','exact source-derived renderer recommendation and canonical work roles'),('RENDERER-ADVICE-02','actual profile selection, media, art and release approval separately held')]]

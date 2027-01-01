@@ -46,8 +46,9 @@ class Tests(unittest.TestCase):
         import tempfile,keys,os
         from unittest.mock import patch
         from manifest import Manifest
-        from gateset import Ctx
-        from studio import source_normalization as SN
+        from gateset import Ctx,run_gates,witness_rows
+        from studio import source_normalization as SN,run as RUN,policy as POL
+        import gateset
         for k,mode in ((0,'bloodshot'),(1,'ordinary-prop'),(2,'optical')):
             src,r,p,intent,_=fixture(k)
             with tempfile.TemporaryDirectory() as t:
@@ -71,9 +72,12 @@ class Tests(unittest.TestCase):
                 # standing is simulated. Actual plan, source grant,
                 # manifest and stage output/gate replay are ordinary.
                 with patch.object(A.PC,'approved'),patch.object(SN,'source_gate',return_value=[dict(rule='SN-01',verdict='PASS')]),patch.object(SN,'reading_gate',return_value=[dict(rule='SN-02',verdict='PASS')]):
-                    receipt=A.stage_metadata(m,ROOT,project,ids,[],path,o,code_only=False);self.assertTrue(receipt['must_register_draft'])
+                    self.assertEqual(RUN.coordinator_mode(project['stages'][-1]),A.KIND)
+                    receipt=RUN.coordinator_call(A.KIND,m,project,ids,[],path,declared=o,approved_media=False);self.assertTrue(receipt['must_register_draft'])
                     raw=(path/o['path']).read_bytes();c=put('advice',A.KIND,raw,ids,draft=True)
                     self.assertEqual([x['verdict'] for x in A.gate(c)],['PASS','NEEDS REVIEW']);d=A.SP.CEL.read(c.file)
+                    self.assertEqual(run_gates(m,'advice',POL.POLICY,c)['renderer-advice'],'NEEDS REVIEW')
+                    a=m.d['artifacts']['advice'];self.assertEqual([x['verdict'] for x in witness_rows(m,'advice',a['version'],a['fp'],'renderer-advice',A.RULES)],['PASS','NEEDS REVIEW'])
                     self.assertEqual(d['recommended_profile'],mode);self.assertFalse(d['profile_selected'])
                     bad=copy.deepcopy(d);bad['profile_selected']=True
                     c=put('advice',A.KIND,bad,ids,draft=True);self.assertEqual(A.gate(c)[0]['verdict'],'FAIL')
@@ -81,6 +85,25 @@ class Tests(unittest.TestCase):
                     c=put('advice',A.KIND,raw,ids,draft=True)
                     intent['rates']=[24];put('intent','data',intent);self.assertFalse(m.source_ok())
                     self.assertNotEqual(A.gate(c)[0]['verdict'],'PASS')
+    def test_ordinary_route_declaration(self):
+        from studio import run as RUN,department_graph as DG,studio_app as APP,policy as POL
+        import gateset,registry
+        o=A.declaration('advice');ids=['source','reading','plan','intent']
+        st=dict(id='advice-stage',department='render',diagnostic=True,run=['{py}',A.WORKER,A.KIND],inputs=ids,makes=[o])
+        self.assertEqual(DG.declaration(A.KIND,'advice-stage',{'output_id':'advice'}),(A.WORKER,'render',[o]))
+        self.assertEqual(RUN.coordinator_mode(st),A.KIND);self.assertIn(A.KIND,RUN.CODE_GUARD_MODES)
+        self.assertNotIn(A.KIND,RUN.MEDIA_MODES);self.assertFalse(RUN.media_stage(st))
+        self.assertNotIn(A.KIND,RUN.PRIVATE_GATE_READ_MODES)
+        self.assertTrue(APP.verify_data_graph({'stages':[st]}))
+        self.assertEqual(gateset.routed(A.KIND,'renderer-advice')[0],A.gate)
+        self.assertEqual(POL.POLICY['gates'][A.KIND],{'renderer-advice':A.RULES})
+        for change in (dict(diagnostic=False),dict(guard_inputs=['extra']),dict(inputs=ids[:-1]),dict(inputs=ids+['plan']),dict(cwd='elsewhere'),dict(makes=[dict(o,kind='film')]),dict(run=['{py}',A.WORKER,A.KIND,'--media'])):
+            bad=dict(st,**change)
+            with self.assertRaises(ValueError):RUN.coordinator_mode(bad)
+            with self.assertRaises(ValueError):APP.verify_data_graph({'stages':[bad]})
+        for r in A.REGISTRY:
+            self.assertFalse(registry.checker_problem(r))
+            self.assertTrue(all(not registry.test_exists(ref) for ref in r['controls']+r['faults']))
     def test_code_only(self):
         self.assertFalse(A.stage_metadata(None,None,None,[],[],None,None)['profile_selected'])
         with self.assertRaises(ValueError):A.stage_metadata(None,None,None,[],[],Path('/invalid'),None)
