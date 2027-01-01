@@ -12,10 +12,14 @@ from contextlib import ExitStack
 ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT/'studio'),str(ROOT)]
 from studio import scene_runtime_receipts as R,lineage as L,run as RUN
 from motion import scene_local_metric as LM
+from assets import chapter_scene_actor_intrinsic as CSAI
 import gateset as GS
 def h(s):return hashlib.sha256(s.encode()).hexdigest()
 def kinds(mode,n):
     return {
+        'chapter-local-metric-scope':['chapter-scene-design-work-orders','chapter-native-schedule','chapter-coverage'],
+        CSAI.REVIEW:['chapter-scene-design-work-orders']+list(CSAI.ROLES.values())*n,
+        CSAI.BIND:[CSAI.REVIEW],
         'chapter-scene-asset-source-authority':['data','chapter-source-record','series-research','story-source','story-reading'],
         'chapter-scene-design-work-orders':['chapter-scene-asset-source-authority'],
         'chapter-scene-design-dispatch-request':['chapter-scene-design-work-orders','provider-executable','provider-config','provider-command','provider-model'],
@@ -60,6 +64,7 @@ class Case:
                 q.enter_context(patch.object(self.u.CW,'snapshot_same'))
                 self.m.path=self.root/'inert-manifest';self.m.trust=None
                 q.enter_context(patch.object(self.u,'Manifest',return_value=self.m))
+            elif mode=='chapter-local-metric-scope':q.enter_context(patch.object(self.u,'registered',return_value=fixture))
             else:q.enter_context(patch.object(self.u,'derive',return_value=fixture))
             kw={'mode':mode} if worker in R.MULTI_MODE_WORKERS else {}
             self.w=self.u.stage_metadata(self.m,ROOT,self.P,inputs,guards,self.dir,o,approved_media=True,**kw)

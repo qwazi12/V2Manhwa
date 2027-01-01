@@ -7,6 +7,9 @@ A source work order is not an intrinsic asset, metric calibration or approval.
 from plan import chapter_scene_assembly as CS, chapter_scene_native as CN, planner as PP, schema as X
 from series import chapter_scene_asset_source as C, chapter_coverage_record as COV
 from motion import worker as W
+from studio import media_authority as MA
+from finish import production_cel_worker as CW
+from world import precipitation_coordinator as TREE
 from grey3d.motion3_clock import MotionClock
 from fractions import Fraction
 
@@ -19,10 +22,7 @@ def compile_scope(request,source,reading,scene_scope,design_jobs,schedule):
     """Exact deterministic source-to-local scope; no independent authority claim."""
     need(scene_scope==C.source_scope(request,source,reading) and design_jobs==C.jobs(scene_scope),'foreign or stale chapter source/design work')
     P=PP.make(source,reading=reading,delivery_rates=(24,48,60));assembly=CS.compile(P,request)
-    # The pre-min1 source-work schema had no assembly digest for a single
-    # location. Require the current canonical source replay above regardless;
-    # new source work always binds the actual assembly once source schema does.
-    need(scene_scope['scene_assembly_sha256']==assembly['assembly_sha256'] or (len(assembly['scenes'])==1 and scene_scope['scene_assembly_sha256'] is None),'chapter source asset assembly differs')
+    need(scene_scope['scene_assembly_sha256']==assembly['assembly_sha256'],'chapter source asset assembly differs')
     need(schedule==CN.propose_schedule(P,reading,request) and schedule['status']=='NEEDS REVIEW' and not schedule['unresolved'] and schedule['production_blocking'] is True,'current exact local natural schedule required')
     need(len(assembly['scenes'])==len(schedule['scenes'])==len(scene_scope['scenes']),'missing chapter scene occurrence')
     by={x['subject']['canonical_entity']:x for x in design_jobs}
