@@ -20,7 +20,7 @@ ROOT=Path(__file__).resolve().parents[1]
 FORMAT='canonical-production-scope-1'
 CONTRACT='production-readiness-contract-1'
 REPORT='production-contract-report-1'
-RULES='production-contract-11'
+RULES='production-contract-12'
 RATES=(24,48,60)
 RAW={'code','data','report','panel'}
 class ContractError(ValueError):pass
@@ -62,12 +62,20 @@ class Role:
     any_ancestors:tuple[str,...]=()
     guard_direct:tuple[str,...]=() # exact mandatory guard-only dependency roles
 
-def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',character_mode='supplied',render_mode='bloodshot'):
+def environment_profile(character_mode,render_mode,environment_mode=None):
+    if environment_mode is None:return 'legacy-supplied' if character_mode=='supplied' else 'native-generated'
+    need(environment_mode in ('legacy-supplied','native-generated','supplied-source'),'unsupported environment source profile')
+    need((character_mode=='supplied')==(environment_mode=='legacy-supplied'),'legacy character/world route cannot substitute native metric source proofs')
+    need(environment_mode!='supplied-source' or render_mode in ('bloodshot','optical'),'supplied source frame proof requires supported exact renderer profile')
+    return environment_mode
+
+def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',character_mode='supplied',render_mode='bloodshot',environment_mode=None):
     from studio import optical_profile as OPT
     need(render_mode in OPT.MODES,'explicit supported render profile required')
     if render_mode in ('optical','ordinary-prop'):need(sorted(rates)==list(RATES),'current optical/whole-prop master requires all three native export rates')
     need(character_mode in ('supplied','native-generated','native-reuse'),'explicit supported character source mode required')
     native=character_mode!='supplied';prop_mode=render_mode=='ordinary-prop'
+    environment_mode=environment_profile(character_mode,render_mode,environment_mode);supplied_env=environment_mode=='supplied-source'
     need(not prop_mode or native,'ordinary-prop production requires actual native character/world source profile')
     from studio import native_character_contract as NC
     need(sound_mode in ('procedural','local-sfx'),'explicit supported sound execution mode required')
@@ -407,7 +415,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     r('cel-returns','drawing','production-cel-return-set',direct=('cel-jobs','cel-painted','cel-transparent','cel-sequence'),workers=('finish/production_cel_worker.py',))
     if native:
         from studio import native_environment_contract as NEC
-        NEC.build(r,source_mode,tool,att)
+        NEC.build(r,source_mode,tool,att,supplied=supplied_env)
         if prop_mode:Q['environment-props']=replace(Q['environment-props'],optional=False)
     else:
         r('background-layout','background','background-layout',direct=('motion','camera','picture'),any_=('world-source-evidence',),anc=('world-directives',),workers=('world/background_contracts.py','studio/project_factory.py'))
@@ -467,10 +475,10 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     if native and render_mode!='optical':
         raw_bg=('source','source-normalized') if source_mode=='typed-text' else ()
         scoped_bg=('chapter-panels','chapter-source-archives') if source_mode=='chapter-package' else ()
-        r('native-environment-surface-package','background','environment-surface-package',direct=('render-request','background-layout','background-catalog',*raw_bg),any_=(*scoped_bg,'environment-props'),workers=('render/native_environment_package.py',),optional=True)
+        r('native-environment-surface-package','background','environment-surface-package',direct=('render-request','background-layout','background-catalog',*raw_bg),any_=(*scoped_bg,'environment-props'),workers=('render/native_environment_package.py',),optional=not supplied_env)
     r('native-raster-plan','compositing','native-raster-plan',direct=('render-request','cel-jobs','cel-returns','background-catalog'),mode='diagnostic',workers=('render/native_raster_plan.py',))
     r('actor-raster','compositing','bloodshot-raster',direct=('render-request','cel-returns'),any_=('cel-painted',),many=True,exact_parents={'renderrequest':1,'production-cel':1,'production-cel-return-set':1},workers=('render/native_raster_worker.py',))
-    r('background-raster','compositing','bloodshot-raster',direct=('render-request','background-catalog'),any_=('background-plates',),many=True,exact_parents={'renderrequest':1,'plate':1,'background-plate-catalog':1},workers=('render/native_raster_worker.py',))
+    r('background-raster','compositing','bloodshot-raster',direct=('render-request','background-catalog'),any_=() if supplied_env else ('background-plates',),anc=('background-plates','supplied-background-donor-plate') if supplied_env else (),many=True,exact_parents={'renderrequest':1,'plate':1,'background-plate-catalog':1},workers=('render/native_raster_worker.py',))
     r('transparent-raster','compositing','bloodshot-raster',direct=('render-request','cel-returns'),any_=('cel-transparent',),many=True,optional=True,exact_parents={'renderrequest':1,'production-cel':1,'production-cel-return-set':1},workers=('render/native_raster_worker.py',))
     # Shadow/effect proof not built yet; any declared auxiliary raster is
     # held until independently source-bound. Actual native layer gate decides
@@ -518,6 +526,9 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     if not prop_mode:r('layer-ledger','compositing','bloodshotlayers',direct=('render-request','actor-raster','background-raster','transparent-raster','effect-raster'),workers=('render/native_raster_worker.py',))
     if prop_mode:
         from film import ordinary_prop_master as PM,ordinary_prop_playback as PB
+        if supplied_env:
+            from world import supplied_background_frame_proof as SBFP
+            r(SBFP.KIND,'visual-qc',SBFP.KIND,direct=('render-request','background-requests','background-observation','background-catalog','native-environment-surface-package','layer-ledger','render-candidate','observed-render','optical-occlusion'),workers=(SBFP.WORKER,))
         for f in rates:
             parents=('motion','shots','render-request','ordinary-prop-render-candidate','ordinary-prop-rendered',f'ordinary-prop-visual-video@{f}','sound-plan','sound-worker','sound-master')
             k={v:1 for v in dict(PM.VISUAL_ROLES,**(PM.LOCAL if sound_mode=='local-sfx' else PM.PROCEDURAL)).values()}
@@ -533,9 +544,9 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     # Backend contract carries exact signed independent isolation and owner
     # permission, not arbitrary executable path or provider tool. The backend
     # is an exact mandatory guard, not a source raster/selected candidate role.
-    if render_mode=='optical':OPT.add(r,rates,sound_mode,native=native,source_mode=source_mode,packs=packs,rigs=rigs,audio_mode=audio_mode)
+    if render_mode=='optical':OPT.add(r,rates,sound_mode,native=native,source_mode=source_mode,packs=packs,rigs=rigs,audio_mode=audio_mode,supplied_env=supplied_env)
     elif render_mode=='bloodshot':
-        OPT.add_metric_roles(r,native=native,source_mode=source_mode,optional=True,package_role='native-environment-surface-package' if native else 'optical-environment-package',include_package=not native,packs=packs)
+        OPT.add_metric_roles(r,native=native,source_mode=source_mode,optional=not supplied_env,package_role='native-environment-surface-package' if native else 'optical-environment-package',include_package=not native,packs=packs)
         OPT.add_light_roles(r,native=native,optional=True,package_role='native-environment-surface-package' if native else 'optical-environment-package')
         r('renderer-executable','render','bloodshot-executable',mode='supplied')
         r('renderer-runtime-observation','render','bloodshot-runtime-observation',mode='supplied')
@@ -550,7 +561,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('native-observed-mask','visual-qc','native-render-visible-mask',direct=('render-candidate',),any_=('native-visible-acquisition',),many=True,optional=True,workers=('render/native_render_media_worker.py',),exact_parents={'bloodshot-render-candidate':1,'native-render-visible-acquisition':1})
         r('native-amodal-job','visual-qc','native-render-amodal-job',direct=('render-candidate','motion','camera','picture','layer-ledger'),any_=('native-visible-acquisition',),many=True,optional=True,workers=('render/native_render_media_worker.py',),exact_parents={'bloodshot-render-candidate':1,'motion':1,'camera':1,'picture-plan':1,'bloodshotlayers':1,'native-render-visible-acquisition':1})
         r('native-amodal-mask','visual-qc','native-render-amodal-mask',direct=('render-candidate',),any_=('native-amodal-job',),many=True,optional=True,workers=('render/native_render_media_worker.py',),exact_parents={'bloodshot-render-candidate':1,'native-render-amodal-job':1})
-        r('native-observed-empty-plate','visual-qc','native-render-empty-plate',direct=('render-candidate','layer-ledger','motion','camera','picture','background-catalog'),any_=('background-plates',),many=True,optional=True,workers=('render/native_render_media_worker.py',),exact_parents={'bloodshot-render-candidate':1,'bloodshotlayers':1,'motion':1,'camera':1,'picture-plan':1,'background-plate-catalog':1,'plate':1})
+        r('native-observed-empty-plate','visual-qc','native-render-empty-plate',direct=('render-candidate','layer-ledger','motion','camera','picture','background-catalog'),any_=() if supplied_env else ('background-plates',),anc=('background-plates','supplied-background-donor-plate') if supplied_env else (),many=True,optional=True,workers=('render/native_render_media_worker.py',),exact_parents={'bloodshot-render-candidate':1,'bloodshotlayers':1,'motion':1,'camera':1,'picture-plan':1,'background-plate-catalog':1,'plate':1})
         # Actual final mouth evidence is downstream of rendered frame observation.
         # Never promote speech/performance draft prerequisites or require future
         # final pictures before producing them. Narrator-only has zero diegetic
@@ -572,6 +583,9 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
             r('face-hand-coverage','visual-qc',FC.KIND,direct=('motion','render-candidate','face-hand-frame-proof'),workers=(FC.WORKER,))
             face_hand_guards=('face-hand-coverage',)
         r('observed-render','visual-qc','rendered',direct=('render-candidate','motion','camera','picture','layer-ledger','native-frame-observation','native-observed-mask','native-amodal-mask','native-observed-empty-plate',*videos),guards=mouth_guards+face_hand_guards,workers=('render/observed_render.py',))
+        if supplied_env:
+            from world import supplied_background_frame_proof as SBFP
+            r(SBFP.KIND,'visual-qc',SBFP.KIND,direct=('render-request','background-requests','background-observation','background-catalog','native-environment-surface-package','layer-ledger','render-candidate','observed-render','optical-occlusion'),workers=(SBFP.WORKER,))
         for f in rates:
             parents=('motion','shots','render-request','render-candidate','observed-render','sound-plan','sound-worker','sound-master')
             # Need 9 exact roles. sound-worker contributes report+mix only, NOT
@@ -579,8 +593,8 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
             # select those siblings; static exact parent count exposes that seam.
             k={'motion':1,'shot-plan':1,'renderrequest':1,'bloodshot-render-candidate':1,'rendered':1,'sound-plan':1}
             k.update({'local-sfx-stem-report':1,'local-sfx-master':1,'local-sfx-stem-pcm':1} if sound_mode=='local-sfx' else {'sound-worker-report':1,'sound-master':1,'sound-worker-pcm':1})
-            mi=r(f'mux-intent@{f}','final','final-mux-intent',direct=parents,rate=f,workers=('film/mux_coordinator.py',),exact_parents=k)
-            r(f'film@{f}','final','film',direct=(*parents,mi),rate=f,workers=('film/mux_coordinator.py',),exact_parents={**k,'final-mux-intent':1})
+            mi=r(f'mux-intent@{f}','final','final-mux-intent',direct=parents,guards=(('supplied-background-frame-proof',) if supplied_env else ()),rate=f,workers=('film/mux_coordinator.py',),exact_parents=k)
+            r(f'film@{f}','final','film',direct=(*parents,mi),guards=(('supplied-background-frame-proof',) if supplied_env else ()),rate=f,workers=('film/mux_coordinator.py',),exact_parents={**k,'final-mux-intent':1})
             r(f'semantic-review-jobs@{f}','visual-qc','semantic-review-job-set',direct=(f'film@{f}',),rate=f,mode='diagnostic',optional=True,workers=('film/semantic_jobs_record.py',),exact_parents={'film':1})
     if prop_mode:
         OPT.add_metric_roles(r,native=native,source_mode=source_mode,optional=True,package_role='native-environment-surface-package',include_package=False,packs=packs)
@@ -605,6 +619,7 @@ def closure(nodes,edges):
 # Non-negotiable minimum gate inventory, independent of the policy a caller
 # supplies. Removing an entire gate from policy is not a legitimate completion.
 GATE_FLOOR={
+ 'supplied-background-source':{'supplied-background-source'},'supplied-background-adoption-request':{'supplied-background-request','supplied-background-source-review','supplied-background-source-owner'},'supplied-background-source-observation':{'supplied-background-observation','supplied-background-observed-owner'},'supplied-background-adoption':{'supplied-background-adoption'},'supplied-background-projection-request':{'supplied-projection-request','supplied-projection-model-review','supplied-projection-model-owner'},'supplied-background-projection-candidate':{'supplied-projection-candidate','supplied-projection-target-review','supplied-projection-target-owner'},'supplied-background-projection-observation':{'supplied-projection-observation'},'supplied-background-frame-proof':{'supplied-background-frame-proof'},
  'ordinary-prop-playback-jobs':{'playback-jobs','ordinary-prop-audiovisual-review'},'ordinary-prop-playback-review':{'playback-review'},'ordinary-prop-owner-review-work-order':{'owner-review-preparation'},
  'ordinary-prop-master-intent':{'prop-master-intent','ordinary-prop-master-owner'},'ordinary-prop-mixed-master':{'prop-master-candidate'},'ordinary-prop-master-decoded':{'prop-master-decoded'},
  'mouth-source-requirements':{'mouth-source-requirements'},
@@ -693,8 +708,8 @@ from studio import native_character_contract as NC
 GATE_FLOOR.update(NC.GATES)
 from studio import optical_profile as OPT
 GATE_FLOOR.update({k:set(v) for k,v in OPT.GATES.items()})
-OWNER_FLOOR=NC.OWNERS|OPT.OWNERS|{'grounded-turn-force-owner','ordinary-prop-master-owner','historical-env-prior-owner','historical-env-current-owner','prop-render-owner','aperture-kinematic-owner','adaptive-metric-owner','environment-art-owner','ordinary-auxiliary-authority','preview-technical-owner','source-rights','playback','render','bloodshot-art','master-mux','preview-render','art-dispatch','bloodshot-execute'}
-REVIEWER_FLOOR=NC.REVIEWERS|OPT.REVIEWERS|{'grounded-turn-force-reviewer','ordinary-prop-audiovisual-review','typed-scene-editorial-review','historical-env-prior-reviewer','historical-env-current-reviewer','ordinary-prop-whole-visual-review','prop-isolation-review','aperture-kinematic-reviewer','adaptive-metric-source-review','semantic-review-queue-ack','ordinary-auxiliary-design-review','ordinary-auxiliary-art-review','native-render-capability-review','native-amodal-packet-review','preview-observer-capability-review','preview-backend-isolation','preview-scene-review','narration-witness','source-listening',*(k + '-review' for k in ('provider-auth-attestation', 'provider-billing-attestation', 'provider-quota-attestation', 'studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation','cel-sequence-review','cel-observer-capability-review'}
+OWNER_FLOOR=NC.OWNERS|OPT.OWNERS|{'supplied-background-source-owner','supplied-background-observed-owner','supplied-projection-model-owner','supplied-projection-target-owner','grounded-turn-force-owner','ordinary-prop-master-owner','historical-env-prior-owner','historical-env-current-owner','prop-render-owner','aperture-kinematic-owner','adaptive-metric-owner','environment-art-owner','ordinary-auxiliary-authority','preview-technical-owner','source-rights','playback','render','bloodshot-art','master-mux','preview-render','art-dispatch','bloodshot-execute'}
+REVIEWER_FLOOR=NC.REVIEWERS|OPT.REVIEWERS|{'supplied-background-source-review','supplied-projection-model-review','supplied-projection-target-review','grounded-turn-force-reviewer','ordinary-prop-audiovisual-review','typed-scene-editorial-review','historical-env-prior-reviewer','historical-env-current-reviewer','ordinary-prop-whole-visual-review','prop-isolation-review','aperture-kinematic-reviewer','adaptive-metric-source-review','semantic-review-queue-ack','ordinary-auxiliary-design-review','ordinary-auxiliary-art-review','native-render-capability-review','native-amodal-packet-review','preview-observer-capability-review','preview-backend-isolation','preview-scene-review','narration-witness','source-listening',*(k + '-review' for k in ('provider-auth-attestation', 'provider-billing-attestation', 'provider-quota-attestation', 'studio-readiness')),'executor-isolation','executor-started','executor-delivery-content','executor-terminal','provider-charge-source','provider-art-charge','executor-settlement','bloodshot-isolation','cel-sequence-review','cel-observer-capability-review'}
 def finishing_gate_versions():
     """Use actual shipped implementations, not old hardcoded rule strings.
     Static scope still cannot confer machine/reviewer/owner approval."""
@@ -715,9 +730,10 @@ def finishing_gate_versions():
 def scope_data(raw,pin,project_raw,project):
     need(isinstance(raw,bytes) and hash_ok(pin) and sha(raw)==pin,'independently pinned production scope required')
     s=strict(raw);required=set('format project project_sha256 source_mode source_sha256 audio_mode cast rates bindings auxiliary'.split())
-    need(type(s) is dict and required<=set(s)<=required|{'sound_mode','character_mode','render_mode'},'wrong production scope fields')
+    need(type(s) is dict and required<=set(s)<=required|{'sound_mode','character_mode','render_mode','environment_mode'},'wrong production scope fields')
     need(s.get('render_mode','bloodshot') in OPT.MODES and s.get('render_mode','bloodshot')==project.get('render_mode','bloodshot'),'independent render profile differs from exact project')
     need(s.get('character_mode','supplied') in ('supplied','native-generated','native-reuse'),'unknown character mode')
+    need(environment_profile(s.get('character_mode','supplied'),s.get('render_mode','bloodshot'),s.get('environment_mode'))==environment_profile(s.get('character_mode','supplied'),s.get('render_mode','bloodshot'),project.get('environment_mode')),'independent environment profile differs from exact project')
     need(s.get('sound_mode','procedural') in ('procedural','local-sfx'),'unknown sound mode')
     need(s['format']==FORMAT and s['project']==project['name'] and s['project_sha256']==sha(project_raw) and hash_ok(s['source_sha256']),'scope not bound to exact project/source')
     need(s['rates']==rates_of(project),'independent scope rate differs from project rates')
@@ -826,7 +842,13 @@ def seat_diagnostic_shape(role,st,selected):
         return st.get('diagnostic') is True and st.get('department')==dept and makes==out and cmd==expected
     except (ValueError,TypeError,KeyError,IndexError,StopIteration,AttributeError):return False
 
-def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',character_mode='supplied',source_mode='typed-text',render_mode='bloodshot'):
+def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',character_mode='supplied',source_mode='typed-text',render_mode='bloodshot',environment_mode=None):
+    if environment_mode=='supplied-source':
+        from studio import native_environment_contract as NEC
+        from world import supplied_background_frame_proof as SBFP
+        if role==SBFP.KIND:return SBFP.KIND
+        c=NEC.supplied_coordinator(role)
+        if c is not None:return c
     if role=='renderer-backend':return 'bloodshot-backend'
     if role=='render-request':return 'approved-render-request'
     if role=='source-reaction-scope':return role
@@ -1041,7 +1063,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
     rules/command lineage before running. Returns candidate preflight contract
     only for complete canonical stage mapping, with all known holds separate."""
     root=Path(root).resolve();home=Path(home or root).resolve();p=strict(project_raw);s=scope_data(scope_raw,scope_sha,project_raw,p)
-    sound_mode=s.get('sound_mode','procedural');character_mode=s.get('character_mode','supplied');render_mode=s.get('render_mode','bloodshot');req=requirements(s['source_mode'],s['audio_mode'],s['cast'],s['rates'],sound_mode,character_mode,render_mode)
+    sound_mode=s.get('sound_mode','procedural');character_mode=s.get('character_mode','supplied');render_mode=s.get('render_mode','bloodshot');environment_mode=environment_profile(character_mode,render_mode,s.get('environment_mode'));supplied_env=environment_mode=='supplied-source';req=requirements(s['source_mode'],s['audio_mode'],s['cast'],s['rates'],sound_mode,character_mode,render_mode,environment_mode)
     pcm_kind='local-sfx-stem-pcm' if sound_mode=='local-sfx' else 'sound-worker-pcm';report_kind='local-sfx-stem-report' if sound_mode=='local-sfx' else 'sound-worker-report'
     by,outs,edges,anc,selected,guards=project_structure(p,policy,root,home)
     faults=[];holds=[];rows=[];mapped={};bound={};versions=finishing_gate_versions();versions.update(OPT.GATES)
@@ -1079,6 +1101,12 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
             issue('LIVE_BLANK_SCOPE_UNPROVEN','cel-jobs','No current exact witnessed blank-only scope: '+str(e)[:220],hold=True)
     for role in req:
         if not bound.get(role) and not req[role].optional:issue('MISSING_ROLE',role,'canonical required role has no actual stage')
+    if supplied_env:
+        from world import supplied_background_projection as SBP
+        chain=('supplied-background-donor-plate',*SBP.MODES)
+        if any(bound.get(k) for k in chain):
+            for k in chain:
+                if not bound.get(k):issue('INCOMPLETE_SUPPLIED_CROSS_VIEW_CHAIN',k,'complete original-donor/independent target projection and observation chain required')
     force=('grounded-turn-force-work-order','grounded-turn-force-source-documents','grounded-turn-force-source-review','grounded-turn-force-authority')
     if any(bound.get(k) for k in force):
         for k in force:
@@ -1140,7 +1168,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
                     selected_decl=[x for v in acqs for dep in by.values() for x in dep.get('makes',[]) if x['id']==v['id']]
                     if len(selected_decl)!=1 or any(selected_decl[0].get(k)!=own.get(k) for k in ('fps','shot','frames')):
                         issue('NATIVE_OBSERVATION_SCOPE',role,'exact one current matching rate/shot/tick acquisition required',i)
-            elif character_mode!='supplied' and role in ('background-plates','environment-props'):
+            elif character_mode!='supplied' and role in ('background-plates','environment-props','supplied-background-donor-plate'):
                 for x in st.get('makes',[]):
                     u=x.get('use',{})
                     if x.get('fps') not in s['rates'] or u.get('rate')!=str(x.get('fps')) or x.get('frames')!=[u.get('i'),u.get('i')] or x.get('frame')!=u.get('frame') or x.get('shot')!=u.get('shot'):
@@ -1334,6 +1362,28 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
                 if role in ('optical-actor-coverage','optical-actor-depth','optical-occlusion','optical-actor-coverage-intent','optical-actor-depth-intent') and v.mode!='supplied':
                     rr=[mapped.get(dep) for dep,x in selected[i].values() if x['kind']=='bloodshot-raster']
                     if any(r not in ('actor-raster','transparent-raster') for r in rr):issue('OPTICAL_ACTOR_RASTER_ROLE',role,'only exact actor or transparent returned-cel raster, not receiver/effect',i)
+            if supplied_env:
+                from world import supplied_background_adoption as SBA,supplied_background_projection as SBP,supplied_background_frame_proof as SBFP
+                from studio import native_environment_contract as NEC
+                typed=[(mapped.get(dep),x['kind']) for dep,x in selected[i].values() if x['kind']!='code']
+                if role==SBA.SOURCE and ('files' not in st or any(Path(x['path']).suffix.lower()!='.png' for x in o)):
+                    issue('SUPPLIED_BACKGROUND_SOURCE_ROOT',role,'exact original declared PNG root required',i)
+                if role in (SBA.REQUEST,SBA.OBS,SBA.ADOPT,*SBP.MODES):
+                    want={SBA.REQUEST:[SBA.SOURCE,'environment-art-work-orders'],SBA.OBS:[SBA.REQUEST,SBA.SOURCE,'environment-art-work-orders'],SBA.ADOPT:[SBA.OBS,SBA.REQUEST,SBA.SOURCE,'environment-art-work-orders'],SBP.REQUEST:['supplied-background-donor-plate','environment-art-work-orders'],SBP.CANDIDATE:[SBP.REQUEST,'supplied-background-donor-plate','environment-art-work-orders'],SBP.OBS:[SBP.CANDIDATE,SBP.REQUEST,'supplied-background-donor-plate','environment-art-work-orders']}[role]
+                    if [rr for rr,_ in typed]!=want:issue('SUPPLIED_BACKGROUND_EXACT_SOURCE_CHAIN',role,'exact ordered canonical source/independent observation predecessor required',i)
+                if role in ('background-plates','supplied-background-donor-plate'):
+                    cmd=st.get('run',[]);mode=cmd[2] if len(cmd)==3 else None
+                    refs=([SBA.ADOPT,SBA.OBS,SBA.REQUEST,SBA.SOURCE] if mode==SBA.PLATE else [SBP.OBS,SBP.CANDIDATE,SBP.REQUEST,'supplied-background-donor-plate'] if mode==SBP.PLATE else [])+['environment-art-work-orders','background-layout','motion','camera','picture']
+                    if not NEC.supplied_plate_roles(mode,[k for _,k in typed]) or [rr for rr,_ in typed]!=refs:
+                        issue('SUPPLIED_BACKGROUND_EXACT_TARGET_ROLES',role,'exact current same-view adopted or independently projected target selected roles required',i)
+                if role in ('background-raster','native-observed-empty-plate','optical-plate') and [rr for rr,k in typed if k=='plate'] not in (['background-plates'],['supplied-background-donor-plate']):
+                    issue('SUPPLIED_BACKGROUND_SOURCE_RASTER_ROLE',role,'one exact selected current catalogue plate required, no foreign donor or provider substitution',i)
+                if role==SBFP.KIND:
+                    try:mode=SBFP.roles([k for _,k in typed]);valid=mode==render_mode
+                    except (ValueError,TypeError,KeyError):valid=False
+                    if not valid:issue('SUPPLIED_BACKGROUND_FINAL_FRAME_ROLES',role,'exact all-rate target source, ordered layers, renderer and native independent occlusion roles required',i)
+                if role in ('background-plates','supplied-background-donor-plate',SBA.REQUEST,SBA.OBS,SBA.ADOPT,*SBP.MODES,SBFP.KIND) and any(x['kind']!='code' for _,x in guards[i].values()):
+                    issue('SUPPLIED_BACKGROUND_FOREIGN_GUARD',role,'selected actual source/observation/renderer evidence cannot be guard-only',i)
             if role=='source':
                 have={x.get('hash') for x in o}
                 if s['source_sha256'] not in have:issue('SOURCE_PIN_MISMATCH',role,'declared source asset SHA does not match independent source scope',i)
@@ -1343,12 +1393,12 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
                 if not worker.is_file() or worker.suffix!='.py' or not (worker==root or root in worker.parents or worker==home or home in worker.parents):
                     issue('WORKER_PATH_UNRESOLVED',role,'no actual existing declared Python stage entrypoint',i,hold=True)
                 coordinator=None
-                if expected_coordinator(role,sound_mode,s['audio_mode'],character_mode,s['source_mode'],render_mode) is not None:
+                if expected_coordinator(role,sound_mode,s['audio_mode'],character_mode,s['source_mode'],render_mode,environment_mode) is not None:
                     from studio import run as RUN
                     try:coordinator=RUN.coordinator_mode(st)
                     except ValueError as e:issue('COORDINATOR_MODE_INVALID',role,str(e),i)
-                    want=expected_coordinator(role,sound_mode,s['audio_mode'],character_mode,s['source_mode'],render_mode)
-                    if coordinator!=want:issue('COORDINATOR_WORKER_REQUIRED',role,'exact in-process coordinator mode '+want+' required; subprocess cannot reconstruct witnesses',i)
+                    want=expected_coordinator(role,sound_mode,s['audio_mode'],character_mode,s['source_mode'],render_mode,environment_mode)
+                    if coordinator not in (want if isinstance(want,tuple) else (want,)):issue('COORDINATOR_WORKER_REQUIRED',role,'exact in-process coordinator mode '+str(want)+' required; subprocess cannot reconstruct witnesses',i)
                 if worker.is_file() and worker.suffix=='.py' and coordinator is None:
                     try:
                         syntax=ast.parse(worker.read_text())
@@ -1437,6 +1487,13 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
         ('art-provider-request','art-authorization'),('art-executor-attestation','art-started'),('art-authorization','art-terminal-content'),('art-started','art-terminal'),('art-terminal-content','art-settlement'),('art-terminal','art-charge'),('art-billing-record','art-billing-source'),('art-billing-source','art-charge'),('art-charge','art-settlement'),('art-settlement','cel-raw'),('cel-raw','cel-delivery'),('cel-delivery','cel-painted'),*((('renderer-executable','optical-execution'),('optical-backend','optical-execution'),('optical-source-delivery','optical-source-frame'),('optical-source-frame','optical-source-proof'),('optical-frame-attestation','optical-source-proof'),('optical-occlusion','optical-source-proof'),('optical-environment-package-intent','optical-environment-package'),('optical-environment-measurement-intent','optical-environment-measurement'),('optical-actor-coverage-intent','optical-actor-coverage'),('optical-actor-depth-intent','optical-actor-depth'),('optical-mask-delivery','optical-mask'),('optical-mask','optical-parts'),('optical-plate-intent','optical-plate'),('optical-plate','optical-parts'),('optical-review-intent','optical-review'),('optical-review','optical-qualification')) if render_mode=='optical' else (('renderer-executable','ordinary-prop-backend'),('ordinary-prop-backend','ordinary-prop-render-candidate'),('ordinary-prop-render-candidate','ordinary-prop-rendered'),('ordinary-prop-actor-sequence-semantics','ordinary-prop-rendered'),('ordinary-prop-visual-story-review','ordinary-prop-rendered')) if render_mode=='ordinary-prop' else (('renderer-executable','renderer-backend'),('renderer-backend','render-candidate')))):
         for j in ids(upstream):
             if not any(j in anc[i] for i in ids(downstream)):issue('UNCONSUMED_PRODUCTION_EVIDENCE',upstream,'declared production artifact branch never reaches '+downstream,j)
+    if supplied_env:
+        from world import supplied_background_adoption as SBA,supplied_background_projection as SBP
+        chains=((SBA.SOURCE,SBA.REQUEST),(SBA.REQUEST,SBA.OBS),(SBA.OBS,SBA.ADOPT),(SBA.ADOPT,('background-plates','supplied-background-donor-plate')),('supplied-background-donor-plate',SBP.REQUEST),(SBP.REQUEST,SBP.CANDIDATE),(SBP.CANDIDATE,SBP.OBS),(SBP.OBS,'background-plates'))
+        for u,v in chains:
+            downstream=set().union(*(ids(k) for k in (v if isinstance(v,tuple) else (v,))))
+            for j in ids(u):
+                if not any(any(dep==j for dep,o in selected[i].values()) for i in downstream):issue('UNCONSUMED_SUPPLIED_BACKGROUND_SOURCE',u,'exact independently scoped source stage never reaches its required consumer',j)
     if character_mode=='native-generated':
         for a in s['cast']:
             for lane in ('design','component'):
@@ -1510,7 +1567,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
         contract=dict(format=CONTRACT,project=p['name'],project_sha256=sha(project_raw),
                       required_stages=[dict(id=i,department=by[i]['department'],outputs={o['id']:o['kind'] for o in outs[i]},needs=by[i].get('needs',[])) for i in by])
     return dict(format=REPORT,version=RULES,authority='STRUCTURAL_REQUIRED_INVENTORY_ONLY_NOT_GATE_PASS_OR_RELEASE',scope_sha256=scope_sha,project_sha256=sha(project_raw),
-                character_mode=character_mode,render_mode=render_mode,canonical_pose_slots=list(NC.pose_slots()) if character_mode in ('native-generated','native-reuse') else [],canonical_roles=[dict(id=v.id,department=v.department,kinds=dict(v.kinds),direct=list(v.direct),ancestors=list(v.ancestors),any_direct=list(v.any_direct),mode=v.mode,rate=v.rate,many=v.many,optional=v.optional,any_ancestors=list(v.any_ancestors),guard_direct=list(v.guard_direct),known_worker_entries=list(v.workers)) for v in req.values()],
+                character_mode=character_mode,render_mode=render_mode,environment_mode=environment_mode,canonical_pose_slots=list(NC.pose_slots()) if character_mode in ('native-generated','native-reuse') else [],canonical_roles=[dict(id=v.id,department=v.department,kinds=dict(v.kinds),direct=list(v.direct),ancestors=list(v.ancestors),any_direct=list(v.any_direct),mode=v.mode,rate=v.rate,many=v.many,optional=v.optional,any_ancestors=list(v.any_ancestors),guard_direct=list(v.guard_direct),known_worker_entries=list(v.workers)) for v in req.values()],
                 bound_rows=rows,current_blank_cel_scope=blank,structural_faults=faults,holds=holds,shape_complete=not faults,executable_scope_complete=not(faults or holds),production_ready=False,status='HELD_COMPLETE_INVENTORY' if contract else 'INCOMPLETE_REQUIRED_SCOPE',contract=contract,contract_sha256=digest(contract) if contract else None,
                 static_limitations=['Private preview diagnostic is side branch; never use it as released artwork.','Actor/source role scope is independently pinned; actual source/panel/character/job/audio coverage still checked by registered gates.','No live stage, renderer, observer, keeper, cost or owner approval tested by this structural contract.'],release_requirements=['distinct ordinary-prop internal master/decoded only; generic release unavailable'] if render_mode=='ordinary-prop' else ['current signed source permission','all exact current runner machine gate witnesses','independent actual semantic/visual/audio review','owner playback for exact film version','existing studio/run.py release only'])
 

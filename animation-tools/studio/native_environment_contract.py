@@ -5,13 +5,19 @@ MODES={'environment-art-intent-request':'environment-art-intent-request','enviro
 def counts(*k):
     from collections import Counter
     return dict(Counter(k))
-def build(r,source_mode,tools,attests):
+def build(r,source_mode,tools,attests,*,supplied=False):
     def v(n,k,**kw):return r(n,'background',k,**kw)
     def t(n,k,**kw):return v('environment-'+n,k,**kw)
     request=v('background-layout-authoring-request','background-layout-authoring-request',direct=('source-normalized','character-source-context','plan','stage','motion','camera','picture','world-directives'),workers=('world/native_layout_authoring.py',),exact_parents=counts('story-source','original-story-source-record' if source_mode=='typed-text' else 'chapter-source-record','plan-2','stage','motion','camera','picture-plan','world-directives'))
     result=v('background-layout-authoring-result','background-layout-authoring-result',direct=(request,),workers=('world/native_layout_authoring.py',),exact_parents=counts('background-layout-authoring-request'))
     v('background-layout','background-layout',direct=('motion','camera','picture',request,result),anc=('world-directives',),workers=(WORKER,),exact_parents=counts('motion','camera','picture-plan','background-layout-authoring-request','background-layout-authoring-result'))
     work=t('art-work-orders','environment-art-work-orders',direct=('background-layout','motion','camera','picture','stage','actor-tracks',result),workers=(WORKER,),exact_parents=counts('background-layout','motion','camera','picture-plan','stage','actor-state-tracks','background-layout-authoring-result'))
+    # Supplied background procurement never requires a provider. Retain
+    # optional independently authorized provider work for observed props only.
+    if supplied:
+        original=v
+        def v(n,k,**kw):
+            kw['optional']=True;return original(n,k,**kw)
     command=t('tool-provider-command','provider-command')
     model=t('tool-provider-model','provider-model')
     design_tools=tuple(x for x in tools if x in ('art-provider-executable','art-provider-config'))+(command,model)
@@ -44,6 +50,36 @@ def build(r,source_mode,tools,attests):
     pack=t('pack','design-art-candidate-pack',any_=(jobs,batch),many=True,workers=('assets/design_returns.py',))
     obs=t('art-observation','environment-art-observation',direct=(work,),any_=(jobs,pack,raw),many=True,workers=(RET,),exact_parents=counts('design-art-job-set','environment-art-work-orders','design-art-candidate-pack','design-art-raw'))
     common=('background-layout','motion','camera','picture')
-    v('background-plates','plate',direct=common,any_=(obs,raw),many=True,workers=(RET,))
+    if not supplied:v('background-plates','plate',direct=common,any_=(obs,raw),many=True,workers=(RET,))
     t('props','environment-prop-rgba',direct=common,any_=(obs,raw),many=True,optional=True,workers=(RET,))
-    v('background-catalog','background-plate-catalog',direct=(*common,'background-plates'),workers=(RET,))
+    if supplied:
+        v=original
+        supplied_roles(v,common,work)
+    v('background-catalog','background-plate-catalog',direct=(*common,'background-plates',*(('supplied-background-donor-plate',) if supplied else ())),workers=(RET,))
+
+# Separate original donor roster prevents artificial self-cycles. A target may
+# be a same-view original or a reviewed cross-view projection. An original
+# donor is itself one exact current native view in the catalog, used once;
+# it cannot replace the remaining target catalogue or native view coverage.
+def supplied_roles(v,common,work):
+    from world import supplied_background_adoption as A,supplied_background_projection as P
+    v(A.SOURCE,A.SOURCE,mode='supplied',many=True)
+    v(A.REQUEST,A.REQUEST,direct=(work,),any_=(A.SOURCE,),many=True,workers=(A.WORKER,),exact_parents=counts(A.SOURCE,'environment-art-work-orders'))
+    v(A.OBS,A.OBS,direct=(work,),any_=(A.REQUEST,A.SOURCE),many=True,workers=(A.WORKER,),exact_parents=counts(A.REQUEST,A.SOURCE,'environment-art-work-orders'))
+    v(A.ADOPT,A.ADOPT,direct=(work,),any_=(A.REQUEST,A.SOURCE,A.OBS),many=True,workers=(A.WORKER,),exact_parents=counts(A.OBS,A.REQUEST,A.SOURCE,'environment-art-work-orders'))
+    v('supplied-background-donor-plate','plate',direct=(*common,work),any_=(A.ADOPT,A.OBS,A.REQUEST,A.SOURCE),many=True,optional=True,workers=(A.WORKER,),exact_parents=counts(*A.PLATE_ROLES))
+    v(P.REQUEST,P.REQUEST,direct=(work,),any_=('supplied-background-donor-plate',),many=True,optional=True,workers=(P.WORKER,),exact_parents=counts(*P.ROLES[P.REQUEST]))
+    v(P.CANDIDATE,P.CANDIDATE,direct=(work,),any_=(P.REQUEST,'supplied-background-donor-plate'),many=True,optional=True,workers=(P.WORKER,),exact_parents=counts(*P.ROLES[P.CANDIDATE]))
+    v(P.OBS,P.OBS,direct=(work,),any_=(P.CANDIDATE,P.REQUEST,'supplied-background-donor-plate'),many=True,optional=True,workers=(P.WORKER,),exact_parents=counts(*P.ROLES[P.OBS]))
+    v('background-plates','plate',direct=(*common,work),many=True,workers=(A.WORKER,P.WORKER))
+
+def supplied_coordinator(role):
+    from world import supplied_background_adoption as A,supplied_background_projection as P
+    if role in (A.REQUEST,A.OBS,A.ADOPT,*P.MODES):return role
+    if role=='supplied-background-donor-plate':return A.PLATE
+    if role=='background-plates':return (A.PLATE,P.PLATE)
+    return None
+
+def supplied_plate_roles(mode,kinds):
+    from world import supplied_background_adoption as A,supplied_background_projection as P
+    return kinds==(A.PLATE_ROLES if mode==A.PLATE else P.PLATE_ROLES if mode==P.PLATE else [])

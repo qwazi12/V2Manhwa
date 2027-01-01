@@ -198,7 +198,7 @@ POLICY=dict(
   'production-optical-visual-video':{'optical-visual-video':'optical-auxiliary-1'},
   'production-optical-part-observation':{'optical-part-scope':'production-optical-parts-2','optical-rnd':rendered.RULES+'+'+bodies.RULES},
   'production-optical-independent-review-intent':{'optical-review-intent':'production-optical-review-1'},
-  'production-optical-mux-admission':{'optical-mux-input':'production-optical-admission-3','production-optical-admission-owner':'owner-1'},
+  'production-optical-mux-admission':{'optical-mux-input':'production-optical-admission-4','production-optical-admission-owner':'owner-1'},
   'production-optical-master-intent':{'optical-master-intent':'production-optical-master-1','production-optical-master-owner':'owner-1'},
   'optical-backend-intent':{'optical-backend-intent':'optical-candidate-2'},
   'optical-render-candidate':{'optical-candidate-execution':'optical-candidate-2','production-visual':'not-built','final-sequence':'not-built'},

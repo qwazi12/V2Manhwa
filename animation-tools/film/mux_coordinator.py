@@ -62,6 +62,8 @@ def prepare(m,root,project,selected,guards,declared,mode):
     s,rate=declaration(mode,project,declared)
     live,c,rec=CW.selected_tree(m,root,project,selected,guards)
     roles=direct_roles(rec,selected,s,mode);code_inputs(rec,selected,guards,root)
+    from world import supplied_background_frame_proof as SBFP
+    SBFP.consumer_guard(live,roles['render_request'],[roles['render_candidate'],roles['rendered']],guards,'bloodshot',explicit=project.get('environment_mode')=='supplied-source')
     PC.approved(c,live,[*selected,*guards]) # signed source + every live machine gate, including guards
     return live,c,rec,roles,rate
 def selected_pins(rec,ids):

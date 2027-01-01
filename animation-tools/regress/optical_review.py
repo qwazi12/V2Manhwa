@@ -57,7 +57,7 @@ class T(unittest.TestCase):
                 with self.assertRaises(MA.Refused):R.coordinator_call(mode,None,{'stages':[s]},s['inputs'],[],None,declared=os[0],approved_media=True)
                 tree.assert_not_called()
             selected=[dict(id=i,kind=k) for i,k in zip(s['inputs'],O.ROLES if mode==O.REVIEW else O.ADMISSION_ROLES)]
-            w=dict(format=O.RULES,mode=mode,output=os[0]|{'sha256':'a'*64},selected=selected,production_eligible=False,authority='INDEPENDENT_ACTUAL_PRODUCTION_OPTICAL_REVIEW_ONLY' if mode==O.REVIEW else 'APPROVED_OPTICAL_FLATTENED_INPUT_ONLY')
+            w=dict(format=O.RULES if mode==O.REVIEW else O.ADMISSION_RULES,mode=mode,output=os[0]|{'sha256':'a'*64},selected=selected,production_eligible=False,authority='INDEPENDENT_ACTUAL_PRODUCTION_OPTICAL_REVIEW_ONLY' if mode==O.REVIEW else 'APPROVED_OPTICAL_FLATTENED_INPUT_ONLY')
             f={os[0]['path']:{'sha256':'a'*64}};self.assertTrue(L.environment_matches(s,w,f));self.assertFalse(L.environment_matches(s,dict(w,selected=selected[:-1]),f))
         self.assertEqual(P.POLICY['gates']['production-optical-master-intent']['production-optical-master-owner'],'owner-1')
         self.assertFalse(O.FRAME_CAPABILITIES);self.assertFalse(O.SEQUENCE_CAPABILITIES)

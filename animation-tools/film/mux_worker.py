@@ -23,7 +23,7 @@ if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
 from finish import sound_master as SM
 import local_sound_mux as LS
 import wave,io
-FORMAT='final-mux-intent-2'; RULES=VERSION='lossless-mux-plan-5'
+FORMAT='final-mux-intent-2'; RULES=VERSION='lossless-mux-plan-6'
 MASTER='MOV_LIBX264RGB_LOSSLESS_PCM16_48K_STEREO'; ROLES={'motion':'motion','shots':'shot-plan','render_request':'renderrequest','render_candidate':'bloodshot-render-candidate','rendered':'rendered','sound_plan':'sound-plan','sound_report':'sound-worker-report','sound_master':'sound-master','mix':'sound-worker-pcm'}
 class Refused(ValueError):pass
 
@@ -193,6 +193,8 @@ def preflight(m,policy,intent_id,owner=True):
     for r,i in ids.items():
         need(A[i]['kind']==role_types(I)[r] and refs[r]==name(m,i) and all(A[i][k]==par[i][k] for k in ('sha256','version','fp')),'stale/foreign mux role '+r)
         need(not m.problems([i],policy),'blocked mux role '+r)
+    from world import supplied_background_frame_proof as SBFP
+    SBFP.consumer_guard(m,ids['render_request'],[ids['render_candidate'],ids['rendered']],[r['id'] for r in a.get('guard_parents',[])],'bloodshot')
     for r in dependency_refs(a):need(not m.problems([r['id']],policy),'blocked mux selected/guard input '+r['id'])
     if owner:
         need('master-mux' in RQ.gates_for(policy,a['kind'])[0] and policy.get('human',{}).get('master-mux')=='owner','explicit mux owner gate missing');need(not m.problems([intent_id],policy),'mux intent not approved')

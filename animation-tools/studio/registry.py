@@ -119,7 +119,7 @@ SUITES = {
     'optical_frame_attestation_request':'regress/optical_frame_attestation_request.py',
     'absent_actor_metric':'regress/absent_actor_metric.py',
     'optical_metric_request':'regress/optical_metric_request.py',
-    'supplied_background_frame_proof':'regress/supplied_background_frame_proof.py',
+    'supplied_background_frame_proof':'regress/supplied_background_frame_proof.py','supplied_background_profile':'regress/supplied_background_profile.py',
     'supplied_background_projection':'regress/supplied_background_projection.py',
     'supplied_background_adoption':'regress/supplied_background_adoption.py',
     'native_light_authoring':'regress/native_light_authoring.py',

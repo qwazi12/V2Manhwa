@@ -162,4 +162,27 @@ def gate(c):
         return row('PASS','complete exact current independent source/ordered renderer frame proof, not release')
     except (PC.Hold,MA.Refused,SBA.HA.Hold) as e:return row('NEEDS REVIEW',e)
     except (Exception,SystemExit) as e:return row('FAIL',e)
-REGISTRY=[dict(id='SBFP-01',family='world',department='visual-qc',purpose='complete independently witnessed supplied/cross-view target background and actual ordered renderer frame proof',applies_to=['studio'],checker=WORKER+':gate',inputs=[KIND,*BASE,N.KIND,*BS,*OPT],unit='artifact',tolerance='exact all-rate source plate, renderer order, independently observed current occlusion and decoded frame; no unresolved pixels',tolerance_source='actual current signed source and independent native renderer/source observations',severity='blocking',controls=[],no_control_reason='no actual authorized rendered source frame or independent observation exercised',faults=['supplied_background_frame_proof:test_two_exact_rosters_and_stale_missing_source','supplied_background_frame_proof:test_refuses_before_access'])]
+REGISTRY=[dict(id='SBFP-01',family='world',department='visual-qc',purpose='complete independently witnessed supplied/cross-view target background and actual ordered renderer frame proof',applies_to=['studio'],checker=WORKER+':gate',inputs=[KIND,*BASE,N.KIND,*BS,*OPT],unit='artifact',tolerance='exact all-rate source plate, renderer order, independently observed current occlusion and decoded frame; no unresolved pixels',tolerance_source='actual current signed source and independent native renderer/source observations',severity='blocking',controls=[],no_control_reason='no actual authorized rendered source frame or independent observation exercised',faults=['supplied_background_frame_proof:test_two_exact_rosters_and_stale_missing_source','supplied_background_frame_proof:test_refuses_before_access','supplied_background_profile:test_inert_registered_consumer_guard_refuses_before_pixels'])]
+
+def consumer_guard(m,request,renderer,guards,mode,*,explicit=False):
+    """Current exact post-render witness required by source mode OR actual
+    adopted/projection plate ancestry. No JSON, media or provider access.
+    Reuse the independently registered witness; do not reobserve pixels here.
+    """
+    A=m.d['artifacts'];need(mode in ('bloodshot','optical'),'unsupported supplied background final consumer')
+    cats=[i for i in m._all_upstream(request) if A[i]['kind']=='background-plate-catalog']
+    plates={p['id'] for i in cats for p in A[i]['parents'] if A[p['id']]['kind']=='plate'}
+    selected_source={i for i in plates if SBA.supplied_plate(A[i],A) or SBP.projected_plate(A[i],A)}
+    found=[i for i in guards if A[i]['kind']==KIND]
+    if not explicit and not selected_source and not found:return []
+    wait(len(cats)==1 and plates and selected_source==plates,'exact independently adopted supplied target-only source catalog required')
+    wait(len(found)==1,'current exact independent all-rate supplied source/ordered frame proof required')
+    i=found[0];a=A[i];need(not a['draft'],'draft supplied background frame proof cannot guard final consumption')
+    ids=[j for j in PC.selected(a) if A[j]['kind']!='code'];need(roles([A[j]['kind'] for j in ids])==mode,'foreign source/frame proof renderer')
+    want=[request,*renderer]
+    actual=[ids[0],*ids[6:6+len(renderer)]]
+    need(actual==want and ids[3]==cats[0],'supplied source/frame proof belongs to other current request/candidate/observer')
+    for p in a['parents']:
+        need(all(p[k]==A[p['id']][k] for k in ('version','fp','sha256')),'stale current supplied frame proof dependency')
+    current_witness(m,a,KIND,'SBFP-01')
+    return found

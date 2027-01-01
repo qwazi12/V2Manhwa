@@ -50,7 +50,9 @@ def forbidden(mode):
 def profile_issues(project):
     """Optional explicit project marker is a guard, not authority. Old
     projects with no marker keep their existing standalone/draft routes."""
-    mode=project.get('render_mode')
+    mode=project.get('render_mode');environment=project.get('environment_mode')
+    if environment is not None and environment not in ('legacy-supplied','native-generated','supplied-source'):return ['unsupported explicit environment source profile']
+    if environment=='supplied-source' and mode not in ('bloodshot','optical'):return ['supplied source background requires exact supported renderer profile']
     if mode is None:return []
     if mode not in MODES:return ['unsupported explicit render profile']
     bad=[];blocked=forbidden(mode)
@@ -143,7 +145,7 @@ def add_light_roles(r,*,native=False,optional=False,package_role='optical-enviro
     r(SSV.INTENT,'quality',SSV.INTENT,mode='supplied',many=True,optional=True)
     r(SSV.KIND,'visual-qc',SSV.KIND,direct=(p,),any_=('optical-occlusion','optical-physical-light-proof',SSV.INTENT),many=True,optional=True,workers=(SSV.WORKER,),exact_parents=dict.fromkeys(SSV.ROLES,1))
 
-def add(r,rates,sound_mode,*,native=False,source_mode='typed-text',packs=(),rigs=(),audio_mode='wordless'):
+def add(r,rates,sound_mode,*,native=False,source_mode='typed-text',packs=(),rigs=(),audio_mode='wordless',supplied_env=False):
     p='render-request';b='layer-ledger';world_direct=('world-directive-evidence',) if native else ();world_any=() if native else ('world-source-evidence',)
     add_metric_roles(r,native=native,source_mode=source_mode,packs=packs)
     add_light_roles(r,native=native)
@@ -161,7 +163,7 @@ def add(r,rates,sound_mode,*,native=False,source_mode='typed-text',packs=(),rigs
     r('optical-mask-delivery','quality',O.DELIVERY,mode='supplied',many=True)
     r('optical-mask','quality',O.MASK,direct=(p,b,'optical-execution'),any_=('optical-mask-delivery',),many=True,workers=(WORKERS[O.MASK],),exact_parents=dict.fromkeys(('renderrequest','bloodshotlayers',Q.EXECUTION,O.DELIVERY),1))
     r('optical-plate-intent','quality',A.INTENT,mode='supplied',many=True)
-    r('optical-plate','quality',O.PLATE,direct=(p,b,'optical-source-proof','optical-execution','background-catalog'),any_=('background-plates','optical-plate-intent'),many=True,workers=(WORKERS[O.PLATE],),exact_parents=dict.fromkeys(A.roles(O.PLATE),1))
+    r('optical-plate','quality',O.PLATE,direct=(p,b,'optical-source-proof','optical-execution','background-catalog'),any_=('optical-plate-intent',) if supplied_env else ('background-plates','optical-plate-intent'),anc=('background-plates','supplied-background-donor-plate') if supplied_env else (),many=True,workers=(WORKERS[O.PLATE],),exact_parents=dict.fromkeys(A.roles(O.PLATE),1))
     clips=[]
     for f in rates:clips.append(r(f'optical-clip@{f}','quality',O.VIDEO,direct=(p,'optical-execution'),rate=f,workers=(WORKERS[O.VIDEO],),exact_parents=dict.fromkeys(A.roles(O.VIDEO),1)))
     r('optical-part-intent','quality',O.INTENT,mode='supplied')
@@ -174,6 +176,10 @@ def add(r,rates,sound_mode,*,native=False,source_mode='typed-text',packs=(),rigs
         r('mouth-calibration','visual-qc',MCL.KIND,many=True,optional=True,workers=(MCL.WORKER,),exact_parents={'asset-pack':1,'approved-multiview-asset-pack':1,'multiview-component-catalog':1,'component-materialized':1})
         r('optical-mouth-coverage','quality',OMC.KIND,direct=('plan','stage','motion','camera','picture','optical-parts','audio-intent','narration',*rigs),any_=('mouth-calibration',),workers=(OMC.WORKER,))
         facehand=facehand+('optical-mouth-coverage',)
+    if supplied_env:
+        from world import supplied_background_frame_proof as SBFP
+        r(SBFP.KIND,'visual-qc',SBFP.KIND,direct=(p,'background-requests','background-observation','background-catalog','optical-environment-package',b,'optical-source-proof','optical-execution','optical-review','optical-qualification','optical-parts','optical-occlusion'),workers=(SBFP.WORKER,))
+        facehand=facehand+(SBFP.KIND,)
     sound='local-sfx-master' if sound_mode=='local-sfx' else 'sound-master'
     for f in rates:
         admission=r(f'optical-admission@{f}','quality',OR.ADMISSION,direct=(p,'shots','optical-source-proof','optical-execution','optical-review','optical-qualification','optical-parts'),rate=f,guards=facehand,workers=(WORKERS[OR.ADMISSION],),exact_parents=dict.fromkeys(OR.ADMISSION_ROLES,1))
@@ -202,7 +208,7 @@ def unexpected_guards(role,selected,guards,*,native=False):
     immutable noncode guards. They cannot satisfy an actual selected art ref."""
     noncode=[(dep,x) for dep,x in guards.values() if x['kind']!='code']
     if native and role.startswith('optical-admission@'):
-        noncode=[(dep,x) for dep,x in noncode if x['kind'] not in (OFH.KIND,OMC.KIND)]
+        noncode=[(dep,x) for dep,x in noncode if x['kind'] not in (OFH.KIND,OMC.KIND,'supplied-background-frame-proof')]
     if native and role=='optical-environment-package':
         from render import native_environment_package as NEP
         kinds=set(NEP.SOURCE_KINDS)|{ER.PROP_KIND}

@@ -13,7 +13,7 @@ from render import optical_qualification as Q,optical_production as OP,worker as
 from studio import media_authority as MA,observer as OB,signer as SG
 from world import background_plan as B
 ROOT=Path(__file__).resolve().parents[1]
-RULES='production-optical-review-1';ADMISSION_RULES='production-optical-admission-3'
+RULES='production-optical-review-1';ADMISSION_RULES='production-optical-admission-4'
 REVIEW=Q.REVIEW;INTENT='production-optical-independent-review-intent';ADMISSION='production-optical-mux-admission'
 REVIEW_PATH='production-optical-independent-review.json'
 FRAME_CAPABILITIES=MappingProxyType({})
@@ -56,7 +56,9 @@ def selected(m,root,project,ids,guards,o,mode):
     need([rec[i][1]['kind'] for i in ids]==(ROLES if mode==REVIEW else ADMISSION_ROLES),'foreign optical review/admission selected roles')
     facehand=face_hand_guard(live,rec,ids[-1],guards) if mode==ADMISSION else []
     mouth=mouth_guard(live,rec,ids[-1],guards) if mode==ADMISSION else []
-    need(all(rec[i][1]['kind']=='code' or i in facehand+mouth for i in guards),'foreign optical review/admission guard role')
+    from world import supplied_background_frame_proof as SBFP
+    bg=SBFP.consumer_guard(live,ids[0],list(ids[2:]),guards,'optical',explicit=project.get('environment_mode')=='supplied-source') if mode==ADMISSION else []
+    need(all(rec[i][1]['kind']=='code' or i in facehand+mouth+bg for i in guards),'foreign optical review/admission guard role')
     PC.approved(c,live,[*ids,*guards]);return live,c,rec
 
 def review_shape(doc,refs,rows,sem,source,execution):

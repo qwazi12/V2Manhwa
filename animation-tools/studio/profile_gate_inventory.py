@@ -13,8 +13,9 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT),str(ROOT/'studio')]
 import production_contract as PC,policy as PL,gateset as GS
 
-def inventory(source,audio,cast,rates,sound,character,render,*,policy=PL.POLICY,routes=GS.ROUTES):
-    roles=PC.requirements(source,audio,cast,rates,sound,character,render)
+def inventory(source,audio,cast,rates,sound,character,render,*,environment=None,policy=PL.POLICY,routes=GS.ROUTES):
+    environment=PC.environment_profile(character,render,environment)
+    roles=PC.requirements(source,audio,cast,rates,sound,character,render,environment)
     kinds=defaultdict(list);missing=[];workerless=[];counts=Counter();route_counts=Counter();mode_counts=Counter()
     for name,v in sorted(roles.items()):
         bucket='optional' if v.optional else 'mandatory';mode_counts[bucket+':'+v.mode]+=1
@@ -47,15 +48,20 @@ def inventory(source,audio,cast,rates,sound,character,render,*,policy=PL.POLICY,
           actual_raster_policy=policy['gates'].get('background-projection-preflight',{}).get('actual-raster'),
           renderer_requirement='independently verified reprojected layer consumer (not same-view copy)' if render=='bloodshot' else 'current exact optical source and independent observer',
           advisory_only=True,production_eligible=False)
+    supplied_successor=None
+    if environment=='supplied-source':
+        from world import supplied_background_frame_proof as SBFP
+        role=roles[SBFP.KIND]
+        supplied_successor=dict(status='CURRENT_INDEPENDENT_ACTUAL_SOURCE_FRAME_WITNESS_REQUIRED',required_roles=list(role.direct),guarded_consumers=[k for k,v in roles.items() if SBFP.KIND in v.guard_direct],actual_raster_policy=policy['gates'][SBFP.KIND][SBFP.KIND],production_eligible=False)
     return dict(format='canonical-profile-gate-inventory-1',status='READINESS_NOT_ESTABLISHED',
-      profile=dict(source=source,audio=audio,cast=cast,rates=rates,sound=sound,character=character,render=render),
+      profile=dict(source=source,audio=audio,cast=cast,rates=rates,sound=sound,character=character,render=render,environment=environment),
       role_count=len(roles),role_modes=dict(mode_counts),unique_gate_counts=dict(route_counts),gate_instances=dict(counts),
-      missing_or_held_roles=missing,workerless_declared_roles=workerless,legacy_projection_successor=legacy_projection,source_or_media_opened=False,production_ready=False,
+      missing_or_held_roles=missing,workerless_declared_roles=workerless,legacy_projection_successor=legacy_projection,supplied_projection_successor=supplied_successor,source_or_media_opened=False,production_ready=False,
       limitations=['structural inventory only: does not certify any actual project, source permission, media, independent witnesses, quality, runtime or release',
       'workerless roles may require externally signed inputs or actual executor evidence; not automatically missing code',
       'optional diagnostic successor may become mandatory when exact source/action triggers it; static count is not a completion percentage'])
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--source',choices=['chapter-package','typed-text'],default='chapter-package');p.add_argument('--audio',choices=['spoken','wordless'],default='spoken');p.add_argument('--cast',nargs='+',required=True);p.add_argument('--fps',type=int,nargs='+',default=[24,48,60]);p.add_argument('--sound',choices=['procedural','local-sfx'],default='local-sfx');p.add_argument('--character',choices=['supplied','native-generated','native-reuse'],default='native-generated');p.add_argument('--render',choices=['bloodshot','optical'],default='bloodshot');a=p.parse_args()
-    print(json.dumps(inventory(a.source,a.audio,a.cast,a.fps,a.sound,a.character,a.render),indent=2))
+    p=argparse.ArgumentParser();p.add_argument('--source',choices=['chapter-package','typed-text'],default='chapter-package');p.add_argument('--audio',choices=['spoken','wordless'],default='spoken');p.add_argument('--cast',nargs='+',required=True);p.add_argument('--fps',type=int,nargs='+',default=[24,48,60]);p.add_argument('--sound',choices=['procedural','local-sfx'],default='local-sfx');p.add_argument('--character',choices=['supplied','native-generated','native-reuse'],default='native-generated');p.add_argument('--render',choices=['bloodshot','optical'],default='bloodshot');p.add_argument('--environment',choices=['legacy-supplied','native-generated','supplied-source']);a=p.parse_args()
+    print(json.dumps(inventory(a.source,a.audio,a.cast,a.fps,a.sound,a.character,a.render,environment=a.environment),indent=2))
 if __name__=='__main__':main()

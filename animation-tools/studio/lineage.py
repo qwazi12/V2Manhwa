@@ -333,7 +333,7 @@ def environment_matches(st,w,files):
         if mode in ('production-optical-independent-review','production-optical-mux-admission'):
             from render import optical_review as OR
             OR.declaration(mode,o)
-            return not st.get('diagnostic') and w['format']==OR.RULES and w['mode']==mode and w['production_eligible'] is False and w['authority']==('INDEPENDENT_ACTUAL_PRODUCTION_OPTICAL_REVIEW_ONLY' if mode==OR.REVIEW else 'APPROVED_OPTICAL_FLATTENED_INPUT_ONLY') and [p['id'] for p in w['selected']]==st['inputs'] and [p['kind'] for p in w['selected']]==(OR.ROLES if mode==OR.REVIEW else OR.ADMISSION_ROLES) and w['output']==o|{'sha256':f['sha256']}
+            return not st.get('diagnostic') and w['format']==(OR.RULES if mode==OR.REVIEW else OR.ADMISSION_RULES) and w['mode']==mode and w['production_eligible'] is False and w['authority']==('INDEPENDENT_ACTUAL_PRODUCTION_OPTICAL_REVIEW_ONLY' if mode==OR.REVIEW else 'APPROVED_OPTICAL_FLATTENED_INPUT_ONLY') and [p['id'] for p in w['selected']]==st['inputs'] and [p['kind'] for p in w['selected']]==(OR.ROLES if mode==OR.REVIEW else OR.ADMISSION_ROLES) and w['output']==o|{'sha256':f['sha256']}
         if mode in ('production-optical-source-proof','production-optical-source-frame'):
             from render import optical_production as OP
             OP.declaration(mode,o);roles=[p['kind'] for p in w['selected']]
