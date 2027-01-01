@@ -82,6 +82,16 @@ def verify_data_graph(project):
             try:need(TD.verify_declaration(project,st),'invalid shared design metadata')
             except (ValueError,KeyError,TypeError,IndexError,RUN.Invalid) as exc:
                 raise Held('current shared source design declaration required') from exc
+        elif mode==RUN.PROVIDER_ELIGIBILITY_MODE:
+            from finish import art_execution as AE
+            from studio import typed_design_requests as TD
+            try:
+                by={s['id']:s for s in project['stages']}
+                need(st['makes'][0]['request_role']==TD.ROLE and
+                     AE.validate_inputs(st,by,st['inputs'],TD._home(by)),
+                     'invalid shared design eligibility')
+            except (ValueError,KeyError,TypeError,IndexError,RUN.Invalid) as exc:
+                raise Held('current shared design eligibility required') from exc
         elif mode==RUN.PROVIDER_READINESS_MODE:
             from studio import provider_readiness_stage as RD
             try:need(RD.verify_declaration(project,st),'invalid shared design readiness')
