@@ -255,7 +255,7 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
     wit=witness or (lambda i,g:NRS.witness_default(m,i,g))
     out=dict(format=RULES,applicable=False,scope=None,roles={},source_roles={},rates={},projection_rate=None,pending_roles=[],problems=[],lanes=[],global_composition_verified=False,production_release=False)
     plan_decls={i:p for i,p in D.items() if p[0].get('run')==['{py}',OP.WORKER,OP.MODE]}
-    if not plan_decls:return out
+    if not plan_decls and not (inputs is not None and construction in GLOBAL_SOURCE_MODES):return out
     out['applicable']=True
     def issue(about,why,role='plan',code='NOT ON RECORD'):
         out['problems'].append(dict(code=code,about=about,detail=str(why)[:300],role={'layout':'plan','stage':'movement','actor-binding':'asset','native-obligation-intent':'film'}.get(role,role)))
@@ -263,7 +263,6 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
         need(m.source_ok(),'current exact owner source grant required for source-local lane selection')
         need(all(p[1]==OP.declaration(i) and not p[0].get('diagnostic') for i,p in plan_decls.items()),'foreign ordinary local plan output declaration')
         foreign=[i for i,p in D.items() if p[1]['kind']=='plan-2' and not p[0].get('diagnostic') and i not in plan_decls]
-        need(not foreign,'ordinary local lanes cannot silently mix global/nonlocal ordinary plan declarations')
         rates=PC.rates_of(project);out['rates']={str(r):dict(expected_frames=None,film=None,video=None) for r in rates}
         chosen_pi=None;si=set();gi=set();st=None;whole_mode=None;pd=set()
         if inputs is not None:
@@ -294,6 +293,7 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
                 chosen_pi=one_exact(pd,'selected ordinary source-local plan lane')
                 need(all(not (({i}|actual_ancestors(m,i,guards=True))&set(plan_decls)-{chosen_pi}) for i in gi),'foreign source-local ordinary plan hidden in guard scope')
                 need(all(not (({i}|actual_ancestors(m,i))&set(plan_decls)-{chosen_pi}) for i in si),'mixed actual source-local ordinary selected scope')
+        need(not foreign,'ordinary local lanes cannot silently mix global/nonlocal ordinary plan declarations')
         need(len({p[0]['inputs'][0] for p in plan_decls.values() if len(p[0].get('inputs',[]))==1})==len(plan_decls),'duplicate declaration for same current runtime source role')
         lanes={};failures={}
         for pi,(plan_stage,o) in plan_decls.items():

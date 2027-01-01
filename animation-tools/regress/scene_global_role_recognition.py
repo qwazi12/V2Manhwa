@@ -1,0 +1,63 @@
+"""Exact actual global audio/source declarations and canonical local scope.
+All registered inputs are inert source/numeric metadata fixtures, no PCM/art,
+no enrolled source authority, no generated media. No global approval.
+"""
+import sys,tempfile,unittest,copy
+from pathlib import Path
+from unittest.mock import patch
+ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT),str(ROOT/'studio'),str(ROOT/'regress')]
+from studio import scene_production_roles as Q,obligations as OB,run as RUN
+from finish import scene_global_audio_production as A,scene_local_audio_intent as LI,scene_local_effects_master as LM
+from narration import global_narrator_production as GN
+from series import scene_asset_source as SAS
+from regress.scene_production_roles import fixture_graph
+from motion import worker as W
+
+def registration(m,P,i,kind,doc,parents,worker,mode,o):
+    sid='fixture-'+i;f=m.root/'.store'/sid/'fixture-attempt'/o['path'];f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(W.canon(doc)+b'\n')
+    m.register(i,kind,str(f.relative_to(m.root)),parents=parents,draft=False)
+    P['stages'].append(dict(id=sid,run=['{py}',worker,mode],makes=[o],inputs=parents,diagnostic=False))
+def local_audio(m,P,w):
+    # Original supplied source audio intent (metadata only). No sound bytes.
+    p=m.root/'audio-intent.json';p.write_bytes(W.canon(dict(format='audio-intent-1',narration='wordless',effects=True,reason='synthetic source scope only')));m.register('audio-intent','audio-intent',p.name,draft=False)
+    for n in range(len(w['scenes'])):
+        li=f'local-audio-{n}';lm=f'local-effects-{n}'
+        registration(m,P,li,LI.KIND,{},[f'runtime-{n}','audio-intent'],LI.WORKER,LI.MODE,LI.declaration(li))
+        registration(m,P,lm,LM.KIND,{},[f'plan-{n}',li],LM.WORKER,LM.MODE,LM.declaration(lm))
+    m.d['source']={'event':w['source_event']}
+def select(m,P,st):
+    with patch.object(m,'source_ok',return_value=True):
+        return Q.select(m,P,OB.files_now(m),witness=lambda i,g:True,inputs=st['inputs'],guards=st.get('guard_inputs',[]),construction=RUN.coordinator_mode(st),stage_id=st['id'])
+def admission(w,inputs=None):
+    n=len(w['scenes']);ids=['source','reading','audio-intent']+[f'{r}-{i}' for i in range(n) for r in ('local-audio','local-effects')]
+    return dict(id='global-audio-admission',run=['{py}',A.WORKER,A.MODE],makes=[A.declaration('audio-admission')],inputs=ids if inputs is None else inputs,diagnostic=False)
+class Tests(unittest.TestCase):
+    def test_two_actual_canonical_all_scene_admissions_and_missing_roles(self):
+        with tempfile.TemporaryDirectory() as temp:
+            for n in (0,1):
+                h=Path(temp)/str(n);h.mkdir();m,P,w=fixture_graph(h,n);local_audio(m,P,w);st=admission(w);P['stages'].append(st)
+                self.assertEqual(RUN.coordinator_mode(st),A.MODE)
+                z=select(m,P,st);self.assertEqual(z['scope'],'whole-source-construction',z['problems']);self.assertEqual(z['canonical_scenes'],[s['scene'] for s in w['scenes']]);self.assertFalse(z['roles']);self.assertFalse(z['global_composition_verified'])
+                q=z['global_constructor'];self.assertEqual(len(q['scenes']),2);self.assertEqual([[r['kind'] for r in s['direct_selected']] for s in q['scenes']],[[LI.KIND,LM.KIND]]*2)
+                self.assertEqual([s['global_frames'] for s in q['scenes']],[s['global_frames'] for s in w['scenes']])
+                # Global mode valid for genuine single scene, but cannot
+                # silently omit another canonical scene in a multi story.
+                bad=admission(w,st['inputs'][:-2]);P['stages'][-1]=bad
+                z=select(m,P,bad);self.assertIsNone(z['scope']);self.assertTrue(z['problems'])
+                # Duplicate same-scene audio with a *distinct* artifact ID,
+                # equal count but wrong scene association, must refuse.
+                li='duplicate-local-audio-0';registration(m,P,li,LI.KIND,{},['runtime-0','audio-intent'],LI.WORKER,LI.MODE,LI.declaration(li));m.d['source']={'event':w['source_event']}
+                bad=admission(w,[i if i!='local-audio-1' else li for i in st['inputs']]);P['stages'][-2]=bad
+                z=select(m,P,bad);self.assertIsNone(z['scope']);self.assertIn('same-scene',str(z['problems']))
+    def test_single_canonical_source_and_original_narrator_separate(self):
+        with tempfile.TemporaryDirectory() as temp:
+            m,P,w=fixture_graph(Path(temp),0,single=True);local_audio(m,P,w)
+            st=admission(w);P['stages'].append(st);z=select(m,P,st);self.assertEqual(z['scope'],'whole-source-construction',z['problems']);self.assertEqual(len(z['global_constructor']['scenes']),1);self.assertFalse(z['roles'])
+            # Exact source-only narrator request uses original normalized
+            # source and independent reading, not a local plan/scene.
+            si='original-narration-alignment';p=m.root/'narration-metadata.json';p.write_bytes(W.canon({'format':GN.R.SOURCE+'-1'}));m.register(si,GN.R.SOURCE,p.name,draft=False);m.d['source']={'event':w['source_event']}
+            n=dict(id='global-narrator-request',run=['{py}',GN.WORKER,GN.REQUEST],makes=[GN.declaration(GN.REQUEST,'request')],inputs=['source','reading','audio-intent',si],diagnostic=False);P['stages'].append(n)
+            self.assertEqual(RUN.coordinator_mode(n),GN.REQUEST)
+            z=select(m,P,n);self.assertEqual(z['scope'],'whole-source-source-construction',z['problems']);self.assertFalse(z['roles']);self.assertNotIn('file_ids',z);self.assertFalse(z['production_release'])
+            bad=dict(n,inputs=['source','reading','audio-intent','plan-0']);P['stages'][-1]=bad;z=select(m,P,bad);self.assertIsNone(z['scope']);self.assertTrue(z['problems'])
+if __name__=='__main__':unittest.main(verbosity=2)
