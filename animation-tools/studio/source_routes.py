@@ -1,0 +1,48 @@
+"""Lazy registered source/design route adapters; avoid legacy import cycle."""
+from pathlib import Path
+from world import state_gate as WG
+from motion import worker as W
+CSR_RULE='chapter-source-record-1'
+DJ_RULE='design-job-set-1'
+PLAN_RULE='chapter-plan-source-record-1'
+def need(ok,msg):
+    if not ok:raise ValueError(msg)
+def csr_gate(c):
+    from series import chapter_source_record as CSR
+    need(CSR.RULES==CSR_RULE,'chapter source rule drift')
+    return CSR.gate(c)
+def design_gate(c):
+    from assets import design_jobs as DJ
+    need(DJ.RULES==DJ_RULE,'design jobs rule drift')
+    return DJ.gate(c)
+def chapter_plan(c):
+    def row(v,msg,kind='measured'):
+        a=c.m.d['artifacts'][c.id];return dict(rule='CPS-01',verdict=v,entity=c.id,shot='all',frames=None,unit='item',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=str(msg)[:300],expected='exact selected chapter package + current signed original source replay record; no detached historical permission',evidence=dict(kind=kind,source='actual current registered source/package/plan ancestry and independent chapter permission replay',checker='studio/source_routes.py',checker_version=PLAN_RULE,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))
+    try:
+        m,S=WG.snapshot(c);a=S[c.id][0];parents=[ref['id'] for ref in a['parents']]
+        packages=[];records=[]
+        for i in parents:
+            b,p=S[i]
+            if b['kind']=='chapter-source-record':records.append(i)
+            if b['kind']!='data':continue
+            try:d=W.exact_json(Path(p).read_bytes(),'source document')
+            except (ValueError,TypeError,UnicodeError):continue
+            if isinstance(d,dict) and d.get('format')=='chapter-reader-package-1':packages.append(i)
+        if not packages and not records:return []
+        need(len(packages)==1,'missing or ambiguous exact selected chapter package')
+        if not records:
+            return [row('NEEDS REVIEW' if a['draft'] else 'FAIL','chapter plan lacks current exact independently verified source replay record','declared' if a['draft'] else 'measured')]
+        need(len(records)==1,'ambiguous selected source replay record')
+        pi=packages[0];ri=records[0];need(a['draft'] or not S[ri][0].get('draft'),'non-draft plan cannot use draft source replay');d=WG.read(S[ri][1]);b,p=S[pi];want=dict(id=pi,version=b['version'],fingerprint=b['fp'],sha256=b['sha256'])
+        need(d.get('package')==want,'chapter source replay record selects another package or a stale version')
+        need(pi in {q['id'] for q in S[ri][0]['parents']},'chapter source replay has no exact direct package')
+        from gateset import Ctx
+        rr=csr_gate(Ctx(c.root,c.project,m.file(ri),m=m,id=ri))
+        need(rr and all(f['verdict']=='PASS' for f in rr),'current signed source replay failed; cannot reuse historical authorization')
+        need(WG.snapshot(c)[1]==S,'source replay lineage changed')
+        return [row('PASS','exact selected chapter package and independent current original signed source replay matched; no semantic approval')]
+    except (Exception,SystemExit) as e:return [row('FAIL',e)]
+def plan_gate(c):
+    from narration import timing_record as NTR
+    return NTR.plan_gate(c)+chapter_plan(c)
+REGISTRY=[dict(id='CPS-01',family='chapter-plan-source-record',purpose='require exact direct chapter source and current source replay for native plan',applies_to=['studio'],inputs=['plan-2','chapter-reader-package-1','chapter-source-record-1'],unit='item',tolerance='exact selected source package version fingerprint hash plus live source permit',tolerance_source='current signed authority source replay',department='intake',severity='blocking',checker='studio/source_routes.py:chapter_plan',controls=['source_routes:test_current_signed_record_exact_plan'],faults=['source_routes:test_missing_or_foreign_record']) ]

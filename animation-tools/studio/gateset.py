@@ -105,11 +105,11 @@ from finish import sound_worker as SW, sound_master as SM
 import motion_camera as MCAM
 from narration import timing_record as NTR
 from film import semantic_jobs_record as SJR
-from studio import capability_record as CAP
+from studio import capability_record as CAP,source_routes as CSR
 from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR, background_observation as BGO, background_projection_preflight as BPP, production_cels as PCR, art_execution as AEX
 from motion import blender_preview_worker as BP, preview_proof as PRV, camera_intent_worker as CAMI, layout_author_record as LAR
 from studio import legacy_on_record as LEG,provider_source_record as PSR,provider_doc_record as PDR
-from render import worker as RW, proof_on_record as RPO, raster_provenance as RPV, native_raster_plan as NRP
+from render import worker as RW, proof_on_record as RPO, raster_provenance as RPV, native_raster_plan as NRP, isolated_backend as IB, candidate_coordinator as BSC
 sys.path.insert(0,str(R/'film')); import final_on_record as FIN, mux_worker as MUX, semantic_on_record as SEM; sys.path.remove(str(R/'film'))
 NATIVE=['studio/native_gates.py','gates/rendered.py']
 LEGCODE=['studio/legacy_on_record.py','plan/coverage.py','gates/timeline.py','world/state_gate.py']
@@ -122,7 +122,13 @@ CELCODE=['finish/cel_on_record.py','assets/pack_gate.py','assets/pack.py','finis
 PRODUCTIONCEL=['finish/production_cels.py']+CELCODE+['finish/cel_visual_review.py','finish/cel_geometry_qc.py','finish/cel_join_qc.py','finish/art_dispatch.py','finish/art_execution.py','finish/art_dispatch_store.py','studio/art_executor_runtime.py','studio/art_terminal_verifier.py','studio/provider_guard.py','studio/manifest.py']
 BLOOD=['render/bloodshot_layers.py','render/bloodshot_scene.py','render/request.py','gates/rendered.py']
 PDRCODE=['studio/provider_doc_record.py','studio/provider_source_record.py','studio/provider_guard.py','studio/manifest.py','studio/signer.py','assets/pack_gate.py','finish/art_dispatch.py']
+CSRCODE=['series/chapter_source_record.py','series/catalog.py','series/reader_bridge.py','series/legacy_catalog_adapter.py','studio/chapter_project_entry.py','studio/signer.py','studio/source_routes.py','studio/manifest.py']
+BSCODE=['render/isolated_backend.py','render/candidate_coordinator.py','render/worker.py','render/raster_provenance.py','render/proof_on_record.py','render/request.py','finish/production_cels.py','studio/manifest.py']
 ROUTES={
+ 'chapter-source-record':{'source-context':(CSR.csr_gate,CSRCODE)},
+ 'design-job-set':{'design-jobs':(CSR.design_gate,['assets/design_jobs.py','studio/source_routes.py','assets/pack_gate.py','character/sheet.py','character/skeleton.py']+CSRCODE)},
+ IB.EXE_KIND:{'source-record':(IB.executable_gate,BSCODE)},
+ IB.KIND:{'backend':(IB.backend_gate,BSCODE)},
  'capability-preflight':{'inventory':(CAP.gate,['studio/capability_record.py','studio/capability_preflight.py','studio/project_factory.py','motion/stage.py','motion/actions.py','world/source_state_effects.py'])},
  'semantic-review-job-set':{'semantic-jobs':(SJR.gate,['film/semantic_jobs_record.py','film/semantic_review_jobs.py','film/semantic_on_record.py','film/semantic_frame_scope.py','studio/semantic_witness.py','studio/manifest.py'])},
  'narration-source-audio':{'source-audio':(NTR.audio_gate,['narration/timing_record.py','narration/align.py','world/state_gate.py','studio/manifest.py'])},
@@ -138,7 +144,7 @@ ROUTES={
  'cel':{'cel':(LEG.artifact,LEGCODE)},
  'plate':{'plate':(LEG.artifact,LEGCODE)},
  'sound':{'sound':(LEG.artifact,LEGCODE)},
- 'plan-2':{'plan':(NTR.plan_gate,NATIVE+['plan/schema.py','plan/story.py','narration/timing_record.py','narration/align.py','narration/plan_timing.py'])},
+ 'plan-2':{'plan':(CSR.plan_gate,NATIVE+['plan/schema.py','plan/story.py','narration/timing_record.py','narration/align.py','narration/plan_timing.py']+CSRCODE)},
  'metric-layout':{'layout':(NG.layout,NATIVE+['motion/stage.py','motion/layout.py','motion/worker.py','character/skeleton.py'])},
  'stage':{'stage':(NG.stage,NATIVE+['motion/stage.py','motion/actions.py','grey3d/motion3_clock.py'])},
  'camera':{'camera':(MCAM.gate,['gates/motion_camera.py','gates/rendered.py','grey3d/motion3_clock.py','studio/manifest.py','motion/camera.py','motion/stage.py','grey3d/motion3_coordinates.py','motion/actions.py'])},
@@ -191,7 +197,7 @@ ROUTES={
  'renderresult':{'backend':(RB.gate,['render/backends.py','render/request.py','gates/rendered.py'])},
  'bloodshot-raster':{'bloodshot-raster':(BS.raster_gate,BLOOD)},
  'bloodshotlayers':{'bloodshot-pixels':(BS.gate,BLOOD),'raster-provenance':(RPV.gate,['render/raster_provenance.py','render/proof_on_record.py','render/bloodshot_layers.py','render/request.py','finish/cel_on_record.py','finish/cel_visual_review.py','finish/production_cels.py','finish/art_execution.py','studio/art_terminal_verifier.py','world/background_contracts.py','world/background_plan.py','studio/manifest.py','grey3d/motion3_clock.py','gates/rendered.py'])},
- 'bloodshot-render-candidate':{'bloodshot-render-worker':(RW.gate,BLOOD+['render/worker.py','grey3d/motion3_clock.py','studio/manifest.py']),'render-proof':(RPO.gate,['render/proof_on_record.py','render/request.py','render/bloodshot_layers.py','finish/layerplan.py','finish/xsheet.py','grey3d/motion3_clock.py','studio/manifest.py','gates/rendered.py']),'render-raster-provenance':(RPV.candidate_gate,['render/raster_provenance.py','render/proof_on_record.py','render/bloodshot_layers.py','render/request.py','finish/cel_on_record.py','finish/cel_visual_review.py','finish/production_cels.py','finish/art_execution.py','studio/art_terminal_verifier.py','world/background_contracts.py','world/background_plan.py','studio/manifest.py','grey3d/motion3_clock.py','gates/rendered.py'])},
+ 'bloodshot-render-candidate':{'bloodshot-render-worker':(RW.gate,BLOOD+['render/worker.py','grey3d/motion3_clock.py','studio/manifest.py']),'isolated-execution':(BSC.gate,BSCODE),'render-proof':(RPO.gate,['render/proof_on_record.py','render/request.py','render/bloodshot_layers.py','finish/layerplan.py','finish/xsheet.py','grey3d/motion3_clock.py','studio/manifest.py','gates/rendered.py']),'render-raster-provenance':(RPV.candidate_gate,['render/raster_provenance.py','render/proof_on_record.py','render/bloodshot_layers.py','render/request.py','finish/cel_on_record.py','finish/cel_visual_review.py','finish/production_cels.py','finish/art_execution.py','studio/art_terminal_verifier.py','world/background_contracts.py','world/background_plan.py','studio/manifest.py','grey3d/motion3_clock.py','gates/rendered.py'])},
  'final-mux-intent':{'master-intent':(MUX.gate,['film/mux_worker.py','film/final_on_record.py','finish/sound_master.py','gates/timeline.py','gates/rendered.py','studio/manifest.py','grey3d/motion3_clock.py'])},
  'bake':{'source':(g_source,['grey3d/bake.py']),
          'joints':(lambda c:CK.tool('JNT',['joint_check.py',c.file],R/'grey3d'),['grey3d/joint_check.py']),
