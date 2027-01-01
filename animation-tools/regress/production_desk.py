@@ -98,9 +98,41 @@ class Tests(unittest.TestCase):
             with self.assertRaises(ValueError):x.d.claim('one',3*S,head=st['head'])
             retry=x.d.claim('one',3*S,head=st['head'],stage=h['stage'],retry_claim=h['claim_id'],repair_reason='fixture scoped retry of failed metadata attempt')
             self.assertEqual(retry['ordinal'],2)
-            x.d.manager.finish(retry['claim_id'],'one',error='fixture failed work twice',terminal_evidence=D.MG.fresh_ref(x.m,'terminal'),verify_terminal=lambda *_:True)
+            q=x.out/'terminal-report2.json';q.write_text('fixture terminal second attempt '+retry['claim_id']);x.m.register('terminal2','report',q.name)
+            x.d.manager.finish(retry['claim_id'],'one',error='fixture failed work twice',terminal_evidence=D.MG.fresh_ref(x.m,'terminal2'),verify_terminal=lambda *_:True)
             st=x.d.status();self.assertEqual(next(y for y in st['queue'] if y['stage']==h['stage'])['state'],'FAILED')
             with self.assertRaises(ValueError):x.d.claim('one',3*S,head=st['head'],retry_claim=retry['claim_id'],repair_reason='not an extra attempt')
+    def test_two_original_projects_exact_missing_output_retake(self):
+        for k in (0,1):
+            with tempfile.TemporaryDirectory() as tmp:
+                x=Case(Path(tmp),k);a,b,c=x.names;st=x.snapshot();first=x.d.claim('one',3*S,head=st['head'],stage=a)
+                x.d.manager.begin(first['claim_id'],'one','fixture-attempt',D.MG.D.Snapshot(tuple(D.MG.D.Ref.from_dict(r) for r in first['snapshot']['refs']),first['snapshot']['policy_key']),first['definition_sha256'],S)
+                q=x.out/'terminal.json';q.write_text('fixture exact terminal '+first['claim_id']);x.m.register('terminal','report',q.name)
+                x.d.manager.finish(first['claim_id'],'one',error='fixture worker failed before output',terminal_evidence=D.MG.fresh_ref(x.m,'terminal'),verify_terminal=lambda *_:True)
+                # Independent sibling may continue; descendant remains blocked.
+                st=x.d.status();other=x.d.claim('two',3*S,head=st['head'],stage=c)
+                report=x.d.retake_status(stage=a);task=report['execution_tasks'][0]
+                self.assertTrue(task['actionable']);self.assertEqual(task['prior_attempt'],'fixture-attempt')
+                self.assertIsNone(task['fault_location']);self.assertIsNone(task['outputs'][0]['current_registered'])
+                self.assertEqual(task['outputs'][0]['id'],a+'-out');self.assertIn(b,task['impact']['declared_dependent_stages']);self.assertNotIn(c,task['impact']['affected_stages'])
+                self.assertFalse(task['impact']['active_affected_stages'])
+                with self.assertRaises(ValueError):x.d.claim_execution_retake(a,'0'*64,'one',3*S,head=report['head'])
+                retry=x.d.claim_execution_retake(a,task['id'],'one',3*S,head=report['head'])
+                self.assertEqual(retry['ordinal'],2);self.assertEqual(retry['execution_retake_scope']['id'],task['id'])
+                self.assertEqual(retry['retry_history']['terminal']['id'],'terminal')
+                binding=x.d.runner_binding([other,retry]);self.assertEqual(len(binding['preclaimed']),2);self.assertFalse(binding['may_execute'])
+                bad=copy.deepcopy(retry);bad['retry_history']['terminal']['sha256']='0'*64
+                with self.assertRaises(ValueError):x.d.runner_binding([bad])
+                with self.assertRaises(ValueError):x.d.claim_execution_retake(a,task['id'],'one',3*S,head=report['head'])
+    def test_stale_terminal_missing_evidence_is_not_retry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            x=Case(Path(tmp));st=x.snapshot();a=x.names[0];h=x.d.claim('one',3*S,head=st['head'],stage=a)
+            p=x.out/'terminal.json';p.write_text('prior terminal');x.m.register('terminal','report',p.name)
+            x.d.manager.finish(h['claim_id'],'one',error='test failure',terminal_evidence=D.MG.fresh_ref(x.m,'terminal'),verify_terminal=lambda *_:True)
+            p.write_text('different terminal');x.m.register('terminal','report',p.name)
+            report=x.d.retake_status(stage=a);t=report['execution_tasks'][0];self.assertFalse(t['actionable']);self.assertEqual(t['category'],'INDEPENDENT_TERMINAL_REAP_EVIDENCE_REQUIRED')
+            with self.assertRaises(ValueError):x.d.claim_execution_retake(a,t['id'],'one',3*S,head=report['head'])
+            self.assertEqual(len(x.d.manager.load()[1]['claims']),1)
     def test_expired_worker_not_reassigned_and_handoff_foreign(self):
         with tempfile.TemporaryDirectory() as tmp:
             x=Case(Path(tmp));s=x.snapshot();h=x.d.claim('one',3*S,head=s['head']);x.clock.n+=4*S

@@ -161,12 +161,27 @@ class Desk:
         rows=self._jobs(q,m,st)
         q2,m2=self._record();need(q2['head']==q['head'] and m2.d==m.d,'current manager/manifest changed during desk planning')
         return dict(format=REPORT,project=self.P['name'],project_sha256=sha(self.project_raw),scope_sha256=self.scope_sha,config_sha256=self.config_sha,head=q['head'],head_independently_pinned=self.manager.trusted_head is not None,queue=rows,budget=st['budget'],stage_accounting=st['stage_accounting'],owner_decisions=st['owner_decisions'],reviewer_decisions=st['reviewer_decisions'],sound_decisions=st.get('sound_decisions',[]),canonical_inventory=dict(status=self.contract['status'],faults=self.contract['structural_faults'],holds=self.contract['holds']),doctor=st['doctor'],release_ready=False,authority='COORDINATION_ONLY_NO_MEDIA_PROVIDER_OR_WORKER_EXECUTION')
-    def claim(self,worker,lease_ns,*,stage=None,head,retry_claim=None,repair_reason=None):
+    def claim(self,worker,lease_ns,*,stage=None,head,retry_claim=None,repair_reason=None,execution_task_id=None,retake_artifact=None,retake_task_id=None):
         st=self.status();need(st['head']==head,'stale desk journal head; refresh')
         rows=[r for r in st['queue'] if (stage is None or r['stage']==stage) and worker in r['eligible_workers'] and (r['state']=='READY_CODE_ONLY' or r['state']=='REPAIR_REQUIRED' and retry_claim==r['last_claim'] and isinstance(repair_reason,str) and repair_reason.strip())]
         need(rows,'no exact eligible code-only claim (repair requires explicit prior claim and reason)')
         row=rows[0];need(type(lease_ns) is int and lease_ns>=row['estimated_wall_ns'],'claim lease shorter than declared work estimate')
         q,m=self._record();need(q['head']==head,'manager changed before claim')
+        execution_scope=None
+        if row['state']=='REPAIR_REQUIRED':
+            prior=q['claims'][row['last_claim']]
+            if prior['status'] in ('FAILED','PAUSED'):
+                report=self.retake_status(stage=row['stage']);need(report['head']==head,'stale execution retake head')
+                hits=[t for t in report['execution_tasks'] if t['prior_claim']==retry_claim and t['actionable']]
+                need(len(hits)==1 and (execution_task_id is None or hits[0]['id']==execution_task_id),'exact current scoped execution retake unavailable')
+                execution_scope=hits[0]
+            else:
+                need(retake_artifact and retake_task_id,'stale completed artifact requires exact scoped retake task')
+                report=self.retake_status(artifact=retake_artifact);need(report['head']==head,'stale artifact retake head')
+                hits=[t for t in report['tasks'] if t['id']==retake_task_id and t['target_stage']==row['stage'] and t['prior_claim']==retry_claim and t['actionable'] and t['category'] in ('STALE_ARTIFACT_RECOMPUTE_REQUIRED','CODE_ONLY_RETAKE_REQUIRED')]
+                need(len(hits)==1,'exact current artifact retake unavailable')
+        else:need(retry_claim is None and repair_reason is None and execution_task_id is None and retake_task_id is None,'retry scope cannot reserve an unrelated first claim')
+
         snap=self.manager.snapshot_for(row['stage']);ids=[r.id for r in snap.refs]
         need(not self.path_problems(m,ids) and not self.manager.issues(m,ids) and not self.witness_problems(m,ids),'current independent closure changed or missing witness')
         if row['snapshot_sha256'] is not None:need(MG.digest(snap.record())==row['snapshot_sha256'],'snapshot changed before claim')
@@ -178,6 +193,7 @@ class Desk:
         c=pinned.claim(row['stage'],worker,snap,lease_ns,retry_stale=(row['manager_state']=='STALE'))
         if self.manager.trusted_head is not None:self.manager.trusted_head=pinned.trusted_head
         h=self.handoff(c['claim_id'],worker)
+        if execution_scope:h['execution_retake_scope']=execution_scope
         if retry_claim:h['repair_request']=dict(prior_claim=retry_claim,reason=repair_reason,authority='explicit coordination note only; no repair or gate pass')
         return h
     def episode_schedule(self):
@@ -208,10 +224,10 @@ class Desk:
         out=ACR.review_queue(SimpleNamespace(m=m,id=artifact,file=m.file(artifact)),binding)
         q2,m2=self._record();need(q2['head']==q['head'] and m2.d==m.d,'acoustic source/review scope changed; refresh')
         return dict(**out,head=q['head'],project_sha256=sha(self.project_raw),scope_sha256=self.scope_sha,config_sha256=self.config_sha)
-    def retake_status(self,*,artifact=None):
+    def retake_status(self,*,artifact=None,stage=None):
         from studio import retake_queue as RQ
         q,m=self._record();st=self.status();need(st['head']==q['head'],'manager changed during retake planning')
-        d=RQ.build(m,q,PL.POLICY,job_states={r['stage']:r for r in st['queue']},code_only=self._retake_code_only(),only_artifact=artifact)
+        d=RQ.build(m,q,PL.POLICY,job_states={r['stage']:r for r in st['queue']},code_only=self._retake_code_only(),only_artifact=artifact,only_stage=stage,declarations={i:z.get('makes',[]) for i,z in self.stages.items() if i in q['jobs']})
         q2,m2=self._record();need(q2['head']==q['head'] and m2.d==m.d,'retake scope changed during current review; refresh')
         return dict(**d,project_sha256=sha(self.project_raw),scope_sha256=self.scope_sha,config_sha256=self.config_sha)
     def recheck_artifact(self,artifact,task_id,*,head):
@@ -241,8 +257,15 @@ class Desk:
         need(len(hits)==1,'current scoped bounded code-only retake reservation unavailable; fix source/recheck or reconcile existing work first');t=hits[0]
         # Ordinary claim independently revalidates source, current witnesses,
         # same manager head, prior attempt, capacity and exact snapshot.
-        out=self.claim(worker,lease_ns,stage=t['target_stage'],head=head,retry_claim=t['prior_claim'],repair_reason='Exact current scoped retake '+task_id+' for '+artifact)
+        out=self.claim(worker,lease_ns,stage=t['target_stage'],head=head,retry_claim=t['prior_claim'],repair_reason='Exact current scoped retake '+task_id+' for '+artifact,retake_artifact=artifact,retake_task_id=task_id)
         out['retake_scope']=t;return out
+    def claim_execution_retake(self,stage,task_id,worker,lease_ns,*,head):
+        need(MG.hash_ok(head) and MG.hash_ok(task_id),'exact stage execution task/head required')
+        report=self.retake_status(stage=stage);need(report['head']==head,'stale execution retake desk head')
+        hits=[t for t in report['execution_tasks'] if t['id']==task_id and t['category']=='CODE_ONLY_EXECUTION_RETAKE' and t['actionable']]
+        need(len(hits)==1,'exact current bounded execution retry not available')
+        t=hits[0]
+        return self.claim(worker,lease_ns,stage=stage,head=head,retry_claim=t['prior_claim'],repair_reason='Exact independent terminal-evidence retake '+task_id,execution_task_id=task_id)
     def reconcile_review(self,stage,*,head,claim_stage=None,worker=None,lease_ns=None):
         """Explicit operator-directed late review. Recompute only the named
         metadata receipt and optionally reserve one named dependent code-only
@@ -288,7 +311,10 @@ class Desk:
         ids=[r['id'] for r in c['snapshot']['refs']]
         need(not self.static_issues.get(c['stage']) and all(safe_metadata(o) for o in self.stages[c['stage']]['makes']),'not exact safe metadata scope')
         need(not self.path_problems(m,ids) and not self.manager.issues(m,ids) and not self.witness_problems(m,ids),'current input integrity/witness missing; stop and reconcile')
-        return dict(format='production-desk-handoff-1',claim_id=claim_id,worker=worker,stage=c['stage'],department=c['department'],ordinal=c['ordinal'],max_attempts=spec.max_attempts,expires_ns=c['expires_ns'],snapshot=c['snapshot'],definition_sha256=spec.definition_sha256,target_ids=c['target_ids'],journal_head=q['head'],project_sha256=sha(self.project_raw),scope_sha256=self.scope_sha,config_sha256=self.config_sha,authority='CODE_ONLY_COORDINATION_RESERVATION',instructions=['Work only within exact assigned source/code inputs and own isolated code/data metadata workspace.','No media/image/audio generation, paid calls, model invocation, installation, upload, main/deploy, owner/reviewer signature or production approval.','Do not execute the runner stage or write Manifest/Manager verdicts from this handoff. Return evidence to existing runner/manager verifier; no self-completion.','If blocked or expired, report exact blocker and reconcile existing lease; never invent worker terminal evidence.'],release=False)
+        prior=MG.retry_predecessor(q,c);proof=MG.retry_terminal(m,q,prior)
+        retry_history=None if prior is None else dict(claim=prior['claim_id'],ordinal=prior['ordinal'],status=prior['status'],
+            settlement_sha256=MG.digest(prior.get('settlement')),terminal=None if proof is None else dict(id=proof.id,version=proof.version,fingerprint=proof.fingerprint,sha256=proof.sha256))
+        return dict(format='production-desk-handoff-1',claim_id=claim_id,worker=worker,stage=c['stage'],department=c['department'],ordinal=c['ordinal'],max_attempts=spec.max_attempts,expires_ns=c['expires_ns'],snapshot=c['snapshot'],definition_sha256=spec.definition_sha256,target_ids=c['target_ids'],retry_history=retry_history,journal_head=q['head'],project_sha256=sha(self.project_raw),scope_sha256=self.scope_sha,config_sha256=self.config_sha,authority='CODE_ONLY_COORDINATION_RESERVATION',instructions=['Work only within exact assigned source/code inputs and own isolated code/data metadata workspace.','No media/image/audio generation, paid calls, model invocation, installation, upload, main/deploy, owner/reviewer signature or production approval.','Do not execute the runner stage or write Manifest/Manager verdicts from this handoff. Return evidence to existing runner/manager verifier; no self-completion.','If blocked or expired, report exact blocker and reconcile existing lease; never invent worker terminal evidence.'],release=False)
 
 
     def runner_binding(self,handoffs):
@@ -301,7 +327,7 @@ class Desk:
         for h in handoffs:
             need(type(h) is dict and h.get('authority')=='CODE_ONLY_COORDINATION_RESERVATION' and h.get('release') is False,'invalid desk handoff authority')
             now=self.handoff(h['claim_id'],h['worker'])
-            fields=('format','claim_id','worker','stage','department','ordinal','max_attempts','expires_ns','snapshot','definition_sha256','target_ids','project_sha256','scope_sha256','config_sha256')
+            fields=('format','claim_id','worker','stage','department','ordinal','max_attempts','expires_ns','snapshot','definition_sha256','target_ids','retry_history','project_sha256','scope_sha256','config_sha256')
             need(all(h.get(k)==now[k] for k in fields),'stale/foreign/edited desk handoff')
             heads=[e['sha256'] for e in d['events']];prior=h.get('journal_head')
             need(prior in heads and any(e['type']=='CLAIM' and e['body']['claim_id']==h['claim_id'] for e in d['events'][:heads.index(prior)+1]),'handoff does not pin exact historic claim event')
@@ -314,7 +340,7 @@ class Desk:
 
 def main(argv=None):
     a=argparse.ArgumentParser(description=__doc__);a.add_argument('--project',required=True);a.add_argument('--out',required=True);a.add_argument('--scope',required=True);a.add_argument('--scope-sha256',required=True);a.add_argument('--config',required=True);a.add_argument('--config-sha256',required=True);a.add_argument('--journal');a.add_argument('--head')
-    sub=a.add_subparsers(dest='cmd',required=True);sub.add_parser('init');sub.add_parser('status');sub.add_parser('schedule');ar=sub.add_parser('acoustic-review');ar.add_argument('artifact');ar.add_argument('--binding');z=sub.add_parser('claim-scheduled');z.add_argument('assignment_id');z.add_argument('--expected-head',required=True);c=sub.add_parser('claim');c.add_argument('worker');c.add_argument('--lease-ns',type=int,required=True);c.add_argument('--expected-head',required=True);c.add_argument('--stage');c.add_argument('--retry-claim');c.add_argument('--repair-reason');r=sub.add_parser('reconcile-review');r.add_argument('stage');r.add_argument('--expected-head',required=True);r.add_argument('--claim-stage');r.add_argument('--worker');r.add_argument('--lease-ns',type=int);h=sub.add_parser('handoff');h.add_argument('claim_id');h.add_argument('worker');t=sub.add_parser('retakes');t.add_argument('--artifact');t=sub.add_parser('recheck');t.add_argument('artifact');t.add_argument('task_id');t.add_argument('--expected-head',required=True);t=sub.add_parser('claim-retake');t.add_argument('artifact');t.add_argument('task_id');t.add_argument('worker');t.add_argument('--lease-ns',type=int,required=True);t.add_argument('--expected-head',required=True);b=sub.add_parser('bind-handoffs');b.add_argument('--handoffs',required=True);b.add_argument('--handoffs-sha256',required=True);ns=a.parse_args(argv)
+    sub=a.add_subparsers(dest='cmd',required=True);sub.add_parser('init');sub.add_parser('status');sub.add_parser('schedule');ar=sub.add_parser('acoustic-review');ar.add_argument('artifact');ar.add_argument('--binding');z=sub.add_parser('claim-scheduled');z.add_argument('assignment_id');z.add_argument('--expected-head',required=True);c=sub.add_parser('claim');c.add_argument('worker');c.add_argument('--lease-ns',type=int,required=True);c.add_argument('--expected-head',required=True);c.add_argument('--stage');c.add_argument('--retry-claim');c.add_argument('--repair-reason');r=sub.add_parser('reconcile-review');r.add_argument('stage');r.add_argument('--expected-head',required=True);r.add_argument('--claim-stage');r.add_argument('--worker');r.add_argument('--lease-ns',type=int);h=sub.add_parser('handoff');h.add_argument('claim_id');h.add_argument('worker');t=sub.add_parser('retakes');t.add_argument('--artifact');t.add_argument('--stage');t=sub.add_parser('recheck');t.add_argument('artifact');t.add_argument('task_id');t.add_argument('--expected-head',required=True);t=sub.add_parser('claim-retake');t.add_argument('artifact');t.add_argument('task_id');t.add_argument('worker');t.add_argument('--lease-ns',type=int,required=True);t.add_argument('--expected-head',required=True);e=sub.add_parser('claim-execution-retake');e.add_argument('stage');e.add_argument('task_id');e.add_argument('worker');e.add_argument('--lease-ns',type=int,required=True);e.add_argument('--expected-head',required=True);b=sub.add_parser('bind-handoffs');b.add_argument('--handoffs',required=True);b.add_argument('--handoffs-sha256',required=True);ns=a.parse_args(argv)
     try:
         d=Desk(ns.project,ns.out,ns.scope,ns.scope_sha256,ns.config,ns.config_sha256,journal=ns.journal,head=ns.head)
         if ns.cmd=='init':r=d.initialize()
@@ -323,8 +349,9 @@ def main(argv=None):
         elif ns.cmd=='acoustic-review':r=d.acoustic_review_status(ns.artifact,binding=ns.binding)
         elif ns.cmd=='claim-scheduled':r=d.claim_scheduled(ns.assignment_id,head=ns.expected_head)
         elif ns.cmd=='claim':r=d.claim(ns.worker,ns.lease_ns,head=ns.expected_head,stage=ns.stage,retry_claim=ns.retry_claim,repair_reason=ns.repair_reason)
-        elif ns.cmd=='retakes':r=d.retake_status(artifact=ns.artifact)
+        elif ns.cmd=='retakes':r=d.retake_status(artifact=ns.artifact,stage=ns.stage)
         elif ns.cmd=='recheck':r=d.recheck_artifact(ns.artifact,ns.task_id,head=ns.expected_head)
+        elif ns.cmd=='claim-execution-retake':r=d.claim_execution_retake(ns.stage,ns.task_id,ns.worker,ns.lease_ns,head=ns.expected_head)
         elif ns.cmd=='claim-retake':r=d.claim_retake(ns.artifact,ns.task_id,ns.worker,ns.lease_ns,head=ns.expected_head)
         elif ns.cmd=='reconcile-review':r=d.reconcile_review(ns.stage,head=ns.expected_head,claim_stage=ns.claim_stage,worker=ns.worker,lease_ns=ns.lease_ns)
         elif ns.cmd=='bind-handoffs':

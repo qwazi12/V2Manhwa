@@ -335,6 +335,7 @@ class Adapter:
         need(p is not None and p.attempt==t and p.exit is not None and p.exit.reaped and p.exit.returncode==0 and result.ok and result.payload==t.id,'no actual reaped successful attempt to publish')
         try:
             self._validate(p);need(self.clock()<t.deadline and not self.cancelled() and (self.manager is None or self.manager.clock()<p.claim['begin']['deadline_ns']),'deadline/cancellation before publication')
+            if self.manager is not None:self.manager.verify_publication_claim(p.claim['claim_id'],p.claim['worker'],t.id,t.snapshot)
         except Exception as e:raise D.PublishRejected(str(e)) from e
         # Only failures proven before any rename/manifest change are safe
         # PublishRejected. Exceptions after rename/tx start are ambiguous
@@ -382,6 +383,7 @@ class Adapter:
         try:return self._resume_current(stage,snapshot,receipt)
         except SystemExit as e:raise AdapterError('current gate state uncertain: '+str(e)) from e
     def _resume_current(self,stage,snapshot,receipt):
+        if self.manager is not None and not self.manager.cache_receipt_current(receipt):return False
         self.reload();z=self.raw[stage.id];snap,ids=self._snapshot(stage,self.dependencies.get(stage.id,{}))
         need(snap==snapshot,'cache input snapshot stale')
         draft=self._draft(z,ids);k=self._key(z,ids,draft);refs=self._current(z,ids,k,draft)

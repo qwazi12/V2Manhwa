@@ -193,6 +193,53 @@ def read_tree(m,ids):
     for i in ids:visit(i)
     return refs
 
+def terminal_ref(claim):
+    st=claim.get('settlement') or {}
+    raw=st.get('terminal_evidence') if claim['status']=='FAILED' else st.get('reap_evidence') if claim['status']=='PAUSED' else None
+    return D.Ref.from_dict(raw) if raw is not None else None
+
+def check_terminal(m,q,c,r):
+    need(isinstance(r,D.Ref),'exact independently verified terminal/reap metadata required')
+    a=m.d['artifacts'].get(r.id,{})
+    need(a.get('kind') in ('data','report') and r.id not in {x['id'] for x in c['snapshot']['refs']}|set(c['target_ids']),'terminal evidence must be distinct typed metadata, not a source/output alias')
+    need(fresh_ref(m,r.id)==r,'terminal/reap evidence changed')
+    for old in q['claims'].values():
+        if old['claim_id']==c['claim_id']:continue
+        prev=terminal_ref(old)
+        need(prev is None or (prev.id!=r.id and prev.sha256!=r.sha256),'terminal/reap evidence reused across physical claims')
+    return r
+
+def retry_terminal(m,q,c):
+    if c and c['status'] in ('FAILED','PAUSED'):
+        return check_terminal(m,q,c,terminal_ref(c))
+    return None
+
+def retry_evidence_holds(m,q,sid,*,before_ordinal=None):
+    faults=[]
+    for old in q['claims'].values():
+        if old['stage']!=sid or (before_ordinal is not None and old['ordinal']>=before_ordinal):continue
+        if old['status'] not in ('FAILED','PAUSED'):continue
+        try:retry_terminal(m,q,old)
+        except (ValueError,TypeError,KeyError,OSError) as e:
+            try:r=terminal_ref(old);pin=asdict(r) if r else None
+            except (ValueError,TypeError,KeyError):pin=None
+            faults.append(dict(claim=old['claim_id'],ordinal=old['ordinal'],attempt=old.get('begin',{}).get('attempt'),terminal_ref=pin,reason=str(e)))
+    return faults
+
+def require_retry_history(m,q,sid,*,before_ordinal=None):
+    faults=retry_evidence_holds(m,q,sid,before_ordinal=before_ordinal)
+    need(not faults,'prior terminal evidence requires independent reconciliation: '+str(faults[:1]))
+
+def retry_predecessor(q,c):
+    prior=[x for x in q['claims'].values() if x['stage']==c['stage'] and x['ordinal']==c['ordinal']-1]
+    need(len(prior)==(1 if c['ordinal']>1 else 0),'missing/ambiguous previous claim history')
+    return prior[0] if prior else None
+
+def active_retry_conflicts(q,sid,*,ignore=None):
+    targets={o.id for o in q['jobs'][sid][0].outputs}
+    return sorted({x['stage'] for x in q['claims'].values() if x['status']=='CLAIMED' and x['claim_id']!=ignore and
+                  (sid in q['closure'][x['stage']] or targets.intersection(r['id'] for r in x['snapshot']['refs']))})
+
 class Manager:
     def __init__(self,path,manifest_path,policy,*,clock=time.time_ns,lock_timeout=5.,trusted_head=None,manifest_factory=Manifest):
         self.path=Path(path);self.manifest_path=Path(manifest_path);self.policy=policy;self.clock=clock;self.lock_timeout=lock_timeout;self.trusted_head=trusted_head;self.manifest_factory=manifest_factory
@@ -287,6 +334,7 @@ class Manager:
         deps={}
         for dep in q['closure'][sid]:
             r=q['receipts'].get(dep);last=q['claims'].get(q['latest'].get(dep));need(last and last['status']=='COMPLETE' and r is not None and self.current_receipt(m,q['jobs'][dep][0],r),'dependency has no current scheduler receipt '+dep)
+            require_retry_history(m,q,dep,before_ordinal=last['ordinal'])
             if not self.rewitness_current(m,q,dep):raise ManagerError('dependency requires current independent re-witness '+dep)
             late=self.sound_state(m,q,dep,sound_cache)
             if late is not None:need(late['ready'],'dependency late signed sound decision/receipt changed '+dep)
@@ -326,11 +374,14 @@ class Manager:
             if digest(self.policy)!=q['plan']['policy_sha256']:return 'RECOVERY_REQUIRED',['policy changed while claimed; stop/reconcile before new work']
             if now>=c['expires_ns']:return 'RECOVERY_REQUIRED',['lease expired; actual worker must be stopped/reconciled, budget reservation retained']
             try:
+                require_retry_history(m,q,c['stage'],before_ordinal=c['ordinal'])
                 if self.stage_snapshot(m,q,sid,extra_refs=[x['id'] for x in c['snapshot']['refs']],sound_cache=sound_cache)!=D.Snapshot(tuple(D.Ref.from_dict(x) for x in c['snapshot']['refs']),c['snapshot']['policy_key']):return 'RECOVERY_REQUIRED',['claimed snapshot changed; stop/reconcile worker before reassignment']
             except Exception as e:return 'RECOVERY_REQUIRED',[str(e)]
             return 'CLAIMED',[c['worker']]
         if digest(self.policy)!=q['plan']['policy_sha256']:return 'STALE',['policy revision changed; queue must be revised explicitly']
         if r and c and c['status']=='COMPLETE':
+            try:require_retry_history(m,q,sid,before_ordinal=c['ordinal'])
+            except (ValueError,TypeError,KeyError,OSError) as e:return 'BLOCKED',['historical terminal evidence requires independent reconciliation: '+str(e)]
             if not self.current_receipt(m,s,r):return 'STALE',['receipt or exact registered input/output is stale']
             try:need(self.stage_snapshot(m,q,sid,extra_refs=[x.id for x in r.snapshot.refs],sound_cache=sound_cache)==r.snapshot,'current dependency snapshot differs')
             except Exception as e:return 'STALE',[str(e)]
@@ -340,6 +391,10 @@ class Manager:
             if not p and r.blocked:return 'REVIEWED_PENDING_REWITNESS',['historical blocked receipt remains immutable; actual ordinary runner re-witness required before dependent claim']
             return 'REVIEW' if p and all(x['code'] in ('NEEDS REVIEW','NO VERDICT','UNSIGNED','BAD SIGNATURE','STALE VERDICT') for x in p) else 'BLOCKED',[f"{x['code']} {x['artifact']} {x.get('gate') or ''}" for x in p] or ['historical blocked/draft receipt still requires ordinary runner re-witness; a human signature does not refresh it']
         if q['ordinals'].get(sid,0)>=s.max_attempts:return 'FAILED',['bounded attempt budget exhausted; new plan/review required']
+        try:require_retry_history(m,q,sid)
+        except (ValueError,TypeError,KeyError,OSError) as e:return 'BLOCKED',['prior terminal evidence must be independently reconciled: '+str(e)]
+        if c and active_retry_conflicts(q,sid):return 'BLOCKED',['active affected dependent must be stopped/reconciled before retry']
+
         if now>=q['created']+q['plan']['budget']['wall_ns']:return 'BLOCKED',['project wall-time budget exhausted']
         if row['quote_micro']>0:return 'BLOCKED',['paid quote requires separate owner authorization; manager does not authorize spend']
         if not self.capability(q,sid):return 'BLOCKED',['no declared authorized no-paid worker capability: '+', '.join(row['capabilities'])]
@@ -445,7 +500,12 @@ class Manager:
             need(worker in self.capability(q,sid,worker),'worker does not have declared no-paid capability')
             actual=self.stage_snapshot(m,q,sid,extra_refs=[x.id for x in snapshot.refs]);need(snapshot==actual,'claim snapshot differs from exact current registered closure')
             probs=self.issues(m,[r.id for r in snapshot.refs]);need(not probs or s.diagnostic,'claimed inputs have unresolved gates')
+            prev=q['claims'].get(q['latest'].get(sid))
+            require_retry_history(m,q,sid)
+            need(not prev or not active_retry_conflicts(q,sid),'active affected dependent must be stopped/reconciled before retry')
             active=[c for c in q['claims'].values() if c['status']=='CLAIMED'];used={k:0 for k in p['quotas']}
+            need(not any(set(x['target_ids'])&{r.id for r in snapshot.refs} for x in active),'current selected/guard input producer still active')
+
             for c in active:
                 for k,v in q['jobs'][c['stage']][0].demand().items():used[k]+=v
             need(all(used[k]+v<=p['quotas'][k] for k,v in s.demand().items()),'resource quota busy')
@@ -455,6 +515,7 @@ class Manager:
             need(cap['measured_micro']+cap['reserved_micro']+quote<=cap['cap_micro'],'known/reserved cost exceeds cap')
             # Unknown historic charges remain unknown. A declared no-paid stage
             # may proceed with zero reservation; it must not claim zero cost.
+            require_retry_history(self.manifest(p['project']),q,sid)
             body=dict(claim_id=uuid.uuid4().hex,stage=sid,worker=worker,department=row['department'],snapshot=snapshot.record(),key=D.key(s,snapshot),target_ids=[o.id for o in s.outputs],expires_ns=now+lease_ns,reserved_micro=quote,ordinal=q['ordinals'].get(sid,0)+1)
             return self.append(d,'CLAIM',body)['body']
     def begin(self,claim_id,worker,attempt,snapshot,definition_sha256,run_budget_ns,*,prior_head=None):
@@ -519,6 +580,12 @@ class Manager:
             except (ValueError,OSError,KeyError,TypeError,AttributeError):stale.append(i)
         need(self.manifest(m.project).d==m.d,'manifest changed during accounting status replay')
         return current,stale
+    def verify_publication_claim(self,claim_id,worker,attempt,snapshot):
+        with self.lock():
+            _,q=self.load();c=q['claims'].get(claim_id);m=self.manifest(q['plan']['project'])
+            need(c and c['status']=='CLAIMED' and c['worker']==worker and c.get('begin',{}).get('attempt')==attempt and self.clock()<c['begin']['deadline_ns'],'publication lacks current exact consuming claim')
+            need(snapshot.record()==c['snapshot'] and self.readiness(m,q,c['stage'])[0]=='CLAIMED','publication claim/input/terminal history stale; stop and reconcile')
+            return True
     def finish(self,claim_id,worker,*,receipt=None,error='',verify_receipt=None,terminal_evidence=None,verify_terminal=None,bundle=None,pins=None,verify_accounting=None):
         """Only runner adapter calls success. Exact closure is revalidated; an
         arbitrary signed name/hash or local claim never replaces runner gates.
@@ -531,6 +598,7 @@ class Manager:
             cost=self.accounting(m,c,bundle,pins,verify_accounting,receipt)
             rec=None
             if receipt is not None:
+                require_retry_history(m,q,c['stage'],before_ordinal=c['ordinal'])
                 need(isinstance(receipt,D.Receipt) and receipt.stage==sid and receipt.key==c['key'] and receipt.snapshot.record()==c['snapshot'] and ('begin' in c and receipt.attempt==c['begin']['attempt'] and self.clock()<c['begin']['deadline_ns']),'receipt is not this claimed stage/exact consuming attempt/inputs')
                 need(self.current_receipt(m,s,receipt),'receipt stale against current manifest')
                 need(callable(verify_receipt) and verify_receipt(m,s,receipt) is True,'runner must independently reverify actual publication and gate evidence')
@@ -541,10 +609,12 @@ class Manager:
                 issues=self.issues(m,[x.id for x in receipt.outputs]);need(not issues or receipt.blocked,'receipt hides unresolved output gates')
                 if cost.get('attempts') is not None:
                     need(any(a['id']==receipt.attempt and a['status'] in ('success','cached') and a['outputs']=={x.id:x.sha256 for x in receipt.outputs} for a in cost['attempts']),'accounting proof missing exact scheduler attempt/output')
+                require_retry_history(self.manifest(q['plan']['project']),q,sid,before_ordinal=c['ordinal'])
                 rec=receipt.record();outcome='COMPLETE'
             else:
                 need(isinstance(error,str) and error.strip(),'failed attempt must explain why')
-                need(isinstance(terminal_evidence,D.Ref) and fresh_ref(m,terminal_evidence.id)==terminal_evidence and callable(verify_terminal) and verify_terminal(c,terminal_evidence) is True,'failed attempt requires current independent terminal/reaped evidence')
+                check_terminal(m,q,c,terminal_evidence);need(callable(verify_terminal) and verify_terminal(c,terminal_evidence) is True,'failed attempt requires current independent terminal/reaped evidence')
+                check_terminal(self.manifest(q['plan']['project']),q,c,terminal_evidence)
                 outcome='FAILED'
             return self.append(d,'FINISH',dict(claim_id=claim_id,stage=sid,outcome=outcome,receipt=rec,error=error[:500],cost=cost,terminal_evidence=asdict(terminal_evidence) if terminal_evidence else None))
     def recover(self,claim_id,*,evidence,verify_reaped,bundle=None,pins=None,verify_accounting=None,reason='worker cap or crash'):
@@ -552,8 +622,9 @@ class Manager:
         verifies process stopped/reaped or external session reconciliation."""
         with self.lock():
             d,q=self.load();c=q['claims'][claim_id];m=self.manifest(q['plan']['project'])
-            need(c['status']=='CLAIMED' and isinstance(evidence,D.Ref) and fresh_ref(m,evidence.id)==evidence,'recovery requires exact current registered evidence')
+            need(c['status']=='CLAIMED','recovery requires active current claim');check_terminal(m,q,c,evidence)
             need(callable(verify_reaped) and verify_reaped(c,evidence) is True,'actual worker stop/reap must be independently verified')
+            check_terminal(self.manifest(q['plan']['project']),q,c,evidence)
             cost=self.accounting(m,c,bundle,pins,verify_accounting)
             return self.append(d,'RECOVER',dict(claim_id=claim_id,stage=c['stage'],outcome='PAUSED',receipt=None,error=str(reason)[:500],reap_evidence=asdict(evidence),cost=cost))
     def rewitness(self,sid,project_path,project_sha256,*,desk=None):
@@ -578,22 +649,26 @@ class Manager:
             if previous==proof:return dict(format=RW.FORMAT,state='CURRENT_REWITNESS',stage=sid,head=q['head'],proof_sha256=digest(proof),no_new_attempt=True)
             e=self.append(d,'REWITNESS',dict(claim_id=cid,stage=sid,proof=proof))
             return dict(format=RW.FORMAT,state='REWITNESSED',stage=sid,head=e['sha256'],proof_sha256=digest(proof),no_new_attempt=True)
-    def scheduler_receipts(self):
-        """Advisory cache for the existing DAG scheduler; adapter.current must
-        still verify live bytes/lineage/gates before a cache hit."""
+    def _resume_receipt_current(self,m,q,r):
+        sid=r.stage;latest=q['claims'].get(q['latest'].get(sid))
+        if not latest or latest['status']!='COMPLETE' or q['receipts'].get(sid)!=r:return False
+        if not self.current_receipt(m,q['jobs'][sid][0],r) or not self.rewitness_current(m,q,sid):return False
+        try:
+            require_retry_history(m,q,sid,before_ordinal=latest['ordinal'])
+            for dep in q['closure'][sid]:require_retry_history(m,q,dep)
+            if self.policy_key(m,q,sid,review_refs=[x.id for x in r.snapshot.refs])!=r.snapshot.policy_key:return False
+            if any(dep not in q['receipts'] or self.policy_key(m,q,dep,review_refs=[x.id for x in q['receipts'][dep].snapshot.refs])!=q['receipts'][dep].snapshot.policy_key for dep in q['closure'][sid]):return False
+            return True
+        except (ValueError,TypeError,OSError,KeyError):return False
+    def cache_receipt_current(self,r):
         with self.lock():
             _,q=self.load();m=self.manifest(q['plan']['project'])
-            result=[]
-            for sid,r in q['receipts'].items():
-                if q['claims'][q['latest'][sid]]['status']!='COMPLETE' or not self.current_receipt(m,q['jobs'][sid][0],r) or not self.rewitness_current(m,q,sid):continue
-                try:
-                    # A removed/replaced review event can leave the current
-                    # review roster empty; compare the key even then.
-                    if self.policy_key(m,q,sid,review_refs=[x.id for x in r.snapshot.refs])!=r.snapshot.policy_key:continue
-                    if any(dep not in q['receipts'] or self.policy_key(m,q,dep,review_refs=[x.id for x in q['receipts'][dep].snapshot.refs])!=q['receipts'][dep].snapshot.policy_key for dep in q['closure'][sid]):continue
-                except (ValueError,TypeError,OSError,KeyError):continue
-                result.append(r)
-            return result
+            return self._resume_receipt_current(m,q,r)
+    def scheduler_receipts(self):
+        # Advisory cache; adapter also checks live bytes/lineage/gates.
+        with self.lock():
+            _,q=self.load();m=self.manifest(q['plan']['project'])
+            return [r for r in q['receipts'].values() if self._resume_receipt_current(m,q,r)]
 
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--manifest',required=True);p.add_argument('--journal',required=True)

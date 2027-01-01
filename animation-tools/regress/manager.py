@@ -42,7 +42,7 @@ class Tests(unittest.TestCase):
         out=self.write(sid+'.out',kind,('output '+sid).encode(),[r.id for r in rs.refs],draft=blocked)
         return D.Receipt(sid,c['key'],'attempt-'+c['claim_id'],1,rs,(out,),blocked)
     def finish(self,c,r=None,**kw):
-        e=self.write('terminal-'+c['claim_id'],'report',b'test terminal worker evidence') if r is None else None
+        e=self.write('terminal-'+c['claim_id'],'report',('test terminal worker evidence '+c['claim_id']).encode()) if r is None else None
         return self.manager.finish(c['claim_id'],c['worker'],receipt=r,error='' if r else 'fake worker failure',verify_receipt=lambda m,s,r:True,terminal_evidence=e,verify_terminal=lambda *_:True,**kw)
     def test_guard_only_claim_receipt_and_reverted_bytes(self):
         self.write('sibling','data',b'guard')
@@ -125,6 +125,41 @@ class Tests(unittest.TestCase):
         self.assertIsNone(self.manager.status()['budget']['remaining_micro']);self.assertEqual(len(self.manager.status()['budget']['unknown_claims']),3)
         with self.assertRaises(M.ManagerError):self.claim()
         self.assertEqual(self.manager.status()['jobs']['c']['state'],'READY')
+    def test_reused_terminal_never_settles_second_attempt(self):
+        a=self.claim();e=self.write('term','report',b'first exact synthetic terminal')
+        self.manager.finish(a['claim_id'],'worker1',error='test terminal',terminal_evidence=e,verify_terminal=lambda *_:True)
+        b=self.claim();self.begin(b);head=self.manager.status()['head']
+        for ref in (e,self.write('copied-terminal','report',b'first exact synthetic terminal')):
+            with self.assertRaisesRegex(M.ManagerError,'reused'):self.manager.finish(b['claim_id'],'worker1',error='foreign terminal',terminal_evidence=ref,verify_terminal=lambda *_:True)
+        self.assertEqual(self.manager.status()['head'],head);self.finish(b)
+    def test_prior_terminal_stale_after_reservation_blocks_begin(self):
+        a=self.claim();e=self.write('term','report',b'prior exact fixture')
+        self.manager.finish(a['claim_id'],'worker1',error='fixture failure',terminal_evidence=e,verify_terminal=lambda *_:True)
+        b=self.claim();self.write('term','report',b'changed');self.write('term','report',b'prior exact fixture')
+        self.assertEqual(self.manager.status()['jobs']['a']['state'],'RECOVERY_REQUIRED')
+        with self.assertRaises(M.ManagerError):self.begin(b)
+        recovery=self.write('reaped','report',b'unconsumed reservation reconciled independently')
+        self.manager.recover(b['claim_id'],evidence=recovery,verify_reaped=lambda *_:True)
+        self.assertEqual(self.manager.status()['jobs']['a']['state'],'BLOCKED')
+        with self.assertRaises(M.ManagerError):self.claim()
+    def test_completed_retry_history_stale_blocks_consumers(self):
+        a=self.claim();e=self.write('term','report',b'failed exact terminal')
+        self.manager.finish(a['claim_id'],'worker1',error='fixture failure',terminal_evidence=e,verify_terminal=lambda *_:True)
+        b=self.claim();self.finish(b,self.publication(b))
+        self.assertEqual(self.manager.status()['jobs']['b']['state'],'READY')
+        self.write('term','report',b'changed');self.write('term','report',b'failed exact terminal')
+        s=self.manager.status()['jobs'];self.assertEqual(s['a']['state'],'BLOCKED');self.assertEqual(s['b']['state'],'BLOCKED');self.assertEqual(s['c']['state'],'READY')
+        self.assertEqual(self.manager.scheduler_receipts(),[])
+        with self.assertRaises(M.ManagerError):self.claim('b')
+    def test_stale_ancestor_retry_waits_for_active_descendant(self):
+        a=self.claim();self.finish(a,self.publication(a));b=self.claim('b');self.begin(b)
+        self.write('a.out','data',b'updated stale ancestor',['source'])
+        before=self.manager.status()['head']
+        with self.assertRaisesRegex(M.ManagerError,'active affected dependent'):self.claim('a',retry_stale=True)
+        self.assertEqual(self.manager.status()['head'],before)
+        self.assertEqual(self.manager.status()['jobs']['b']['state'],'RECOVERY_REQUIRED')
+        self.manager.recover(b['claim_id'],evidence=self.write('reap-b','report',b'actual synthetic stop reconciliation'),verify_reaped=lambda *_:True)
+        self.assertEqual(self.claim('a',retry_stale=True)['ordinal'],2)
     def test_doctor_capability_route_owner(self):
         p=self.make_plan();p['jobs'].append(self.job('future',dept='art',cap=('nonexistent',),kind='future'))
         p['jobs'].append(self.job('machine',dept='art',kind='machine'))

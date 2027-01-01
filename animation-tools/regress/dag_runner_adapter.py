@@ -130,12 +130,35 @@ class Tests(unittest.TestCase):
             i='term-'+p.attempt.id;q=self.out/(i+'.json');q.write_text('{"terminal_fixture":true}');self.m.register(i,'report',q.name)
             return M.fresh_ref(self.m,i)
         self.backend.faults['a']='exit'
-        R=self.run_(self.adapter(manager=manager,worker_for=lambda s:'worker',terminal_evidence=evidence))
+        adapter=self.adapter(manager=manager,worker_for=lambda s:'worker',terminal_evidence=evidence)
+        R=self.run_(adapter)
         self.assertEqual(R['states'],dict.fromkeys(('a','b','c'),'RAN'),R)
         self.assertEqual(manager.status()['counts'],{'COMPLETE':3})
         self.assertEqual(len(manager.scheduler_receipts()),3);self.assertIsNone(manager.status()['budget']['exact_total_micro'])
         self.assertEqual(manager.status()['jobs']['a']['attempts'],2)
         self.assertTrue(all(x.claim_id for x in self.backend.launched))
+        # A stale exact terminal record invalidates completed retry and its
+        # dependent, including a caller-supplied old scheduler receipt.
+        _,q=manager.load();old=next(c for c in q['claims'].values() if c['stage']=='a' and c['status']=='FAILED')
+        i=old['settlement']['terminal_evidence']['id'];f=self.m.file(i);raw=f.read_bytes()
+        f.write_bytes(b'changed terminal');self.m.register(i,'report',f.name);f.write_bytes(raw);self.m.register(i,'report',f.name)
+        self.assertEqual({r.stage for r in manager.scheduler_receipts()},{'b'})
+        r=R['receipts']['a'];self.assertFalse(adapter.current(self.stages[0],r.snapshot,r))
+
+    def test_retry_prior_terminal_changed_before_publish_refuses(self):
+        jobs=[dict(stage=s.record(),department='test',inputs=['source','src:fixture_worker.py'],output_kinds={o.id:'data' for o in s.outputs},capabilities=['python'],quote_micro=0) for s in self.stages]
+        plan=dict(format=M.PLAN,project='fixture',policy_sha256=M.digest(A.PL.POLICY),budget=dict(cap_micro=0,wall_ns=10**10),quotas={'workers':2,'cpu':2},departments={'test':2},workers={'worker':dict(departments=['test'],capabilities=['python'],slots=2,no_paid=True)},required_stages=['a','b','c'],release_requested=False,jobs=jobs)
+        manager=M.Manager(self.out/'manager.json',self.out/'manifest.json',A.PL.POLICY,clock=self.clock.wall);manager.initialize(plan)
+        def evidence(p,res):
+            i='term-'+p.attempt.id;f=self.out/(i+'.json');f.write_text(json.dumps(dict(fixture_terminal=p.attempt.id)));self.m.register(i,'report',f.name)
+            return M.fresh_ref(self.m,i)
+        a=self.adapter(manager=manager,worker_for=lambda s:'worker',terminal_evidence=evidence)
+        self.backend.faults['a']='exit';t,h=self.start_one(a);self.clock.sleep(.25);res=a.poll(h);self.assertFalse(res.ok);a.discard(t,res)
+        u,j=self.start_one(a);term='term-'+t.id;f=self.m.file(term);old=f.read_bytes();f.write_bytes(b'changed evidence');self.m.register(term,'report',f.name);f.write_bytes(old);self.m.register(term,'report',f.name)
+        self.clock.sleep(.25);res=a.poll(j);self.assertTrue(res.ok)
+        with self.assertRaises(D.PublishRejected):a.publish(u,res)
+        self.assertNotIn('a.out',manager.manifest('fixture').d['artifacts']);a.discard(u,res)
+        self.assertNotEqual(manager.status()['jobs']['a']['state'],'READY')
     def test_exact_preclaimed_handoff_consumed_once(self):
         jobs=[dict(stage=s.record(),department='test',inputs=['source','src:fixture_worker.py'],output_kinds={o.id:'data' for o in s.outputs},capabilities=['python'],quote_micro=0) for s in self.stages]
         plan=dict(format=M.PLAN,project='fixture',policy_sha256=M.digest(A.PL.POLICY),budget=dict(cap_micro=0,wall_ns=10**10),quotas={'workers':2,'cpu':2},departments={'test':2},workers={'worker':dict(departments=['test'],capabilities=['python'],slots=2,no_paid=True)},required_stages=['a','b','c'],release_requested=False,jobs=jobs)
