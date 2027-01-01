@@ -173,7 +173,7 @@ def create(spec_bytes,spec_sha256,home):
             stage('series-research','intake',[sr['stage'],source_replay],['series/research_record.py','series-research'],[output('series-research','series-research','series-research.json')]);stages[-1]['inputs']=[sr['id'],'chapter-source-record']
     elif src['format']=='chapter-package':hold('chapter-source','no independently registered current source replay spec and original bytes')
     sdeps=[sr['stage']]+([source_replay] if source_replay else [])
-    stage('source-normalization','intake',sdeps,['studio/source_normalization.py','--inputs','{inputs}','--source',sr['id'],'--output','{stage}/source-normalization','--diagnostic'],[output('story-source','story-source','source-normalization/source.json')])
+    stage('source-normalization','intake',sdeps,['studio/source_normalization.py','normalize-source'],[output('story-source','story-source','story-source.json')]);stages[-1]['inputs']=[sr['id']]+(['chapter-source-record'] if source_replay else [])
     pair=None;pairrefs=[];reviewref=None
     if s.get('reader_pair') is not None:
         r=s['reader_pair'];need(type(r) is dict and set(r)=={'first','second','register'},'exact reader pair and register refs required')
@@ -184,7 +184,7 @@ def create(spec_bytes,spec_sha256,home):
         comparison=RD.compare(text,pair['responses'],pair['register'],review=pair.get('review'),chapter_request=q)
         flags=['studio/source_normalization.py','--inputs','{inputs}','--source',sr['id'],'--normalize','story-source','--reader',pairrefs[0]['id'],'--reader',pairrefs[1]['id'],'--register',pairrefs[2]['id'],'--output','{stage}/reading-normalization','--diagnostic']
         if reviewref:flags+=['--review',reviewref['id']]
-        stage('reading-normalization','planning',[sr['stage'],'source-normalization',*[r['stage'] for r in pairrefs]]+([reviewref['stage']] if reviewref else []),flags,[output('story-reading','story-reading','reading-normalization/reading.json')])
+        stage('reading-normalization','planning',[sr['stage'],'source-normalization',*[r['stage'] for r in pairrefs]]+([reviewref['stage']] if reviewref else []),['studio/source_normalization.py','normalize-reading'],[output('story-reading','story-reading','story-reading.json')]);stages[-1]['inputs']=[sr['id'],'story-source',*[r['id'] for r in pairrefs]]+([reviewref['id']] if reviewref else [])
         if comparison['reading']['unresolved'] or comparison['disagreements'] or comparison['ungrounded']:hold('reading','independent reading remains unresolved')
     else:
         need(s.get('reading_review') is None,'review supplied without independent reader pair')

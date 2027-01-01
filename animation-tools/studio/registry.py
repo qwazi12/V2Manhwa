@@ -63,6 +63,7 @@ SUITES = {
     'optical_physical_light':'regress/optical_physical_light.py',
     'optical_calibrated_acquisition': 'regress/optical_calibrated_acquisition.py',
     'source_weather_evidence': 'regress/source_weather_evidence.py', 'precipitation_lineage': 'regress/precipitation_lineage.py',
+    'source_profile_routes': 'regress/source_profile_routes.py',
     'c3_pack': 'regress/c3_pack.py', 'e3_backgrounds': 'regress/e3_backgrounds.py', 'e3_background_gate': 'regress/e3_background_gate.py','background_contracts':'regress/f_background_contracts.py',
     'f6_world_on_record': 'regress/f6_world_on_record.py','f6_plan_world':'regress/f6_plan_world.py','world_source_proof':'regress/world_source_proof.py','dag_runner_adapter':'regress/dag_runner_adapter.py','f4_provider_guard':'regress/f4_provider_guard.py', 'f6_actor_state': 'regress/f6_actor_state.py', 'f6_air': 'regress/f6_air.py',
     'f6_motion': 'regress/f6_motion.py', 'f6_motion_worker': 'regress/f6_motion_worker.py', 'f6_wind_adapter': 'regress/f6_wind_adapter.py','wind_physical':'regress/f_wind_physical.py','wind_worker':'regress/f_wind_worker.py','air_invariants':'regress/f_air_invariants.py','visibility_worker':'regress/visibility_worker.py',

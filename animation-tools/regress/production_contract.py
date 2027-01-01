@@ -68,6 +68,9 @@ class Tests(unittest.TestCase):
                     elif mode in ('precipitation-authoring','precipitation-spec','precipitation-tracks','precipitation-exposure'):
                         from world import precipitation_coordinator as PP
                         st['makes']=[PP.declaration(mode,o['id'])]
+                    elif mode in ('normalize-source','normalize-reading'):
+                        from studio import source_normalization as SN
+                        o['path']=SN.MODES[mode][1]
                     elif mode in ('narration-set','reviewed-narration-timing','reviewed-narration-plan'):
 
                         from narration import reviewed_coordinator as NRC
@@ -262,7 +265,8 @@ class Tests(unittest.TestCase):
         a=self.st('reader-first');b=self.st('reader-second');old_reader=P.source_outputs(a,self.base,self.policy,ROOT)[0]['id'];self.project['stages'].remove(a)
         idx=self.project['stages'].index(b)+1;self.project['stages'].insert(idx,a)
         a.pop('files');a.pop('assets');a.pop('kind');a.update(run=['{py}','plan/planner.py','{inputs}'],makes=[dict(id='reader-first-return',kind='data',path='read-a.json')],needs=[b['id']])
-        self.st('plan')['inputs']=['reader-first-return' if x==old_reader else x for x in self.st('plan')['inputs']]
+        for role in ('plan','reading-comparison'):
+            self.st(role)['inputs']=['reader-first-return' if x==old_reader else x for x in self.st(role)['inputs']]
         r=self.report();self.has(r,'READER_NOT_INDEPENDENT','plan')
         self.project,self.scope=self.fixture()
         # Upstream jobs depending on downstream actual returns either forms a

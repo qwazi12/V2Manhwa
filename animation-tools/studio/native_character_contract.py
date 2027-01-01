@@ -65,7 +65,7 @@ def add_source(r,source_mode):
     if source_mode=='chapter-package':
         spec=r('chapter-source-spec','intake','data',mode='source')
         archives=r('chapter-source-archives','intake','data',mode='source',many=True)
-        r('character-source-context','intake','chapter-source-record',direct=('source','chapter-panels',spec,archives),workers=('series/chapter_source_record.py',))
+        r('character-source-context','intake','chapter-source-record',direct=('source','chapter-panels',spec,archives),workers=('series/chapter_source_record.py','plan/chapter_scene_record.py'))
 
 def actor_of(role):
     name,sep,actor=role.partition('@')

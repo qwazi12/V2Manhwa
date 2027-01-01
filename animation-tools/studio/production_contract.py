@@ -79,25 +79,33 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         Q[i]=Role(i,d,tuple(sorted(kinds.items())),tuple(direct),tuple(anc),tuple(any_),mode,many,rate,tuple(workers),tuple(sorted(exact_parents.items())) if exact_parents is not None else None,optional,tuple(any_anc),tuple(guards))
         return i
     r('source','intake','data',mode='source')
-    if source_mode=='chapter-package':
+    chapter=source_mode=='chapter-package'
+    if chapter:
         r('chapter-panels','intake','panel',mode='source',many=True)
-        if native:r('series-research','intake','series-research',direct=('source','character-source-context'),anc=('chapter-panels',),workers=('series/research_record.py',),exact_parents={'data':1,'chapter-source-record':1})
-        else:r('series-research','intake','data',anc=('chapter-panels','source'),workers=())
-    sr=('source','chapter-panels','series-research') if source_mode=='chapter-package' else ('source',)
-    if native:NC.add_source(r,source_mode)
-    r('source-normalized','intake','story-source',direct=sr,workers=('studio/source_normalization.py',))
-    # Independent reader outputs are separately supplied/derived; the plan
-    # must directly bind both and register, not a shared single reading.
-    for i in ('reader-first','reader-second','reader-register'):
+        # A previously supplied/historical raw research document does not
+        # authorize a current chapter. Every production profile requires
+        # the same independently replayed source and current research roles.
+        NC.add_source(r,source_mode)
+        r('series-research','intake','series-research',direct=('source','character-source-context'),anc=('chapter-panels',),workers=('series/research_record.py',),exact_parents={'data':1,'chapter-source-record':1})
+    norm=('source','character-source-context') if chapter else ('source',)
+    r('source-normalized','intake','story-source',direct=norm,anc=('chapter-panels',) if chapter else (),workers=('studio/source_normalization.py',),exact_parents={'data':1,**({'chapter-source-record':1} if chapter else {})})
+    # All production profiles use two distinct raw readers, their sealed
+    # register and exact independent enrolled review. Diagnostic factory
+    # graphs without a review stay useful but never shape a release.
+    for i in ('reader-first','reader-second','reader-register','reader-review'):
         r(i,'intake','data',mode='supplied')
-    reader_extra=(r('reader-review','intake','data',mode='supplied'),) if native else ()
-    r('reading-comparison','planning','story-reading',direct=('source','source-normalized','reader-first','reader-second','reader-register',*reader_extra),workers=('studio/source_normalization.py',))
-    source_plan_roles=(*sr,'reader-first','reader-second','reader-register',*reader_extra,'source-normalized','reading-comparison',*(('character-source-context',) if native and source_mode=='chapter-package' else ()))
+    reader_extra=('reader-review',)
+    r('reading-comparison','planning','story-reading',direct=('source','source-normalized','reader-first','reader-second','reader-register',*reader_extra),workers=('studio/source_normalization.py',),exact_parents={'data':5,'story-source':1})
+    # The actual typed adoption worker takes a separately registered sealed
+    # candidate; the independent reading is replayed against it, not trusted.
+    r('plan-candidate','intake','data',mode='source')
+    source_plan_roles=('source','plan-candidate','reader-first','reader-second','reader-register',*reader_extra,'source-normalized','reading-comparison',*(('character-source-context','series-research') if chapter else ()))
+    plan_kinds={'data':6,'story-source':1,'story-reading':1,**({'chapter-source-record':1,'series-research':1} if chapter else {})}
     if audio_mode=='spoken':
-        r('original-plan','planning','plan-2',direct=source_plan_roles,workers=('studio/project_factory.py','plan/planner.py'))
-        r('plan','planning','plan-2',direct=(*source_plan_roles,'reviewed-narration-timing'),workers=('narration/reviewed_coordinator.py',))
-    else:r('plan','planning','plan-2',direct=source_plan_roles,workers=('studio/project_factory.py','plan/planner.py'))
-    if source_mode=='chapter-package':
+        r('original-plan','planning','plan-2',direct=source_plan_roles,workers=('studio/project_factory.py',),exact_parents=plan_kinds)
+        r('plan','planning','plan-2',direct=(*source_plan_roles,'reviewed-narration-timing'),workers=('narration/reviewed_coordinator.py',),exact_parents={**plan_kinds,'reviewed-narration-timing':1})
+    else:r('plan','planning','plan-2',direct=source_plan_roles,workers=('studio/project_factory.py',),exact_parents=plan_kinds)
+    if chapter:
         r('coverage','planning','coverage',anc=('plan','chapter-panels'))
         if native:r('chapter-coverage','planning','chapter-coverage',direct=('source','character-source-context','series-research','original-plan' if audio_mode=='spoken' else 'plan'),mode='diagnostic',workers=('series/chapter_coverage_record.py',),exact_parents={'data':1,'chapter-source-record':1,'series-research':1,'plan-2':1})
     if character_mode=='native-generated':sheets,rigs,arts,packs=NC.build(r,source_mode,cast)
@@ -465,7 +473,9 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
         if role in NEC.MODES:return NEC.MODES[role]
         if role=='native-environment-surface-package':return role
         if role in ('background-requests','background-observation'):return 'native-'+role
-    if character_mode!='supplied' and role in ('series-research','chapter-coverage'):return role
+    if role=='source-normalized':return 'normalize-source'
+    if role=='reading-comparison':return 'normalize-reading'
+    if role=='series-research' or character_mode!='supplied' and role=='chapter-coverage':return role
     if character_mode!='supplied' and role=='guides':return 'native-guide-numerical-record'
     if character_mode!='supplied':
         for mode in ('preview-technical-plan','preview-alignment','preview-acceptance','preview-render-execution','preview-rgba','preview-labels','preview-depth','preview-joints','preview-visual-job','preview-visual-observation','preview-visual-judgement'):
