@@ -108,6 +108,9 @@ class Tests(unittest.TestCase):
                             name=next(names) if a['kind']=='sound-worker-pcm' else 'soundtrack.json' if a['kind']=='soundtrack' else 'sound-worker-report.json'
                             a['path']='sound/worker/'+name
                     elif mode=='sound-master':o['path']='sound/master/sound-master.json'
+                    elif mode=='local-sfx-duck-intent':
+                        from finish import local_sfx_ducking as D
+                        o['path']=D.PATH
                     elif mode=='sound-procurement':o['path']='sound-procurement.json'
                     elif mode=='sound-delivery-credit-work':
                         from finish import sound_delivery_credit as SDC
