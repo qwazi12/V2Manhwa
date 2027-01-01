@@ -67,7 +67,7 @@ def statement(s):
     need(isinstance(s,str) and 8<=len(s.strip())<=4000,'specific independently observed evidence required')
 def row(m,nset,plan,source,reader,review):
     base,al,shots,ordered,b,*_=scope(m,nset,plan,source,reader)
-    need(set(review)=={'word_observations','gap_observations','claims','source_dispositions'},'incomplete independent narration review')
+    need(set(review) in ({'word_observations','gap_observations','claims','source_dispositions'},{'word_observations','gap_observations','claims','source_dispositions','diegetic'}),'incomplete independent narration review')
     for k,expected,verdict in [('word_observations',base['words'],'WORDS_AND_TIME_CONFIRMED'),('gap_observations',base['gaps'],'NO_UNTRANSCRIBED_SPEECH')]:
         rows=review[k];need(isinstance(rows,list) and len(rows)==len(expected),'incomplete independent '+k)
         for x,e in zip(rows,expected):
@@ -94,6 +94,9 @@ def row(m,nset,plan,source,reader,review):
         k=d['task_id']
         if k in used:need(d['decision']=='NARRATED' and d['word_range']==used[k] and d['shot_id'] is None,'source assertion disposition conflicts with spoken claim')
         else:need(d['decision']=='VISUAL_CARRY_REQUIRED' and d['word_range'] is None and d['shot_id'] in shots and tasks[k]['unit'] in shots[d['shot_id']]['source_ids'],'unreviewed/unowned source-only content')
+    if 'diegetic' in review:
+        from finish import speech_performance as SP
+        SP.validate_diegetic(review,base,al,W.exact_json(SM.read(m.file(plan),m.d['artifacts'][plan]['sha256']),'original source plan'))
     return dict(rule='NRW-01',verdict='PASS',observed='Independent reviewer attests complete source meanings, spoken words/times and no omitted speech; visual carry obligations remain.',witness=dict(scope=base,review=review))
 def verify(m,nset):
     r=m.verdict(nset,GATE,RULES)

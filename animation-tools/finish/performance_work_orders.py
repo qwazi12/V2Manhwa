@@ -124,6 +124,7 @@ def derive(perf,guide,motion,skels,*,numeric=None,scope_pins=None):
                     roles=sorted(refs),reference_assets=refs,source_performance=d['id'],performance_pose_i=d['i'],performance_pose_sha256=d['actual_pose_sha256'],
                     base_drawing=d['body_drawing'],base_pose_i=hold_i,base_pose_sha256=digest(base_pose),skeleton=guide['skeletons'][actor],
                     expression=dict(role=d['role'],eyes=d['eyes'],attention=d['attention'],transition=d['transition']) if role=='head' else None,
+                    **({'mouth_policy':perf['tracks'][actor][k]['mouth_policy']} if role=='head' and 'mouth_policy' in perf['tracks'][actor][k] else {}),
                     hand_state=d['hands'].get(role[0]+'hand') if role!='head' else None,
                     geometry=_pose_geometry(frame,p,pose['joints'],guide['canvas']),camera_sha256=digest(frame['camera']),pack=bound,
                     base_job=j['id'] if j else None,missing_refs=missing,action='REPLACE_OR_ENRICH_EXACT_EXISTING_PART_NEVER_OVERLAY',production_blocking=True,

@@ -40,6 +40,9 @@ def intent(c):
     d = read(c.file) or {}; A = c.m.d['artifacts']; bad = []
     if d.get('format') != 'audio-intent-1' or d.get('narration') not in ('spoken', 'wordless'): bad.append('it does not say spoken or wordless')
     if not str(d.get('reason') or '').strip(): bad.append('it gives no reason')
+    if d.get('source_speech') not in (None,'narrator_only','diegetic_dialogue','silent_source'):bad.append('unknown explicit source speech treatment')
+    if d.get('source_speech')=='narrator_only' and d.get('narration')!='spoken':bad.append('narrator-only recap requires spoken original source')
+    if d.get('source_speech')=='silent_source' and d.get('narration')!='wordless':bad.append('silent source treatment conflicts with narration')
     if d.get('effects') is not True: bad.append('it gives up the sound effects: an intent answers for narration only')
     plan = read(R / c.project['plan']) if str(c.project.get('plan', '')).endswith('.json') else {}
     voiced = [f'{len(plan[k])} {k} in the plan' for k in ('narration', 'dialogue') if (plan or {}).get(k)] + [f'{i} on record' for i, a in A.items() if a['kind'] == 'narration'] + [f"the cue {q.get('id')} in {i}" for i, a in A.items() if a['kind'] == 'sound-plan' for q in (read(c.m.file(i)) or {}).get('cues', []) if q.get('kind') in VOICE]

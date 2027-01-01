@@ -46,6 +46,7 @@ SINGLE={
  'continuity-compile':(RUN.CONTINUITY_WORKER,'world','continuity-world-compile','continuity-world-compile.json'),
  'reviewed-sfx-binding':(RUN.REVIEWED_SOUND_WORKER,'sound','reviewed-sfx-binding','sound/reviewed-bindings/reviewed-sfx-binding.json'),
  **{x:(RUN.COMPONENT_WORKER,'character-design',x,x+'.json') for x in RUN.COMPONENT_META},
+ 'speech-performance':(RUN.PERFORMANCE_WORKER,'animation','speech-performance-draft','speech-performance.json'),
  'performance-exposure':(RUN.PERFORMANCE_WORKER,'animation','performance-exposure','performance-exposure.json'),
  'performance-work-orders':(RUN.PERFORMANCE_WORKER,'drawing','performance-native-work-orders','performance-work-orders.json'),
  'local-master':(RUN.LOCAL_PACKAGE_WORKER,'sound','local-sfx-master','sound/local-master/local-sfx-master.json'),

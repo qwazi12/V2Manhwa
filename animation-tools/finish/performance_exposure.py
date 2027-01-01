@@ -123,6 +123,10 @@ def _derive(p,stage,m,cam,shots,x,packs,pins,verified=None):
     for sid,c in S:
         rr=cam['samples'][sid];need([r['i'] for r in rr]==list(range(c.start_i,c.end_i)),'camera missing/repeated native sample')
         all_cam.update({r['i']:r for r in rr})
+    from finish import speech_performance as SP
+    speech=shots.get('source_speech')
+    if speech is not None:
+        need(speech==SP.treatment(p,{'source_speech':'narrator_only','narration':'spoken'}) and not shots.get('dialogue'),'foreign/unsupported source speech performance in native shot plan')
     tracks={};events={};drawings={};missing=[dict(kind='source-hold',source=copy.deepcopy(r)) for r in p['unresolved']];holds=[];counts={};refs={}
     verified=verified or {};replay=X.View(p)
     for actor in sorted(actors):
@@ -159,7 +163,7 @@ def _derive(p,stage,m,cam,shots,x,packs,pins,verified=None):
             need(st['expression_role'] is not None,'unknown source expression semantics; no default neutral substitution')
             geom=None if not st['present'] or k==C.terminal_i else _projection(all_cam[k],r['actors'][actor],actor)
             if geom and geom['head_px'] is not None:geom['in_frustum']=0<=geom['head_px'][0]<cam['width'] and 0<=geom['head_px'][1]<cam['height']
-            track.append(dict(i=k,**st,geometry=geom,source_status='UNRESOLVED_SOURCE' if p['unresolved'] else 'SOURCE_PLAN_REPLAY_ONLY'))
+            track.append(dict(i=k,**st,**({'mouth_policy':'NO_DIEGETIC_LIP_SYNC_KEEP_SOURCE_EXPRESSION'} if speech or (shots.get('narration') and not shots.get('dialogue')) else {}),geometry=geom,source_status='UNRESOLVED_SOURCE' if p['unresolved'] else 'SOURCE_PLAN_REPLAY_ONLY'))
         tracks[actor]=track;body_by_grid={};body_starts=set()
         for d in x['drawings'][actor]:
             body_starts.add((d['shot'],d['i']))

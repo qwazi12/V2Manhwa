@@ -12,7 +12,7 @@ from motion import worker as W
 from grey3d.motion3_clock import MotionClock,ShotClock,validate_partition,exact_index
 from narration import align as AL
 from rendered import finding,on_record
-RULES=VERSION='native-shots-1'
+RULES=VERSION='native-shots-2'
 FORMAT='shots-1'
 RATES=(24,48,60)
 ROLES={'plan':('plan-2','plan-2'),'stage':('stage','stage-1'),'motion':('motion','motion-3'),'intent':('audio-intent','audio-intent-1')}
@@ -38,8 +38,12 @@ def derive(plan,stage,motion,intent,*,aligned=None):
     for r in RATES:validate_partition(C,clocks,r)
     # Dialogue requires separately sourced and aligned voices; the current
     # canonical supplied narrator format deliberately supports one narrator.
-    dialogue=[e for e in plan.get('reader',{}).get('events',[]) if e.get('words')]
-    need(not dialogue,'explicit dialogue requires separate verified voice timing; unsupported rather than silently dropped')
+    from finish import speech_performance as SP
+    speech=SP.treatment(plan,intent)
+    need(speech['mode'] in ('narrator_only','no_source_speech') and (not speech['events'] or speech['mode']=='narrator_only'),'explicit diegetic/silent source speech requires separate verified source treatment; no actual dialogue slots supported')
+    # Source speech event is not necessarily a diegetic soundtrack voice.
+    # This metadata role is explicit; the independent gate below must replay
+    # exact signed source-event and spoken-word review before production.
     narration=[]
     if intent['narration']=='wordless':need(aligned is None,'wordless intent conflicts with narration source')
     else:
@@ -55,7 +59,7 @@ def derive(plan,stage,motion,intent,*,aligned=None):
             if w:narration.append(dict(id='narration:'+s['id'],text=' '.join(x['text'] for x in w),i=list(s['i'])))
             cursor=b
         need(cursor==len(words) and bool(narration),'missing spoken words')
-    return dict(format=FORMAT,version=VERSION,shots=shots,narration=narration,dialogue=[],parents=dict(plan=semantic_plan(plan),stage=W.sha(canon(stage)),motion=W.sha(canon(motion)),intent=W.sha(canon(intent))),narration_timing_sha256=W.sha(canon(aligned)) if aligned else None)
+    return dict(format=FORMAT,version=VERSION,shots=shots,narration=narration,dialogue=[],parents=dict(plan=semantic_plan(plan),stage=W.sha(canon(stage)),motion=W.sha(canon(motion)),intent=W.sha(canon(intent))),narration_timing_sha256=W.sha(canon(aligned)) if aligned else None,**({'source_speech':speech} if intent.get('source_speech') is not None else {}))
 
 def compile_entries(E,ids,narration=None):
     docs={};refs={}
@@ -90,7 +94,18 @@ def gate(c):
         E=registered(c);ids,n=picks(E);d,al=compile_entries(E,ids,n)
         need(canon(d)==canon(W.exact_json(c.file.read_bytes(),c.id)),'shot plan differs from exact registered replay')
         result=[row('PASS','exact registered shot IDs, all 24/48/60 cuts and source intent replayed')]
-        if al:result.append(row('NEEDS REVIEW','supplied narration timing requires actual independently verified transcription and word-time witness','declared'))
+        if al:
+            from narration import source_review as SR
+            e=SR.verify(c.m,n)
+            if e is None:result.append(row('NEEDS REVIEW','supplied narration requires independently signed exact words, source meanings and time witness','declared'))
+            else:
+                from finish import speech_performance as SP
+                p,proof,timing=SP.reviewed_voice(c.m,ids['plan'],n)
+                need(not proof['witness']['review'].get('diegetic'),'separately reviewed actor dialogue cannot become narrator soundtrack')
+                if d.get('source_speech'):
+                    SP.reviewed_narrator(c.m,ids['plan'],ids['intent'],n)
+                    result.append(row('PASS','explicit narrator-only recap preserves independently reviewed source speech meanings without diegetic actor lip sync'))
+                else:result.append(row('PASS','exact current independently signed narration witness and adopted retiming reproduced'))
         return result
     except (ValueError,TypeError,KeyError,AttributeError,OSError) as e:return [row('FAIL',str(e))]
 def main():
