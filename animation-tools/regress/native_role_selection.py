@@ -15,17 +15,22 @@ class Tests(unittest.TestCase):
         def out(i,k,path,worker,parents=(),v=None,fps=None):
             sid='worker-'+i;o=dict(id=i,kind=k,path=path)
             if fps is not None:o['fps']=fps
-            p['stages'].append(dict(id=sid,run=list(worker),makes=[o],diagnostic=False))
+            p['stages'].append(dict(id=sid,run=list(worker),makes=[o],inputs=list(parents),diagnostic=False))
             q=h/'.store'/sid/'generation1'/path;q.parent.mkdir(parents=True);q.write_bytes(W.canon(v or {'fixture':'metadata-not-media','role':i}))
             m.register(i,k,str(q.relative_to(h)),parents=list(parents));return i
         source('story','story-source',{'fixture':'source'});source('reading','story-reading',{'fixture':'source reader'})
         original='base-plan' if retime else 'final-plan';final='final-plan'
+        live.update({('story','normalize-source'),('reading','normalize-reading')})
         P=dict(format='plan-2',unresolved=[],fixture='not actual source approval')
         out(original,'plan-2','plan.json',S.PLAN_WORKERS[0],('story','reading'),P);live.add((original,'plan'))
         if retime:
             Q=dict(P,retime='fixture')
-            a=m.d['artifacts'][original];t=dict(format='reviewed-narration-timing-1',inputs=dict(original_plan=dict(id=original,version=a['version'],fingerprint=a['fp'],sha256=a['sha256'])),plan=Q)
-            out('timing','reviewed-narration-timing','reviewed-narration-timing.json',('{py}','narration/reviewed_coordinator.py','reviewed-narration-timing'),(original,),t);live.add(('timing','reviewed-timing'))
+            ns={};refs=dict(nset='nset',original_plan=original,source='story',reader='reading')
+            for r in ('text','audio','words','scope','plan'):
+                i='narration-source-'+r;source(i,'narration-source-audio' if r=='audio' else 'data',{'fixture':'not actual media','role':r});refs[r]=i;ns[r]=m.d['artifacts'][i]['sha256']
+            out('nset','narration','narration-set.json',('{py}','narration/reviewed_coordinator.py','narration-set'),tuple(refs[r] for r in ns),dict(format='narration-set-1',**ns));live.update({('nset','narration'),('nset','narration-witness'),(refs['audio'],'source-audio')})
+            A=m.d['artifacts'];t=dict(format='reviewed-narration-timing-1',inputs={k:dict(id=i,version=A[i]['version'],fingerprint=A[i]['fp'],sha256=A[i]['sha256']) for k,i in refs.items()},plan=Q)
+            out('timing','reviewed-narration-timing','reviewed-narration-timing.json',S.TIMING_WORKER,tuple(refs.values()),t);live.add(('timing','reviewed-timing'))
             out(final,'plan-2','reviewed-narration-plan.json',S.PLAN_WORKERS[1],('story','reading','timing'),Q);live.add((final,'plan'))
         out('motion','motion','motion.json',('fixture',),(final,));out('exposure','xsheet','xsheet.json',('fixture',),('motion',));out('picture','picture-plan','picture.json',('fixture',),('exposure','motion'));out('sound','sound-plan','sound-plan.json',('fixture',),('motion',))
         n=dict(format='native-obligation-intent-1',roles={k:S.pin(m.d['artifacts'][i]) for k,i in dict(plan=final,motion='motion',exposure='exposure',picture='picture',sound='sound').items()},rates={str(r):dict(fps=r,frames=2*r,clock_sha256='a'*64) for r in p['fps']},coverage={'export':dict(fps=projection,frames=2*projection)},authority='NATIVE_EXPECTED_OBLIGATIONS_ONLY_NOT_MEASURED_OUTPUT',production_release=False)
@@ -38,7 +43,7 @@ class Tests(unittest.TestCase):
             out(i,'film',path,S.FILM_WORKER[profile],('motion','sound'),fps=r);live.update({(i,'timeline'),(i,'final-decoded')})
         out('soundtrack','soundtrack','soundtrack.json',('{py}','finish/sound_coordinator.py','sound-worker'),('motion','sound'));live.add(('soundtrack','soundtrack'))
         m.source('disposable metadata fixture; no actual production authorization',True,sign['fixture-owner'])
-        def select(project=p):return S.select(m,project,O.files_now(m),witness=lambda i,g:(i,g) in live)
+        def select(project=p,**kw):return S.select(m,project,O.files_now(m),witness=lambda i,g:(i,g) in live,**kw)
         return m,p,live,select
     def test_two_explicit_profiles_and_all_rate_rosters(self):
         # Mocked witness only; deliberately non-lowest projection proves
@@ -70,6 +75,25 @@ class Tests(unittest.TestCase):
         m,p,live,select=self.fixture('bloodshot',True,24);self.assertEqual(select()['roles']['plan'],'final-plan')
         m.source('disposable source revoked',False)
         q=select();self.assertNotIn('plan',q['roles']);self.assertNotIn('film',q['roles']);self.assertTrue(q['problems'])
+    def test_exact_pre_retime_both_constructors_only(self):
+        for profile,projection in [('bloodshot',48),('optical',60)]:
+            m,p,live,select=self.fixture(profile,True,projection)
+            timing=next(s for s in p['stages'] if s['id']=='worker-timing')['inputs'];final=next(s for s in p['stages'] if s['id']=='worker-final-plan')['inputs']
+            # Current final may not be replaced on any downstream request.
+            q=select(inputs=final,construction='reviewed-narration-plan');self.assertNotIn('plan',q['roles'])
+            # Fresh exact constructor scope: simulate unpublished timing/final,
+            # not any real audio read or actual signed reviewer claim.
+            saved=m.file('timing').read_bytes();m.file('timing').unlink();m.file('final-plan').unlink()
+            q=select(inputs=timing,construction='reviewed-narration-timing');self.assertEqual(q['roles'],{'plan':'base-plan'},q);self.assertEqual(q['pre_retime']['authority'],'PRE_RETIME_CONSTRUCTION_ONLY_NOT_FINAL');self.assertIsNone(q['projection_rate'])
+            for bad in (timing[:-1],timing+['motion'],timing+timing[:1]):
+                self.assertNotIn('plan',select(inputs=bad,construction='reviewed-narration-timing')['roles'])
+            self.assertNotIn('plan',select(inputs=timing,construction='master')['roles'])
+            live.remove(('nset','narration'));self.assertNotIn('plan',select(inputs=timing,construction='reviewed-narration-timing')['roles']);live.add(('nset','narration'))
+            m.file('timing').write_bytes(saved)
+            q=select(inputs=final,construction='reviewed-narration-plan');self.assertEqual(q['roles'],{'plan':'base-plan'},q);self.assertIsNone(q['projection_rate'])
+            self.assertNotIn('plan',select(inputs=final,construction='native-obligation-intent')['roles'])
+            live.remove(('timing','reviewed-timing'));self.assertNotIn('plan',select(inputs=final,construction='reviewed-narration-plan')['roles']);live.add(('timing','reviewed-timing'))
+            m.source('revoked',False);self.assertNotIn('plan',select(inputs=final,construction='reviewed-narration-plan')['roles'])
     def test_current_actual_witness_required_not_mocked_by_default(self):
         m,p,live,_=self.fixture('bloodshot',False,24);q=S.select(m,p,O.files_now(m));self.assertNotIn('plan',q['roles']);self.assertNotIn('film',q['roles'])
 if __name__=='__main__':unittest.main(verbosity=2)
