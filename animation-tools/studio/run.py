@@ -114,16 +114,10 @@ def release_registered(m,i,POL,dest):
     return None
 obligations.PART_OF.setdefault('motion','movement')          # motion-3 is the movement of a film as much as the older bake is
 def closure(p,seen):
-    """the script and every script of these tools it imports, all the way down"""
-    p=Path(p).resolve()
-    if p in seen or not p.is_file() or p.suffix!='.py': return seen
-    seen[p]=1
+    """Exact script closure, one verified per-call filesystem probe cache."""
     if str(R) not in sys.path:sys.path.append(str(R))
-    from studio.code_closure import imports
-    try: children=imports(p,R,SKIP)
-    except SyntaxError:return seen
-    for q in children:closure(q,seen)
-    return seen
+    from studio.code_closure import FrozenClosure
+    return FrozenClosure(R,SKIP).walk(p,seen,ignore_syntax=True)
 now=lambda:datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 def seal(g):
     """a published version is read-only, folders too: nothing in it can be written over, added or taken away by a later command"""

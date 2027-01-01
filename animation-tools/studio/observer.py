@@ -60,14 +60,10 @@ now=lambda:datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M
 
 # ---------------------------------------------------------------- the code of a checker
 def files_of(path,seen=None):
-    """a script and every script of these tools it imports, all the way down (the rule of studio/run.py closure, which this module cannot import: run.py imports the gates)"""
-    seen={} if seen is None else seen; p=Path(path).resolve()
-    if p in seen or p.suffix!='.py' or not p.is_file(): return seen
-    raw=p.read_bytes(); seen[p]=hashlib.sha256(raw).hexdigest(); T=ast.parse(raw)
+    """Current exact script hashes from a single verified static traversal."""
     if str(R) not in sys.path:sys.path.append(str(R))
-    from studio.code_closure import imports
-    for q in imports(p,R,SKIP):files_of(q,seen)
-    return seen
+    from studio.code_closure import FrozenClosure
+    return FrozenClosure(R,SKIP).walk(path,{} if seen is None else seen,hashes=True)
 def code_digest(path):
     """sha256 over the code of a script and all it imports from these tools, as it is on disk now"""
     F=files_of(path); name=lambda p:str(p.relative_to(R)) if R in p.parents else p.name
