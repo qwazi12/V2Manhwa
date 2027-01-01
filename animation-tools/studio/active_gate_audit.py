@@ -13,6 +13,31 @@ sys.path[:0]=[str(ROOT/'studio'),str(ROOT)]
 import registry as REG
 import gateset as GS
 import policy as PL
+# Shared lazy dispatcher callbacks may cover many routes. File-order is not
+# evidence of ownership. Scope the specific declared rule to the exact
+# routed callback and declared source closure; no positive receipt invented.
+LOCALIZED={
+    'articulation-assembly-jobs/assembly-jobs':('assets/articulation_pipeline.py','AAJ-01'),
+    'articulation-pose-evidence/pose-evidence':('assets/articulation_pipeline.py','APE-01'),
+    'articulation-component-calibration/calibration-data':('assets/articulation_raster.py','PCL-01'),
+    'articulation-pose-raster-plan/pose-raster-plan':('assets/articulation_raster.py','PRP-01'),
+    'articulation-pose-layer/pose-layer':('assets/articulation_raster.py','PRL-01'),
+    'articulation-pose-picture/pose-picture':('assets/articulation_raster.py','PRP-02'),
+    'articulation-renderer-mask/renderer-mask':('assets/articulation_raster.py','PRM-01'),
+    'articulation-observer-job/observer-job':('assets/articulation_observer.py','AOJ-01'),
+    'articulation-observer-return/observer-return':('assets/articulation_observer.py','AOR-01'),
+    'articulation-amodal-proof/amodal-proof':('assets/articulation_observer.py','AAP-01'),
+    'articulation-pose-observation/pose-observation':('assets/articulation_observer.py','AOB-01'),
+    'articulation-observer-acquisition/acquisition':('assets/articulation_acquisition.py','AOX-01'),
+    'articulation-pose-visible-mask/visible-acquisition':('assets/articulation_acquisition.py','AOX-02'),
+    'articulation-observer-response-source/response-acquisition':('assets/articulation_acquisition.py','AOX-03'),
+    'articulation-independent-amodal-source/amodal-intake-source':('assets/articulation_amodal_intake.py','AMI-01'),
+    'articulation-pose-amodal-mask/amodal-intake-mask':('assets/articulation_amodal_intake.py','AMI-02'),
+    'historical-character-archive/historical-archive':('assets/historical_character_archive.py','HCA-01'),
+    'historical-character-asset-candidate/historical-candidate':('assets/historical_character_archive.py','HCA-02'),
+    'historical-character-asset-observation/historical-observation-data':('assets/historical_character_observation.py','HCO-01'),
+    'historical-current-component-geometry/historical-component-geometry':('assets/historical_character_observation.py','HCO-02'),
+}
 def sha(x):return hashlib.sha256(json.dumps(x,sort_keys=True,separators=(',',':')).encode()).hexdigest()
 def read_ci():
     spec=importlib.util.spec_from_file_location('_active_ci_source',ROOT/'regress/ci_source.py')
@@ -79,6 +104,8 @@ def build(receipt_source=REG.RECEIPTS):
                          route_tool=f'{gate}@{GS.ident(files)}' if valid else '',route_closure_sha256=sha(digests) if valid else '',
                          source_error='' if valid else 'missing actual callback or declared source closure')
                 owners={own,*files[:1]}
+                explicit=LOCALIZED.get(pair)
+                if explicit and explicit[0] in files:owners.add(explicit[0])
                 if pair=='world-directives/source-proof' and own=='world/continuity_record.py' and f.__name__=='world_directives_source_proof' and 'world/continuity_adoption.py' in files:
                     owners.add('world/continuity_adoption.py') # exact conditional diagnostic adoption + existing WSP
                 if pair=='plan-2/plan' and own=='studio/source_routes.py' and f.__name__=='plan_gate' and 'narration/timing_record.py' in files:
@@ -96,6 +123,7 @@ def build(receipt_source=REG.RECEIPTS):
                 for rule in rules:
                     ck=REG.checker_file(rule)
                     if rule['id'] in superseded or ck not in owners:continue
+                    if explicit and (ck,rule['id'])!=explicit:continue
                     qualified=bool(str(rule.get('checker','')).partition(':')[2])
                     reached=REG.wired(rule,wires)
                     token=rule.get('token') or rule.get('emits') or rule['id']
