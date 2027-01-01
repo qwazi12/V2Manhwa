@@ -322,6 +322,16 @@ def independent(files):
 
 # ------------------------------------------------------------------ does the text bear the reading out: each reading alone
 def inside(token, unit, records): return any(r['unit'] == unit and r['span'][0] <= token.s and token.e <= r['span'][1] for r in records)
+def introduced_name(name, tokens):
+    """Exact contiguous name words within the introducing quote. Match
+    singular/plural on the final noun only; do not allow a forged first
+    name merely because the last token happens to be present."""
+    N=story.tokens(name);n=len(N)
+    if not n or any(t.k!='w' for t in N):return []
+    return [tokens[j:j+n] for j in range(len(tokens)-n+1) if all(t.k=='w' for t in tokens[j:j+n]) and
+            all(a.l.casefold()==b.l.casefold() for a,b in zip(N[:-1],tokens[j:j+n-1])) and
+            X.stem(N[-1].l)==X.stem(tokens[j+n-1].l)]
+
 def ground(records, text,chapter_request=None):
     """what a reading says that the text does not bear out, or what it passes over -> [{unit, span, words, relation, why, reason}]. A second reader who agrees does not settle these"""
     out = []; E = {r['id']: r for r in of(records, 'entity')}; events, refs = of(records, 'event'), of(records, 'reference'); units = {u['id']: u['text'] for u in story.text_source(text)['units']}
@@ -332,8 +342,8 @@ def ground(records, text,chapter_request=None):
         for i in ([r['id']] if r['type'] == 'entity' else r['means']): mentions.setdefault((r['unit'], i), []).append(r)
     # people and things
     for r in E.values():
-        stems = {X.stem(w) for w in re.findall(r"[\w']+", r['quote'].lower())}; seen = ' '.join(units[u].lower() for u, i in mentions if i == r['id'])
-        if X.stem(r['name'].lower().split()[-1]) not in stems: bad(r, 'entity', f"\"{r['name']}\" is not in the words that introduce it")
+        seen = ' '.join(units[u].lower() for u, i in mentions if i == r['id'])
+        if not introduced_name(r['name'],story.tokens(r['quote'])): bad(r, 'entity', f"\"{r['name']}\" is not in the words that introduce it")
         for t in r['traits']:
             if not re.search(rf'\b{re.escape(t.lower())}\b', seen): bad(r, 'state', f'"{t}" is not said where {r["id"]} is mentioned')
         said = [m['quote'].lower() for (u, i), M in mentions.items() if i == r['id'] for m in M]
@@ -667,12 +677,13 @@ class Account:
                 if t.k=='w' and r['verb'] in X.VERB_FORMS.get(t.l,()):self.put(r['unit'],t,'corroboration',r['event'],r['actor'])
             self.noted.append(dict(unit=r['unit'],span=r['span'],why='different exact visual description of same canonical panel/source event; no second action'))
         for r in of(self.records, 'entity'):
-            W = [t for t in within(r) if t.k == 'w']; i = r['id']
+            atoms=within(r);W = [t for t in atoms if t.k == 'w']; i = r['id']
+            exact_name={t.s for m in introduced_name(r['name'],atoms) for t in m}
             for t in W:
                 if t.l in r['traits']: self.put(r['unit'], t, 'trait', entity=i)
                 elif t.l in story.NUM: self.put(r['unit'], t, 'count', entity=i)
                 elif t.l in story.POSS and r['owner']: self.put(r['unit'], t, 'owner', entity=r['owner'], of=i)
-                elif X.stem(t.l) == X.stem(r['name'].lower().split()[-1]):
+                elif t.s in exact_name:
                     self.mention(r['unit'], [t], i)
                     if (r['unit'], t.s) not in self.held: self.put(r['unit'], t, 'named', entity=i)
         marks = {i: list(e['marks']) for i, e in E.items()}

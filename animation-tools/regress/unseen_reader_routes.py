@@ -69,6 +69,16 @@ class Tests(Base.Tests):
         self.assertEqual({a['verb'] for a in plan['actions'] if a['role']=='told'},{'wait','look','nod'});self.assertTrue(plan['shots']);self.assertTrue(self.rep['release']['blocked']);self.assertTrue(all(x['prov']['kind']=='source' for x in plan['characters']+plan['props']+plan['places']))
         from policy import POLICY
         verdict=self.m.verdict('plan-2','plan',POLICY['gates']['plan-2']['plan']);self.assertEqual(verdict['verdict'],'PASS',verdict)
+    def test_multiword_unseen_name_exact_boundary(self):
+        text='In a glass atrium, Nia Maru waits.'
+        def pair(name):
+            files=[];reg=RD.new_register(text)
+            for pre in 'ab':
+                rc=[dict(id=pre+'place',type='entity',unit='000_001',quote='a glass atrium',what='place',name='glass atrium'),dict(id=pre+'actor',type='entity',unit='000_001',quote='Nia Maru',what='person',name=name),dict(id=pre+'wait',type='event',unit='000_001',quote='waits',actor=pre+'actor',verb='wait',places=[['in',pre+'place']])]
+                raw=W.canon(dict(format=RD.FORMAT,reader='reader-'+pre,kind='person',recorded_as='live',made_at=T,source_sha256=W.sha(text.encode()),records=rc));RD.register(reg,raw,text,T);files.append(raw)
+            return RD.compare(text,files,reg)
+        C=pair('Nia Maru');self.assertFalse(C['reading']['unresolved'],C);P=AP.compile_semantics(story.text_source(text,'typed story'),C['reading'],dict(fps=[24,48,60]));self.assertEqual(P['characters'][0]['name'],'nia maru');self.assertEqual(P['places'][0]['name'],'glass atrium')
+        C=pair('Fake Maru');self.assertTrue(any(z['relation']=='entity' and 'Fake Maru' in z['why'] for z in C['ungrounded']),C);self.assertRaises(ValueError,AP.compile_semantics,story.text_source(text,'typed story'),C['reading'],dict(fps=[24,48,60]))
     def test_unknown_actions_and_unsupported_physics(self):
         R=pure_compare(UNKNOWN);self.assertTrue(R['reading']['unresolved'])
         self.assertRaisesRegex(ValueError,'unresolved',AP.compile_semantics,story.text_source(UNKNOWN,'typed story'),R['reading'],dict(fps=[24,48,60]))
