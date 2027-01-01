@@ -24,6 +24,14 @@ NOT OWED.
 
 Where no existing gate answers a duty in a profile the duty is HELD as
 NO GATE DECLARED. No gate is invented here and nothing is passed without one.
+One good row is not enough. A duty has EVIDENCE ON RECORD only when surviving
+rows reach the last delivery record of every rate and, where records are
+scoped to a shot, every plan shot the duty is owed for; anything less is
+HELD as PARTIAL COVERAGE, with the rates and shots named. Records carry a
+frame range without saying which clock it counts (film frames in older
+records, native ticks in newer ones), so a frame-scoped record is never
+counted as covering a shot.
+
 Evidence is refused when it is a draft, diagnostic, stale, from another plan,
 a fixture, made by the renderer, or made by the producer of the thing it
 judges. A gate only the owner answers is never taken as a review, and a review
@@ -69,7 +77,9 @@ GATE_WORDS={'continuity':lambda g:'continuity' in g,'shot-sequence':lambda g:g==
             'occlusion':lambda g:any(w in g for w in ('occlusion','amodal'))}
 FIXTURE_WORDS=('fixture','synthetic','sample','placeholder','mock')
 
-def _row(duty,state,because,records=()):return dict(duty=duty,owed=state,because=list(because),plan_records=list(records))
+def _row(duty,state,because,records=(),shots=None):
+    """shots: the plan shots the duty is owed for when it can be narrowed; None means every shot."""
+    return dict(duty=duty,owed=state,because=list(because),plan_records=list(records),shots=shots)
 def plan_problems(plan):
     """Why this plan cannot be read as the exact selected plan, if it cannot."""
     if not isinstance(plan,dict) or plan.get('format')!=X.FORMAT:return ['not a '+X.FORMAT+' plan']
@@ -114,13 +124,14 @@ def _channel(plan,duty,active,verbs):
         else:seen.append('shots[].light is one value in every shot')
     return owed,held,seen+[f'no world action on channel {c}' for c in chans]
 def _occlusion(plan):
-    owed=[];held=[];seen=[];props=[p.get('id') for p in plan['props'] if isinstance(p,dict)];people={c.get('id') for c in plan['characters'] if isinstance(c,dict)}
-    if len(props)!=len(plan['props']) or len(people)!=len(plan['characters']) or set(plan['presence'])!=people:return [],['the cast, props and presence rows do not agree'],[]
+    owed=[];held=[];seen=[];only=[];props=[p.get('id') for p in plan['props'] if isinstance(p,dict)];people={c.get('id') for c in plan['characters'] if isinstance(c,dict)}
+    if len(props)!=len(plan['props']) or len(people)!=len(plan['characters']) or set(plan['presence'])!=people:return [],['the cast, props and presence rows do not agree'],[],None
     w=plan['opening']['world'];surf=w.get('surfaces');ground=w.get('ground')
-    if not isinstance(surf,dict) or not isinstance(ground,str):return [],['the opening world names no ground or surfaces'],[]
+    if not isinstance(surf,dict) or not isinstance(ground,str):return [],['the opening world names no ground or surfaces'],[],None
     solid=sorted(set(surf)-{ground})
     if solid:owed.append('set surfaces other than the ground can stand in front of a body: '+', '.join(solid))
     if props:owed.append('props share the frame with the cast: '+', '.join(map(str,props)))
+    everywhere=bool(owed)
     for s in plan['shots']:
         f=s.get('f') if isinstance(s,dict) else None
         if not (isinstance(f,list) and len(f)==2 and all(type(x) is int for x in f)) or not isinstance(s.get('off_camera'),list):held.append('a shot has no frame range or off-camera list');continue
@@ -128,9 +139,9 @@ def _occlusion(plan):
         for who,rows in plan['presence'].items():
             if not isinstance(rows,list) or any(not isinstance(r,dict) or r.get('state') not in X.PRESENCE or not isinstance(r.get('f'),list) or len(r['f'])!=2 for r in rows):held.append(f'presence of {who} cannot be read');continue
             if any(r['state']=='present' and r['f'][0]<f[1] and f[0]<r['f'][1] for r in rows) and who not in s['off_camera']:here.add(who)
-        if len(here)>1:owed.append(f"shots[{s.get('id')}] has more than one body in the scene: "+', '.join(sorted(here)))
+        if len(here)>1:only.append(s.get('id'));owed.append(f"shots[{s.get('id')}] has more than one body in the scene: "+', '.join(sorted(here)))
         else:seen.append(f"shots[{s.get('id')}] bodies in the scene: "+(', '.join(sorted(here)) or 'none'))
-    return owed,held,seen+['no props','no set surface but the ground']
+    return owed,held,seen+['no props','no set surface but the ground'],None if everywhere or held or any(not isinstance(x,str) for x in only) else only
 
 def derive(plan):
     """The duties this plan owes. Always a row for each of the six."""
@@ -146,8 +157,8 @@ def derive(plan):
     out.append(_row('audiovisual-review',OWED,why,[f"sounds[{s.get('id')}]" for s in S]))
     unknown=unknown_source(plan);active=active_values();verbs=world_verbs()
     for duty in CONDITIONAL:
-        owed,held,seen=_occlusion(plan) if duty=='occlusion' else _channel(plan,duty,active,verbs)
-        if owed:out.append(_row(duty,OWED,owed+held,owed))
+        owed,held,seen,only=_occlusion(plan) if duty=='occlusion' else (*_channel(plan,duty,active,verbs),None)
+        if owed:out.append(_row(duty,OWED,owed+held,owed,only))
         elif held:out.append(_row(duty,HELD,held))
         elif unknown:out.append(_row(duty,HELD,['the plan does not say the source is fully read, so this cannot be ruled out']+unknown))
         else:out.append(_row(duty,NOT_OWED,['the plan records its absence'],seen))
@@ -160,7 +171,12 @@ def declared(profile,policy=None):
     or delivery departments). A gate on planning, design or world records is
     about the source, not the finished picture, and does not count.
     Owner-only gates are listed apart: they are the owner's, never a review."""
-    policy=DC._policy(policy);Q=DC.roles(profile);C=DC.closure(Q);H=policy.get('human',{})
+    return _declared(profile,DC._policy(policy))[0]
+def terminal(Q,C,ends):
+    """The delivery roles nothing else in delivery is made from: the last record of each rate."""
+    return sorted(t for t in ends if not any(t in C[u] for u in ends if u!=t))
+def _declared(profile,policy):
+    Q=DC.roles(profile);C=DC.closure(Q);H=policy.get('human',{})
     ends=[i for i,v in Q.items() if v.department in DC.DELIVERY_DEPARTMENTS and DC.required(v)]
     scope=set(ends)|{j for i in ends for j in C[i]}|{i for i,v in Q.items() if v.department in DC.QC_DEPARTMENTS|DC.DELIVERY_DEPARTMENTS and set(ends)&C[i]}
     late=DC.QC_DEPARTMENTS|DC.DELIVERY_DEPARTMENTS;out={d:[] for d in DUTIES};owner=[]
@@ -172,7 +188,7 @@ def declared(profile,policy=None):
                 if str(rv).startswith('not-'):continue
                 for d in DUTIES:
                     if GATE_WORDS[d](g) and Q[i].department in (late if d in ('shot-sequence','audiovisual-review') else DC.FINISHING):out[d].append(dict(role=i,kind=k,gate=g,rule_version=rv,signer=H.get(g)))
-    return dict(delivery_roles=sorted(ends),gates=out,owner_gates=owner,no_gate_declared=[d for d in DUTIES if not out[d]])
+    return dict(delivery_roles=sorted(ends),gates=out,owner_gates=owner,no_gate_declared=[d for d in DUTIES if not out[d]]),Q,C
 
 def _stem(path):return Path(str(path)).stem
 def assess(plan,profile,evidence,artifacts,verdicts,producer,plan_artifact,*,policy=None,routes=None):
@@ -185,7 +201,7 @@ def assess(plan,profile,evidence,artifacts,verdicts,producer,plan_artifact,*,pol
     producer       record id -> the contract role whose stage made it
     plan_artifact  the record id of the exact selected plan
     """
-    policy=DC._policy(policy);routes=DC._routes(routes);Q=DC.roles(profile);H=policy.get('human',{});D=declared(profile,policy);duties=derive(plan)
+    policy=DC._policy(policy);routes=DC._routes(routes);H=policy.get('human',{});D,Q,C=_declared(profile,policy);duties=derive(plan)
     DC.need(isinstance(evidence,list) and isinstance(artifacts,dict) and isinstance(verdicts,list) and isinstance(producer,dict),'evidence rows, records, verdict rows and a producer map required')
     renderers={_stem(w) for v in Q.values() if v.department=='render' for w in v.workers}
     up={}
@@ -227,6 +243,37 @@ def assess(plan,profile,evidence,artifacts,verdicts,producer,plan_artifact,*,pol
             if code&renderers:R.append('RENDERER: the checker that answers this gate shares code with the renderer')
             if code&{_stem(w) for w in Q[pj].workers}:R.append('SAME PRODUCER: the checker that answers this gate shares code with the producer of the thing it judges')
         return R
+    ids=[x.get('id') for x in plan['shots']] if not plan_problems(plan) else None
+    plan_shots=ids if ids and all(isinstance(x,str) and x for x in ids) and len(set(ids))==len(ids) else None
+    def scope(e):
+        """(the plan shot this row is about, or None for the whole film; why it cannot be placed)"""
+        a,b=artifacts.get(e.get('artifact')),artifacts.get(e.get('judged'))
+        if a is None or b is None:return None,[]
+        if a.get('frames') is not None or b.get('frames') is not None:return None,['FRAME SCOPE: the record covers a frame range; records do not say which clock their frames count, so how much of a shot it covers cannot be established']
+        sh={x.get('shot') for x in (a,b)}-{None}
+        if not sh:return None,[]
+        if len(sh)>1:return None,['SHOT SCOPE: the evidence and the thing judged name different shots']
+        sh=sh.pop()
+        if plan_shots is None or sh not in plan_shots:return None,[f'UNKNOWN SHOT: {sh!r} is not a shot of the selected plan']
+        return sh,[]
+    ends=terminal(Q,C,D['delivery_roles']);made={}
+    for i,r in producer.items():
+        if i in artifacts:made.setdefault(r,[]).append(i)
+    reach={};delivered={}
+    for t in ends:
+        ok=[i for i in sorted(made.get(t,[])) if not [x for x in DC.record_state(artifacts[i],artifacts,verdicts,policy,routes)[0] if x['gate'] is None]]
+        delivered[t]=ok;reach[t]=set(ok)|{j for i in ok for j in upstream(i)}
+    def cover(good,owed_shots):
+        """Every last delivery record, at every rate, and every owed shot needs a surviving row."""
+        gaps=[];rate=lambda t:Q[t].rate
+        if owed_shots is None:return dict(rates_covered=[],rates_uncovered=sorted({rate(t) for t in ends},key=str),shots_covered=[],shots_uncovered=[],uncovered=[]),['PARTIAL COVERAGE: the shots of the selected plan cannot be read, so no evidence can be shown to cover them']
+        for t in ends:
+            if not delivered[t]:gaps.append(dict(role=t,rate=rate(t),shots=list(owed_shots),why='no delivered record of this role is on record and current'));continue
+            rows=[sh for e,sh in good if e['judged'] in reach[t]];miss=[] if None in rows else [x for x in owed_shots if x not in rows]
+            if miss:gaps.append(dict(role=t,rate=rate(t),shots=miss,why='no independent evidence reaches this delivered record for these shots'))
+        bad={g['rate'] for g in gaps};lost={x for g in gaps for x in g['shots']}
+        return (dict(rates_covered=sorted({rate(t) for t in ends}-bad,key=str),rates_uncovered=sorted(bad,key=str),shots_covered=[x for x in owed_shots if x not in lost],shots_uncovered=[x for x in owed_shots if x in lost],uncovered=gaps),
+                [f"PARTIAL COVERAGE: {g['role']} (rate {g['rate']}): {g['why']}: {', '.join(g['shots'])}" for g in gaps])
     rows=[]
     for d in duties:
         duty=d['duty'];offered=[e for e in evidence if isinstance(e,dict) and e.get('duty')==duty];r=dict(d,gates=D['gates'][duty],evidence=[])
@@ -236,9 +283,10 @@ def assess(plan,profile,evidence,artifacts,verdicts,producer,plan_artifact,*,pol
         else:
             good=[]
             for e in offered:
-                why=refuse(e,duty);r['evidence'].append(dict(artifact=e.get('artifact'),gate=e.get('gate'),judged=e.get('judged'),refused=why));good+=[] if why else [e]
-            r['state']=ON_RECORD if good else HELD
-            r['held_because']=[] if good else ['NO EVIDENCE: nothing independent is on record for this duty'] if not offered else ['every offered row was refused']
+                sh,out=scope(e);why=refuse(e,duty)+out;r['evidence'].append(dict(artifact=e.get('artifact'),gate=e.get('gate'),judged=e.get('judged'),shot=sh,refused=why));good+=[] if why else [(e,sh)]
+            r['coverage'],gaps=cover(good,plan_shots if d['shots'] is None or plan_shots is None else [x for x in plan_shots if x in d['shots']])
+            r['state']=ON_RECORD if good and not gaps else HELD
+            r['held_because']=([] if good else ['NO EVIDENCE: nothing independent is on record for this duty'] if not offered else ['every offered row was refused'])+gaps
         if d['owed']!=OWED and offered:r['unused_evidence']=len(offered)
         rows.append(r)
     held=[r['duty'] for r in rows if r['state']==HELD]
