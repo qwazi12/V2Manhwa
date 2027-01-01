@@ -32,6 +32,7 @@ GLOBAL_ADMISSION_MODES={
  'approved-scene-global-audio-master':'finish/scene_global_audio_mix.py',
  'approved-scene-global-visual-admission':'film/scene_global_visual_admission.py',
  'approved-scene-global-state-admission':'world/scene_global_state_admission.py',
+ 'approved-chapter-global-source-scope':'studio/chapter_global_source_scope.py',
  'scene-global-visual-clip':'film/scene_global_visual_master.py',
  'approved-scene-global-visual-master':'film/scene_global_visual_master.py',
  'approved-scene-global-visual-review':'film/scene_global_visual_review.py',
@@ -219,6 +220,24 @@ def whole_source_admission(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require
     # selected ancestry; keep it explicit shared rather than invent a
     # scene-local role. Every plan must exist in selected ancestry.
     return dict(mode=q,constructor=st['id'],source=origin,selected=sorted(si),guards=sorted(gi),scenes=[dict(scene=s,plan=lanes[s]['plan'],source_units=lanes[s]['source_units'],source_events=lanes[s]['source_events'],global_frames=lanes[s]['global_frames'],global_native_range=lanes[s]['global_native_range'],direct_selected=selected_by_scene[s]) for s in ordered],shared=shared,global_composition_verified=False,production_release=False)
+
+def chapter_whole_source(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage):
+    from studio import chapter_global_source_scope as GS
+    need(global_mode(st)==GS.MODE and assembly.get('origin')==CH.ORIGIN,'exact canonical chapter source-only whole-source constructor required')
+    global_roles(GS.MODE,m,si)
+    ordered=[x['id'] for x in assembly['scenes']]
+    need(set(ordered)==set(lanes) and all(lanes[s]['origin']==CH.ORIGIN and lanes[s]['plan'] for s in ordered),'missing/foreign canonical chapter local source lanes')
+    current={lanes[s]['plan_id'] for s in ordered};need(pd==current and not gi,'whole canonical chapter source cannot use guard-only local role')
+    wi=one_exact({i for i in si if m.d['artifacts'][i]['kind']==CH.MW.KIND},'current canonical chapter whole metric work')
+    want={wi}|current|{lanes[s]['runtime']['id'] for s in ordered}
+    need(si==want and all(lanes[s]['metric_work']['id']==wi for s in ordered),'exact ordinary chapter plan/runtime pairs and same source metric work required')
+    rows=[]
+    for s in ordered:
+        lane=lanes[s];pi,ri=lane['plan_id'],lane['runtime']['id'];need(semantic(m,pi)=={ri},'foreign current chapter ordinary plan runtime selected ancestor')
+        exact_lane_ancestry(m,[pi,ri],lane)
+        rows.append(dict(scene=s,plan=lane['plan'],source_units=lane['source_units'],source_events=lane['source_events'],source_panels=lane['source_panels'],global_frames=lane['global_frames'],global_native_range=lane['global_native_range'],direct_selected=[pin(m,i) for i in (pi,ri)]))
+    source=dict(origin=CH.ORIGIN,source=work['normalized'],reading=work['reading'],chapter_source=work['source'],chapter_record=work['chapter_record'],source_event=work['source_event'],canonical_scenes=ordered,clock=assembly['clock'],schedule_sha256=assembly['schedule_sha256'],native_range=[0,assembly['clock']['new_plan_frames']*10])
+    return dict(mode=GS.MODE,constructor=st['id'],source=source,selected=sorted(si),guards=[],scenes=rows,shared=[pin(m,wi)],global_composition_verified=False,production_release=False)
 
 def exact_lane_ancestry(m,roots,lane):
     """Even a pre-ordinary metric, runtime or source-only guard can belong
@@ -429,8 +448,11 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
         out['lanes']=[lanes[i] for i in ordered if i in lanes]
         out['source_work']=wp;out['source_event']=work['source_event'];out['canonical_scenes']=ordered;out['clock']=assembly['clock']
         if whole_mode in GLOBAL_ADMISSION_MODES:
-            need(origin!=CH.ORIGIN,'whole-source actual chapter-origin admission requires dedicated canonical panel/source verification; no original typed relabel')
-            out['global_constructor']=whole_source_admission(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage,plan_decls)
+            if whole_mode=='approved-chapter-global-source-scope':
+                out['global_constructor']=chapter_whole_source(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage)
+            else:
+                need(origin!=CH.ORIGIN,'whole-source actual chapter-origin admission requires dedicated canonical panel/source verification; no original typed relabel')
+                out['global_constructor']=whole_source_admission(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage,plan_decls)
             out['scope']='whole-source-construction';out['constructor']=st['id']
             # Do not waive local legacy obligations or require a fictitious
             # singleton. Separate exact all-lane coverage and actual global

@@ -43,4 +43,40 @@ class Tests(unittest.TestCase):
         with patch.object(G.MA,'active',side_effect=G.MA.Refused('no exact signed scope')),patch.object(G.PC,'exact') as read,patch.object(G.TREE,'selected_tree') as tree:
             self.assertEqual(G.gate(c)[0]['verdict'],'NEEDS REVIEW');self.assertRaises(ValueError,G.stage_metadata,None,None,None,[],[],None,{},approved_media=True);read.assert_not_called();tree.assert_not_called()
         self.assertTrue(G.roles([G.M.KIND,RT.PLAN,'plan-2']));self.assertFalse(G.roles([G.M.KIND,'approved-typed-scene-runtime-plan','plan-2']));self.assertFalse(G.roles([G.M.KIND,RT.PLAN,'plan-2','plan-2']))
+    def test_exact_runner_department_receipt_and_canonical_selector(self):
+        from studio import run as RUN,department_graph as DG,scene_runtime_receipts as REC,policy as PL,scene_production_roles as S,obligations as OB
+        import gateset as GS
+        from regress.chapter_scene_production_roles import fixture
+        for single in (True,False):
+            n=1 if single else 2
+            with tempfile.TemporaryDirectory() as t:
+                h=Path(t).resolve();pred=[dict(id='metric-work',run=['{py}',G.M.WORKER,G.M.MODE],inputs=['source-work','actor','environment'],makes=[G.M.declaration('work')],diagnostic=False)]
+                ids=['work'];kinds=[G.M.KIND]
+                for j in range(n):
+                    ri,pi=f'runtime-{j}',f'plan-{j}'
+                    pred.append(dict(id=ri,run=['{py}',RT.WORKER,RT.PLAN],inputs=[f'review-{j}'],makes=[RT.declaration(RT.PLAN,ri)],diagnostic=False))
+                    pred.append(dict(id=pi,run=['{py}',G.OP.WORKER,G.OP.PLAN],inputs=[ri],makes=[G.OP.declaration(G.OP.PLAN,pi)],diagnostic=False));ids.extend([ri,pi]);kinds.extend([RT.PLAN,'plan-2'])
+                o=G.declaration('global');st=dict(id='global',needs=[x['id'] for x in pred],run=['{py}',G.WORKER,G.MODE],makes=[o],inputs=ids,diagnostic=False)
+                self.assertEqual(RUN.coordinator_mode(st),G.MODE);self.assertTrue(RUN.chapter_global_source_inputs(st,pred,ids));self.assertEqual(DG.declaration(G.MODE,'global',{'output_id':'global'})[2],[o]);self.assertIn(G.MODE,RUN.MEDIA_MODES);self.assertIn(G.MODE,RUN.PRIVATE_GATE_READ_MODES)
+                self.assertIs(GS.routed(G.KIND,'chapter-global-source-scope')[0],G.gate);self.assertEqual(PL.POLICY['gates'][G.KIND],{'chapter-global-source-scope':G.RULES})
+                fake=dict(st,run=['{py}','foreign.py'])
+                for ff in (st,fake):
+                    graph={'name':'inert','stages':[ff]}
+                    with self.assertRaisesRegex(ValueError,'before any source read'):
+                        G.MA.chapter_scene_graph_before_read(graph,W.canon(graph),None,None,RUN.coordinator_mode,RUN.MEDIA_MODES)
+                bad=copy.deepcopy(pred);bad[-1]['inputs']=['foreign-runtime'];self.assertRaises(ValueError,RUN.chapter_global_source_inputs,st,bad,ids)
+                bad=copy.deepcopy(pred);bad[-1]['diagnostic']=True;self.assertRaises(ValueError,RUN.chapter_global_source_inputs,st,bad,ids)
+                guards=['src:'+G.WORKER,'src:studio/scene_runtime_receipts.py'];pins=[pin(i,k) for i,k in zip(ids+guards,kinds+['code']*2)]
+                A={x['id']:dict(x,draft=False) for x in pins};rec={i:(h/i,a) for i,a in A.items()};raw=b'inert chapter source metadata receipt';r=REC.build(G.MODE,False,o,raw,rec,ids,guards)
+                fp={o['path']:dict(sha256=W.sha(raw),bytes=len(raw))}
+                self.assertTrue(REC.matches(st,r,fp,r['selected'],r['guards'],A))
+                bad=copy.deepcopy(A);bad[ids[-1]]['draft']=True;self.assertFalse(REC.matches(st,r,fp,r['selected'],r['guards'],bad))
+                # Actual registered numeric chapter scope fixture, no live
+                # reenrolled C2/C3/media or independent owner authority.
+                folder=h/'fixture';folder.mkdir();m,P,w=fixture(folder,'elm' if single else 'cedar','Mira' if single else 'Ivo',['gallery'] if single else ['station','yard'],['clock'] if single else ['cup','pail'])
+                P['stages'].append(st)
+                with patch.object(m,'source_ok',return_value=True):
+                    z=S.select(m,P,OB.files_now(m),inputs=ids,guards=[],construction=G.MODE,stage_id='global',witness=lambda *x:True)
+                    self.assertEqual(z['scope'],'whole-source-construction',z['problems']);self.assertEqual(z['origin'],'canonical-chapter-panels');self.assertEqual([x['scene'] for x in z['global_constructor']['scenes']],[x['scene'] for x in w['scenes']]);self.assertFalse(z['production_release'])
+                    held=S.select(m,P,OB.files_now(m),inputs=ids,guards=[],construction=G.MODE,stage_id='global');self.assertTrue(held['problems']);self.assertNotEqual(held['scope'],'whole-source-construction')
 if __name__=='__main__':unittest.main(verbosity=2)

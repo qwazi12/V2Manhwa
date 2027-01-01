@@ -235,6 +235,10 @@ def declaration(mode,sid,params):
         from finish import scene_runtime_sound_roster as A
         need(set(params)=={'output_id'},'exact runtime sound roster identity')
         return A.WORKER,'sound',[A.declaration(params['output_id'])]
+    if mode==RUN.CHAPTER_GLOBAL_SOURCE_MODE:
+        from studio import chapter_global_source_scope as A
+        need(set(params)=={'output_id'},'exact global canonical chapter source identity')
+        return A.WORKER,'director',[A.declaration(params['output_id'])]
     if mode==RUN.GLOBAL_STATE_ADMISSION_MODE:
         from world import scene_global_state_admission as A
         need(set(params)=={'output_id'},'exact global approved source state identity')
@@ -1184,6 +1188,8 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from finish import scene_runtime_sound_roster as A
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
             need(A.roles(kinds[i] for i in selected) and set(selected)==available,'exact all ordered runtime sound work roles required')
+        if mode==RUN.CHAPTER_GLOBAL_SOURCE_MODE:
+            need(RUN.chapter_global_source_inputs(dict(id=sid,needs=q['needs'],run=['{py}',worker,mode],makes=makes,inputs=selected),list(by.values()),selected) and set(selected)==available,'exact current canonical chapter source work and all ordinary plan/runtime pairs required')
         if mode==RUN.GLOBAL_STATE_ADMISSION_MODE:
             from world import scene_global_state_admission as A
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
