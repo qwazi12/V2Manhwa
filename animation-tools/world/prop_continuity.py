@@ -12,7 +12,7 @@ from motion import stage as ST, rectangular_props as RP
 from manifest import Manifest
 from character import skeleton as SK
 from plan import schema as PS
-RULES='prop-continuity-5'; KIND='prop-continuity'; FORMAT=KIND+'-1'
+RULES='prop-continuity-6'; KIND='prop-continuity'; FORMAT=KIND+'-1'
 # Numerical stage vertex rounding only, no universal physical tolerance.
 EPS=2e-6
 REGISTRY=[dict(id='PCW-0'+str(i),family='world',department='world',purpose=p,applies_to=a,
@@ -148,6 +148,8 @@ def analyze(P,S,M,AP,AT,AR,AS,AA,V=None,CAM=None):
         while at<len(view.order) and P['timing']['actions'][view.order[at]]['effect']*per<=k:
             current=view.after[view.order[at]];at+=1
         semantic.append(current)
+    conflicts=SFS.owner_conflicts(P,M,support_roles,semantic,clock)
+    need(not conflicts,'native exact source grip/support lifecycle differs; no invisible source support or transfer substitution '+str(conflicts[:2]))
     af=ACT.check(M,AP,AT,V);need(not any(x['verdict']=='FAIL' for x in af),'actor-state kernel failure: '+str(next((x['observed'] for x in af if x['verdict']=='FAIL'),'')))
     need(any(x['rule']=='ACT-00' and x['verdict']=='PASS' for x in af),'actor state replay unavailable')
     airm=ACT.ids(AS['entities'],'air spec');airr=ACT.ids(AR['entities'],'air roster');airtracks=ACT.ids(AA['tracks'],'air tracks')
@@ -335,3 +337,7 @@ for _r in REGISTRY:
 for _r in REGISTRY:
     if _r['id']=='PCW-03':
         _r['controls']+=['finite_prop_contact:test_two_actual_source_native_geometry','finite_prop_contact:test_two_actual_declared_carry_shape_crossings','finite_prop_contact:test_tilted_corner_projection_is_not_plane_contact'];_r['faults']+=['finite_prop_contact:test_two_actual_source_native_geometry','finite_prop_contact:test_two_actual_declared_carry_shape_crossings','finite_prop_contact:test_tilted_corner_projection_is_not_plane_contact']
+
+for _r in REGISTRY:
+    if _r['id']=='PCW-06':
+        _r['controls'].append('source_held_support:test_actual_two_native_carry_source_support');_r['faults']+=['source_held_support:test_actual_two_native_carry_source_support','source_held_support:test_stationary_and_ordered_turn_role']

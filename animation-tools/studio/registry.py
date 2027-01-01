@@ -324,6 +324,7 @@ SUITES = {
     'source_profile_routes': 'regress/source_profile_routes.py',
     'f6_turn_authority': 'regress/f6_turn_authority.py',
     'c3_pack': 'regress/c3_pack.py', 'e3_backgrounds': 'regress/e3_backgrounds.py', 'e3_background_gate': 'regress/e3_background_gate.py','background_contracts':'regress/f_background_contracts.py',
+    'source_held_support':'regress/source_held_support.py',
     'finite_prop_contact':'regress/finite_prop_contact.py',
     'prop_rest_anchor':'regress/prop_rest_anchor.py',
     'offscreen_transit':'regress/offscreen_transit.py',

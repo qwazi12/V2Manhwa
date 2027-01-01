@@ -79,21 +79,26 @@ def owner_conflicts(P,M,roles,states,clock):
     from world import actor_state as ACT
     findings=[]
     for pid in roles['movable']:
-        fixed={k:v['surface'] for k,v in roles['fixed'].items() if v['source_relation']['target']==pid and v['source_relation']['format'] in ('supported-lift-source-1','passive-support-source-1')}
+        fixed={k:v['surface'] for k,v in roles['fixed'].items() if v['source_relation']['target']==pid and v['source_relation']['format'] in ('supported-reach-source-1','supported-lift-source-1','supported-loaded-turn-source-1','passive-support-source-1')}
         src=M.get('things',{}).get(pid,{}).get('grip_state')
-        if src is None:continue # no native grip-state proof, not invented
-        rows=ACT.partition(clock,src,pid+' native grip/support state')
+        # Existing exact fixed source contact implies a complete native
+        # support/holder ledger obligation, even when stationary and held.
+        # Generic prop without that canonical source role stays unproved;
+        # do not invent a native contact track for it.
+        if src is None and not fixed:continue
+        rows=ACT.partition(clock,src,pid+' native grip/support state') if src is not None else [None]*clock.samples_n
         prev=None
         for i,(native,scene) in enumerate(zip(rows,states)):
             want=scene['things'][pid].get('held_by');want=want[0] if isinstance(want,(list,tuple)) else want
-            actual=native.get('holder');hand=native.get('hand')
+            actual=native.get('holder') if native is not None else None;hand=native.get('hand') if native is not None else None
             sides=[h[0] for h,q in scene['people'][want]['hands'].items() if q==pid] if want else []
-            need(('holder' in native and 'hand' in native) and ((actual is None and hand is None) or (actual in scene['people'] and hand in ('L','R'))),'invalid native grip-state holder/side')
+            if native is not None:need(('holder' in native and 'hand' in native) and ((actual is None and hand is None) or (actual in scene['people'] and hand in ('L','R'))),'invalid native grip-state holder/side')
             location=scene['things'][pid].get('at')
             support_known=bool(fixed) and (location in fixed or location in scene['people'])
             desired_support=fixed.get(location) if support_known else None
-            if actual==want and (want is None or hand in sides) and (not support_known or native.get('support')==desired_support):prev=None;continue
-            evidence=dict(prop=pid,source_owner=want,source_sides=sorted(sides),native_owner=actual,native_side=hand,native_support=native.get('support'),source_support=desired_support,source_support_known=support_known)
-            if prev is not None and prev['i'][1]==i-1 and all(prev[k]==v for k,v in evidence.items()):prev['i'][1]=i
+            if native is not None and actual==want and (want is None or hand in sides) and (not support_known or ('support' in native and native['support']==desired_support)):prev=None;continue
+            evidence=dict(prop=pid,source_owner=want,source_sides=sorted(sides),native_owner=actual,native_side=hand,native_support=native.get('support') if native is not None else None,source_support=desired_support,source_support_known=support_known)
+            if native is None or (support_known and 'support' not in native):evidence['native_state_missing']=True
+            if prev is not None and prev['i'][1]==i-1 and set(prev)==set(evidence)|{'i'} and all(prev[k]==v for k,v in evidence.items()):prev['i'][1]=i
             else:prev=dict(**evidence,i=[i,i]);findings.append(prev)
     return findings
