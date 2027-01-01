@@ -140,6 +140,17 @@ class Tests(unittest.TestCase):
                 self.assertFalse(N.prior_chapter_rows(*kw,bad,reg,unwitnessed_own,A.KIND,ins,guards))
             self.assertFalse(N.prior_chapter_rows(*kw,[*raw,own[0]['finding']],reg,unwitnessed_own,A.KIND,ins,guards))
             self.assertFalse(N.prior_chapter_rows(*kw,raw,reg,actual,A.KIND,ins,guards))
+            from studio import native_chapter_final_coverage as FC
+            final_pack=O.pack_from_run(m,P,ROOT);fresh=O.findings_from_run(m,POLICY)
+            final_projection=N.project(m,P,ROOT,POLICY,final_pack,fresh,reg)
+            legacy=O.generate({k:v for k,v in final_projection['pack'].items() if k!='found'},reg);legacy['problems']+=final_projection['pack']['found']
+            FC.live(m,P,ROOT,final_projection['pack'],POLICY,fresh,final_projection)
+            p2,ans,used=FC.current(m,P,ROOT,final_projection['pack'],legacy,reg,POLICY,fresh,final_projection)
+            self.assertTrue(ans);self.assertTrue(used)
+            self.assertTrue(any(x['role']=='film' for x in p2['problems']))
+            self.assertTrue(all(x in p2['obligations'] for x in legacy['obligations'] if x['rule'] not in FC.RULES))
+            self.assertFalse(p2['native_chapter_source_projection']['rendered_visual_verified'])
+            self.assertFalse(p2['native_chapter_source_projection']['narration_verified'])
         self.assertTrue(report['release']['blocked']);self.assertFalse(any(a['kind'] in ('motion','rendered','video','film','soundtrack') for a in m.d['artifacts'].values()))
     def test_actual_inert_narrated_chapter(self):
         self.run_chapter(('cedar','Mira','walks',['garden','garden'],['cup','crate']))
