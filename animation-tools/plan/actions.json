@@ -764,22 +764,16 @@
    ],
    "effects": [],
    "phases": {
-    "anticipation": 0.2,
-    "action": 0.35,
+    "anticipation": 0.4,
+    "action": 0.28,
     "contact": 0.1,
-    "follow_through": 0.1,
-    "settle": 0.05
+    "follow_through": 0.4,
+    "settle": 0.1
    },
-   "natural": 1.0,
-   "basis": "engineering choice: shortest time in which a viewer can still read it; not measured from footage",
+   "natural": 1.6,
+   "basis": "diagnostic stationary jump source action; actual takeoff, flight and landing require independent exact metric calibration",
    "elastic": false,
-   "contacts": [
-    {
-     "part": "feet",
-     "on": "support",
-     "mode": "plant"
-    }
-   ],
+   "contacts": [],
    "salient": false,
    "reach": 0,
    "reactions": {},
@@ -2914,45 +2908,6 @@
    "reach": 0,
    "reactions": {},
    "sound": "feet taking the weight",
-   "silent": null,
-   "ends_with": [
-    "legs"
-   ]
-  },
-  "jump": {
-   "words": [
-    "jump"
-   ],
-   "phrases": [],
-   "actor": [
-    "character"
-   ],
-   "target": [],
-   "needs_target": false,
-   "channel": "legs",
-   "purpose": "travel",
-   "weight": 1,
-   "pre": [
-    "conscious",
-    "steady",
-    "upright"
-   ],
-   "effects": [],
-   "phases": {
-    "anticipation": 0.4,
-    "action": 0.28,
-    "contact": 0.1,
-    "follow_through": 0.4,
-    "settle": 0.1
-   },
-   "natural": 1.6,
-   "basis": "diagnostic stationary jump source action; actual takeoff, flight and landing require independent exact metric calibration",
-   "elastic": false,
-   "contacts": [],
-   "salient": true,
-   "reach": 0,
-   "reactions": {},
-   "sound": "feet land",
    "silent": null,
    "ends_with": [
     "legs"

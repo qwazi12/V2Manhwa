@@ -21,7 +21,7 @@ def source(plan,a,r):
     validate(r);op=plan['opening']['people'][a['actor']]
     need(r['plan_sha256']==plan['plan_sha256'] and r['actor']==a['actor'] and r['action']==a['id'] and r['surface']==op['support'],'stale/foreign stationary jump source')
     need(a['verb']=='jump' and a['role']=='told' and a['prov']['kind']=='source' and a['target'] is None and a.get('recipient') is None and set(a['manner'])<= {'up'},'only exact untargeted jump or jump up, no travel inferred')
-    e=next(e for e in plan['reader']['events'] if e['id']==a['event']);need(e['already'] is False and e['verb']=='jump' and e['actor']==a['actor'],'jump is not a new source event')
+    e=next(e for e in plan['reader']['events'] if e['id']==a['event']);need(e['already'] is False and e['verb']=='jump' and e['actor']==a['actor'] and str(e.get('quote')).lower() in ('jump','jumps','jumped','jumping'),'jump is not a new source event')
     need(op['posture']=='standing' and op['balance']=='steady' and all(v is None for v in op['hands'].values()),'jump requires initially unloaded, standing actor')
     T=plan['timing']['actions'][a['id']];a0,b=T['f'];land=T['effect'];take=land-r['flight_frames']
     need(a0<T['phases']['action'][0]<=take<land<b and T['phases']['action'][1]==land,'flight and landing must fit exact source action windows')

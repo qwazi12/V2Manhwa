@@ -34,6 +34,18 @@ class Tests(unittest.TestCase):
                 tampered=copy.deepcopy(M);tampered['contacts']=[v for v in tampered['contacts'] if not (v.get('a',{}).get('actor')==who and v['a'].get('patch')=='Lsole' and v.get('mode')=='plant' and v['i']['hold'][0]==z['landing_i'])]
                 with self.assertRaises(ValueError):J.measure(tampered,s,h)
 
+    def test_strict_canonical_library_and_source_jump_family(self):
+        from motion import worker as W
+        for name in ('actions.json','lexicon.json'):
+            W.exact_json((Path(__file__).resolve().parents[1]/'plan'/name).read_bytes(),name)
+        with tempfile.TemporaryDirectory() as d:
+            p,l,s,r,a=fixture(Path(d),0)
+            original=l['requests'][a['id']]['params']['grounded_jump']
+            for txt in ('A guard waits in a corridor. The guard jumps over a stool.','A guard waits in a corridor. The guard leaps up.'):
+                p=F.planner.make(F.story.text_source(txt),seconds=5,delivery_rates=(24,48,60))
+                self.assertFalse(p['unresolved'],p['unresolved']);a=next(x for x in p['actions'] if x['verb']=='jump')
+                metric=copy.deepcopy(original);metric.update(plan_sha256=p['plan_sha256'],actor=a['actor'],action=a['id'],surface=p['opening']['people'][a['actor']]['support'])
+                with self.assertRaises(ValueError):J.source(p,a,metric)
     def test_invalid_source_calibration(self):
         with tempfile.TemporaryDirectory() as d:
             p,l,s,r,a=fixture(Path(d),0)
