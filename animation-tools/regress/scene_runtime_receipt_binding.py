@@ -28,6 +28,7 @@ def kinds(mode,n):
         'chapter-scene-local-metric-work-orders':['chapter-scene-design-work-orders','approved-chapter-scene-actor-intrinsic-binding','approved-chapter-environment-documentary-binding']+(['approved-chapter-scene-prop-intrinsic-binding'] if n>1 else []),
         'approved-chapter-scene-ordinary-actor-binding':['plan-2','metric-layout','stage','approved-chapter-scene-actor-intrinsic-binding']+list(R.module('assets/chapter_scene_ordinary_actor_binding.py').ROLES.values())*n,
         'approved-chapter-global-source-scope':['chapter-scene-local-metric-work-orders']+['approved-chapter-scene-runtime-plan']*n+['plan-2']*n,
+        'chapter-global-audio-work':['approved-chapter-global-source-scope','audio-intent'],
         'approved-scene-ordinary-actor-binding':['plan-2','metric-layout','stage','approved-typed-scene-intrinsic-asset-binding']+list(R.module('assets/scene_ordinary_actor_binding.py').ROLES.values())*n,
         'approved-scene-global-state-admission':['typed-scene-local-metric-work-orders']+['approved-native-state-join']*n,
         'approved-scene-global-final-playback-review':['approved-scene-global-mux-admission','approved-scene-global-mux-output','approved-scene-global-mux-decoded'],
