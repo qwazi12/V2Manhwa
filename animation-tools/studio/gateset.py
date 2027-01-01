@@ -108,7 +108,7 @@ from narration import timing_record as NTR,source_review as NRW
 from film import semantic_jobs_record as SJR
 from studio import capability_record as CAP,source_routes as CSR,source_normalization as SN
 from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR, background_observation as BGO, background_projection_preflight as BPP, production_cels as PCR, art_execution as AEX
-from motion import narrator_disposition as ND,native_turn_record as NTR
+from motion import narrator_disposition as ND,native_turn_record as NTURN
 from finish import sound_procurement as SPQ
 from finish import performance_record as PERFREC,speech_performance as SPE,mouth_calibration as MCL,speech_mouth_work as SMW
 from motion import blender_preview_worker as BP, preview_proof as PRV, camera_intent_worker as CAMI, layout_author_record as LAR
@@ -153,8 +153,8 @@ CONT_CODE=['world/continuity_record.py','world/continuity_adoption.py','world/co
 from motion import preview_technical as PVT,preview_execution as PVX
 PREVIEWTECH=['motion/preview_execution.py','motion/preview_child.py','motion/preview_technical.py','motion/preview_alignment.py','motion/blender_preview_worker.py','motion/preview_proof.py','finish/native_guide_worker.py','finish/native_guides.py','finish/production_cels.py','finish/production_cel_worker.py','studio/media_authority.py','studio/manifest.py','studio/signer.py']
 ROUTES={
- NTR.AUTHOR:{'turn-author':(NTR.author,NATIVE+['motion/solve.py','motion/stage.py','motion/worker.py','world/loaded_turn_transport.py','world/state_gate.py','gates/support.py','gates/prop_transport_gate.py'])},
- NTR.PROOF:{'turn-proof':(NTR.replay,NATIVE+['motion/solve.py','motion/stage.py','motion/worker.py','world/loaded_turn_transport.py','world/state_gate.py','gates/support.py','gates/prop_transport_gate.py'])},
+ NTURN.AUTHOR:{'turn-author':(NTURN.author,NATIVE+['motion/solve.py','motion/stage.py','motion/worker.py','world/loaded_turn_transport.py','world/state_gate.py','gates/support.py','gates/prop_transport_gate.py'])},
+ NTURN.PROOF:{'turn-proof':(NTURN.replay,NATIVE+['motion/solve.py','motion/stage.py','motion/worker.py','world/loaded_turn_transport.py','world/state_gate.py','gates/support.py','gates/prop_transport_gate.py'])},
  SPQ.KIND:{'procurement':(SPQ.gate,['finish/sound_procurement.py','finish/sound_editorial.py','finish/sound_assets.py','finish/reviewed_sound.py','finish/sound_world_events.py','finish/sound_master.py','finish/narrator_inputs.py','studio/manifest.py','world/state_gate.py'])},
  RSB.KIND:{'reviewed-binding':(RSB.gate,['finish/sound_review_handoff.py','finish/reviewed_sound.py','finish/sound_assets.py','finish/sound_editorial.py','finish/sound_world_events.py','finish/local_sfx_mix.py','studio/manifest.py','studio/signer.py'])},
  CR.LEDGER:{'source-continuity':(CR.source,CONT_CODE)},
