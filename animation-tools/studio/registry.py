@@ -252,6 +252,7 @@ SUITES = {
     'data_worker_review':'regress/data_worker_review.py',
     'optical_review_identity':'regress/optical_review_identity.py',
     'source_review_identity':'regress/source_review_identity.py',
+    'native_timing_registry':'regress/native_timing_registry.py',
     'source_continuity_requirements':'regress/source_continuity_requirements.py',
     'raster_source_evidence':'regress/raster_source_evidence.py',
     'moving_respiration':'regress/moving_respiration.py',
@@ -768,6 +769,15 @@ def references(fn):
         try:
             loaded=importlib.import_module(mod)
             if Path(loaded.__file__).resolve()==(R/file).resolve():found.add(getattr(loaded,{'articulation_assembly_jobs_gate':'jobs_gate','articulation_pose_evidence_gate':'pose_gate','articulation_orders_gate':'order_gate','design_candidate_gate':'return_gate','design_return_source_gate':'source_gate','design_raw_gate':'raw_gate','design_candidate_pack_gate':'pack_gate','design_observation_gate':'observation_gate','design_recipe_gate':'recipe_gate','design_adoption_gate':'adoption_gate','component_observation_gate':'observation_gate','component_recipe_gate':'recipe_gate','component_materialized_gate':'materialized_gate','component_multiview_gate':'multiview_gate','component_link_gate':'link_gate'}.get(fn.__name__,'gate')))
+        except (Exception,SystemExit):pass
+
+    # The ordinary plan route explicitly calls the lazy narration plan
+    # wrapper; select its real callable from the exact local module. The
+    # generic bytecode resolver can miss IMPORT_FROM aliases here.
+    if Path(fn.__code__.co_filename).resolve()==(R/'studio/source_routes.py').resolve() and fn.__name__=='plan_gate':
+        try:
+            loaded=importlib.import_module('narration.timing_record')
+            if Path(loaded.__file__).resolve()==(R/'narration/timing_record.py').resolve():found.add(loaded.plan_gate)
         except (Exception,SystemExit):pass
 
     if Path(fn.__code__.co_filename).resolve()==(R/'gates/bodies.py').resolve() and fn.__name__=='articulation':
@@ -1317,6 +1327,8 @@ class Registry:
                 # transitive dependency authority.
                 if f=='gates/rendered.py' and r.get('id','').startswith('RND-'):
                     return {'rendered','optical-rnd'}
+                if f=='narration/timing_record.py' and r.get('id') in ('NTR-01','NTR-02','NTR-03','NTR-04'):
+                    return {{'NTR-01':'source-audio','NTR-02':'timing','NTR-03':'timing','NTR-04':'plan'}[r['id']]}
                 return {r.get('gate'),r.get('family')} | (self.own.get(f) or self.said_by.get(f,set()))
             hits = [r for r in hits if gate in emitters(r)]
         return hits[0]['id'] if len(hits) == 1 else None
