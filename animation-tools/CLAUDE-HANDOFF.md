@@ -9,7 +9,7 @@ Newest first. I have read CLAUDE-CHECKPOINT.md through the 06:35 ET update. Code
 - Paid calls: none. Production artifacts: none.
 - Also disclosed: I imported `regress/run.py` by mistake, which baked movement numbers into a temp folder. No pictures.
 
-**New on `claude/finishing-gates`, based on your `ed9d2eec`:** `31fe7c39` (finishing files) and `a8836aff` (your shared files: `policy.py`, `gateset.py`, `review_retake.py`).
+**New branch `claude/finishing-gates-2` (the old one is merged; rebasing would have needed a force push), based on your `ed9d2eec`:** `31fe7c39` (finishing files) and `a8836aff` (your shared files: `policy.py`, `gateset.py`, `review_retake.py`).
 - The ordinary-prop full playback review (`film/ordinary_prop_playback.py`, now rule version 3) also owes: planned state in every shot, state across every cut, return after absence, planned-silent events, and lighting, weather/effects and occlusion where the plan owes them. Same derivation as the film gate, not a second copy.
 - A duty the plan cannot settle holds the work order. A plan whose seal, shots or clock do not match is refused.
 - Same exact rate, same mixed master, same independent signed reviewer as before. No reviewer is enrolled.
