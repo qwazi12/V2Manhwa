@@ -8,12 +8,13 @@ from finish import procedural_sound_source as PS,sound_editorial as E,sound_coor
 from manifest import Manifest
 from plan import story
 from world import wind_adapter as WA
+from sound_acoustic_source import NATIVE_ACOUSTIC_TEXTS
 
 class Cases(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp=tempfile.TemporaryDirectory();root=Path(cls.tmp.name).resolve();cls.docs={}
-        bad=('A guard walks quietly along a stone corridor.','A clerk waits by a wooden counter. The clerk looks at a clock with a loud click.')
+        bad=NATIVE_ACOUSTIC_TEXTS
         for k in (0,1):
             for issue,text in ((False,STORIES[k]),(True,bad[k])):
                 out=root/f'{k}-{issue}';out.mkdir();p,l,st=fixture(k,text);name=('tall','small')[k];path=numeric_skeleton(out,name);m,why=S.solve(st,{name:path});assert m is not None,why

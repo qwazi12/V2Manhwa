@@ -7,11 +7,16 @@ from f6_motion import fixture,numeric_skeleton,S
 from finish import sound_editorial as E, reviewed_sound as RS
 from world import wind_adapter as WA
 
+# Resolved native controls. The distinct explicit loud-click noun below
+# remains a source-only ambiguity, not a fabricated native prop/action.
+NATIVE_ACOUSTIC_TEXTS=('A guard walks quietly along a stone corridor.','A clerk waits by a wooden counter. The clerk looks at a clock quietly.')
+UNRESOLVED_ACOUSTIC_TEXT='A clerk waits by a wooden counter. The clerk looks at a clock with a loud click.'
+
 class Cases(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp=tempfile.TemporaryDirectory();root=Path(cls.tmp.name);cls.docs=[]
-        for k,text in enumerate(('A guard walks quietly along a stone corridor.','A clerk waits by a wooden counter. The clerk looks at a clock with a loud click.')):
+        for k,text in enumerate(NATIVE_ACOUSTIC_TEXTS):
             p,l,st=fixture(k,text);name=('tall','small')[k];path=numeric_skeleton(root,name);m,why=S.solve(st,{name:path});assert m is not None,why
             sk={p['characters'][0]['id']:json.loads(Path(path).read_bytes())};intent=dict(format='audio-intent-1',narration='wordless',effects=True,reason='original diagnostic')
             shots=E.SH.derive(p,st,m,intent);raw=E.W.canon(dict(format='wind-1',spans=[dict(id='calm',i=[0,m['samples_n']-1],speed=0.,direction=[1,0,0])]))
@@ -23,7 +28,7 @@ class Cases(unittest.TestCase):
     def test_two_real_native_source_units(self):
         for k,F in enumerate(self.docs):
             D=E.build_ledger(**F);rows=[r for r in D['environment'] if r['field']=='source_acoustic_language'];self.assertEqual(len(rows),1)
-            q=rows[0];self.assertEqual([r['quote'].lower() for r in q['source_spans']],['quietly'] if k==0 else ['loud','click'])
+            q=rows[0];self.assertEqual([r['quote'].lower() for r in q['source_spans']],['quietly'])
             unit=next(u for u in F['source']['units'] if u['id']==q['source_unit'])
             for hit in q['source_spans']:self.assertEqual(unit['text'][slice(*hit['span'])],hit['quote'])
             self.assertEqual(q['source_text_sha256'],E.W.sha(unit['text'].encode()))
@@ -32,6 +37,18 @@ class Cases(unittest.TestCase):
             if k==0:self.assertTrue(any(c['kind']=='footstep' for c in D['cues']))
             else:self.assertTrue(any(x['verb']=='look' and x['family']=='no_intrinsic_sound' for x in D['source_events']))
             print('actual original source',k,'clock',D['scope'],'source spans',q['source_spans'],'native cue count',len(D['cues']))
+    def test_unresolved_literal_click_never_solves_or_schedules(self):
+        p,_,st=fixture(1,UNRESOLVED_ACOUSTIC_TEXT)
+        self.assertTrue(any('a loud click' in x['words'] for x in p['unresolved']))
+        self.assertTrue(any(x['field']=='plan.unresolved.000_002' for x in st['unresolved']))
+        path=numeric_skeleton(Path(self.tmp.name),'small');m,why=S.solve(st,{'small':path})
+        self.assertIsNone(m);self.assertTrue(why)
+        units={u['id']:u for u in p['source']['units']}
+        r=E.acoustic_source_obligations(units,[])
+        self.assertEqual(len(r),1);q=r[0]
+        self.assertEqual([x['quote'] for x in q['source_spans']],['loud','click'])
+        self.assertEqual(q['status'],'HOLD');self.assertEqual(q['scheduled_cues'],[]);self.assertIsNone(q['acoustic_onset_sample'])
+        self.assertIsNone(q['audible_source']);self.assertFalse(q['quiet_verified'])
     def test_no_waiver_or_fabricated_timing(self):
         for F in self.docs:
             D=E.build_ledger(**F);rows=[dict(cue=c['id'],asset=None,status='HOLD',reasons=['no source asset']) for c in D['cues']]

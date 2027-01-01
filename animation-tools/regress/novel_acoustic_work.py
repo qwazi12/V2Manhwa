@@ -19,7 +19,7 @@ class Cases(unittest.TestCase):
         for k in (0,1):
             m,rec,snap=self.docs[k,True];work=N.build(snap);self.assertEqual(work['samples_per_channel'],144000);self.assertEqual(work['carrier']['id'],'sound');self.assertEqual(len({x['owner_gate'] for x in work['tasks']}),len(work['tasks']));self.assertEqual(len({x['reviewer_gate'] for x in work['tasks']}),len(work['tasks']))
             sentinel=next(x for x in work['tasks'] if x['context']=='source_acoustic_language')
-            self.assertEqual([x['quote'] for x in sentinel['source_spans']],['quietly'] if k==0 else ['loud','click'])
+            self.assertEqual([x['quote'] for x in sentinel['source_spans']],['quietly'])
             self.assertTrue(sentinel['related_source_actions']);self.assertTrue(sentinel['planned_camera_context'])
             self.assertTrue(all(not x['protected_voice']['quiet_verified'] for x in sentinel['related_source_actions']))
             self.assertTrue(all(x['actual_sound_source_visibility'] is None for x in sentinel['planned_camera_context']))
