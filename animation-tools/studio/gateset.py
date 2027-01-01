@@ -234,6 +234,9 @@ def precipitation_model_gate(c):
 def air_model_gate(c):
     from world import air_model_qualification as AQ
     return AQ.gate(c)
+def prop_raster_request_gate(c):
+    from render import prop_raster_requests as PR
+    return PR.gate(c)
 def prop_layer_scope_gate(c):
     from render import prop_layer_scope as PLS
     return PLS.gate(c)
@@ -284,6 +287,7 @@ ROUTES={
  'precipitation-model-qualification':{'precipitation-model-qualification':(precipitation_model_gate,['world/precipitation_model_qualification.py','world/precipitation.py','world/precipitation_exposure.py','world/precipitation_contact.py','world/air_model_qualification.py','world/approved_wind.py','world/source_proof.py','studio/source_normalization.py','studio/source_review_identity.py','studio/manifest.py','studio/signer.py'])},
  'air-model-calibration-request':{'air-model-request':(air_model_gate,['world/air_model_qualification.py','world/approved_wind.py','world/approved_world_compile.py','world/source_proof.py','world/motion3_air.py','world/air_invariants.py','studio/signer.py','studio/manifest.py','grey3d/motion3_clock.py'])},
  'air-model-calibration':{'air-model-qualification':(air_model_gate,['world/air_model_qualification.py','world/approved_wind.py','world/approved_world_compile.py','world/source_proof.py','world/motion3_air.py','world/air_invariants.py','studio/signer.py','studio/manifest.py','grey3d/motion3_clock.py'])},
+ 'prop-raster-request-set':{'prop-raster-requests':(prop_raster_request_gate,['render/prop_raster_requests.py','render/prop_render_work.py','render/prop_layer_scope.py','render/request.py','render/raster_provenance.py','studio/media_authority.py','studio/manifest.py','assets/historical_character_archive.py'])},
  'prop-layer-scope':{'prop-layer-scope':(prop_layer_scope_gate,['render/prop_layer_scope.py','render/prop_render_work.py','world/prop_continuity.py','render/raster_provenance.py','render/request.py','finish/production_cels.py','studio/media_authority.py'])},
  'prop-render-work':{'prop-render-work':(prop_render_work_gate,['render/prop_render_work.py','world/prop_production.py','world/environment_art_returns.py','world/environment_art_jobs.py','render/raster_provenance.py','render/request.py','finish/production_cels.py','finish/production_cel_worker.py','assets/historical_character_archive.py','studio/media_authority.py','motion/stage.py','motion/solve.py','gates/motion_camera.py','finish/xsheet.py'])},
  CR.LEDGER:{'source-continuity':(CR.source,CONT_CODE)},
@@ -371,8 +375,8 @@ ROUTES={
  ERL.KIND:{'environment-rank-layers':(ERL.gate,ERLCODE)},
  ERL.RECEIVER:{'shadow-receiver-design':(ERL.receiver_gate,ERLCODE)},
  EFP.KIND:{'environment-frame-plan':(EFP.gate,EFPCODE)},
- EV.RAW_KIND:{'source-art':(OMP.raw_visual,['studio/source_review_identity.py','render/optical_production.py',OMP.WORKER,OMW.WORKER,'assets/historical_character_archive.py','studio/media_authority.py','render/optical_review.py','studio/observer.py','render/environment_visual.py','render/native_occlusion_record.py']),'optical-metric-writer':(OMW.gate,[OMW.WORKER,'render/environment_visual.py','render/environment_recipe.py','render/native_occlusion_record.py'])},
- EV.OBS_KIND:{'independent-depth':(OMP.environment_depth,['studio/source_review_identity.py','render/optical_production.py',OMP.WORKER,OMW.WORKER,'assets/historical_character_archive.py','studio/media_authority.py','render/optical_review.py','studio/observer.py','render/environment_visual.py','render/native_occlusion_record.py']),'optical-metric-writer':(OMW.gate,[OMW.WORKER,'render/environment_visual.py','render/environment_recipe.py','render/native_occlusion_record.py'])},
+ EV.RAW_KIND:{'source-art':(OMP.raw_visual,['studio/source_review_identity.py','render/optical_production.py',OMP.WORKER,OMW.WORKER,'assets/historical_character_archive.py','studio/media_authority.py','render/optical_review.py','studio/observer.py','render/prop_raster_requests.py','render/prop_render_work.py','render/prop_layer_scope.py','render/environment_visual.py','render/native_occlusion_record.py']),'optical-metric-writer':(OMW.gate,[OMW.WORKER,'render/prop_raster_requests.py','render/prop_render_work.py','render/prop_layer_scope.py','render/environment_visual.py','render/environment_recipe.py','render/native_occlusion_record.py'])},
+ EV.OBS_KIND:{'independent-depth':(OMP.environment_depth,['studio/source_review_identity.py','render/optical_production.py',OMP.WORKER,OMW.WORKER,'assets/historical_character_archive.py','studio/media_authority.py','render/optical_review.py','studio/observer.py','render/prop_raster_requests.py','render/prop_render_work.py','render/prop_layer_scope.py','render/environment_visual.py','render/native_occlusion_record.py']),'optical-metric-writer':(OMW.gate,[OMW.WORKER,'render/prop_raster_requests.py','render/prop_render_work.py','render/prop_layer_scope.py','render/environment_visual.py','render/environment_recipe.py','render/native_occlusion_record.py'])},
  SSV.INTENT:{'source-shadow-input':(SSV.input_gate,[SSV.WORKER])},
  SSV.KIND:{'independent-shadow-visibility':(SSV.gate,['studio/source_review_identity.py','render/optical_production.py',SSV.WORKER,OPL.WORKER,OMP.WORKER,'render/ordinary_auxiliary.py'])},
  OPL.INTENT:{'physical-light-input':(OPL.input_gate,[OPL.WORKER])},

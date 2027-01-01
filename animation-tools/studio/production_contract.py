@@ -376,6 +376,7 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     if native:
         r('prop-render-work','render','prop-render-work',direct=('render-request','background-layout','prop-continuity-production','stage','actor-tracks','environment-props'),workers=('render/prop_render_work.py',))
         r('prop-layer-scope','render','prop-layer-scope',direct=('render-request','prop-render-work'),workers=('render/prop_layer_scope.py',))
+        r('prop-raster-request-set','render','prop-raster-request-set',direct=('render-request','prop-render-work','prop-layer-scope'),workers=('render/prop_raster_requests.py',))
     # Current NRP gate exists, but worker/materializer have no ordinary
     # output-registration route. The roster is diagnostic, never a production
     # raster ancestor; exact selected RPV source pairs remain the authority.
@@ -473,6 +474,7 @@ GATE_FLOOR={
  **{k:{'source-record'} for k in ('provider-executable','provider-config','provider-command','provider-model')},
  **{k:{'source-record',k+'-review'} for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')},
  **{k:{'document'} for k in ('provider-budget','provider-preflight','provider-readiness','provider-ledger')},
+ 'prop-raster-request-set':{'prop-raster-requests'},
  'aperture-work':{'aperture-work'},
  'precipitation-retention-model':{'precipitation-retention-model'},
  'chapter-source-integrity':{'source-integrity'},
@@ -615,7 +617,7 @@ def project_structure(p,policy,root,home):
 def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',character_mode='supplied',source_mode='typed-text',render_mode='bloodshot'):
     if role=='renderer-backend':return 'bloodshot-backend'
     if role=='render-request':return 'approved-render-request'
-    if role in ('prop-render-work','prop-layer-scope'):return role
+    if role in ('prop-render-work','prop-layer-scope','prop-raster-request-set'):return role
     if character_mode!='supplied' and role in ('stage','motion','camera'):return 'approved-native-'+role
     if character_mode!='supplied' and role in ('world-source-evidence','world-directive-evidence','wind-transition-evidence'):return 'world-source-evidence-adopt'
     if character_mode!='supplied' and role=='world-directives':return 'approved-world-directives'
@@ -834,6 +836,13 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                 # Only code closure extras usable for strict mux/final roles.
                 actual=Counter(x['kind'] for x in direct_outputs if x['kind']!='code')
                 want=dict(v.exact_parent_kinds)
+                if character_mode!='supplied' and role in ('optical-environment-layer','optical-environment-measurement'):
+                    is_prop=st.get('makes',[{}])[0].get('logical')!=OPT.EV.BACKGROUND
+                    selected_pr=[dep for dep,z in selected[i].values() if z['kind']=='prop-raster-request-set']
+                    if is_prop:
+                        want['prop-raster-request-set']=1
+                        if len(selected_pr)!=1 or selected_pr[0] not in ids('prop-raster-request-set'):issue('EXACT_PROP_FACE_SOURCE_REQUEST',role,'native prop face requires exact selected current prop raster work set',i)
+                    elif selected_pr:issue('FOREIGN_PROP_FACE_SOURCE_REQUEST',role,'background cannot select prop-specific source request',i)
                 if actual!=want:issue('EXACT_ARTIFACT_PARENT_SCOPE',role,f'selected/legacy stage-wide parents {dict(actual)} != exact typed gate parents {want}; select exact artifact IDs without omitting required guards',i,hold=True)
             if role in ('ordinary-auxiliary-recipe','ordinary-auxiliary-paint'):
                 from render import ordinary_auxiliary as OA
