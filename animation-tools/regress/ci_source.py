@@ -39,6 +39,7 @@ DATA_ONLY_REVIEWED = frozenset({
     'chapter_state_requests.py',
     'chapter_sound_requests.py',
     'character_orders.py',
+    'chapter_final_requests.py',
     'finish_list.py',
     'chapter_join.py',
     'character_setup.py',

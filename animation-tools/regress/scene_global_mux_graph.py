@@ -2,7 +2,7 @@
 import sys,tempfile,copy,unittest
 from pathlib import Path
 R=Path(__file__).resolve().parents[1];sys.path[:0]=[str(R),str(R/'studio'),str(R/'regress')]
-from regress.scene_pipeline_requests import base
+from regress.typed_metadata_fixture import base
 from studio import run as RUN,department_graph as DG,role_output as RO,production_contract as PC,policy as PL
 from motion import scene_runtime as RT,scene_ordinary_motion as MO
 from studio import scene_ordinary_plan as OP,native_obligation_intent as NOI
@@ -17,7 +17,7 @@ def build(h,k,single=False):
   if guards:st['guard_inputs']=list(guards)
   p['stages'].append(st);owner[i]=i;return i
  def stub(i,kind,ids=()):
-  return pre(dict(id=i,kind=kind,path=RO.scoped(i,'metadata.json')),'regress/scene_pipeline_requests.py','fixture-test-only',list(ids))
+  return pre(dict(id=i,kind=kind,path=RO.scoped(i,'metadata.json')),'regress/typed_metadata_fixture.py','fixture-test-only',list(ids))
  def request(i,mode,ids,r=None):
   q=dict(id=i,mode=mode,needs=list(dict.fromkeys(owner[x] for x in ids)),inputs=ids,params={'output_id':i}|({'fps':r} if r else {}))
   d=DG.extend(p,[q],h);p.update(d['project']);owner[i]=i;return i

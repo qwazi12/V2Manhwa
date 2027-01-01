@@ -306,6 +306,10 @@ def continuation(project,home,inputs,current_pins,*,root=ROOT):
             for message in mix['holds']:hold('global-audio',message)
             if all('state_join' in z for z in bindings):global_roles['state_admission']=add('global','state-admission',GST.MODE,[cg,*[z['state_join'] for z in bindings]])
             else:hold('global-state','every local independent world/state/prop/AIR result must be complete before chapter state admission')
+            from studio import chapter_final_requests as FR
+            final=FR.extend_global_requests(add,global_roles,by,owners,requests)
+            global_roles.update(final['roles'])
+            for message in final['holds']:hold('global-final',message)
 
         else:hold('global','every canonical scene requires its distinct current local metric/runtime/plan; no partial whole chapter aggregate')
         hold('world/visual/audio/final','actual independent local source/world/physical/art/observer/acoustic return evidence and whole-source review/mix/mux/playback remain mandatory; no arbitrary source-specific defaults')

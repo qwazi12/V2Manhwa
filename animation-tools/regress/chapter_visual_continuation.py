@@ -62,6 +62,9 @@ class Tests(unittest.TestCase):
                     fields['air_material_references']=[g.raw(scene+'-material')]
                 result=CP.continuation(g.p,g.h,inputs,g.pins)
                 self.assertIn('audio_master',result['global_roles'])
+                self.assertNotIn('final_complete',result['global_roles'])
+                self.assertTrue(any(h['scope']=='global-final' and 'visual_admission' in h['reason']
+                                    for h in result['holds']))
                 self.assertNotIn('visual_admission',result['global_roles'])
                 self.assertFalse(result['can_execute'] or result['production_release'])
                 requests={r['id']:r for r in result['requests']}
