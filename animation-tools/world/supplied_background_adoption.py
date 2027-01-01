@@ -42,13 +42,17 @@ def metadata_closure(A,i,active=(),seen=None):
         metadata_closure(A,p['id'],active+(i,),seen)
     seen.add(i);return seen
 
-def declaration(mode,id):
+def declaration(mode,id,job=None):
     need(mode in (REQUEST,OBS) and PC.AD.ident(id),'invalid supplied background declaration')
-    return dict(id=id,kind=mode,path=RO.scoped(id,mode+'.json'))
+    o=dict(id=id,kind=mode,path=RO.scoped(id,mode+'.json'))
+    if mode==REQUEST:
+        need(W.ishex(job),'exact environment work job id required');o['job']=job
+    else:need(job is None,'foreign observation job declaration')
+    return o
 
 def request(m,source,work,job_id):
     """No media data, rights grant, reviewer or independent replay implied."""
-    live=Manifest(m.path,project=m.project,trust=m.trust);need(live.d==m.d,'stale request manifest metadata');A=live.d['artifacts'];a=record(A,source,SOURCE);b=record(A,work,J.KIND)
+    live=Manifest(m.path,project=m.project,trust=m.trust);need(m.project==m.d['project'] and live.d==m.d,'stale request manifest metadata');A=live.d['artifacts'];a=record(A,source,SOURCE);b=record(A,work,J.KIND)
     need(not PC.selected(a) and not PC.guarded(a) and source!=work,'supplied image must be an original root, not a provider-derived result')
     closure=metadata_closure(A,work);metadata_closure(A,source)
     # Work order is JSON metadata, not a provider capability or a plate.
@@ -159,7 +163,59 @@ def request_gate(c):
         ids=PC.selected(a);need(len(ids)==2 and [A[i]['kind'] for i in ids]==[SOURCE,J.KIND] and all(A[i]['kind']=='code' for i in PC.guarded(a)),'exact supplied source/work selected roles')
         raw=c.file.read_bytes();need(W.sha(raw)==a['sha256'],'current request bytes changed')
         d=W.exact_json(raw,'supplied adoption request')
+        want=declaration(REQUEST,c.id,d['job'])
+        if hasattr(c,'project'):
+            hits=[z for z in c.project['stages'] if z.get('makes')==[want] and z.get('run')==['{py}',WORKER,REQUEST]]
+            need(len(hits)==1 and not hits[0].get('diagnostic') and hits[0].get('inputs')==ids,'exact supplied metadata request producer')
+            from types import SimpleNamespace
+            sc=SimpleNamespace(m=c.m,id=ids[0],file=c.m.file(ids[0]),project=c.project,root=c.root)
+            need(source_gate(sc)[0]['verdict']=='PASS','exact project-declared supplied source root required')
         need(PC.same(d,request(c.m,*ids,d['job'])),'actual supplied request not exact current replay')
         return [row('PASS','metadata request only; actual separate current source grant, independent pixel observation and owner adoption mandatory')]
     except (PC.Hold,MA.Refused) as e:return [row('NEEDS REVIEW',e)]
     except (Exception,SystemExit) as e:return [row('FAIL',e)]
+
+def source_gate(c):
+    """Registered original source identity only, no decoding/approval."""
+    a=c.m.d['artifacts'][c.id]
+    def row(v,msg):
+        return [dict(rule='SBA-SOURCE-01',verdict=v,entity=c.id,shot='all',unit='artifact',units=[c.id] if v=='PASS' else [],missing=[] if v=='PASS' else [c.id],observed=str(msg),expected='exact explicitly supplied original source root; no pixels or art approval',evidence=dict(kind='declared',source='current source-roster registration only',checker=WORKER,checker_version=RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))]
+    try:
+        need(Manifest(c.m.path,project=c.m.project,trust=c.m.trust).d==c.m.d,'stale source root manifest metadata');record(c.m.d['artifacts'],c.id,SOURCE);need(not PC.selected(a) and not PC.guarded(a),'original root only, no derived provider return')
+        path=c.m.file(c.id);need(c.file.resolve()==path.resolve(),'foreign supplied source registered path')
+        hits=[(z,f) for z in c.project['stages'] if 'run' not in z and z.get('kind')==SOURCE for f in z.get('files',[]) if (c.root/f).resolve()==path.resolve()]
+        need(len(hits)==1 and c.id==SOURCE+':'+path.stem and path.suffix=='.png','explicit typed supplied PNG source stage required')
+        z,f=hits[0];v=z.get('assets',{}).get(f,{})
+        need(v.get('sha256')==a['sha256'] and isinstance(v.get('is'),str) and v['is'].strip(),'exact declared original asset digest/description required')
+        return row('PASS','registered typed original source identity only; no actual pixels or adoption authority')
+    except (Exception,SystemExit) as e:return row('FAIL',e)
+
+def stage_metadata(m,root,project,selected,guards,output,declared):
+    """Trusted metadata stage. Reads only work JSON and manifest records."""
+    from finish import production_cel_worker as CW
+    d=declaration(REQUEST,declared['id'],declared['job']);need(d==declared,'exact request declaration')
+    hits=[z for z in project['stages'] if z.get('makes')==[d] and z.get('run')==['{py}',WORKER,REQUEST]]
+    need(len(hits)==1 and not hits[0].get('diagnostic') and hits[0]['inputs']==list(selected) and len(selected)==2,'exact request producer and selected roles')
+    A=m.d['artifacts'];need(all(A[i]['kind']=='code' for i in guards),'code-only closure guards')
+    from types import SimpleNamespace
+    sc=SimpleNamespace(m=m,id=selected[0],file=m.file(selected[0]),project=project,root=root)
+    need(source_gate(sc)[0]['verdict']=='PASS','exact project-declared supplied source root required')
+    for i in guards:metadata_closure(A,i)
+    data=request(m,*selected,d['job']);p=CW.attempt_folder(m,output);raw=W.canon(data)+b'\n'
+    W.atomic_output(p,{d['path']:raw});f=p/d['path']
+    try:need(request(m,*selected,d['job'])==data and W.sha(f.read_bytes())==W.sha(raw),'supplied request source changed during staging')
+    except Exception:
+        if f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw):f.unlink()
+        raise
+    return dict(format=RULES,mode=REQUEST,output=dict(d,sha256=W.sha(raw)),selected=[PC.pin(A[i]) for i in selected],guards=[PC.pin(A[i]) for i in guards],authority=data['authority'],actual_pixels_verified=False,production_release=False)
+
+def main(argv=None):
+    """Read-only operator preview; no approval or file output."""
+    import argparse,json
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('manifest');p.add_argument('--project',required=True);p.add_argument('--source',required=True);p.add_argument('--work',required=True);p.add_argument('--job',required=True);a=p.parse_args(argv)
+    try:print(json.dumps(request(Manifest(Path(a.manifest),project=a.project),a.source,a.work,a.job),indent=2));return 0
+    except (ValueError,KeyError,TypeError,OSError) as e:print(json.dumps({'status':'HOLD','reason':str(e)}));return 1
+
+REGISTRY=[
+ dict(id='SBA-SOURCE-01',family='world',department='background',purpose='explicit supplied original background root identity; no pixel verification',applies_to=['studio'],checker=WORKER+':source_gate',inputs=[SOURCE],unit='artifact',tolerance='exact declared original supplied path/digest and zero provider ancestry',tolerance_source='registered source roster',severity='blocking',controls=['supplied_background_adoption:test_registered_route_and_source_root'],faults=['supplied_background_adoption:test_registered_route_and_source_root']),
+ dict(id='SBA-REQUEST-01',family='world',department='background',purpose='exact reusable supplied environment source and native job request metadata',applies_to=['studio'],checker=WORKER+':request_gate',inputs=[SOURCE,J.KIND,REQUEST],unit='artifact',tolerance='exact current selected source/work identity and native guide; no inferred source pixel or art approval',tolerance_source='current typed source and environment work record',severity='blocking',controls=['supplied_background_adoption:test_two_current_registered_requests_and_stale_source','supplied_background_adoption:test_registered_route_and_source_root'],faults=['supplied_background_adoption:test_two_current_registered_requests_and_stale_source','supplied_background_adoption:test_registered_route_and_source_root'])]

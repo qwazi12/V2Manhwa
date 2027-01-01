@@ -75,6 +75,57 @@ class Tests(unittest.TestCase):
                     bad=copy.deepcopy(p);bad['review']['actor_prop_free']=label
                     with self.assertRaises(ValueError):A.packet_shape(bad,d,ref)
                 self.assertNotEqual(A.owner_evidence(d,ref,p),A.owner_evidence(d,ref,dict(p,rgba_sha256='e'*64)))
+    def test_registered_route_and_source_root(self):
+        from studio import run as RUN,department_graph as DG,studio_app as APP,gateset as GS,policy as PL,lineage as LIN,registry as REG
+        from types import SimpleNamespace
+        import os
+        for k in (0,1):
+            with self.subTest(scene=k),tempfile.TemporaryDirectory() as tmp:
+                root=Path(tmp).resolve();m,_,bg,_=self.fixture(root,k)
+                # Inert bytes deliberately not an image, only a source-type
+                # registration and no decoder or actual image access.
+                path=root/'candidate.png';path.write_bytes(b'not-a-picture')
+                src=A.SOURCE+':candidate';m.register(src,A.SOURCE,path.name)
+                pin=A.PC.pin(m.d['artifacts'][src]);source=dict(id='source',department='background',kind=A.SOURCE,files=[str(path)],assets={str(path):{'sha256':pin['sha256'],'is':'original supplied background test root, inert bytes'}})
+                work=dict(id='work',department='background',run=['{py}','motion/worker.py'],makes=[dict(id='work',kind=A.J.KIND,path='work.json')])
+                base=dict(name=m.project,fps=[24,48,60],stages=[source,work])
+                req=dict(id='adopt',mode=A.REQUEST,needs=['source','work'],inputs=[src,'work'],params={'output_id':'req','job':bg['id']})
+                project=DG.extend(base,[req],root)['project'];st=project['stages'][-1];o=st['makes'][0]
+                self.assertEqual(RUN.coordinator_mode(st),A.REQUEST);self.assertFalse(RUN.media_stage(st));self.assertEqual(RUN.coordinator_execution(A.REQUEST),'in-process-metadata')
+                self.assertTrue(APP.verify_data_graph(dict(stages=[source,st])))
+                self.assertNotIn(A.OBS,RUN.MEDIA_MODES);self.assertNotIn(A.OBS,PL.POLICY['gates']);self.assertEqual(PL.POLICY['gates']['background-projection-preflight']['actual-raster'],'not-built')
+                with self.assertRaises(ValueError):DG.extend(base,[dict(req,inputs=['work',src])],root)
+                with self.assertRaises(ValueError):RUN.coordinator_mode(dict(st,diagnostic=True))
+                with self.assertRaises(ValueError):RUN.coordinator_mode(dict(st,run=['{py}',A.WORKER,A.OBS]))
+                staging=root/'.staging'/('attempt-'+str(os.getpid()))/'stage-1';staging.mkdir(parents=True)
+                read=Path.read_bytes
+                def no_source(p):
+                    if p==path:raise AssertionError('supplied file read forbidden')
+                    return read(p)
+                ctx=SimpleNamespace(m=m,id=src,file=path,project=project,root=Path.cwd())
+                with patch.object(Path,'read_bytes',no_source):
+                    self.assertEqual(GS.ROUTES[A.SOURCE]['supplied-background-source'][0](ctx)[0]['verdict'],'PASS')
+                    proof=RUN.coordinator_call(A.REQUEST,m,project,[src,'work'],[],staging,declared=o)
+                    bad=copy.deepcopy(project);bad['stages'][0]['assets'][str(path)]['sha256']='a'*64
+                    badctx=SimpleNamespace(m=m,id=src,file=path,project=bad,root=Path.cwd())
+                    self.assertEqual(A.source_gate(badctx)[0]['verdict'],'FAIL')
+                    import contextlib,io,json
+                    args=['supplied-background-adoption-request',str(m.path),'--source',src,'--work','work','--job',bg['id']]
+                    with contextlib.redirect_stdout(io.StringIO()) as out:
+                        self.assertEqual(APP.main(args+['--project',m.project]),0)
+                    self.assertFalse(json.loads(out.getvalue())['actual_pixels_verified'])
+                    with contextlib.redirect_stdout(io.StringIO()) as out:
+                        self.assertEqual(APP.main(args+['--project','foreign']),1)
+                f=staging/o['path'];raw=read(f);files={o['path']:{'sha256':A.W.sha(raw)}}
+                self.assertTrue(LIN.supplied_background_request_matches(st,proof,files,proof['selected'],[]))
+                self.assertFalse(LIN.supplied_background_request_matches(st,dict(proof,actual_pixels_verified=True),files,proof['selected'],[]))
+                self.assertFalse(LIN.supplied_background_request_matches(st,proof,files,list(reversed([dict(x,version=99) for x in proof['selected']])),[]))
+                m.register('req',A.REQUEST,str(f.relative_to(root)),parents=[src,'work'])
+                c=SimpleNamespace(m=m,id='req',file=f,project=project,root=Path.cwd())
+                with patch.object(Path,'read_bytes',no_source):
+                    self.assertEqual(GS.ROUTES[A.REQUEST]['supplied-background-request'][0](c)[0]['verdict'],'PASS')
+                self.assertIsNone(m.verdict('req',A.REVIEW,A.RULES));self.assertIsNone(m.verdict('req',A.OWNER,A.RULES))
+                for r in A.REGISTRY:self.assertFalse(REG.checker_problem(r))
     def test_future_read_requires_current_media_scope_before_io(self):
         with patch.object(A.PC,'exact',side_effect=AssertionError('must not read')):
             with self.assertRaisesRegex(ValueError,'authorized current stage'):A.verify_observation(None,None,'foreign',{})

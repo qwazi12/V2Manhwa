@@ -284,6 +284,10 @@ def declaration(mode,sid,params):
         from motion import grounded_jump_authority as GJA
         need(set(params)=={'output_id'},'exact grounded jump source calibration role')
         return RUN.GROUND_JUMP_AUTH_WORKER,'layout',[GJA.declaration(mode,params['output_id'])]
+    if mode==RUN.SUPPLIED_BACKGROUND_REQUEST_MODE:
+        from world import supplied_background_adoption as SBA
+        need(set(params)=={'output_id','job'},'exact supplied background job request')
+        return SBA.WORKER,'background',[SBA.declaration(mode,params['output_id'],params['job'])]
     if mode==RUN.NATIVE_LIGHT_MODE:
         from render import native_light_authoring as NL
         need(set(params)=={'output_id'},'exact current light authoring request output')
@@ -697,6 +701,11 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             auth=sum(c[k] for k in MR.SOURCE_KINDS);need(auth<=1,"exact one documentary source authority")
             if mode==MR.REQUEST:need(sum(c.values())==2+auth and set(selected)==available,"exact direct metric work-order roles")
             else:need(c[MR.REQUEST]==1 and c["skeleton"]>0 and c[RUN.GENERATED_METRIC_MODE]<=1 and c["data"]+c[RUN.GENERATED_METRIC_MODE]>=5 and all(kinds[i]=="articulation" for i in available-set(selected)),"exact work order, measured inputs and articulation guards")
+        if mode==RUN.SUPPLIED_BACKGROUND_REQUEST_MODE:
+            from world import supplied_background_adoption as SBA
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            need([kinds[i] for i in selected]==[SBA.SOURCE,SBA.J.KIND] and set(selected)==available,'exact ordered original supplied root and environment work order only')
+            need(any(by[n].get('kind')==SBA.SOURCE and 'run' not in by[n] for n in q['needs']),'supplied original root cannot be generated')
         if mode==RUN.NATIVE_LIGHT_MODE:
             from render import native_light_authoring as NL
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};roles=[kinds[i] for i in selected]

@@ -114,7 +114,7 @@ from world import geometry_roles as WGR
 from assets import environment_reuse_catalog as HERC
 from render import ordinary_prop_visual_story_review as OVS
 from film import ordinary_prop_master as OPM,ordinary_prop_playback as OPAV
-from world import environment_layout_seed as ESEED,source_reaction_scope as REACT
+from world import environment_layout_seed as ESEED,source_reaction_scope as REACT,supplied_background_adoption as SBGA
 from motion import head_action_record as HEAD,hand_wave_record as WAVE,standing_bow_record as BOW
 from plan import story_scene_record as TSA,story_scene_jobs_record as TSJ,story_scene_join_record as TSC,story_scene_native_candidate as TSN,story_scene_asset_binding as TSAB
 from world import finite_fracture as FFR
@@ -588,6 +588,8 @@ ROUTES={
  'sheet':{'sheet':(LEG.artifact,LEGCODE)},
  'cel':{'cel':(LEG.artifact,LEGCODE)},
  'plate':{'plate':(environment_plate_gate,LEGCODE+ENVART+PRODUCTIONCEL),'migration':(environment_return_gate,ENVART+PRODUCTIONCEL)},
+ 'supplied-background-source':{'supplied-background-source':(SBGA.source_gate,['world/supplied_background_adoption.py','studio/manifest.py'])},
+ 'supplied-background-adoption-request':{'supplied-background-request':(SBGA.request_gate,['world/supplied_background_adoption.py','world/environment_art_jobs.py','studio/manifest.py'])},
  'background-layout-authoring-request':{'layout-authoring-request':(native_layout_author_gate,ENVART+PRODUCTIONCEL)},
  'background-layout-authoring-result':{'layout-authoring-result':(native_layout_author_gate,ENVART+PRODUCTIONCEL)},
  'environment-art-intent-request':{'environment-intent-request':(native_environment_intent_gate,ENVART+PRODUCTIONCEL)},
