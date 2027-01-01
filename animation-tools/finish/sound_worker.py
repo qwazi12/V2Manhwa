@@ -155,7 +155,16 @@ def write(snapshot,out):
     (out/'sound-worker-report.json').write_bytes(enc(R));return R
 
 def _snapshot(c):
-    m=c.m;A=m.d['artifacts'];parents=A[c.id]['parents'];D={}
+    m=c.m;A=m.d['artifacts'];parents=list(A[c.id]['parents']);D={}
+    plans=[p for p in parents if A[p['id']]['kind'] in ('sound-plan','soundplan')]
+    need(len(plans)==1,'exact sound plan direct parent required')
+    guards={p['id']:p for p in A[c.id].get('guard_parents',[])}
+    direct={p['id'] for p in parents}
+    for p in A[plans[0]['id']]['parents']:
+        i=p['id']
+        if i not in direct:
+            need(i in guards and guards[i]==p and A[i]['kind']=='code','missing exact guarded sound plan code '+i)
+            parents.append(p)
     for p in parents:
         i=p['id'];a=A[i];need(all(a[k]==p[k] for k in ('sha256','version','fp')),'stale registered parent '+i);D[i]=dict(path=str(m.file(i).resolve()),sha256=a['sha256'],version=a['version'],fingerprint=a['fp'],kind=a['kind'],parents=a['parents'],draft=a.get('draft',False))
     return D

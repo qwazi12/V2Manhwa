@@ -1,7 +1,9 @@
 """Data-only metadata and mock sound boundary tests. No WAV/audio/codec,
 sound synthesis, provider or process invocation (except disposable test keys).
 """
-import copy,os,sys,tempfile,unittest,runpy
+import copy,os,sys,tempfile,unittest,runpy,time,subprocess
+from contextlib import nullcontext
+from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import patch
 R=Path(__file__).resolve().parents[1];sys.path[:0]=[str(R/'regress'),str(R/'studio'),str(R)]
@@ -24,10 +26,11 @@ class Fixture:
         field=W.adapt(M,C.SW.enc(wind),pin['pin'],C0);put('wind-field','wind-field',field,['wind-source','wind-contract','wind-pin','motion'])
         inputs=['motion','shots','wind-source','wind-contract','wind-pin','wind-field','skeleton']
         P=C.SW.SP.build(M,S,dict(raw=C.SW.enc(wind),pin=pin['pin'],contract=C0),{},mm['sha256'])
-        put('sound-plan','sound-plan',P,inputs);self.P=P;self.M=M
+        self.P=P;self.M=M
         self.noncode=[*inputs,'sound-plan','audio-intent'];self.code=[]
         for p in (C.COMMAND,'finish/sound_worker.py','finish/sound_master.py','gates/soundtrack.py'):
             i='src:'+p;self.m.register(i,'code',str((R/p).resolve()));self.code.append(i)
+        put('sound-plan','sound-plan',P,[*inputs,self.code[1]])
         put('guard','data',{'fixture':'original guard'},['motion']);self.guards=['guard'];self.sel=self.noncode+self.code
         self.m.source('fixture only independent source scope',True,by=people['owner-test'])
         self.worker_decl=[dict(id='out-'+Path(p).stem,kind=k,path=p) for p,k in C.STEMS.items()]
@@ -82,10 +85,55 @@ class Tests(unittest.TestCase):
         self.assertFalse(list(p.iterdir()))
     def test_no_fake_stems_receipt_without_actual_files(self):
         x=self.x;p=x.attempt('mock-stems');tools={}
-        with patch.object(C.PC,'approved'),patch.object(C.MC,'tool_pins',return_value=tools),patch.object(C.SW,'write',return_value={'status':'NEEDS REVIEW'}) as w:
+        with patch.object(C.PC,'approved'),patch.object(C.MC,'tool_pins',return_value=tools),patch.object(C.SW.ST,'codec_scope',return_value=nullcontext()),patch.object(C.SW,'write',return_value={'status':'NEEDS REVIEW'}) as w:
             with self.assertRaisesRegex(C.Refused,'staged sound package'):C.run_stems(x.m,R,x.project,x.sel,x.guards,p,declared=x.worker_decl,approved_media=True,tools=tools)
             w.assert_called_once()
         self.assertFalse(any(p.rglob('*.wav')))
+    def test_guarded_plan_code_exact_worker_snapshot(self):
+        x=self.x;guard=[*x.guards,*x.code]
+        with patch.object(C.PC,'approved'):
+            live,ctx,rec,ids,P,M,L,s=C.prepare(x.m,R,x.project,x.noncode,guard,x.worker_decl,'sound-stems')
+        o=x.out/'report.json';o.write_text('{}');x.m.register('report','sound-worker-report',o.name,parents=x.noncode,guard_parents=guard)
+        snap=C.SW._snapshot(SimpleNamespace(m=x.m,id='report'))
+        self.assertEqual(set(snap),set(x.noncode)|{x.code[1]})
+        p=x.attempt('guarded-code')
+        with patch.object(C.PC,'approved'),patch.object(C.MC,'tool_pins',return_value={}),patch.object(C.SW.ST,'codec_scope',return_value=nullcontext()),patch.object(C.SW,'write',return_value={}) as w:
+            with self.assertRaisesRegex(C.Refused,'staged sound package'):C.run_stems(x.m,R,x.project,x.noncode,guard,p,declared=x.worker_decl,approved_media=True,tools={})
+            self.assertEqual(set(w.call_args.args[0]),set(snap))
+    def test_pinned_codec_paths_deadline_and_timeout(self):
+        ST=C.SW.ST;pins={}
+        # Inert executable-marked text, NEVER invoked (subprocess mocked).
+        for name in ('ffmpeg','ffprobe'):
+            p=self.x.base/(name+'-fixture');p.write_text('inert '+name);p.chmod(0o700);pins[name]=dict(path=str(p),sha256=ST.sha(p))
+        with patch.object(ST.subprocess,'run',return_value=SimpleNamespace(returncode=0,stdout=b'ok',stderr='')) as proc:
+            with ST.codec_scope(pins,time.monotonic()+3):
+                ST._codec('ffmpeg',['-version'])
+                self.assertEqual(proc.call_args.args[0][0],pins['ffmpeg']['path']);self.assertGreater(proc.call_args.kwargs['timeout'],0);self.assertLessEqual(proc.call_args.kwargs['timeout'],3)
+                with ST.codec_scope(pins,time.monotonic()+1):
+                    ST._codec('ffprobe',['-version']);self.assertEqual(proc.call_args.args[0][0],pins['ffprobe']['path']);self.assertLessEqual(proc.call_args.kwargs['timeout'],1)
+                with patch.object(ST.subprocess,'run',side_effect=subprocess.TimeoutExpired('fake',1)):
+                    with self.assertRaisesRegex(ST.Bad,'timeout'):ST._codec('ffmpeg',[])
+                self.assertEqual(ST._CODEC.get()[0],pins)
+                Path(pins['ffmpeg']['path']).write_text('tampered')
+                with self.assertRaisesRegex(ST.Bad,'changed'):ST._codec('ffmpeg',[])
+            self.assertIsNone(ST._CODEC.get());ST._codec('ffprobe',[]);self.assertEqual(proc.call_args.args[0][0],'ffprobe');self.assertEqual(proc.call_args.kwargs['timeout'],ST.LEGACY_TIMEOUT)
+        with self.assertRaises(ST.Bad):
+            with ST.codec_scope(pins,time.monotonic()+1):pass
+    def test_codec_scope_no_expired_or_changed_binary_result(self):
+        ST=C.SW.ST; pins={}
+        for name in ('ffmpeg','ffprobe'):
+            p=self.x.base/(name+'-inert');p.write_text(name);p.chmod(0o700);pins[name]=dict(path=str(p),sha256=ST.sha(p))
+        with patch.object(ST.subprocess,'run') as proc:
+            with self.assertRaises(ST.Bad):
+                with ST.codec_scope(pins,time.monotonic()-1):pass
+            proc.assert_not_called()
+        with ST.codec_scope(pins,time.monotonic()+2):
+            def mutate(*a,**k):
+                Path(pins['ffprobe']['path']).write_text('changed after call')
+                return SimpleNamespace(returncode=0,stdout=b'not accepted',stderr='')
+            with patch.object(ST.subprocess,'run',side_effect=mutate):
+                with self.assertRaisesRegex(ST.Bad,'changed'):ST._codec('ffprobe',[])
+        self.assertIsNone(ST._CODEC.get())
     def test_mock_existing_master_metadata_only(self):
         x=self.x;p=x.attempt('master');rec,ids,d,sel=x.master_mock()
         with patch.object(C.CW,'selected_tree',return_value=(x.m,None,rec)),patch.object(C.PC,'approved'),patch.object(C.CW,'snapshot_same'),patch.object(C.SM,'_listening_ids',return_value=(ids,{})),patch.object(C.SM,'from_snapshot',return_value=d),patch.object(C.SW,'write') as w:

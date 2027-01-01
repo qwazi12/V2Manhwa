@@ -20,14 +20,16 @@ RULES
   SND-09 every file carries the intended mix, all the way through
   SND-10 it sounds like what it should be: a person listens (always NEEDS REVIEW here)
 Limits are in TOL: engineering choices to be reviewed. An onset in a loud bed of music can be missed: the cue then fails and a person listens to it."""
-import sys,json,math,re,subprocess
+import sys,json,math,re,subprocess,os,time,stat
+from contextvars import ContextVar
+from contextlib import contextmanager
 from pathlib import Path
 import numpy as np
 HERE=Path(__file__).resolve().parent
 if str(HERE) not in sys.path: sys.path.insert(0,str(HERE))
 from rendered import finding as _finding,stamp_all,sha,digest,on_record,parent,rate_of,Bad
 
-VERSION=RULES='snd-2.2'
+VERSION=RULES='snd-2.3'
 def finding(rule,verdict,observed,expected='',*,entity='film',units=(),required=None,unit='files',evidence='measured',rate='plan',fault='',times=None):
     """one line of evidence. units: exactly what was judged (cue ids, 5 ms readings, pieces of the mix, files); required: what had to be"""
     at=':'.join([str(rate)]+[f'{t:g}' for t in times or []])
@@ -50,16 +52,61 @@ TOL=dict(
  mix_lag=.030, mix_like=.90, mix_db=1.5, mix_block=.1)      # start offset in s, likeness (compressed noise reaches about .94), level difference in dB, and the length of the pieces compared
 db=lambda x:20*np.log10(np.maximum(x,1e-9))
 
+# The trusted caller supplies actual executable identities and an absolute
+# monotonic deadline. Context-local, not a mutable module-wide override, so
+# parallel independent projects cannot change each other's codec route.
+_CODEC=ContextVar('soundtrack_codec_scope',default=None)
+LEGACY_TIMEOUT=120.0
+
+def _pin(name,pin):
+    if type(pin) is not dict or set(pin)!={'path','sha256'} or type(pin['path']) is not str or type(pin['sha256']) is not str or not re.fullmatch('[a-f0-9]{64}',pin['sha256']):raise Bad('invalid trusted '+name+' pin')
+    p=Path(pin['path'])
+    try:
+        if not p.is_absolute() or p.resolve()!=p or not stat.S_ISREG(p.stat().st_mode) or not os.access(p,os.X_OK) or sha(p)!=pin['sha256']:raise Bad('changed or unsafe trusted '+name+' executable')
+    except OSError as e:raise Bad('unavailable trusted '+name+' executable') from e
+    return str(p)
+
+@contextmanager
+def codec_scope(tools,deadline):
+    """Trusted production path: exact binaries, shared bounded deadline.
+    Legacy standalone diagnostic calls remain locally bounded by default."""
+    if type(tools) is not dict or set(tools)!={'ffmpeg','ffprobe'} or type(deadline) not in (int,float) or not math.isfinite(deadline) or deadline<=time.monotonic():raise Bad('invalid trusted codec scope/deadline')
+    for k,v in tools.items():_pin(k,v)
+    pins={k:dict(v) for k,v in tools.items()}
+    prior=_CODEC.get()
+    if prior is not None:
+        if prior[0]!=pins:raise Bad('nested codec identity differs')
+        deadline=min(deadline,prior[1])
+    token=_CODEC.set((pins,deadline))
+    try:yield
+    finally:_CODEC.reset(token)
+
+def _codec(name,args,*,text=False):
+    if name not in ('ffmpeg','ffprobe'):raise Bad('unsupported codec command')
+    ctx=_CODEC.get();exe=name;timeout=LEGACY_TIMEOUT
+    if ctx is not None:
+        pins,deadline=ctx;exe=_pin(name,pins[name]);timeout=deadline-time.monotonic()
+        if timeout<=0:raise Bad('trusted codec deadline expired')
+    try:
+        p=subprocess.run([exe,*args],capture_output=True,text=text,timeout=timeout,stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired as e:raise Bad(name+' exceeded bounded codec timeout') from e
+    except OSError as e:raise Bad(name+' invocation failed') from e
+    if ctx is not None:
+        _pin(name,pins[name])
+        if time.monotonic()>deadline:raise Bad('trusted codec deadline expired')
+    if p.returncode:raise Bad(name+' failed decoding or measuring audio')
+    return p
+
 def decode(path):
     """-> (samples as float, one column a channel; sample rate). Raises Bad with the reason."""
-    p=subprocess.run(['ffprobe','-v','error','-select_streams','a','-show_entries','stream=sample_rate,channels,start_time','-of','json',str(path)],capture_output=True,text=True)
+    p=_codec('ffprobe',['-v','error','-select_streams','a','-show_entries','stream=sample_rate,channels,start_time','-of','json',str(path)],text=True)
     try: S=json.loads(p.stdout or '{}').get('streams',[])
     except ValueError: S=[]
     if not S: raise Bad('it has no sound track')
     if len(S)>1: raise Bad(f'it has {len(S)} sound tracks; which one is heard depends on the player')
     late=float(S[0].get('start_time') or 0)
     if abs(late)>TOL['start']: raise Bad(f'its sound starts at {late:+.3f} s and not with the film')
-    r,c=int(S[0]['sample_rate']),int(S[0]['channels']); q=subprocess.run(['ffmpeg','-v','error','-i',str(path),'-map','0:a:0','-f','f32le','-'],capture_output=True)
+    r,c=int(S[0]['sample_rate']),int(S[0]['channels']); q=_codec('ffmpeg',['-nostdin','-v','error','-i',str(path),'-map','0:a:0','-f','f32le','-'])
     if q.returncode or not q.stdout: raise Bad('its sound track does not decode')
     return np.frombuffer(q.stdout,np.float32).reshape(-1,c),r
 def levels(x,r):
@@ -79,7 +126,7 @@ def like(x,r,a,b,width=.12):
     from scipy.signal import correlate
     c=np.abs(correlate(v,u,'valid')); e=np.sqrt(np.convolve(v**2,np.ones(len(u)),'valid').clip(1e-12)*(u**2).sum()); return float((c/np.maximum(e,1e-9)).max())
 def lufs(path):
-    p=subprocess.run(['ffmpeg','-nostats','-i',str(path),'-map','0:a:0','-af','ebur128','-f','null','-'],capture_output=True,text=True); g=re.findall(r'\bI:\s+(-?[\d.]+|-inf|nan) LUFS',p.stderr); return float(g[-1]) if g and g[-1] not in('-inf','nan') else -70.
+    p=_codec('ffmpeg',['-nostdin','-nostats','-i',str(path),'-map','0:a:0','-af','ebur128','-f','null','-'],text=True); g=re.findall(r'\bI:\s+(-?[\d.]+|-inf|nan) LUFS',p.stderr); return float(g[-1]) if g and g[-1] not in('-inf','nan') else -70.
 
 def plan_faults(P,motion):
     F=[]; f=lambda v,o,ent='film',fault='plan',**k:F.append(finding('SND-03',v,o,WHAT['SND-03'],entity=ent,fault=fault,**k)); C=P.get('cues',[]); ids=[c.get('id') for c in C]; have={c.get('event') for c in C}; un={u.get('event'):u.get('reason') for u in P.get('unheard',[])}
@@ -197,8 +244,12 @@ def check(bundle,plan,motion,base,movement_sha=None,artifact=None):
         say('SND-02','FAIL' if bad else 'PASS','; '.join(bad) or f'{len(x)/r:.3f} s at {r} Hz',t,units=[t],unit='files',fault='length' if bad else '')
         F+=heard(plan,x,r,t); W=plan.get('loudness'); authored=not plan.get('cues') and bool(plan.get('silences'))
         if authored: say('SND-08','PASS' if np.abs(x).max()<1e-3 else 'FAIL','the whole track is an authored silence',t,units=[t],unit='files')
-        elif not W or 'lufs' not in W: say('SND-08','NEEDS REVIEW',f'{lufs(p):.1f} LUFS; the plan gives no loudness to hold it to',t,evidence='declared',fault='loudness')
-        else: v=lufs(p); far=abs(v-W['lufs'])>W.get('tolerance',1.); say('SND-08','FAIL' if far else 'PASS',f"{v:.1f} LUFS; the plan asks for {W['lufs']} within {W.get('tolerance',1.)}",t,units=[t],unit='files',fault='loudness' if far else '')
+        else:
+            try:v=lufs(p)
+            except Bad as e:say('SND-08','FAIL',str(e),t,fault='loudness');continue
+            if not W or 'lufs' not in W:say('SND-08','NEEDS REVIEW',f'{v:.1f} LUFS; the plan gives no loudness to hold it to',t,evidence='declared',fault='loudness')
+            else:
+                far=abs(v-W['lufs'])>W.get('tolerance',1.); say('SND-08','FAIL' if far else 'PASS',f"{v:.1f} LUFS; the plan asks for {W['lufs']} within {W.get('tolerance',1.)}",t,units=[t],unit='files',fault='loudness' if far else '')
         if mix is not None: F.append(same_mix(mix[1],x,r,t) if mix[2]==r else finding('SND-09','FAIL',f'its sample rate is not the one of the mix [{t}]',WHAT['SND-09'],fault='other-mix',rate=t))
     for k in sorted({c.get('kind') for c in plan.get('cues',[])},key=str): F.append(finding('SND-10','NEEDS REVIEW',f"whether {', '.join(c['id'] for c in plan['cues'] if c.get('kind')==k)} sounds like {k} is for a person to hear",WHAT['SND-10'],entity=str(k),evidence='declared',required=[c['id'] for c in plan['cues'] if c.get('kind')==k],unit='cues listened to',fault='listen'))
     return stamp_all(F,artifact)

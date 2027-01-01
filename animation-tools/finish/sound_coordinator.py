@@ -14,7 +14,7 @@ for d in (ROOT,ROOT/'studio',ROOT/'film',ROOT/'finish'):
 from finish import production_cel_worker as CW,production_cels as PC,sound_master as SM
 import mux_coordinator as MC
 import sound_worker as SW
-RULES='sound-coordinator-1';COMMAND='finish/sound_coordinator.py'
+RULES='sound-coordinator-2';COMMAND='finish/sound_coordinator.py'
 STEMS={'sound/worker/effects.wav':'sound-worker-pcm','sound/worker/voice.wav':'sound-worker-pcm','sound/worker/mix.wav':'sound-worker-pcm','sound/worker/soundtrack.json':'soundtrack','sound/worker/sound-worker-report.json':'sound-worker-report'}
 MASTER='sound/master/sound-master.json'
 BASE={'motion':'motion','shots':'shot-plan','sound_plan':'sound-plan','audio_intent':'audio-intent'}
@@ -52,7 +52,7 @@ def narration_roles(rec,selected,intent):
         i=got[0];a=rec[i][1];need(a['kind']=='data' and all(a[z]==refs[i][z] for z in ('version','fp','sha256')),'foreign/stale narrator archive '+k)
         out['narration_'+k]=i
     need(len(set(out.values()))==6,'aliased narrator role');return out
-def roles(rec,selected,stage,mode):
+def roles(rec,selected,stage,mode,guards=()):
     ids={r:one(rec,selected,k) for r,k in BASE.items()};narr=narration_roles(rec,selected,ids['audio_intent']);ids.update(narr)
     P=read_doc(rec,ids['sound_plan']);M=read_doc(rec,ids['motion']);S=read_doc(rec,ids['shots'])
     need(P.get('format')=='sound-plan-2' and M.get('format')=='motion-3' and S.get('format')=='shots-1','wrong native source/plan roles')
@@ -62,7 +62,8 @@ def roles(rec,selected,stage,mode):
     if mode=='sound-stems':
         # Existing sound worker requires all of the sound plan's real direct
         # inputs, including exact wind/skeleton and code records.
-        need(set(plan_par)<=set(selected),'sound-plan direct input omitted or hidden in guards')
+        need(set(plan_par)<=set(selected)|set(guards),'sound-plan direct input missing')
+        need(all(i in selected or rec[i][1]['kind']=='code' for i in plan_par),'sound-plan noncode direct input hidden in guards')
         kinds={rec[i][1]['kind'] for i in plan_par}
         need(kinds<={'motion','shot-plan','wind-source','wind-contract','wind-pin','wind-field','skeleton','code'},'unexpected sound-plan production parent kind')
         wid=one(rec,list(plan_par),'wind-source');cid=one(rec,list(plan_par),'wind-contract');pid=one(rec,list(plan_par),'wind-pin');fid=one(rec,list(plan_par),'wind-field')
@@ -99,7 +100,7 @@ def snap(rec,selected):
 def prepare(m,root,project,selected,guards,declared,mode):
     s,L=declaration(mode,project,declared);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
     code_inputs(rec,selected,guards,root)
-    ids,P,M=roles(rec,selected,s,mode)
+    ids,P,M=roles(rec,selected,s,mode,guards)
     PC.approved(c,live,[*selected,*guards])
     return live,c,rec,ids,P,M,L,s
 def assert_package(p,declared):
@@ -138,15 +139,16 @@ def run_stems(m,root,project,selected,guards=(),output=None,*,declared=None,appr
     limit=s.get('timeout',1800);need(type(limit) in (int,float) and math.isfinite(limit) and limit>0,'invalid stage sound time limit');deadline=time.monotonic()+min(timeout,limit)
     tools=MC.tool_pins(tools);CW.snapshot_same(live,c,rec,selected,guards);CW.attempt_folder(live,p)
     q=MC.target(p,{'path':'sound/worker/sound-worker-report.json'});MC.create_parent(p,q)
-    # Existing worker owns synthesis/PCM and soundtrack check. Its legacy
-    # codec readback has no bounded child timeout; elapsed limit below is
-    # fail-after-return only, not process supervision.
-    R=SW.write(snap(rec,selected),q.parent)
+    # Plan-required code dependencies may be immutable guard records. They
+    # are passed only for exact worker input verification, never as audio data.
+    worker_inputs=list(dict.fromkeys([*selected,*[r['id'] for r in rec[ids['sound_plan']][1]['parents']]]))
+    with SW.ST.codec_scope(tools,deadline):
+        R=SW.write(snap(rec,worker_inputs),q.parent)
     need(time.monotonic()<=deadline,'sound stage exceeded elapsed budget; staged result not published')
-    outputs,N=readback_stems(p,L,R,rec,selected,P,M,ids)
+    outputs,N=readback_stems(p,L,R,rec,worker_inputs,P,M,ids)
     CW.snapshot_same(live,c,rec,selected,guards);MC.tool_pins(tools)
     need(time.monotonic()<=deadline,'sound verification exceeded elapsed budget')
-    return receipt('sound-stems',rec,selected,guards,outputs,tools=tools,samples_per_channel=N,report_sha256=outputs[next(o['id'] for o in L if o['kind']=='sound-worker-report')]['sha256'],unresolved=R['unresolved'],requires_independent_listening=True,production_approved=False,codec_supervision='existing worker/gate codec has no child timeout; elapsed post-return check only')
+    return receipt('sound-stems',rec,selected,guards,outputs,tools=tools,samples_per_channel=N,report_sha256=outputs[next(o['id'] for o in L if o['kind']=='sound-worker-report')]['sha256'],unresolved=R['unresolved'],requires_independent_listening=True,production_approved=False,codec_supervision='exact pinned executable before/after each invocation; shared monotonic child-process deadline')
 def run_master(m,root,project,selected,guards=(),output=None,*,declared=None,code_only=True):
     need(type(code_only) is bool,'explicit metadata generation flag')
     if code_only:
