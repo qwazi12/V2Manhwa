@@ -1,0 +1,104 @@
+"""Data-only exact visible/hidden joint, independent whole group, all-rate controls.
+Synthetic numerical arrays are masks only; no actual image/media acquisition."""
+import sys,unittest,copy
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+import numpy as np
+ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT),str(ROOT/'studio'),str(ROOT/'gates')]
+from finish import face_hand_proof as F,face_hand_coverage as C,production_cels as PC
+from studio import run as RUN,department_graph as DG,studio_app as APP,production_contract as PR,media_authority as MA
+from assets import historical_character_archive as HA
+from render import observed_render as OR
+from character import skeleton as SK
+import policy,gateset
+H='a'*64
+
+class Tests(unittest.TestCase):
+    def test_visible_joint_and_known_occlusion(self):
+        p=dict(id='a.Lindex1',bone=['Lindex1','Lindex2'])
+        M=np.array([[1.,0,0,0],[0,1.,0,0],[0,0,1.,0]])
+        J={'Lindex1':[10,10,1],'Lindex2':[20,20,1]};own=np.zeros((40,40),bool);whole=own.copy();occluder=own.copy()
+        own[10,10]=True;whole[10,10]=whole[20,20]=True;occluder[20,20]=True
+        def mask(k,r):return own if k==p['id'] and r=='visible' else whole if k==p['id'] else occluder if k=='front' else None
+        exp={'state':'partial','occluded_by':['front']};obs={'visible':{},'amodal':{},'landmarks':{'Lindex1':[10,10]}}
+        # references have actual shape presence independently; these are inert
+        # numeric stand-ins for the separately verified mask route only.
+        r=F.part_joints(p,exp,obs,M,J,[40,40],mask);self.assertEqual(r['hidden']['Lindex2'],'independent-occluder-covers-projected-site')
+        self.assertEqual(r['visible']['Lindex1'],[10,10])
+        with self.assertRaises(PC.Hold):F.part_joints(p,{**exp,'occluded_by':[]},obs,M,J,[40,40],mask)
+        own[20,20]=True
+        with self.assertRaises(ValueError):F.part_joints(p,exp,obs,M,J,[40,40],mask)
+        obs['landmarks']['Lindex2']=[38,38];own[38,38]=True
+        with self.assertRaises(ValueError):F.part_joints(p,exp,obs,M,J,[40,40],mask)
+    def scope(self,partial=False):
+        j=dict(visible={},hidden={},visible_joins=['Lwrist'])
+        f=dict(visible=True,visibility='visible',view='front',view_ref={'sha256':H},expression='neutral',expression_ref={'sha256':H},eyes='open',eye_ref={'sha256':H},eye_visible=True,attention=None,joints={'visible_joins':['neck']})
+        h=dict(side='L',visible=True,fully_visible=not partial,source_face='palm',source_ref={'sha256':H},visible_digits=list(SK.FINGERS if not partial else SK.FINGERS[:3]),hidden_digits=[] if not partial else list(SK.FINGERS[3:]),count_required=5 if not partial else None,joints=j)
+        return dict(actor='a',face=f,hands=[h,dict(side='R',visible=False)])
+    def raw(self,s):
+        f=s['face'];h=s['hands'][0]
+        return dict(actor='a',observed='Independent actual group observation numerical fixture only.',face=dict(state=f['visibility'],view=f['view'],view_sha256=H,expression=f['expression'],expression_sha256=H,eyes=f['eyes'],eye_sha256=H,eye_marks={'L':[7,5],'R':[5,5]},gaze='no-explicit-source-target',joins=f['joints']['visible_joins']),hands=[dict(side='L',state='fully-visible' if h['fully_visible'] else 'partly-visible',face='palm',source_sha256=H,digits=h['visible_digits'],count=h['count_required'],extra_digits=False,joins=h['joints']['visible_joins']),dict(side='R',state='not-visible')])
+    def test_wrong_count_side_face_and_gaze(self):
+        s=self.scope();z=self.raw(s);self.assertTrue(F.raw_actor(s,z))
+        for mutate in (lambda v:v['hands'][0].update(count=4),lambda v:v['hands'][0].update(side='R'),lambda v:v['hands'][0].update(face='back'),lambda v:v['hands'][0].update(extra_digits=True),lambda v:v['hands'][0].update(digits=['thumb']*5),lambda v:v['hands'][0].update(joins=[]),lambda v:v['face'].update(expression='fear'),lambda v:v['face'].update(eyes='closed'),lambda v:v['face'].update(eye_marks={'L':[5,5],'R':[7,5]})):
+            q=copy.deepcopy(z);mutate(q)
+            with self.assertRaises(ValueError):F.raw_actor(s,q)
+        s['face']['attention']='target'
+        with self.assertRaises(PC.Hold):F.raw_actor(s,z)
+        s=self.scope(True);z=self.raw(s);self.assertTrue(F.raw_actor(s,z));z['hands'][0]['count']=5
+        with self.assertRaises(ValueError):F.raw_actor(s,z)
+    def test_actual_finger_root_attachment_to_palm(self):
+        from finish import layerplan as LP
+        from f_component_jobs import data
+        S,K,*_=data();actor='actor-test';parts=LP.parts_of(actor,K)
+        body=[p for p in parts if p['name'] in ('Lforearm','Lhand') or any(p['name'].startswith('L'+d) for d in SK.FINGERS)]
+        coords={k:[10,10] for p in body for k in p['bone']};coords.update(Lwrist=[10,15],Lindex1=[5,10],Llittle1=[15,10])
+        measure={p['id']:dict(state='visible',visible={k:coords[k] for k in p['bone']},hidden={}) for p in body}
+        pack={'source_views':{'hands':[dict(side='L',face=f,sha256=H,landmarks={k:[1,1] for k in F.SH.HAND_MARKS}) for f in ('palm','back')]}}
+        pm=np.ones((40,40),bool)
+        h=F.hand_scope(actor,'L',parts,measure,pack,[40,40],lambda *_:pm)
+        self.assertEqual(h['count_required'],5);self.assertTrue(all('L'+d+'1->Lhand' in h['joints']['visible_joins'] for d in SK.FINGERS))
+        pm[:]=False
+        with self.assertRaises(ValueError):F.hand_scope(actor,'L',parts,measure,pack,[40,40],lambda *_:pm)
+    def test_eye_actual_visible_support_and_known_hidden(self):
+        s=self.scope();z=self.raw(s);mask=np.ones((10,10),bool)
+        self.assertTrue(F.raw_actor(s,z,lambda *_:mask))
+        mask[5,5]=False
+        with self.assertRaises(PC.Hold):F.raw_actor(s,z,lambda *_:mask)
+        s['face']={'visible':False,'visibility':'occluded'};z['face']={'state':'occluded'}
+        self.assertTrue(F.raw_actor(s,z))
+        z['face']['eyes']='open'
+        with self.assertRaises(ValueError):F.raw_actor(s,z)
+    def test_exact_all_rate_coverage(self):
+        m={'format':'motion-3','hz':[240,1],'samples_n':241,'samples':[{'i':i,'actors':{'a':{}}} for i in range(241)]}
+        c={'rates':{str(r):[dict(n=n,i=n*(240//r),shot='s',image_sha256=f'{r*1000+n:064x}') for n in range(r)] for r in (24,48,60)}}
+        ps=[dict(pin={'id':f'p{r}-{n}'},doc=dict(clock={'fps':[r,1],'shot':'s','i':z['i'],'frame':n},image={'sha256':z['image_sha256']},actors=[{'actor':'a'}])) for r in (24,48,60) for n,z in enumerate(c['rates'][str(r)])]
+        self.assertEqual(C.coverage(m,c,ps)['covered'],132)
+        with self.assertRaises(PC.Hold):C.coverage(m,c,ps[:-1])
+        for mut in (lambda v:v[0]['doc']['actors'].clear(),lambda v:v[0]['doc']['clock'].update(i=1),lambda v:v[0]['doc']['image'].update(sha256=H),lambda v:v.append(v[0])):
+            q=copy.deepcopy(ps);mut(q)
+            with self.assertRaises(ValueError):C.coverage(m,c,q)
+    def test_routes_scope_before_protected_read(self):
+        for x,params,n in ((F,dict(output_id='frame',fps=24,shot='s',i=0),8),(C,dict(output_id='cover'),3)):
+            worker,dept,out=DG.declaration(x.KIND,'s',params);st=dict(id='s',run=['{py}',worker,x.KIND],makes=out,inputs=list(map(str,range(n))),department=dept)
+            self.assertEqual(RUN.coordinator_mode(st),x.KIND);self.assertTrue(RUN.media_stage(st));self.assertIn(x.KIND,RUN.PRIVATE_GATE_READ_MODES);self.assertIn(x.KIND,gateset.ROUTES)
+            with self.assertRaises(APP.Held):APP.verify_data_graph({'stages':[st]})
+        self.assertEqual(policy.POLICY['human'][F.REVIEW],'reviewer')
+        c=SimpleNamespace(m=object(),project={},id='x')
+        with patch.object(MA,'active',side_effect=MA.Refused('missing')),patch.object(HA,'require_read_scope') as old:
+            with self.assertRaises(PC.Hold):F.authorized(c,{'frame':'frame'})
+            old.assert_not_called()
+            with self.assertRaises(PC.Hold):C.authorized(c)
+    def test_native_canonical_and_actual_guard(self):
+        for mode,src in (('native-generated','typed-text'),('native-reuse','chapter-package')):
+            for audio in ('spoken','wordless'):
+                q=PR.requirements(src,audio,['a'],[24,48,60],character_mode=mode)
+                self.assertIn('face-hand-coverage',q['observed-render'].guard_direct);self.assertIn('native-frame-observation',q['face-hand-frame-proof'].any_direct)
+        self.assertNotIn('face-hand-coverage',PR.requirements('typed-text','wordless',['a'],[24,48,60],character_mode='supplied'))
+        A={'candidate':{'kind':'bloodshot-render-candidate'},'native':{'kind':'c2-unsigned-package'},'g':{'kind':C.KIND}}
+        rec={i:(None,z) for i,z in A.items()};m=SimpleNamespace(d={'artifacts':A},_upstream=lambda _: {'native'})
+        with self.assertRaises(PC.Hold):OR.face_hand_guard(m,rec,'candidate',[])
+        self.assertEqual(OR.face_hand_guard(m,rec,'candidate',['g']),['g'])
+        with self.assertRaises(ValueError):OR.face_hand_guard(m,rec,'candidate',['g','g'])
+if __name__=='__main__':unittest.main()

@@ -10,7 +10,7 @@ from film import mux_coordinator as MC
 from render import native_layer_provenance as NL,native_render_assets as NA,proof_on_record as RPO
 from studio import media_authority as MA,semantic_witness as SW
 import rendered as RD
-MODE='observed-render';KIND='native-render-frame-observation';RULES='observed-render-3'
+MODE='observed-render';KIND='native-render-frame-observation';RULES='observed-render-4'
 def need(ok,msg):
     if not ok:raise ValueError(msg)
 def declaration(o):
@@ -61,13 +61,25 @@ def mouth_guard(m,rec,ci,guards):
     if native and spoken:PC.wait(len(ids)==1,'current native spoken production requires complete separate mouth coverage guard')
     return ids
 
+def face_hand_guard(m,rec,ci,guards):
+    from finish import face_hand_coverage as FC
+    A=m.d['artifacts'];native=any(A[i]['kind'] in ('c2-unsigned-package','native-character-reuse-proof') for i in m._upstream(ci))
+    ids=[i for i in guards if rec[i][1]['kind']==FC.KIND]
+    need(len(ids)<=1,'duplicate actual face-hand coverage guard')
+    if native:PC.wait(len(ids)==1,'current native production requires exact complete separate face-hand coverage guard')
+    return ids
+
 def derive(c,m,rec,ids,guards):
-    g=group(rec,ids);ci=g['bloodshot-render-candidate'][0];mouth=mouth_guard(m,rec,ci,guards)
+    g=group(rec,ids);ci=g['bloodshot-render-candidate'][0];mouth=mouth_guard(m,rec,ci,guards);facehand=face_hand_guard(m,rec,ci,guards)
     PC.approved(c,m,[*ids,*guards]);read=lambda i:RPO.json_bytes(rec[i][0].read_bytes());C=read(ci)
     if mouth:
         from finish import mouth_coverage as MCV
         from narration import source_review as SR
         d=read(mouth[0]);need(d['format']==MCV.RULES and d['inputs']['candidate']==SR.pin(m,ci) and d['rates']==sorted(int(k) for k in C['rates']) and d['production_release'] is False,'foreign actual mouth coverage candidate/rates')
+    if facehand:
+        from finish import face_hand_coverage as FC
+        from narration import source_review as SR
+        d=read(facehand[0]);need(d['format']==FC.RULES and d['candidate']==SR.pin(m,ci) and d['coverage']['rates']==sorted(int(k) for k in C['rates']) and d['production_release'] is False,'foreign actual face-hand candidate/rate coverage')
     videos={}
     for i in g['video']:
         a=rec[i][1];ds=[o for s in c.project['stages'] for o in s['makes'] if o['id']==i];need(len(ds)==1,'missing clip declaration');r=str(ds[0]['fps']);need(r not in videos and ci in PC.selected(a),'foreign/duplicate visual clip')

@@ -1,0 +1,324 @@
+"""Independent composed-frame face/whole-hand anatomical evidence.
+
+Uses current independently observed parts-2 landmark/mask evidence and the
+approved actor rig/pack. Raw group/eye/identity observations are signed against
+the actual picture frame, not computed expected marks or renderer labels.
+Hidden is distinct from unknown; only a fully visible hand owes a count of 5.
+No image/render/model acquisition or implicit physical pupil calibration.
+"""
+import math
+import numpy as np
+from fractions import Fraction
+from finish import production_cels as PC,mouth_frame_proof as MF,sound_master as SM
+from character import skeleton as SK,sheet as SH
+from grey3d.motion3_clock import MotionClock
+from motion import worker as W
+from narration import source_review as SR
+KIND='face-hand-frame-proof';RULES=KIND+'-1';WORKER='finish/face_hand_proof.py'
+REVIEW='face-hand-raw-observation';REVIEW_RULE=REVIEW+'-1'
+BASE={'plan-2':'plan','stage':'stage','motion':'motion','camera':'camera','picture-plan':'picture','native-render-frame-observation':'frame'}
+need=MF.need;hold=MF.hold
+STATES=('visible','partial','occluded','out')
+
+def px(M,p,w,h):
+    q=M@np.r_[p,1.]
+    need(q.shape==(3,) and np.isfinite(q).all(),'invalid canonical joint projection')
+    if q[2]<=.05:return None
+    a=q[:2]/q[2]
+    return a if 0<=a[0]<w and 0<=a[1]<h else None
+
+def inside(mask,xy,r=1):
+    if mask is None or xy is None:return False
+    x,y=map(round,xy);h,w=mask.shape
+    if not (0<=x<w and 0<=y<h):return False
+    return bool(mask[max(0,y-r):min(h,y+r+1),max(0,x-r):min(w,x+r+1)].any())
+
+def part_joints(part,exp,obs,M,J,canvas,mask):
+    """One actual canonical bone segment, expected joint from approved rig,
+    independently measured actual landmark or explicitly corroborated hidden."""
+    from gates.rendered import landmark_limit
+    w,h=canvas;state=exp['state'];need(state in STATES,'unclassified actual part visibility')
+    if state=='out':
+        need(obs is None or not obs.get('visible'),'out-of-frame part unexpectedly observed visible')
+        return dict(state='out',visible={},hidden={k:'out-of-frame' for k in part['bone']})
+    hold(obs is not None and obs.get('amodal') is not None,'independent exact silhouette/occlusion evidence missing')
+    visible=mask(part['id'],'visible');whole=mask(part['id'],'amodal')
+    hold(whole is not None,'independent amodal evidence missing')
+    if state=='occluded':need(visible is None or not visible.any(),'known occluded part has unexpected visible pixels')
+    else:hold(visible is not None and visible.any(),'visible part independently measured support missing')
+    marks=obs.get('landmarks',{});need(type(marks) is dict and set(marks)<=set(part['bone']),'foreign independent part joint')
+    good={};hidden={}
+    for k in part['bone']:
+        a=px(M,J[k],w,h)
+        if k in marks:
+            v=marks[k];need(type(v) is list and len(v)==2 and all(type(x) in (int,float) and math.isfinite(x) for x in v),'invalid independent observed joint coordinate')
+            hold(a is not None and inside(visible,v),'actual marked joint has no independently visible part support')
+            need(np.linalg.norm(np.array(v)-a)<=landmark_limit(k,h),'actual independent joint deviates from exact canonical drawn pose')
+            good[k]=v;continue
+        if a is None:
+            hidden[k]='out-of-frustum';continue
+        if inside(visible,a):raise ValueError('visible canonical joint missing independent observed landmark')
+        if state in ('partial','occluded') and inside(whole,a) and any(inside(mask(x,'visible'),a) for x in exp.get('occluded_by',[])):
+            hidden[k]='independent-occluder-covers-projected-site';continue
+        hold(False,'joint visibility unresolved: no actual independent visible landmark or corroborated occlusion')
+    return dict(state=state,visible=good,hidden=hidden)
+
+def group_joints(parts,measure,canvas):
+    from gates.rendered import landmark_limit
+    visible={};hidden={}
+    for p in parts:
+        r=measure[p['id']]
+        for j,v in r['visible'].items():visible.setdefault(j,[]).append(v)
+        for j,why in r['hidden'].items():hidden.setdefault(j,[]).append(why)
+    joins=[]
+    for j,v in visible.items():
+        if len(v)>1:
+            need(max(np.linalg.norm(np.array(a)-b) for a in v for b in v)<=landmark_limit(j,canvas[1]),'independent adjacent visible joint marks diverge')
+            joins.append(j)
+    return dict(visible={j:v[0] for j,v in visible.items()},hidden={j:v for j,v in hidden.items() if j not in visible},visible_joins=sorted(joins))
+
+def hand_scope(actor,side,parts,measure,pack,canvas,mask=None):
+    body=[p for p in parts if p['name'] in (side+'forearm',side+'hand') or any(p['name'].startswith(side+d) for d in SK.FINGERS)]
+    H=[p for p in body if p['name']!=side+'forearm'];need(len(H)==16 and {p['name'] for p in H}=={side+'hand'}|{side+d+str(k) for d in SK.FINGERS for k in (1,2,3)},'incomplete canonical hand segment roster')
+    group=group_joints(body,measure,canvas);states={p['name']:measure[p['id']]['state'] for p in H}
+    shown=any(measure[p['id']]['state'] in ('visible','partial') for p in H)
+    known=[]
+    for d in SK.FINGERS:
+        ds=[measure[actor+'.'+side+d+str(k)] for k in (1,2,3)]
+        if any(x['state'] in ('visible','partial') for x in ds):known.append(d)
+    # Finger roots attach to the palm interior, not a shared bone endpoint.
+    # An approved skeleton may place those endpoints correctly while the
+    # actual painted digit floats. Require actual local rendered seam support
+    # plus separate raw observer attachment wherever base and palm are seen.
+    if states[side+'hand'] in ('visible','partial'):
+        for d in SK.FINGERS:
+            k=side+d+'1'
+            if k not in group['visible']:continue
+            if mask is not None:
+                PM=mask(actor+'.'+side+'hand','visible')
+                hold(PM is not None,'actual independent visible palm support missing')
+                need(inside(PM,group['visible'][k],max(2,round(.002*canvas[1]))),'actual visible finger root detached from measured palm')
+            group['visible_joins'].append(k+'->'+side+'hand')
+        group['visible_joins'].sort()
+    full=all(s=='visible' for s in states.values()) and all(side+d+'4' in group['visible'] for d in SK.FINGERS)
+    if shown:
+        marks=group['visible'];j=[side+x for x in ('wrist','index1','little1')]
+        if not all(k in marks for k in j):
+            hold(all(k in marks or k in group['hidden'] for k in j),'hand orientation visibility unresolved')
+            face='not-measurable-known-occlusion';ref=None
+            return dict(side=side,visible=shown,fully_visible=full,visible_digits=known,hidden_digits=[d for d in SK.FINGERS if d not in known],count_required=5 if full else None,source_face=face,source_ref=ref,joints=group)
+        a,b,c=map(lambda k:np.array(marks[k]),j);u,v=b-a,c-a
+        hold(abs(u[0]*v[1]-u[1]*v[0])>=2,'hand palm/back view is too small or edge-on to distinguish')
+        face=SH.hand_turn(side,a,b,c)
+        refs=[x for x in pack['source_views']['hands'] if x['side']==side and x['face']==face]
+        hold(len(refs)==1,'exact independent source hand direction ambiguous/missing')
+        ref=refs[0];need(set(SH.HAND_MARKS)<=set(ref['landmarks']),'source hand calibration missing all five bases/tips')
+    else:face=None;ref=None
+    return dict(side=side,visible=shown,fully_visible=full,visible_digits=known,hidden_digits=[d for d in SK.FINGERS if d not in known],count_required=5 if full else None,source_face=face,source_ref=ref,joints=group)
+
+def face_scope(actor,parts,measure,pack,canvas,head_local,cam,state):
+    from finish import performance_exposure as PE
+    H=[p for p in parts if p['name'] in ('head','neck')];need({x['name'] for x in H}=={'head','neck'},'canonical head/neck attachments missing')
+    groups=group_joints(H,measure,canvas);s=measure[actor+'.head']['state']
+    if s in ('occluded','out'):
+        return dict(visible=False,visibility=s,joints=groups)
+    # Angle derived from actual independently replayed drawn head, not a guessed
+    # face/eye pose. Source directional reference has to be explicitly approved.
+    d=head_local['axes'].T@(np.array(cam['eye_m'],float)-head_local['origin']);need(np.isfinite(d).all() and np.linalg.norm(d)>0,'invalid head-local view')
+    yaw=math.degrees(math.atan2(d[0],d[2]));pitch=math.degrees(math.atan2(d[1],math.hypot(d[0],d[2])))
+    refs=pack['source_views'];views=[(v,z) for v,z in refs['turnarounds'].items() if abs((yaw-z['yaw']+180)%360-180)<=MF.VIEW_TOL_DEG]
+    hold(len(views)==1 and abs(pitch)<=MF.VIEW_TOL_DEG,'no exact independently approved directional head view for current projection')
+    v,ref=views[0];expr=PE.expression_role(state['expression']);eye='eyes-'+state['eyes']
+    hold(expr in refs['expressions'] and eye in refs['expressions'],'actual approved exact source expression/eye state missing')
+    # Back view cannot establish visible eye state; known face side is still
+    # evaluated, not a fictional eye measurement.
+    eye_visible=v!='back'
+    return dict(visible=True,visibility=s,view=v,view_ref=ref,expression=expr,expression_ref=refs['expressions'][expr],eyes=state['eyes'],eye_ref=refs['expressions'][eye],eye_visible=eye_visible,attention=state.get('attention'),joints=groups)
+
+def actor_scope(actor,sk,pack,pose,cam,state,frame,mask):
+    from finish import layerplan as LP
+    need(sk.character==pack['actor']==actor,'foreign approved source actor')
+    parts=[p for p in LP.parts_of(actor,sk.data) if p['name'] in ('head','neck','Lforearm','Rforearm','Lhand','Rhand') or any(p['name'].startswith(s+d) for s in 'LR' for d in SK.FINGERS)]
+    expected={x['id']:x for x in frame['expected']['parts'] if x['actor']==actor};obs={x['id']:x for x in frame['observed']['parts']}
+    need(set(p['id'] for p in parts)<=set(expected),'actual frame omitted exact canonical head/hand joint part')
+    M=np.array(frame['projection']['matrix'],float);need(M.shape==(3,4) and np.array_equal(M,np.array(cam['matrix'],float)),'foreign actual frame camera')
+    J,axes=sk.fk_local(pose['root'],pose['local'],frames=True)
+    need(all(np.allclose(J[k],pose['joints'][k],atol=SK.FK_TOL,rtol=0) for k in J),'actual pose differs from canonical source rig')
+    canvas=[frame['image']['width'],frame['image']['height']]
+    measure={p['id']:part_joints(p,expected[p['id']],obs.get(p['id']),M,J,canvas,mask) for p in parts}
+    f=face_scope(actor,parts,measure,pack,canvas,dict(origin=J['head'],axes=axes['head']),cam,state)
+    return dict(actor=actor,face=f,hands=[hand_scope(actor,s,parts,measure,pack,canvas,mask) for s in 'LR'],pose_sha256=W.sha(W.canon(pose)))
+
+def raw_actor(scope,o,mask=None):
+    """Independent actual group identification, count and seam observations.
+    Never substitute projected coordinates for a raw observed shape."""
+    need(type(o) is dict and set(o)=={'actor','face','hands','observed'} and o['actor']==scope['actor'] and type(o['observed']) is str and len(o['observed'].strip())>=20,'missing independent whole actor face/hand observation')
+    f=scope['face'];z=o['face']
+    if not f['visible']:
+        need(z=={'state':f['visibility']},'hidden/out head cannot claim actual facial observation')
+    else:
+        fields={'state','view','view_sha256','expression','expression_sha256','eyes','eye_sha256','eye_marks','gaze','joins'}
+        need(type(z) is dict and set(z)==fields and z['state']==f['visibility'] and z['view']==f['view'] and z['view_sha256']==f['view_ref']['sha256'] and z['expression']==f['expression'] and z['expression_sha256']==f['expression_ref']['sha256'],'wrong independently observed head identity/view/expression')
+        need(z['joins']==f['joints']['visible_joins'],'missing/foreign actual independently observed head/neck seam')
+        if f['eye_visible']:
+            need(z['eyes']==f['eyes'] and z['eye_sha256']==f['eye_ref']['sha256'],'independent actual visible eye state differs from approved source')
+            marks=z['eye_marks'];hold(type(marks) is dict and set(marks)<={'L','R'} and marks,'actual observed eye landmarks missing')
+            if f['view']=='front' and f['visibility']=='visible':hold(set(marks)=={'L','R'},'fully visible frontal face lacks independently observed both eyes')
+            for side,p in marks.items():
+                need(type(p) is list and len(p)==2 and all(type(x) in (float,int) and math.isfinite(x) for x in p),'invalid independently observed eye landmark')
+                if mask is not None:hold(inside(mask(scope['actor']+'.head','visible'),p,0),'actual observed eye is outside independently observed head support')
+            if set(marks)=={'L','R'}:
+                need(np.linalg.norm(np.array(marks['L'])-marks['R'])>=2,'independent eye landmarks collapsed or duplicated')
+                if f['view']=='front':need(marks['L'][0]>marks['R'][0],'actual independent frontal anatomical eye sides reversed')
+            # There is no independently calibrated actual pupil geometry / eye
+            # gaze source yet. A head-facing proxy cannot certify physical gaze.
+            if f['attention'] is not None and f['eyes']=='open':
+                hold(False,'source directs actual eyes but independent calibrated pupil/gaze geometry is absent; no head proxy')
+            need(z['gaze']=='no-explicit-source-target','unexpected unsupported claimed eye direction')
+        else:need(z['eyes']=='not-visible' and z['eye_sha256'] is None and z['gaze']=='not-visible' and z['eye_marks']=={},'back head cannot certify eyes')
+    hs={r['side']:r for r in o['hands']};need(type(o['hands']) is list and len(o['hands'])==len(hs)==2 and set(hs)=={'L','R'},'missing/extra/opposite-side actual hand observation')
+    for h in scope['hands']:
+        z=hs[h['side']]
+        if not h['visible']:
+            need(z=={'side':h['side'],'state':'not-visible'},'hidden hand cannot pass as actual counted fingers');continue
+        need(set(z)=={'side','state','face','source_sha256','digits','count','extra_digits','joins'} and z['state']==('fully-visible' if h['fully_visible'] else 'partly-visible'),'independent whole hand visibility differs')
+        need(z['face']==h['source_face'] and z['source_sha256']==(h['source_ref']['sha256'] if h['source_ref'] else None),'wrong actual independently observed same-side palm/back source')
+        need(type(z['digits']) is list and len(z['digits'])==len(set(z['digits'])) and set(z['digits'])==set(h['visible_digits']) and z['extra_digits'] is False,'wrong actual digit identity/duplicate/extra fingers')
+        need(z['count']==h['count_required'] and (z['count'] is None or type(z['count']) is int),'five-digit count cannot be inferred on a partially hidden hand')
+        need(z['joins']==h['joints']['visible_joins'],'missing/foreign independently observed actual wrist/finger attachment seams')
+    return True
+
+def direct(m,ids):
+    A=m.d['artifacts'];ids=[i for i in ids if A[i]['kind']!='code'];g={}
+    need(len(ids)==len(set(ids)) and all(not A[i]['draft'] for i in ids),'duplicate or diagnostic face/hand source roles')
+    for i in ids:g.setdefault(A[i]['kind'],[]).append(i)
+    need(set(g)==set(BASE)|{'asset-pack','skeleton'} and all(len(g[k])==1 for k in BASE),'exact current frame/source/camera/pose and approved pack/rig roles required')
+    need(len(g['asset-pack'])==len(g['skeleton']) and g['asset-pack'],'each approved actor requires exact pack and skeleton')
+    return {BASE[k]:g[k][0] for k in BASE},g['asset-pack'],g['skeleton']
+
+def authorized(c,roles,declared=None):
+    from studio import media_authority as MA
+    from assets import historical_character_archive as HA
+    from render import native_render_acquisition as NRA
+    try:
+        MA.active(KIND)
+        if declared is None:declared=HA.require_read_scope(c.m,c.project,c.id,WORKER,KIND)
+        else:MA.require(c.m,c.project,KIND,declared)
+        HA.require_read_scope(c.m,c.project,roles['frame'],NRA.WORKER,NRA.FRAME)
+    except (MA.Refused,HA.Hold) as e:raise PC.Hold('exact actual frame/face-hand media read scope absent') from e
+    return declared
+
+def current_masks(m,frame_id,frame):
+    """Decode existing exact independent mask references only under active
+    signed scope; never invoke an observer or use renderer alpha."""
+    from render import native_render_assets as NA
+    from studio import media_authority as MA
+    import cv2
+    MA.active(KIND)
+    A=m.d['artifacts'];rows={x['id']:x for x in frame['observed']['parts']}
+    need(len(rows)==len(frame['observed']['parts']),'duplicate independently observed part')
+    parents=PC.selected(A[frame_id]);cache={};canvas=[frame['image']['width'],frame['image']['height']]
+    def mask(id,role):
+        k=(id,role)
+        if k in cache:return cache[k]
+        r=rows.get(id,{}).get(role)
+        if r is None:return None
+        p=NA.path_ref(m.root,r['path'],r['sha256']).resolve();typ=NA.VISIBLE if role=='visible' else NA.AMODAL
+        ids=[i for i in parents if A[i]['kind']==typ and A[i]['sha256']==r['sha256'] and m.file(i).resolve()==p]
+        need(len(ids)==1,'actual independent part mask source missing/foreign/ambiguous')
+        b=SM.read(m.file(ids[0]),r['sha256']);z=cv2.imdecode(np.frombuffer(b,np.uint8),cv2.IMREAD_UNCHANGED)
+        need(z is not None and z.dtype==np.uint8 and z.shape==(canvas[1],canvas[0]) and np.all((z==0)|(z==255)),'invalid actual independent binary part mask')
+        cache[k]=z==255;return cache[k]
+    return mask
+
+def derive(c,m,rec,ids,guards):
+    from render import native_layer_provenance as NL,native_render_acquisition as NRA,raster_provenance as RPV
+    from finish import performance_exposure as PE
+    from plan import schema as X
+    role,pids,sids=direct(m,ids);PC.approved(c,m,[*ids,*guards])
+    A=m.d['artifacts'];read=lambda i:RPV.jd(rec,i)
+    docs={k:read(i) for k,i in role.items()};plan,stage,motion,cam,picture,frame=(docs[k] for k in ('plan','stage','motion','camera','picture','frame'))
+    need(frame['format']=='parts-2' and frame['observed']['source']=='observer','exact actual independently observed render frame required')
+    need(stage['source']['plan_sha256']==plan['plan_sha256'] and motion['parents']['stage']==W.sha(W.canon(stage)) and role['plan'] in m._upstream(role['stage']) and role['stage'] in m._upstream(role['motion']),'detached actual source plan and native pose')
+    frame_parents=PC.selected(A[role['frame']]);need({role[k] for k in ('motion','camera','picture')}<=set(frame_parents) and all(frame['bound_to'][k]==A[role[v]]['sha256'] for k,v in [('motion','motion'),('camera','camera'),('plan','picture')]),'foreign frame actual native source')
+    def one(k):
+        z=[i for i in frame_parents if A[i]['kind']==k];need(len(z)==1,'exact frame source '+k+' required');return z[0]
+    ci,li=one('bloodshot-render-candidate'),one('bloodshotlayers')
+    # Replay the actual selected layer/native draw pose, not the physical pose
+    # asserted at a held frame, nor the renderer's arbitrary expected labels.
+    ns=NL.live_scope(c,m,rec,[ci,role['motion'],role['camera'],role['picture'],li],rec[role['picture']][0],rec[role['motion']][0],rec[role['camera']][0])
+    C,_=MF.clock(motion,frame);i=frame['i'];n=frame['frame'];r=frame['fps'][0];sc=ns[(str(r),n)]
+    need(sc['candidate_image']==frame['image'],'frame is not exact actual current native candidate image')
+    cams=[x for x in cam['samples'][frame['shot']] if x['i']==i];need(len(cams)==1,'exact actual source camera missing')
+    packs={};skels={}
+    for j in pids:
+        d=read(j);a=d['actor'];need(a not in packs and j in m._upstream(role['frame']),'foreign/duplicate approved actual actor pack');packs[a]=(j,d)
+    for j in sids:
+        d=read(j);a=d['character'];need(a not in skels and j in m._upstream(role['motion']),'foreign/duplicate approved actual rig');skels[a]=(j,SK.Skeleton(d))
+    need(set(packs)==set(skels)==set(motion['skeletons'])=={a['id'] for a in plan['characters']},'actual current cast/source pack/rig roster incomplete')
+    mask=current_masks(m,role['frame'],frame);V=X.View(plan);states=V.state_at(int(Fraction(i)*Fraction(*plan['fps'])/C.hz))['people'];actors=[]
+    for actor,(sj,sk) in sorted(skels.items()):
+        pj,pack=packs[actor];ref=motion['skeletons'][actor]
+        need(ref['sha256']==A[sj]['sha256']==pack['skeleton']['sha256']==frame['bound_to']['skeleton'][actor],'actual current source rig mismatch')
+        present=actor in motion['samples'][i]['actors'];need(present==states[actor]['present'],'source/physical actor presence differs')
+        if not present:continue
+        drawn=sc['drawn'][actor];need(type(drawn) is int and 0<=drawn<=i and actor in motion['samples'][drawn]['actors'],'invalid actual native drawing pose')
+        z=actor_scope(actor,sk,pack,motion['samples'][drawn]['actors'][actor],cams[0],states[actor],frame,mask);z['drawn_i']=drawn;z['pack']=SR.pin(m,pj);z['skeleton']=SR.pin(m,sj);actors.append(z)
+    out=dict(format=RULES,authority='ACTUAL_FRAME_FACE_HAND_GROUP_SCOPE_ONLY',inputs={k:SR.pin(m,j) for k,j in sorted(role.items())},candidate=SR.pin(m,ci),clock={k:frame[k] for k in ('shot','frame','i','fps')},image=frame['image'],actors=actors,production_release=False)
+    return out,mask
+
+def raw_review(m,frame_id,d,mask):
+    from studio.art_terminal_verifier import signed
+    owed={z['actor']:z for z in d['actors'] if z['face']['visible'] or any(h['visible'] for h in z['hands'])}
+    if not owed:return []
+    try:v=signed(m,m.d['artifacts'][frame_id],REVIEW,REVIEW_RULE,'reviewer')
+    except Exception as e:raise PC.Hold('current independent actual whole face/hand observation missing') from e
+    rows={}
+    for r in v['evidence']:
+        need(type(r) is dict and set(r)=={'rule','verdict','observed','measurement'} and r['rule']==REVIEW and r['verdict']=='PASS','invalid independent actual raw face/hand review')
+        z=r['measurement'];need(set(z)=={'image_sha256','clock','actor','face','hands','observed','method'} and z['image_sha256']==d['image']['sha256'] and z['clock']==d['clock'] and z['method']=='INDEPENDENT_ACTUAL_GROUP_MEASUREMENT_NO_RENDERER_LABELS_OR_PROJECTED_MARKS' and z['actor'] not in rows,'foreign/duplicate source frame group observation')
+        rows[z['actor']]={k:z[k] for k in ('actor','face','hands','observed')}
+    hold(set(rows)==set(owed),'incomplete/foreign actual visible actor face-hand reviewer scope')
+    for a,z in rows.items():raw_actor(owed[a],z,mask)
+    return sorted(rows)
+
+def declaration(o):
+    from studio import role_output as RO
+    need(type(o) is dict and type(o.get('fps')) is int and o['fps'] in (24,48,60) and type(o.get('shot')) is str and bool(o['shot']) and isinstance(o.get('frames'),list) and len(o['frames'])==2 and all(type(i) is int for i in o['frames']) and 0<=o['frames'][0] and o['frames'][1]==o['frames'][0]+1,'exact native actual face-hand one-tick scope')
+    need(RO.matches(o,dict(id=o['id'],kind=KIND,path=KIND+'.json',fps=o['fps'],shot=o['shot'],frames=o['frames'])),'wrong scoped face-hand output');return o
+
+def check_scope(d,decl):
+    q=d['clock'];need(decl['fps']==q['fps'][0] and decl['shot']==q['shot'] and decl['frames']==[q['i'],q['i']+1],'actual output clock differs')
+
+def gate(c):
+    from finish import performance_record as PR
+    def row(v,msg,kind='measured'):
+        r=PR.row(c,'FACE-HAND-01',v,msg,kind);r['evidence'].update(checker=WORKER,checker_version=RULES);return r
+    try:
+        a=c.m.d['artifacts'][c.id];need(a['kind']==KIND and not a['draft'],'exact current face-hand frame record required')
+        ids=PC.selected(a);roles,_,_=direct(c.m,ids);decl=declaration(authorized(c,roles))
+        rec=PC.exact(c.m,c,c.id);d,mask=derive(c,c.m,rec,ids,PC.guarded(a));check_scope(d,decl)
+        need(W.exact_json(SM.read(c.file,a['sha256']),'current face-hand record')==d,'actual face-hand source scope differs')
+        reviewed=raw_review(c.m,roles['frame'],d,mask)
+        from studio.manifest import Manifest
+        fresh=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);need(fresh.d==c.m.d and PC.exact(fresh,c,c.id)==rec,'face-hand source/reviewer changed')
+        return [row('PASS','exact approved current source rig, visible joints and separate independent actual face/whole-hand reviewer groups '+str(reviewed)+'; hidden not claimed as measured')]
+    except PC.Hold as e:return [row('NEEDS REVIEW',e,'declared')]
+    except (Exception,SystemExit) as e:return [row('FAIL',e)]
+
+def stage(m,root,project,selected,guards,output,declared,*,mode,approved_media=False):
+    from studio import media_authority as MA
+    from finish import production_cel_worker as CW
+    from film import mux_coordinator as MC
+    from render import proof_on_record as RP
+    from types import SimpleNamespace
+    need(mode==KIND and approved_media is True,'code-only hold');MA.active(KIND)
+    d=declaration(declared);role,_,_=direct(m,selected);authorized(SimpleNamespace(m=m,project=project),role,d)
+    p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
+    doc,mask=derive(c,live,rec,selected,guards);check_scope(doc,d)
+    CW.snapshot_same(live,c,rec,selected,guards);MA.active(KIND)
+    q=MC.target(p,d);raw=RP.canonical(doc);MC.create_parent(p,q)
+    with q.open('xb') as f:f.write(raw)
+    MC.assert_only(p,q)
+    return dict(format=RULES,mode=KIND,release=False,provider_authorized=False,selected=MC.selected_pins(rec,selected),guards=MC.selected_pins(rec,guards),output=dict(d,sha256=RP.sha(raw),bytes=len(raw)))
+REGISTRY=[dict(id='FACE-HAND-01',family='face-hand',department='visual-qc',purpose='exact current composed-frame visible face, eye, canonical hand digits and joint attachments, known hidden distinct',applies_to=['studio'],checker=WORKER+':gate',inputs=list(BASE)+['asset-pack','skeleton'],unit='item',tolerance='current independently observed joint geometry and actual group source identity; no inferred hidden count/eye gaze',tolerance_source='approved C2/C3 source, canonical rig, actual rendered independent landmarks/masks and separate independent raw human reviewer',severity='blocking',controls=[],no_control_reason='live independent actual face/whole hand observer not enrolled or acquired',faults=['f_face_hand_proof:test_visible_joint_and_known_occlusion','f_face_hand_proof:test_wrong_count_side_face_and_gaze'])]

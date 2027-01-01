@@ -53,7 +53,7 @@ class Tests(unittest.TestCase):
     def test_native_spoken_profile_guard(self):
         for mode,src in [('native-generated','typed-text'),('native-reuse','chapter-package')]:
             q=PR.requirements(src,'spoken',['actor'],[24,48,60],character_mode=mode)
-            self.assertEqual(q['observed-render'].guard_direct,('mouth-coverage',));self.assertTrue(q['mouth-frame-proof'].optional);self.assertFalse(q['mouth-coverage'].optional)
+            self.assertEqual(q['observed-render'].guard_direct,('mouth-coverage','face-hand-coverage'));self.assertTrue(q['mouth-frame-proof'].optional);self.assertFalse(q['mouth-coverage'].optional)
             self.assertIn('native-frame-observation',q['mouth-frame-proof'].any_direct)
             self.assertNotIn('speech-performance-draft',q['mouth-coverage'].direct)
         for mode,audio in [('supplied','spoken'),('native-generated','wordless')]:

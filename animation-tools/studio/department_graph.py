@@ -186,6 +186,14 @@ def declaration(mode,sid,params):
         from studio import role_output as RO
         need(set(params)=={'output_id'},'exact ordinary auxiliary output')
         o=dict(id=params['output_id'],kind=mode,path=RO.scoped(params['output_id'],'ordinary-auxiliary-recipe.json' if mode==OA.RECIPE else 'ordinary-auxiliary-paint.png'));OA.declaration(mode,o);return RUN.ORDINARY_AUX_WORKER,'compositing',[o]
+    if mode in RUN.FACE_HAND_MODES:
+        from finish import face_hand_proof as F,face_hand_coverage as FC
+        from studio import role_output as RO
+        if mode==F.KIND:
+            need(set(params)=={'output_id','fps','shot','i'},'exact actual frame face-hand rate/shot/tick')
+            o=dict(id=params['output_id'],kind=mode,path=RO.scoped(params['output_id'],mode+'.json'),fps=params['fps'],shot=params['shot'],frames=[params['i'],params['i']+1]);F.declaration(o);return RUN.FACE_HAND_FRAME_WORKER,'visual-qc',[o]
+        need(set(params)=={'output_id'},'exact complete face-hand coverage output')
+        o=dict(id=params['output_id'],kind=mode,path=mode+'.json');FC.declaration(o);return RUN.FACE_HAND_COVER_WORKER,'visual-qc',[o]
     if mode in RUN.MOUTH_MODES:
         from finish import mouth_frame_proof as MP,mouth_coverage as MC,mouth_source_requirements as MS,mouth_calibration as CL
         from studio import role_output as RO

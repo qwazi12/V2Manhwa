@@ -352,7 +352,13 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
             r('mouth-frame-proof','visual-qc',MF.KIND,direct=('plan','stage','motion','audio-intent','narration','camera'),any_=('native-frame-observation','mouth-calibration'),many=True,optional=True,workers=(MF.WORKER,),exact_parents={k:1 for k in MF.ROLE})
             r('mouth-coverage','visual-qc',MC.KIND,direct=('plan','stage','motion','audio-intent','narration','render-candidate'),any_=('mouth-frame-proof',),workers=(MC.WORKER,))
             mouth_guards=('mouth-coverage',)
-        r('observed-render','visual-qc','rendered',direct=('render-candidate','motion','camera','picture','layer-ledger','native-frame-observation','native-observed-mask','native-amodal-mask','native-observed-empty-plate',*videos),guards=mouth_guards,workers=('render/observed_render.py',))
+        face_hand_guards=()
+        if native:
+            from finish import face_hand_proof as FH,face_hand_coverage as FC
+            r('face-hand-frame-proof','visual-qc',FH.KIND,direct=('plan','stage','motion','camera','picture',*packs,*rigs),any_=('native-frame-observation',),many=True,workers=(FH.WORKER,),exact_parents={**{k:1 for k in FH.BASE},'asset-pack':len(cast),'skeleton':len(cast)})
+            r('face-hand-coverage','visual-qc',FC.KIND,direct=('motion','render-candidate','face-hand-frame-proof'),workers=(FC.WORKER,))
+            face_hand_guards=('face-hand-coverage',)
+        r('observed-render','visual-qc','rendered',direct=('render-candidate','motion','camera','picture','layer-ledger','native-frame-observation','native-observed-mask','native-amodal-mask','native-observed-empty-plate',*videos),guards=mouth_guards+face_hand_guards,workers=('render/observed_render.py',))
         for f in rates:
             parents=('motion','shots','render-request','render-candidate','observed-render','sound-plan','sound-worker','sound-master')
             # Need 9 exact roles. sound-worker contributes report+mix only, NOT
@@ -384,6 +390,7 @@ def closure(nodes,edges):
 # supplies. Removing an entire gate from policy is not a legitimate completion.
 GATE_FLOOR={
  'mouth-source-requirements':{'mouth-source-requirements'},
+ 'face-hand-frame-proof':{'face-hand-frame-proof'},'face-hand-coverage':{'face-hand-coverage'},
  'speech-mouth-frame-proof':{'mouth-frame-proof'},'speech-mouth-coverage':{'mouth-coverage'},'mouth-component-calibration':{'mouth-calibration','mouth-component-review'},
  **{k:{'source-record'} for k in ('provider-executable','provider-config','provider-command','provider-model')},
  **{k:{'source-record',k+'-review'} for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')},
@@ -530,6 +537,7 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
         if name=='character-source-context' and source_mode=='chapter-package':return None
         if name in NC.MODES:return NC.MODES[name]
     if role=='native-visible-acquisition':return 'native-render-visible-acquisition'
+    if role in ('face-hand-frame-proof','face-hand-coverage'):return role
     if role in ('mouth-frame-proof','mouth-coverage'):return 'speech-'+role
     if role=='mouth-source-requirements':return role
     if role=='mouth-calibration':return 'mouth-component-calibration'
@@ -631,7 +639,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None)
                 for x in st.get('makes',[]):
                     if x['kind'] in OPT.SCOPED and (x.get('fps') not in s['rates'] or not isinstance(x.get('frames'),list) or len(x['frames'])!=2 or type(x['frames'][0]) is not int or x['frames'][0]!=x['frames'][1] or not x.get('shot')):
                         issue('OPTICAL_NATIVE_SCOPE',role,'exact declared rate, shot and inclusive native tick required',i)
-            elif role in ('mouth-frame-proof','native-visible-acquisition','native-frame-observation','native-observed-mask','native-amodal-job','native-amodal-mask','native-observed-empty-plate') and any(x.get('fps') is not None for x in st.get('makes',[])):
+            elif role in ('face-hand-frame-proof','mouth-frame-proof','native-visible-acquisition','native-frame-observation','native-observed-mask','native-amodal-job','native-amodal-mask','native-observed-empty-plate') and any(x.get('fps') is not None for x in st.get('makes',[])):
                 for x in st.get('makes',[]):
                     if x.get('fps') not in s['rates'] or not isinstance(x.get('frames'),list) or len(x['frames'])!=2 or type(x['frames'][0]) is not int or x['frames'][1]!=x['frames'][0]+1 or not x.get('shot'):
                         issue('NATIVE_OBSERVATION_SCOPE',role,'exact per-native-tick shot and delivery rate required',i)
