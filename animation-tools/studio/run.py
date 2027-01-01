@@ -165,11 +165,13 @@ LOCAL_SFX_WORKER='finish/local_sfx_mix.py'
 REVIEWED_SOUND_WORKER='finish/reviewed_sound.py'
 LOCAL_PACKAGE_WORKER='finish/local_sfx_package.py'
 PERFORMANCE_WORKER='finish/performance_record.py'
+CONTINUITY_WORKER='world/continuity_record.py'
+CONTINUITY_MODES=('source-continuity','continuity-compile')
 PERFORMANCE_MODES=('performance-exposure','performance-work-orders')
 DESIGN_MEDIA=('design-art-return-bytes','design-art-raw')
 DESIGN_METADATA=('design-candidate-batch','design-candidate-pack')
 DESIGN_ADOPTION=('character-sheet-recipe','candidate-design-adoption')
-CODE_GUARD_MODES=DESIGN_MEDIA+DESIGN_METADATA+DESIGN_ADOPTION+PERFORMANCE_MODES+COMPONENT_META+('component-materialized',)+('local-stems','local-master')+('original-source','local-sfx-plan','reviewed-sfx-binding','sound-stems','sound-master','design-jobs','design-art-jobs','raster','ledger','candidate','intent','master')
+CODE_GUARD_MODES=DESIGN_MEDIA+DESIGN_METADATA+DESIGN_ADOPTION+PERFORMANCE_MODES+CONTINUITY_MODES+COMPONENT_META+('component-materialized',)+('local-stems','local-master')+('original-source','local-sfx-plan','reviewed-sfx-binding','sound-stems','sound-master','design-jobs','design-art-jobs','raster','ledger','candidate','intent','master')
 MEDIA_MODES=DESIGN_MEDIA+('component-materialized','local-stems','sound-stems','raster','ledger','candidate','master')
 def design_draws(d):
     role=lambda x:isinstance(x,str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}',x) is not None
@@ -177,15 +179,18 @@ def design_draws(d):
 
 def coordinator_mode(st):
     """Closed in-process workers; no arbitrary Python callback."""
-    cmd=st.get('run');workers={REVIEWED_SOUND_WORKER:('build',),COMPONENT_WORKER:COMPONENT_META+('component-materialized',),PERFORMANCE_WORKER:PERFORMANCE_MODES,LOCAL_PACKAGE_WORKER:('local-stems','local-master'),LOCAL_SFX_WORKER:('plan',),ORIGINAL_SOURCE_WORKER:('original-source',),DESIGN_ADOPTION_WORKER:DESIGN_ADOPTION,DESIGN_RETURN_WORKER:DESIGN_MEDIA+DESIGN_METADATA,SOUND_WORKER:('sound-stems','sound-master'),DESIGN_ART_WORKER:('design-art-jobs',),DESIGN_JOB_WORKER:('design-jobs',),CEL_WORKER:('jobs','returns'),RASTER_WORKER:('raster','ledger'),CANDIDATE_WORKER:('candidate',),MUX_WORKER:('intent','master')}
+    cmd=st.get('run');workers={CONTINUITY_WORKER:CONTINUITY_MODES,REVIEWED_SOUND_WORKER:('build',),COMPONENT_WORKER:COMPONENT_META+('component-materialized',),PERFORMANCE_WORKER:PERFORMANCE_MODES,LOCAL_PACKAGE_WORKER:('local-stems','local-master'),LOCAL_SFX_WORKER:('plan',),ORIGINAL_SOURCE_WORKER:('original-source',),DESIGN_ADOPTION_WORKER:DESIGN_ADOPTION,DESIGN_RETURN_WORKER:DESIGN_MEDIA+DESIGN_METADATA,SOUND_WORKER:('sound-stems','sound-master'),DESIGN_ART_WORKER:('design-art-jobs',),DESIGN_JOB_WORKER:('design-jobs',),CEL_WORKER:('jobs','returns'),RASTER_WORKER:('raster','ledger'),CANDIDATE_WORKER:('candidate',),MUX_WORKER:('intent','master')}
     if not isinstance(cmd,list) or len(cmd)<2 or not isinstance(cmd[1],str) or cmd[1] not in workers:return None
     path=cmd[1];modes=workers[path]
     if len(cmd)!=3 or cmd[0]!='{py}' or cmd[2] not in modes:raise ValueError('invalid trusted coordinator mode')
     mode='local-sfx-plan' if path==LOCAL_SFX_WORKER else 'reviewed-sfx-binding' if path==REVIEWED_SOUND_WORKER else cmd[2];makes=st.get('makes')
-    if mode in PERFORMANCE_MODES:
-        from finish import performance_record as worker
+    if mode in PERFORMANCE_MODES+CONTINUITY_MODES:
+        if mode in CONTINUITY_MODES:
+            from world import continuity_record as worker
+        else:
+            from finish import performance_record as worker
         k,p=worker.MODES[mode]
-        if st.get('diagnostic') is not True or st.get('cwd','.')!='.' or not isinstance(st.get('inputs'),list) or not st['inputs'] or not isinstance(makes,list) or len(makes)!=1 or not isinstance(makes[0],dict) or set(makes[0])!={'id','kind','path'} or (makes[0]['kind'],makes[0]['path'])!=(k,p):raise ValueError('performance coordinator must remain exact diagnostic metadata')
+        if st.get('diagnostic') is not True or st.get('cwd','.')!='.' or not isinstance(st.get('inputs'),list) or not st['inputs'] or not isinstance(makes,list) or len(makes)!=1 or not isinstance(makes[0],dict) or set(makes[0])!={'id','kind','path'} or (makes[0]['kind'],makes[0]['path'])!=(k,p):raise ValueError('continuity/performance coordinator must remain exact diagnostic metadata')
         return mode
     if mode in ('local-stems','local-master'):
         from finish import local_sfx_package as worker
@@ -260,6 +265,9 @@ def _coordinator_call(mode,m,project,selected,guards,output,*,declared=None,appr
     if mode=='component-materialized' or mode in COMPONENT_META:
         from assets import component_catalog as worker
         if mode=='component-materialized':return worker.stage_materialized(m,R,project,selected,guards,output,declared,approved_media=True)
+        return worker.stage_metadata(m,R,project,selected,guards,output,declared,mode=mode,code_only=False)
+    if mode in CONTINUITY_MODES:
+        from world import continuity_record as worker
         return worker.stage_metadata(m,R,project,selected,guards,output,declared,mode=mode,code_only=False)
     if mode in PERFORMANCE_MODES:
         from finish import performance_record as worker

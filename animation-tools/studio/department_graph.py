@@ -18,6 +18,8 @@ def identifier(x):
 # role schemas, current receipts and owner permissions are independently replayed
 # at runtime by their actual coordinators.
 SINGLE={
+ 'source-continuity':(RUN.CONTINUITY_WORKER,'world','source-continuity','source-continuity.json'),
+ 'continuity-compile':(RUN.CONTINUITY_WORKER,'world','continuity-world-compile','continuity-world-compile.json'),
  'reviewed-sfx-binding':(RUN.REVIEWED_SOUND_WORKER,'sound','reviewed-sfx-binding','sound/reviewed-bindings/reviewed-sfx-binding.json'),
  **{x:(RUN.COMPONENT_WORKER,'character-design',x,x+'.json') for x in RUN.COMPONENT_META},
  'performance-exposure':(RUN.PERFORMANCE_WORKER,'animation','performance-exposure','performance-exposure.json'),
@@ -88,7 +90,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None):
             rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates]
             need(makes[0]['fps'] in rates,'requested output rate outside project scope')
         st=dict(id=sid,department=dept,needs=list(q['needs']),inputs=list(selected),guard_inputs=sorted(available-set(selected)),run=['{py}',worker,'plan' if mode=='local-sfx-plan' else 'build' if mode=='reviewed-sfx-binding' else mode],makes=makes,retries=0)
-        if mode in RUN.PERFORMANCE_MODES:st['diagnostic']=True
+        if mode in RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES:st['diagnostic']=True
         need(RUN.coordinator_mode(st)==mode,'declaration does not match actual trusted runner')
         doc['stages'].append(st)
         PC.project_structure(doc,policy,Path(root).resolve(),Path(home).resolve())
