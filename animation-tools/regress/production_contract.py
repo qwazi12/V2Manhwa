@@ -17,6 +17,7 @@ class Tests(unittest.TestCase):
         self.req=P.requirements('typed-text','spoken',['hero','friend'],[24,48,60]);self.project,self.scope=self.fixture()
     def tearDown(self):self.tmp.cleanup()
     def fixture(self):
+        sound_mode=getattr(self,'sound_mode','procedural')
         ids={r:'s-'+r.replace('@','-') for r in self.req};order=[];seen=set()
         def visit(i):
             if i in seen:return
@@ -38,14 +39,14 @@ class Tests(unittest.TestCase):
                 out=[]
                 for k,n in v.kinds:
                     for j in range(n):
-                        name=['effects.wav','voice.wav','mix.wav'][j] if role=='sound-worker' and k=='sound-worker-pcm' else f'{k}-{j}.json'
+                        name=['effects.wav','voice.wav','mix.wav'][j] if role=='sound-worker' and k in ('sound-worker-pcm','local-sfx-stem-pcm') else f'{k}-{j}.json'
                         o=dict(id=i+'-'+k+'-'+str(j),kind=k,path=i+'/'+name)
                         if v.rate is not None and k not in P.RAW:o['fps']=v.rate
                         out.append(o)
                 st.update(needs=deps,run=['{py}',cmd,'{inputs}','{stage}'],makes=out,diagnostic=v.mode=='diagnostic')
-                mode=P.expected_coordinator(role)
+                mode=P.expected_coordinator(role,sound_mode)
                 if mode is not None:
-                    st['run']=['{py}',cmd,mode];o=st['makes'][0]
+                    st['run']=['{py}',cmd,'plan' if mode=='local-sfx-plan' else 'build' if mode=='reviewed-sfx-binding' else mode];o=st['makes'][0]
                     if mode in ('jobs','returns'):o['path']='production-cel-'+mode+'.json'
                     elif mode=='raster':
                         o['id']='native-raster-'+P.sha(role.encode());o['path']='rasters/'+o['id']+'.png'
@@ -58,6 +59,14 @@ class Tests(unittest.TestCase):
                             name=next(names) if a['kind']=='sound-worker-pcm' else 'soundtrack.json' if a['kind']=='soundtrack' else 'sound-worker-report.json'
                             a['path']='sound/worker/'+name
                     elif mode=='sound-master':o['path']='sound/master/sound-master.json'
+                    elif mode=='reviewed-sfx-binding':o['path']='sound/reviewed-bindings/reviewed-sfx-binding.json'
+                    elif mode=='local-sfx-plan':o['path']='sound/local-mix-plan/local-sfx-mix-plan.json'
+                    elif mode=='local-stems':
+                        names=iter(('effects.wav','voice.wav','mix.wav'))
+                        for a in st['makes']:
+                            name=next(names) if a['kind']=='local-sfx-stem-pcm' else 'local-sfx-stem-report.json'
+                            a['path']='sound/local-stems/'+name
+                    elif mode=='local-master':o['path']='sound/local-master/local-sfx-master.json'
                     elif mode=='intent':o['path']=f'mux-intents/{v.rate}/final-mux-intent.json'
                     elif mode=='master':o['path']=f'masters/{v.rate}/master.mov'
                     if mode not in ('jobs','returns'):
@@ -65,12 +74,13 @@ class Tests(unittest.TestCase):
                         guardstage={ids[x] for x in v.guard_direct}
                         guardids={o['id'] for z in stages if z['id'] in guardstage for o in z.get('makes',[])}
                         if mode in ('intent','master'):
-                            guardids.update(o['id'] for o in allout if o['kind']=='soundtrack' or (o['kind']=='sound-worker-pcm' and not o['path'].endswith('/mix.wav')))
+                            guardids.update(o['id'] for o in allout if o['kind']=='soundtrack' or (o['kind'] in ('sound-worker-pcm','local-sfx-stem-pcm') and not o['path'].endswith('/mix.wav')))
                         st['inputs']=[o['id'] for o in allout if o['id'] not in guardids]
                         if guardids:st['guard_inputs']=sorted(guardids)
             stages.append(st)
         project=dict(name='fixture',fps=[24,48,60],stages=stages)
         scope=dict(format=P.FORMAT,project='fixture',project_sha256=P.sha(P.canon(project)),source_mode='typed-text',source_sha256=source,audio_mode='spoken',cast=['hero','friend'],rates=[24,48,60],bindings=bindings,auxiliary=[])
+        if sound_mode!='procedural':scope['sound_mode']=sound_mode
         return project,scope
     def report(self,policy=None,routes=None):
         b=P.canon(self.project);self.scope['project_sha256']=P.sha(b);s=P.canon(self.scope)
@@ -100,6 +110,16 @@ class Tests(unittest.TestCase):
                 self.assertFalse({'sound-master','sound-worker-pcm','sound-worker-report'}&set(k))
         self.assertEqual(P.expected_coordinator('sound-worker','local-sfx'),'local-stems')
         self.assertEqual(P.expected_coordinator('sound-master','local-sfx'),'local-master')
+    def test_local_complete_scope_and_mixed_mode_fault(self):
+        self.sound_mode='local-sfx'
+        self.req=P.requirements('typed-text','spoken',['hero','friend'],[24,48,60],sound_mode=self.sound_mode)
+        self.project,self.scope=self.fixture()
+        r=self.report();self.assertTrue(r['shape_complete'],r['structural_faults'])
+        self.assertFalse(r['production_ready'])
+        stage=self.st('sound-worker')
+        x=next(x for x in stage['makes'] if x['kind']=='local-sfx-stem-pcm')
+        x['kind']='sound-worker-pcm'
+        r=self.report();self.assertFalse(r['shape_complete'])
     def test_exact_provider_guard_inventory(self):
         a=self.req['art-authorization'];self.assertEqual(dict(a.exact_parent_kinds),{
             'production-cel-job-set':1,'provider-request':1,'provider-budget':1,'provider-preflight':1,'provider-readiness':1,'provider-ledger':1})
