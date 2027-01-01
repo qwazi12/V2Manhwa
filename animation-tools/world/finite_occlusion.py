@@ -9,11 +9,16 @@ claim. No actor, translucent material, hidden underside, or artwork inferred.
 import math
 import numpy as np
 from world import background_plan as B, environment_art_jobs as J
-from finish import production_cels as PC
+from finish import production_cels as PC, production_cel_worker as CW
+from world import source_proof as SP
+from studio import role_output as RO
+from pathlib import Path
 from motion import worker as W
 from finish import native_guides as NG
 
-FORMAT='finite-world-occlusion-candidate-1'
+KIND='finite-world-occlusion-candidate'
+FORMAT=KIND+'-2';RULES=FORMAT;WORKER='world/finite_occlusion.py'
+ROLES=('background-layout','motion','camera','picture-plan',J.KIND)
 NEAR=NG.NEAR
 EPS=1e-10
 AREA_EPS=1e-8
@@ -106,9 +111,12 @@ def partition(target,others):
         fragments=next_frag
     return fragments
 
-def frame(L,shot,i):
+def frame(L,shot,i,*,surface_scope=None):
     need(shot in L.shotloc and type(i) is int and i in L.cams[shot],'foreign native shot/tick')
     loc=L.shotloc[shot]['location'];cam=L.cams[shot][i];geo=L.geometry(loc,i)
+    if surface_scope is not None:
+        need(set(surface_scope)<=set(geo),'foreign isolated work face')
+        geo={sid:g for sid,g in geo.items() if sid in surface_scope}
     wait(len(geo)<=MAX_FACES,'finite world face roster exceeds explicit bound')
     projected={sid:project_face(cam,g['world'],L.w,L.h) for sid,g in sorted(geo.items())}
     rows=[];total=0
@@ -162,7 +170,26 @@ def build(M,C,P,layout,pins,work):
                     e=expected[r['id']];need(all(B.same(r[a],e[a]) for a in ('object','role','material','world_m')) and ((e['role']!='prop') if s['role']=='background' else e['role']=='prop' and e['object']==s['identity']),'art work geometry/source surface changed');got[r['id']]=j['job']
                 need(PC.hx(j['source_claims_sha256']),'invalid exact source claim digest')
             need(set(got)==set(expected),'incomplete finite world source work surface coverage')
-            bindings.append(dict(use=u,jobs=[dict(job=j['job'],source_claims_sha256=j['source_claims_sha256']) for j in packet]))
+            # Actual art work isolates actor-free background and each prop.
+            # Never use combined-scene occlusion to erase independent art
+            # obligations: each isolated source view gets its own partition.
+            obligations=[]
+            for j in packet:
+                s=j['scope'];own={r['id'] for r in s['surfaces']}
+                isolated=frame(L,shot,i,surface_scope=own)
+                q=[]
+                for r in isolated['surfaces']:
+                    scene=expected[r['id']]
+                    q.append(dict(surface=r['id'],isolated_visibility=r['status'],isolated_area_px2=r['area_px2'],
+                        scene_visibility=scene['status'],scene_area_px2=scene['area_px2'],
+                        visible_face_art_required_this_isolated_view=r['area_px2']['visible']>AREA_EPS,
+                        source_art_obligation='VISIBLE_SOURCE_ART_REQUIRED' if r['area_px2']['visible']>AREA_EPS else 'AMBIGUOUS_SOURCE_ART_HOLD' if r['area_px2']['ambiguous']>AREA_EPS else 'HIDDEN_THIS_VIEW_ONLY_NO_ART_WAIVER',
+                        unresolved_geometry_visibility=r['area_px2']['ambiguous']>AREA_EPS,
+                        hidden_surface_art_not_waived=True))
+                obligations.append(dict(job=j['job'],role=s['role'],identity=s['identity'],source_claims_sha256=j['source_claims_sha256'],faces=q,
+                    explicit_sky=s['sky'] is not None,
+                    geometry_visibility_only=True,actual_opaque_art_verified=False,actual_source_art_obligation_waived=False))
+            bindings.append(dict(use=u,jobs=obligations))
         total+=sum(len(r['fragments']) for r in f['surfaces']);wait(total<=MAX_TOTAL_FRAGMENTS,'finite world production scope fragment budget')
         rows.append(dict(f,source_uses=bindings))
     return dict(format=FORMAT,inputs=pins,work_sha256=B.digest(work),rates=[str(x) for x in rates],frames=rows,authority='FINITE_OPAQUE_GEOMETRY_DIAGNOSTIC_ONLY',production_release=False,holds=['visibility conditional on all selected finite faces being opaque; actual material opacity/lighting not observed','actor/costume/effects/hidden geometry and painted disocclusion not proved','edge/near clipping and reciprocal depth numerical only, not raster or actual physical evidence'])
@@ -172,9 +199,48 @@ def on_record(m,c,rec,selected,guards):
     All current selected approvals and exact existing work-order derivation
     must stand; no diagnostic/draft promotion."""
     ids={k:J.one(rec,selected,k) for k in ('motion','camera','picture-plan','background-layout',J.KIND)}
-    need(set(selected)==set(ids.values()) and all(rec[i][1]['kind']=='code' for i in guards),'exact selected world geometry and existing source work only')
+    need(list(selected)==[ids[k] for k in ROLES] and all(rec[i][1]['kind']=='code' for i in guards),'exact selected world geometry and existing source work only')
     PC.approved(c,m,[*selected,*guards]);a=rec[ids[J.KIND]][1]
     work=J.data(rec,ids[J.KIND]);replay=J.derive(m,c,rec,PC.selected(a),PC.guarded(a))
     need(PC.same(work,replay),'existing source work differs from current approved independent replay')
     pins={k:PC.pin(rec[i][1]) for k,i in ids.items()}
     return build(*(J.data(rec,ids[k]) for k in ('motion','camera','picture-plan','background-layout')),pins,work)
+
+def declaration(id):
+    need(PC.AD.ident(id),'exact finite-world occlusion output id')
+    return dict(id=id,kind=KIND,path=RO.scoped(id,KIND+'.json'))
+
+def stage_declared(c,a):
+    stages=[s for s in c.project.get('stages',[]) if a['id'] in [o['id'] for o in s.get('makes',[])]]
+    need(len(stages)==1 and stages[0].get('diagnostic') is True and stages[0].get('run')==['{py}',WORKER,KIND] and stages[0].get('makes')==[declaration(a['id'])],'exact diagnostic finite visibility stage declaration required')
+    return stages[0]
+
+def stage_metadata(m,root,project,selected,guards,output,declared,*,mode=KIND,code_only=True):
+    need(mode==KIND and type(code_only) is bool,'exact finite-world visibility metadata mode')
+    if code_only:
+        need(output is None,'code-only cannot write finite visibility candidate')
+        return dict(format=FORMAT,mode=mode,production_release=False)
+    need(RO.matches(declared,declaration(declared['id'])),'wrong exact finite visibility output')
+    p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
+    st=stage_declared(c,declared);need(st['inputs']==selected,'wrong exact ordered source roles')
+    d=on_record(live,c,rec,selected,guards);raw=W.canon(d)+b'\n'
+    CW.snapshot_same(live,c,rec,selected,guards);W.atomic_output(p,{declared['path']:raw});f=p/declared['path']
+    try:
+        CW.snapshot_same(live,c,rec,selected,guards);need(W.sha(f.read_bytes())==W.sha(raw),'finite visibility candidate changed')
+    except Exception:
+        if f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw):f.unlink()
+        raise
+    return dict(format=FORMAT,mode=mode,output={**declared,'sha256':W.sha(raw)},must_register_draft=True,production_release=False)
+
+def gate(c):
+    def line(rule,v,msg):
+        a=c.m.d['artifacts'][c.id];return dict(rule=rule,verdict=v,entity=c.id,shot='all',unit='artifact',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=str(msg)[:300],expected='exact current finite geometry and isolated source art obligations; no visual/opacity approval',evidence=dict(kind='measured' if v=='PASS' else 'declared',source='registered approved source geometry/work orders and independent analytic clipping/depth replay',checker=WORKER,checker_version=RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))
+    try:
+        m,rec,a,p=SP.assert_live(c,KIND);need(a.get('draft') is True,'finite occlusion must remain diagnostic')
+        st=stage_declared(c,a);s=PC.selected(a);g=PC.guarded(a);need(st['inputs']==s,'wrong ordered source roles')
+        d=on_record(m,c,rec,s,g);need(PC.same(d,J.data(rec,c.id)),'finite occlusion result differs from exact independent replay');SP.unchanged(c,m,rec)
+        return [line('FINITE-OCCLUSION-01','PASS',f"{len(d['frames'])} exact source camera/ticks; finite continuous geometry and isolated source obligations replayed"),line('FINITE-OCCLUSION-02','NEEDS REVIEW','conditional opaque geometry only; actual source artwork, actor masks, hidden or ambiguous surfaces and visual/physical source evidence held')]
+    except (PC.Hold,J.Hold,SP.Hold) as e:return [line('FINITE-OCCLUSION-01','NEEDS REVIEW',e)]
+    except (Exception,SystemExit) as e:return [line('FINITE-OCCLUSION-01','FAIL',e)]
+
+REGISTRY=[dict(id=i,family='world',purpose=p,applies_to=['studio'],inputs=[KIND,*ROLES],unit='artifact',tolerance='exact registered source views; continuous convex near/canvas clipping and conservative metric depth partition',tolerance_source='native source geometry and independent environment art work scope',department='background',severity='blocking',checker=WORKER+':gate',controls=['finite_occlusion:test_two_exact_source_layouts','finite_occlusion:test_crossing_depth_planes','finite_occlusion:test_registered_sources'],faults=['finite_occlusion:test_foreign_source_view_and_scope','finite_occlusion:test_registered_sources']) for i,p in [('FINITE-OCCLUSION-01','continuous finite source world geometry and artwork obligations'),('FINITE-OCCLUSION-02','actual material opacity/source art and actor scene visibility not approved')]]

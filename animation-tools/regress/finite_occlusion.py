@@ -78,6 +78,69 @@ class Tests(unittest.TestCase):
         a,b=face(1),face(-1)
         p=F.partition(a,[b]);self.assertEqual(set(s for s,_ in p),{'visible','occluded','ambiguous'})
         self.assertAlmostEqual(sum(F.area(x) for _,x in p),F.area(a['poly']),places=6)
+    def test_registered_sources(self):
+        """Real manifest, stage writes, source grant and gate replays. Only
+        upstream independent documentary review / gate standing simulated."""
+        import tempfile,os,keys
+        from unittest.mock import patch
+        from manifest import Manifest
+        from gateset import Ctx
+        for k in (0,1):
+            f,_,_=fixture(k)
+            with tempfile.TemporaryDirectory() as t:
+                base=Path(t).resolve();h=base/'project';h.mkdir();trust,sign=keys.make(base/'keys',{'fixture-owner':'owner'})
+                m=Manifest(h/'manifest.json',project='original-finite-world',trust=trust)
+                project=dict(name=m.project,stages=[])
+                def put(id,kind,d,parents=(),draft=False):
+                    q=h/(id+'.json');q.write_bytes(d if isinstance(d,bytes) else J.W.canon(d)+b'\n');m.register(id,kind,q.name,parents,draft=draft)
+                    return Ctx(ROOT,project,q,m=m,id=id)
+                put('original','data',dict(text='Disjoint original geometry fixture',case=k))
+                put('source','story-source',dict(units=[dict(id='u',kind='text')]),['original'])
+                st=dict(things=[dict(id='cart',material='wood',shape={'width_m':.4})]) if not k else dict(things=[])
+                put('stage','stage',st,['source']);put('motion','motion',f.m,['stage'])
+                put('camera','camera',f.c,['stage','motion']);put('picture','picture-plan',f.p,['motion','camera'])
+                f.l['parents']={role:J.BC.G.pin(m.d['artifacts'][id]) for role,id in (('motion','motion'),('camera','camera'),('plan','picture'))}
+                ledger=dict(format='world-source-evidence-1',context={'story':F.PC.pin(m.d['artifacts']['source']),'stage':F.PC.pin(m.d['artifacts']['stage'])},fixture_case=k)
+                put('ledger','world-source-evidence',ledger,['source','stage','motion','camera','picture'])
+                put('layout','background-layout',f.l,['motion','camera','picture','ledger'])
+                if not k:
+                    tracks=dict(hz=f.m['hz'],samples_n=f.m['samples_n'],inputs=dict(motion_sha256=J.W.sha(J.W.canon(f.m))),props=[dict(id='cart',samples=[dict(i=i,state=dict(mode='free',owner=None,attachment=None,source='story')) for i in range(41)])])
+                    put('tracks','actor-state-tracks',tracks,['motion','stage'])
+                m.source('DISPOSABLE numeric source fixture only',True,sign['fixture-owner'])
+                vals,_=J.SP.slots(f.l,40,{'first':[0,19],'second':[20,40]})
+                proof=dict(ledger=ledger,missing=[],claims={p:dict(v,relation='engineering-assumption',evidence=dict(artifact=F.PC.pin(m.d['artifacts']['original']),unit='u')) for p,v in vals.items()})
+                work_ids=['layout','motion','camera','picture','ledger']+(['stage','tracks'] if not k else [])
+                ids=['layout','motion','camera','picture','work']
+                # Exact source proof is an explicit simulated upstream signoff
+                # of this original fixture, not a production reviewer.
+                with patch.object(F.PC,'approved'),patch.object(F.SP,'authored',return_value=proof):
+                    live,c,rec=F.CW.selected_tree(m,ROOT,project,work_ids,[])
+                    work=J.derive(live,c,rec,work_ids,[])
+                    put('work',J.KIND,work,work_ids)
+                    out=F.declaration('visibility')
+                    project['stages'].append(dict(id='visibility-stage',diagnostic=True,run=['{py}',F.WORKER,F.KIND],inputs=ids,guard_inputs=[],makes=[out]))
+                    p=h/'.staging'/('fixture-'+str(os.getpid()))/'visibility-1';p.mkdir(parents=True)
+                    receipt=F.stage_metadata(m,ROOT,project,ids,[],p,out,code_only=False)
+                    self.assertTrue(receipt['must_register_draft'])
+                    original=(p/out['path']).read_bytes();cc=put('visibility',F.KIND,original,ids,draft=True)
+                    self.assertEqual([r['verdict'] for r in F.gate(cc)],['PASS','NEEDS REVIEW'])
+                    d=J.data({cc.id:(cc.file,m.d['artifacts'][cc.id])},cc.id)
+                    self.assertTrue(all(j['actual_source_art_obligation_waived'] is False for f0 in d['frames'] for u in f0['source_uses'] for j in u['jobs']))
+                    # Background source stays separately visible even where a
+                    # prop occludes it in the complete scene composite.
+                    if not k:
+                        self.assertTrue(any(r['isolated_area_px2']['visible']>r['scene_area_px2']['visible'] for f0 in d['frames'] for u in f0['source_uses'] for j in u['jobs'] if j['role']=='background' for r in j['faces']))
+                    bad=copy.deepcopy(d);bad['frames'][0]['surfaces'][0]['area_px2']['visible']+=1
+                    cc=put('visibility',F.KIND,bad,ids,draft=True);self.assertEqual(F.gate(cc)[0]['verdict'],'FAIL')
+                    cc=put('visibility',F.KIND,original,ids,draft=False);self.assertEqual(F.gate(cc)[0]['verdict'],'FAIL')
+                    cc=put('visibility',F.KIND,original,ids,draft=True)
+                    # Actual new current manifest motion version invalidates
+                    # the old exact selected dependency edges.
+                    mutated=copy.deepcopy(f.m);mutated['objects'][0]['transforms'][0]['p'][0]+=.1
+                    put('motion','motion',mutated,['stage']);self.assertNotEqual(F.gate(cc)[0]['verdict'],'PASS')
+    def test_code_only_scope(self):
+        self.assertFalse(F.stage_metadata(None,None,None,[],[],None,None)['production_release'])
+        with self.assertRaises(ValueError):F.stage_metadata(None,None,None,[],[],Path('/invalid'),None)
     def test_foreign_source_view_and_scope(self):
         f,p,w=fixture(1)
         for fault in ('pin','camera','surface','missing','claims','rate','duplicate','state','role'):
