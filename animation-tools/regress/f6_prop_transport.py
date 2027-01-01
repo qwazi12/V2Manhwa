@@ -74,7 +74,9 @@ class Tests(unittest.TestCase):
         # actual grip before the sealed source effect. It must still fail.
         q=copy.deepcopy(l);T=p['timing']['actions'][w['release']];a,b=[x*10 for x in T['f']];e=T['effect']*10
         q['requests'][w['release']]['motion_phases']=dict(open=[a,e],withdraw=[e,b])
-        self.assertTrue(any(x.get('field')==f"requests.{w['release']}.source_transport_effect" for x in F.ST.problems(F.ST.from_plan(p,q))))
+        bad=F.ST.from_plan(p,q)
+        self.assertTrue(F.ST.problems(bad))
+        self.assertTrue(any(x.get('field')==f"requests.{w['release']}.source_transport_effect" for x in bad['unresolved']))
         g=next(iter(m['supported_grips'].values()))['transport'];cal=copy.deepcopy(g['calibration'])
         for fault in ('mass','rig','friction','capacity'):
             c=copy.deepcopy(cal)
