@@ -66,6 +66,31 @@ class Tests(unittest.TestCase):
         q=self.project(x,p,policy=policy,inputs=[c.id])
         self.assertNotIn(c.id,q['owned'])
         self.assertTrue(any(a.get('artifact')==c.id for a in q['policy_blockers']))
+    def test_immutable_current_generation_receipt(self):
+        # The actual data-only coordinator produced these exact claim bytes.
+        # Model the ordinary runner's immutable publication with its own
+        # receipt writer/validator; never manufacture a machine gate finding.
+        from studio import lineage as L, run as RUN
+        f,x,ids=self.case();c=f.run_claim(x,ids);m=x.m;x.witness(c.id)
+        st=x.p['stages'][-1];o=st['makes'][0];a=m.d['artifacts'][c.id]
+        key='0123456789abcdef';rid='disposable';generation=m.root/'.store'/st['id']/(key+'-'+rid+'-1')
+        dst=generation/o['path'];dst.parent.mkdir(parents=True);dst.write_bytes(c.file.read_bytes())
+        receipt=L.write_receipt(m,st,key,rid,1,ids,generation,['in-process',st['run'][1],st['run'][2]],'disposable',execution=RUN.coordinator_execution(st['run'][2]))
+        RUN.seal(generation)
+        m.register(c.id,a['kind'],str(dst.relative_to(m.root)),parents=ids,draft=False,note=f"stage {st['id']}; receipt {receipt}; key {key}")
+        self.assertTrue(L.proven(m,c.id,st),L.broken(m,c.id,st))
+        q=self.project(x,inputs=[c.id],construction='adaptive-geometry-review')
+        self.assertIn(c.id,q['owned'])
+        self.assertNotIn(dict(id=c.id),q['pack']['assets'])
+        old=dst.stat().st_mode;dst.chmod(0o644)
+        try:
+            q=self.project(x,inputs=[c.id],construction='adaptive-geometry-review')
+            self.assertNotIn(c.id,q['owned'])
+            self.assertTrue(any(a.get('artifact')==c.id for a in q['policy_blockers']))
+        finally:dst.chmod(old)
+        # Temporary fixture folder cleanup must be able to remove a sealed generation.
+        for d in [generation,*generation.rglob('*')]:
+            if d.is_dir():d.chmod(0o755)
     def test_unwitnessed_or_nonpassing_rows_stay_in_reconciliation(self):
         _,x,_=self.case()
         fs=O.findings_from_run(x.m,P.POLICY)
