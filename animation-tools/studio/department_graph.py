@@ -71,6 +71,10 @@ SINGLE={
  'sound-procurement':(RUN.SOUND_WORKER,'sound','sound-procurement-draft','sound-procurement.json'),
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 def declaration(mode,sid,params):
+    if mode in RUN.NATIVE_ENV_INTENT_MODES:
+        from world import native_environment_intent as NEI
+        need(set(params)==({'output_id'} if mode==NEI.REQUEST else {'output_id','partition'}),'exact typed environment intent declaration')
+        return RUN.NATIVE_ENV_INTENT_WORKER,'background',[NEI.declaration(mode,params['output_id'],params.get('partition'))]
     if mode in RUN.NATIVE_LAYOUT_AUTHOR_MODES:
         from world import native_layout_authoring as NLA
         need(set(params)=={'output_id'},'exact native layout authoring request')

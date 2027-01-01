@@ -72,15 +72,17 @@ def derive_selected(m,c,rec,selected,guards):
     # turnaround intent with independently approved component work.
     from assets import component_jobs as CJ
     from world import environment_art_dispatch as EAD
-    env=[]
+    from world import native_environment_intent as NEI
+    typed=[p for p in parents if rec[p][1]['kind']==NEI.INTENT]
+    if typed:
+        need(len(typed)==1,'ambiguous exact typed environment dispatch intent')
+        return EAD.derive_selected(m,c,rec,selected,guards,typed[0],None)
     for p in parents:
         if rec[p][1]['kind']!='data' or rec[p][0].suffix.lower()!='.json':continue
-        try:z=W.exact_json(rec[p][0].read_bytes(),'environment dispatch intent')
+        try:z=W.exact_json(rec[p][0].read_bytes(),'legacy environment dispatch intent')
         except ValueError:continue
-        if type(z) is dict and z.get('format')==EAD.INTENT:env.append((p,z))
-    if env:
-        need(len(env)==1,'ambiguous environment dispatch intent')
-        return EAD.derive_selected(m,c,rec,selected,guards,*env[0])
+        if type(z) is dict and z.get('format')==EAD.INTENT:
+            raise PC.Hold('legacy late raw environment dispatch intent cannot authorize typed native art; derive reviewed intent from current work')
     component=[]
     for p in parents:
         if rec[p][1]['kind']!='data' or rec[p][0].suffix.lower()!='.json':continue

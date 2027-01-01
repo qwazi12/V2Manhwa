@@ -77,6 +77,39 @@ class Tests(unittest.TestCase):
         bad={**rv,'evidence':N.reviewer_evidence(dict(pkt,author='other'))}
         with patch.object(N,'request',return_value=req),patch.object(N,'data',return_value=req),patch.object(N,'signed',side_effect=[ov,bad]):
             with self.assertRaisesRegex(ValueError,'independent'):N.approved_response(None,None,rec,'request')
+    def chapter_fixture(self):
+        from plan import readings as RD,story as ST
+        text='A stone room.\n\nA wooden door.';src=ST.text_source(text,'typed story');req=RD.request(text);panels=[];mapping=[]
+        for j,u in enumerate(src['units']):
+            pid='panel'+str(j);span=dict(panel=pid,at=u['at'],text=u['text'])
+            panels.append(dict(panel=pid,credit_only=False,description={},analysis={},figures=[],elements=[],location={},spans=[span],analysis_sha256=('b' if j==0 else 'c')*64,crop_sha256=('d' if j==0 else 'e')*64))
+            mapping.append(dict(unit=u['id'],at=u['at'],panel=pid,spans=[u['at']]))
+        ctx=dict(format='chapter-reading-context-1',source_sha256=req['source_sha256'],ordered_panels=[p['panel'] for p in panels],panels=panels,reader_unit_map=mapping,registry_context={},world_reference=None,narration={'script':[],'segments':[]},unresolved=[])
+        ctx['response_contract']=dict(format='chapter-reading-coverage-1',required=RD.chapter_requirements(ctx),instruction='Echo request_sha256 and chapter_context_sha256. Return chapter_coverage with exact kind/id/sha256 and status for every required row. Read spans need substantive exact records; unresolved source/context stays blocked. Context-only acknowledges evidence, not verified visual facts.')
+        ctx['context_sha256']=RD.X.sha(ctx);req['chapter_context']=ctx;req['request_sha256']=RD.X.sha({k:v for k,v in req.items() if k!='request_sha256'})
+        pac=dict(format='chapter-reader-package-1',request=req,request_sha256=req['request_sha256'],source_sha256=req['source_sha256'])
+        return pac,src,{u['id']:j*20 for j,u in enumerate(src['units'])}
+    def test_chapter_sentence_panel_exact_mapping(self):
+        from plan import readings as RD
+        pac,src,first=self.chapter_fixture();by=N.chapter_unit_panels(pac,src,first)
+        self.assertEqual([x['panel_id'] for x in by.values()],['panel0','panel1'])
+        # Self-resealed but wrong sentence/panel mapping must not pass.
+        p=copy.deepcopy(pac);ctx=p['request']['chapter_context'];ctx['reader_unit_map'][0]['panel']='panel1';ctx['context_sha256']=RD.X.sha({k:v for k,v in ctx.items() if k!='context_sha256'})
+        p['request']['request_sha256']=RD.X.sha({k:v for k,v in p['request'].items() if k!='request_sha256'});p['request_sha256']=p['request']['request_sha256']
+        with self.assertRaises(ValueError):N.chapter_unit_panels(p,src,first)
+    def test_chapter_panel_source_refs_bound(self):
+        pac,src,first=self.chapter_fixture()
+        rows={'package':art('package','data'),'story':art('story','story-source'),'csr':art('csr','chapter-source-record')}
+        for i,k,h in [('a0','data','b'),('a1','data','c'),('p0','panel','d'),('p1','panel','e')]:rows[i]={**art(i,k),'sha256':h*64}
+        def ref(i):return {('fingerprint' if k=='fp' else k):v for k,v in PC.pin(rows[i]).items() if k!='kind'}
+        d=dict(package=ref('package'),inputs=[ref(i) for i in ('a0','a1','p0','p1')]);rec={i:(None,r) for i,r in rows.items()}
+        class M:
+            def _upstream(self,i):return {'package','a0','a1','p0','p1'}
+        with patch.object(N,'data',side_effect=lambda rec,i:{'csr':d,'package':pac,'story':src}[i]):
+            by=N.chapter_sources(M(),rec,'csr','story',first)
+            self.assertEqual([x['panel']['id'] for x in by.values()],['p0','p1'])
+            rows['p0']['sha256']='f'*64
+            with self.assertRaises(ValueError):N.chapter_sources(M(),rec,'csr','story',first)
     def test_native_profile_closed_mode_no_late_raw(self):
         for src,mode in (('typed-text','native-generated'),('chapter-package','native-generated'),('chapter-package','native-reuse')):
             q=P.requirements(src,'wordless',['actor'],[24,48,60],character_mode=mode)

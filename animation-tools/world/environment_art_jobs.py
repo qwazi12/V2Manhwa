@@ -126,7 +126,24 @@ def derive(m,c,rec,selected,guards):
     story=data(rec,proof['ledger']['context']['story']['id']);units={u['id']:u for u in story['units']};art_source_units={}
     for claim in proof['claims'].values():
         unit=claim['evidence']['unit'];u=units[unit]
-        if u.get('kind')!='panel' or unit in art_source_units:continue
+        if unit in art_source_units:continue
+        if source_kind==NLA.RESULT and unit in proof['ledger'].get('panel_units',{}):
+            # Exact current CSR package unit->canonical-panel mapping
+            # from the independently replayed native layout source proof.
+            r=proof['ledger']['panel_units'][unit];pins=[r['record'],r['panel']]
+            need(all(p==PC.pin(rec[p['id']][1]) and p['id'] in m._upstream(li) for p in pins) and [p['kind'] for p in pins]==['data','panel'],'stale/foreign exact chapter visual source refs')
+            art_source_units[unit]=pins;continue
+        if u.get('kind')!='panel':
+            if source_kind==NLA.RESULT:
+                rq=proof['ledger']['request']['id'];ctx=data(rec,rq)['inputs']['source-record'];src=data(rec,ctx['id'])
+                # The typed original story record already binds the actual
+                # owner-authorized original text. No new source file or
+                # normalized-record-only provider disclosure.
+                if rec[ctx['id']][1]['kind']=='original-story-source-record':
+                    raw=src['source'];rid=raw['id'];actual=PC.pin(rec[rid][1]);need(raw=={('fingerprint' if k=='fp' else k):v for k,v in actual.items()} and rec[rid][1]['kind']=='data' and rid in m._upstream(li) and rid in m._upstream(ctx['id']),'foreign actual original typed source text')
+                    art_source_units[unit]=[actual]
+                else:raise Hold('current chapter text unit lacks independently mapped actual panel source')
+            continue
         hits=[i for i in m._upstream(li) if i in rec and rec[i][1]['kind']=='data' and rec[i][1]['sha256']==u.get('record_sha256')];wait(len(hits)==1,'current exact chapter analysis record for environment source art missing')
         panels=[i for i in m._upstream(hits[0]) if i in rec and rec[i][1]['kind']=='panel'];wait(len(panels)==1,'current exact authorized source panel ancestor missing; no generic substitute')
         art_source_units[unit]=[PC.pin(rec[hits[0]][1]),PC.pin(rec[panels[0]][1])]

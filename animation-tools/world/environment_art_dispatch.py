@@ -28,6 +28,10 @@ def recipe(work,wp,intent,ip,references):
 def derive_selected(m,c,rec,selected,guards,ii,intent):
     s=[i for i in selected if rec[i][1]['kind']!='code'];wi=[i for i in s if rec[i][1]['kind']==EJ.KIND]
     need(len(wi)==1 and ii in s,'exact environment art work and dispatch intent')
+    from world import native_environment_intent as NEI
     w=wi[0];PC.approved(c,m,[*selected,*guards]);refs=set(s)-{w,ii}
+    need(rec[ii][1]['kind']==NEI.INTENT and intent is None,'raw or caller-supplied environment dispatch intent refused')
+    approved=NEI.replay(m,c,rec,ii)
+    need(approved['work_order']==PC.pin(rec[w][1]),'foreign exact independently reviewed intent work order')
     need(refs and refs<=m._upstream(w),'foreign/guard-only independent environment source reference')
-    return recipe(EJ.data(rec,w),PC.pin(rec[w][1]),intent,PC.pin(rec[ii][1]),[PC.pin(rec[i][1]) for i in sorted(refs)])
+    return recipe(EJ.data(rec,w),PC.pin(rec[w][1]),approved['intent'],PC.pin(rec[ii][1]),[PC.pin(rec[i][1]) for i in sorted(refs)])

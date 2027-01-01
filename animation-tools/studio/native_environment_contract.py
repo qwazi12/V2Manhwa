@@ -1,7 +1,7 @@
 """Source-bound native environment production roles. One shared transport,
 no implicit dispatch, no generated source permission or live enrollment."""
 WORKER='world/environment_art_jobs.py';RET='world/environment_art_returns.py'
-MODES={'background-layout-authoring-request':'background-layout-authoring-request','background-layout-authoring-result':'background-layout-authoring-result','background-layout':'background-layout-adopt','environment-art-work-orders':'environment-art-work-orders','environment-art-jobs':'design-art-jobs','environment-art-observation':'environment-art-observation','background-plates':'environment-plate-materialize','environment-props':'environment-prop-materialize','background-catalog':'environment-plate-catalog','environment-return-bytes':'design-art-return-bytes','environment-raw':'design-art-raw','environment-batch':'design-candidate-batch','environment-pack':'design-candidate-pack'}
+MODES={'environment-art-intent-request':'environment-art-intent-request','environment-art-dispatch-intent':'environment-art-dispatch-intent','background-layout-authoring-request':'background-layout-authoring-request','background-layout-authoring-result':'background-layout-authoring-result','background-layout':'background-layout-adopt','environment-art-work-orders':'environment-art-work-orders','environment-art-jobs':'design-art-jobs','environment-art-observation':'environment-art-observation','background-plates':'environment-plate-materialize','environment-props':'environment-prop-materialize','background-catalog':'environment-plate-catalog','environment-return-bytes':'design-art-return-bytes','environment-raw':'design-art-raw','environment-batch':'design-candidate-batch','environment-pack':'design-candidate-pack'}
 def counts(*k):
     from collections import Counter
     return dict(Counter(k))
@@ -12,12 +12,16 @@ def build(r,source_mode,tools,attests):
     result=v('background-layout-authoring-result','background-layout-authoring-result',direct=(request,),workers=('world/native_layout_authoring.py',),exact_parents=counts('background-layout-authoring-request'))
     v('background-layout','background-layout',direct=('motion','camera','picture',request,result),anc=('world-directives',),workers=(WORKER,),exact_parents=counts('motion','camera','picture-plan','background-layout-authoring-request','background-layout-authoring-result'))
     work=t('art-work-orders','environment-art-work-orders',direct=('background-layout','motion','camera','picture','stage','actor-tracks',result),workers=(WORKER,),exact_parents=counts('background-layout','motion','camera','picture-plan','stage','actor-state-tracks','background-layout-authoring-result'))
-    intent=t('art-dispatch-intent','data',mode='source',many=True)
+    command=t('tool-provider-command','provider-command')
+    model=t('tool-provider-model','provider-model')
+    design_tools=tuple(x for x in tools if x in ('art-provider-executable','art-provider-config'))+(command,model)
+    intent_req=t('art-intent-request','environment-art-intent-request',direct=(work,*design_tools),workers=('world/native_environment_intent.py',),exact_parents=counts('environment-art-work-orders','provider-executable','provider-config','provider-command','provider-model'))
+    intent=t('art-dispatch-intent','environment-art-dispatch-intent',direct=(intent_req,),many=True,workers=('world/native_environment_intent.py',),exact_parents=counts('environment-art-intent-request'))
     # All source refs are exact existing authorized normalized story/panel
     # analysis ancestry selected by the actual work-order worker. No new
     # generic evidence root is introduced for the native layout.
     jobs=t('art-jobs','design-art-job-set',direct=(work,),any_=(intent,),anc=('background-layout',),many=True,workers=('assets/design_dispatch.py',))
-    pr=t('provider-request','provider-request',direct=(work,*tools),any_=(jobs,intent),many=True)
+    pr=t('provider-request','provider-request',direct=(work,*design_tools),any_=(jobs,intent),many=True)
     ex=t('executor','provider-executor-attestation',any_anc=(pr,),many=True)
     ready=t('studio-readiness','studio-readiness',any_anc=(ex,),many=True)
     budget=t('budget','provider-budget',any_=(pr,),many=True,exact_parents=counts('provider-request'))

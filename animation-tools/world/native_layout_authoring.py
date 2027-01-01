@@ -9,7 +9,7 @@ from studio import role_output as RO
 from studio.art_terminal_verifier import signed
 from manifest import Manifest
 WORKER='world/native_layout_authoring.py';REQUEST='background-layout-authoring-request';RESULT='background-layout-authoring-result';MODES=(REQUEST,RESULT)
-RULES='native-layout-authoring-1';PACKET='native-layout-authoring-packet-1';OWNER='layout-authoring-owner';REVIEW='layout-source-review';OWNER_RULE=OWNER+'-1';REVIEW_RULE=REVIEW+'-1'
+RULES='native-layout-authoring-2';PACKET='native-layout-authoring-packet-1';OWNER='layout-authoring-owner';REVIEW='layout-source-review';OWNER_RULE=OWNER+'-1';REVIEW_RULE=REVIEW+'-1'
 CONTEXT_KINDS=('story-source','plan-2','stage','motion','camera','picture-plan','world-directives')
 SOURCE_KINDS=('original-story-source-record','chapter-source-record')
 class Hold(ValueError):pass
@@ -32,6 +32,36 @@ def context_ids(rec,selected):
     ctx={k:one(rec,ids,k) for k in CONTEXT_KINDS};sources=[i for i in ids if rec[i][1]['kind'] in SOURCE_KINDS]
     need(len(sources)==1 and set(ids)=={*ctx.values(),*sources},'exact source-rights and all native context roles')
     ctx['source-record']=sources[0];return ctx
+def chapter_unit_panels(package,source,first):
+    """Exact sentence-to-canonical-panel mapping already independently sealed
+    in current authorized chapter reader package. Never guess panel by text."""
+    from plan import readings as RD,story as ST
+    need(package.get('format')=='chapter-reader-package-1','exact current chapter reader package required')
+    q=package['request'];ctx=RD.chapter_contract(q,q['text'])
+    need(package['request_sha256']==q['request_sha256'] and package['source_sha256']==q['source_sha256'] and source==ST.text_source(q['text'],'typed story'),'normalized story differs from exact chapter package')
+    wait(not ctx['unresolved'],'current chapter panel source unresolved')
+    mapping={r['unit']:r['panel'] for r in ctx['reader_unit_map']};panels={r['panel']:r for r in ctx['panels']};out={}
+    for u in first:
+        need(u in mapping and mapping[u] in panels,'missing exact chapter unit-to-panel source mapping')
+        p=panels[mapping[u]]
+        wait(not p['credit_only'] and W.ishex(p.get('analysis_sha256')) and W.ishex(p.get('crop_sha256')),'current visible chapter unit has no authorized analysis/crop source')
+        out[u]=dict(panel_id=p['panel'],analysis_sha256=p['analysis_sha256'],crop_sha256=p['crop_sha256'])
+    return out
+def chapter_sources(m,rec,src,story,first):
+    d=data(rec,src)
+    def exact_registered(pin,kind):
+        i=pin['id'];need(i in rec and i in m._upstream(src),'foreign/guard-only actual chapter source record')
+        a=rec[i][1];need(a['kind']==kind and pin=={k:a[v] for k,v in (('id','id'),('version','version'),('fingerprint','fp'),('sha256','sha256'))},'stale exact chapter source record bytes/version')
+        return i
+    pi=exact_registered(d['package'],'data');package=data(rec,pi);rows=chapter_unit_panels(package,data(rec,story),first)
+    allowed={r['id']:r for r in d['inputs']};out={}
+    for unit,r in rows.items():
+        aids=[i for i,p in allowed.items() if i in rec and rec[i][1]['kind']=='data' and p['sha256']==r['analysis_sha256']]
+        cps=[i for i,p in allowed.items() if i in rec and rec[i][1]['kind']=='panel' and p['sha256']==r['crop_sha256']]
+        wait(len(aids)==len(cps)==1,'exact authorized chapter analysis/crop source missing or ambiguous')
+        i=exact_registered(allowed[aids[0]],'data');j=exact_registered(allowed[cps[0]],'panel')
+        out[unit]=dict(panel_id=r['panel_id'],record=PC.pin(rec[i][1]),panel=PC.pin(rec[j][1]))
+    return out
 def numeric_context(m,c,rec,selected,guards):
     grant(m);PC.approved(c,m,[*selected,*guards]);ctx=context_ids(rec,selected)
     story,plan,stage,motion,camera,picture=(ctx[k] for k in CONTEXT_KINDS[:6]);src=ctx['source-record'];wd=ctx['world-directives']
@@ -53,10 +83,10 @@ def numeric_context(m,c,rec,selected,guards):
     need(Cam['format']=='camera-1' and Pic['format']=='picture-plan-2' and M['format']=='motion-3' and motion in m._upstream(camera) and motion in m._upstream(picture) and camera in m._upstream(picture),'foreign native motion/camera/picture lineage')
     # Source analysis records must already be exact authorized ancestors,
     # not later generic files. One exact panel crop for each visible source.
-    by={}
+    by=chapter_sources(m,rec,src,story,first) if a['kind']=='chapter-source-record' else {}
     allowed=m._upstream(src)|m._upstream(story)
     for u in units.values():
-        if u.get('kind')!='panel' or u['id'] not in first:continue
+        if u.get('kind')!='panel' or u['id'] not in first or u['id'] in by:continue
         matches=[i for i in allowed if i in rec and rec[i][1]['kind']=='data' and rec[i][1]['sha256']==u.get('record_sha256')]
         wait(len(matches)==1,'exact authorized source panel analysis missing')
         p=matches[0];panels=[i for i in m._upstream(p) if i in rec and rec[i][1]['kind']=='panel']
@@ -99,7 +129,7 @@ def claims(packet,req,values,clock,units,first,shots,panel_docs):
             need(set(e)=={'artifact','unit','span','quote'} and e['artifact']==req['context']['story'],'wrong exact source quote record')
             SP.quote(values,first,units,unit,e['span'],e['quote'],w['scope']);need(SP.literal(v,e['quote']),'source quote does not literally support authored value')
         elif relation=='panel-description':
-            need(set(e)=={'artifact','unit','pointer'} and unit in panel_docs and e['artifact']==panel_docs[unit]['pin'] and units[unit].get('kind')=='panel','foreign source panel record')
+            need(set(e)=={'artifact','unit','pointer'} and unit in panel_docs and e['artifact']==panel_docs[unit]['pin'] and unit in units,'foreign source panel record')
             need(SP.same(SP.pointer(panel_docs[unit]['data'],e['pointer']),v),'source panel description differs')
         elif relation=='engineering-assumption':
             # Explicitly owner-approved authored design assumption, never a
@@ -133,7 +163,7 @@ def approved_response(m,c,rec,request_id):
     for rate in Pic['fps']:B.Layout(M,L,Pic,Cam,clock,B.export_rate(rate),*Pic['size'])
     panel_docs={u:dict(pin=r['record'],data=data(rec,r['record']['id'])) for u,r in by.items()}
     expected_,rows=claims(p,req,values,clock,units,first,shots,panel_docs)
-    return dict(format=RESULT+'-1',request=PC.pin(a),context=C,source_grant=req['source_grant'],layout=L,claims=[rows[k] for k in sorted(rows)],owner_event=ov['event'],reviewer_event=rv['event'],packet_sha256=W.sha(W.canon(p)),authority='CURRENT_OWNER_AND_DISTINCT_REVIEWER_AUTHORED_LAYOUT_SOURCE_PROOF_ONLY',production_release=False)
+    return dict(format=RESULT+'-2',request=PC.pin(a),context=C,source_grant=req['source_grant'],layout=L,panel_units=by,claims=[rows[k] for k in sorted(rows)],owner_event=ov['event'],reviewer_event=rv['event'],packet_sha256=W.sha(W.canon(p)),authority='CURRENT_OWNER_AND_DISTINCT_REVIEWER_AUTHORED_LAYOUT_SOURCE_PROOF_ONLY',production_release=False)
 def result(m,c,rec,selected,guards):
     ids=[i for i in selected if rec[i][1]['kind']!='code'];ri=one(rec,ids,REQUEST);need(set(ids)=={ri},'exact selected current layout request only')
     PC.approved(c,m,[*selected,*guards]);return approved_response(m,c,rec,ri)
@@ -170,4 +200,4 @@ def gate(c):
     except (Hold,PC.Hold,SP.Hold) as e:return row('NEEDS REVIEW',str(e)[:240])
     except Exception as e:return row('FAIL',str(e)[:240])
 
-REGISTRY=[dict(id=r,family='native-layout-authoring',department='background',purpose=p,applies_to=['studio'],checker=WORKER+':gate',inputs=list(CONTEXT_KINDS),unit='artifact',tolerance='exact current source permission and all authored native state/geometry claims; distinct owner/reviewer',tolerance_source='current registered immutable source and native request scope',severity='blocking',controls=[],no_control_reason='actual signed source and independent actual owner/reviewer not authorized; data-only controls not live evidence',faults=f) for r,p,f in [('NLA-01','exact current layout authoring request no source root renewal',['f_native_layout_authoring:test_native_profile_closed_mode_no_late_raw','f_native_layout_authoring:test_existing_source_scope_does_not_expand_with_derived_metadata']),('NLA-02','exact signed current source layout response, complete scoped native field coverage',['f_native_layout_authoring:test_unknown_duplicate_and_omitted_claim','f_native_layout_authoring:test_native_state_span_future_and_gaps','f_native_layout_authoring:test_response_exact_review_identity_and_digest'])]]
+REGISTRY=[dict(id=r,family='native-layout-authoring',department='background',purpose=p,applies_to=['studio'],checker=WORKER+':gate',inputs=list(CONTEXT_KINDS),unit='artifact',tolerance='exact current source permission and all authored native state/geometry claims; distinct owner/reviewer',tolerance_source='current registered immutable source and native request scope',severity='blocking',controls=[],no_control_reason='actual signed source and independent actual owner/reviewer not authorized; data-only controls not live evidence',faults=f) for r,p,f in [('NLA-01','exact current layout authoring request no source root renewal',['f_native_layout_authoring:test_native_profile_closed_mode_no_late_raw','f_native_layout_authoring:test_existing_source_scope_does_not_expand_with_derived_metadata']),('NLA-02','exact signed current source layout response, complete scoped native field coverage',['f_native_layout_authoring:test_unknown_duplicate_and_omitted_claim','f_native_layout_authoring:test_native_state_span_future_and_gaps','f_native_layout_authoring:test_response_exact_review_identity_and_digest','f_native_layout_authoring:test_chapter_sentence_panel_exact_mapping','f_native_layout_authoring:test_chapter_panel_source_refs_bound'])]]

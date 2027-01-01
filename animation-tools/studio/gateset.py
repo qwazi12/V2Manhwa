@@ -169,7 +169,10 @@ def native_bg_source_gate(c):
 def native_layout_author_gate(c):
     from world import native_layout_authoring as NLA
     return NLA.gate(c)
-ENVART=['world/native_layout_authoring.py','world/environment_art_partition.py','world/native_background_coverage.py','render/native_environment_package.py','render/environment_recipe.py','render/environment_raster.py','render/raster_provenance.py','world/environment_art_jobs.py','world/environment_art_dispatch.py','world/environment_art_returns.py','world/source_proof.py','world/background_plan.py','world/background_contracts.py','finish/background_observation.py','studio/art_terminal_verifier.py','studio/media_authority.py']
+def native_environment_intent_gate(c):
+    from world import native_environment_intent as NEI
+    return NEI.gate(c)
+ENVART=['world/native_environment_intent.py','world/native_layout_authoring.py','world/environment_art_partition.py','world/native_background_coverage.py','render/native_environment_package.py','render/environment_recipe.py','render/environment_raster.py','render/raster_provenance.py','world/environment_art_jobs.py','world/environment_art_dispatch.py','world/environment_art_returns.py','world/source_proof.py','world/background_plan.py','world/background_contracts.py','finish/background_observation.py','studio/art_terminal_verifier.py','studio/media_authority.py']
 PRODUCTIONCEL=ENVART+['motion/preview_technical.py',*CEL_OBSERVER_CODE,'finish/production_cel_delivery.py','finish/cel_picture_observation.py','motion/preview_alignment.py','finish/production_cels.py','finish/art_authority_shape.py','assets/design_dispatch.py']+CELCODE+['finish/cel_visual_review.py','finish/cel_geometry_qc.py','finish/cel_join_qc.py','finish/art_dispatch.py','finish/art_execution.py','finish/art_dispatch_store.py','studio/art_executor_runtime.py','studio/art_terminal_verifier.py','studio/provider_guard.py','studio/manifest.py']
 BLOOD=['render/ordinary_auxiliary.py','render/bloodshot_layers.py','render/bloodshot_scene.py','render/request.py','gates/rendered.py']
 PDRCODE=['studio/provider_doc_record.py','studio/provider_source_record.py','studio/provider_guard.py','studio/manifest.py','studio/signer.py','assets/pack_gate.py','finish/art_dispatch.py']
@@ -341,6 +344,8 @@ ROUTES={
  'plate':{'plate':(environment_plate_gate,LEGCODE+ENVART+PRODUCTIONCEL),'migration':(environment_return_gate,ENVART+PRODUCTIONCEL)},
  'background-layout-authoring-request':{'layout-authoring-request':(native_layout_author_gate,ENVART+PRODUCTIONCEL)},
  'background-layout-authoring-result':{'layout-authoring-result':(native_layout_author_gate,ENVART+PRODUCTIONCEL)},
+ 'environment-art-intent-request':{'environment-intent-request':(native_environment_intent_gate,ENVART+PRODUCTIONCEL)},
+ 'environment-art-dispatch-intent':{'environment-intent-result':(native_environment_intent_gate,ENVART+PRODUCTIONCEL)},
  'environment-art-work-orders':{'environment-art-jobs':(environment_jobs_gate,ENVART+PRODUCTIONCEL)},
  'environment-art-observation':{'environment-art-observation':(environment_return_gate,ENVART+PRODUCTIONCEL)},
  'environment-prop-rgba':{'source-art':(environment_return_gate,ENVART+PRODUCTIONCEL)},
