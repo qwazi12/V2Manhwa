@@ -331,6 +331,30 @@ def verified_qualification_guards(m,selected,guards):
         verified_authority(m,j,i);used.add(i);accepted.append(j)
     return tuple(accepted)
 
+def frontier_qualification_guards(m,selected,guards):
+    """Closed source-neutral production frontier; absence is not a waiver.
+
+    Every canonical consumer directly selects its exact native motion. Read
+    only that scope to decide whether turn evidence is owed, not unrelated
+    source or media ancestors. Existing strict guard verification remains
+    authoritative once a guard is supplied.
+    """
+    A=m.d['artifacts']
+    need(len(selected)==len(set(selected)) and len(guards)==len(set(guards)) and not set(selected)&set(guards),'duplicate or aliased frontier qualification roles')
+    motions=[i for i in selected if A[i]['kind']=='motion'];need(len(motions)==1,'exact one direct native motion required at turn qualification frontier')
+    i=motions[0];N.pin(m,i,'motion')
+    st=[r for r in A[i]['parents'] if A[r['id']]['kind']=='stage']
+    need(len(st)==1,'missing unique exact direct native stage at turn qualification frontier')
+    N.ref(m,st[0]);_,stage=read(m,st[0]['id'],'stage')
+    need(type(stage.get('requests')) is list and all(type(r) is dict and type(r.get('params') or {}) is dict for r in stage['requests']),'malformed current native stage action scope')
+    target=any('grounded_target_turn' in (r.get('params') or {}) for r in stage['requests'])
+    present=[j for j in guards if A[j]['kind']==KIND]
+    need(len(present)==int(target),'missing exact grounded turn force authority at source qualification frontier' if target else 'foreign grounded turn force authority for non-turn source motion')
+    if not target:return ()
+    accepted=verified_qualification_guards(m,selected,guards)
+    need(set(accepted)==set(present),'exact current source turn force authority required')
+    return accepted
+
 def production_hold(m,selected,makes,*,qualification_scope=None):
     """Only explicit current scoped authority can clear its own motion hold."""
     A=m.d['artifacts'];out=[];scope=selected if qualification_scope is None else qualification_scope

@@ -443,7 +443,14 @@ def packet_input(rec,ids):
 
 def exact_wsp_guards(m,rec,selected,guards):
     from motion import grounded_turn_force_authority as GTRF
-    qualified=GTRF.verified_qualification_guards(m,selected,guards) if any(rec[i][1]['kind']==GTRF.KIND for i in guards) else ()
+    # Native source-ledger procurement can precede movement. The actual
+    # world/wind consumers separately require exact motion context; a
+    # pre-motion source ledger cannot attest to a measured turn.
+    if any(rec[i][1]['kind']=='motion' for i in selected):
+        qualified=GTRF.frontier_qualification_guards(m,selected,guards)
+    else:
+        need(not any(rec[i][1]['kind']==GTRF.KIND for i in guards),'turn qualification requires direct actual native motion')
+        qualified=()
     need(not [i for i in guards if rec[i][1]['kind']!='code' and i not in qualified],'foreign non-code source ledger guard')
     return qualified
 

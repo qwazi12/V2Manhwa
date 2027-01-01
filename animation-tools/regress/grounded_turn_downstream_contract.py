@@ -99,7 +99,7 @@ class Controls(unittest.TestCase):
             reg('authority',TF.KIND,{'motion':TF.N.pin(m,'motion')},['motion'])
             reg('guard-only','data',{},['other'],['motion'])
             rec={i:(m.file(i),a) for i,a in m.d['artifacts'].items()}
-            self.assertEqual(WSP.exact_wsp_guards(m,rec,['motion'],[]),())
+            with self.assertRaisesRegex(ValueError,'missing exact grounded turn'):WSP.exact_wsp_guards(m,rec,['motion'],[])
             with self.assertRaises(ValueError):WSP.exact_wsp_guards(m,rec,['motion'],['authority'])
             with self.assertRaises(ValueError):WSP.exact_wsp_guards(m,rec,['motion'],['other'])
             # Mock deliberately applies only to the final already-tested
@@ -109,4 +109,46 @@ class Controls(unittest.TestCase):
                 for selected,guards in ((['other'],['authority']),(['guard-only'],['authority']),(['motion'],['authority','authority']),(['motion'],['authority','other'])):
                     with self.assertRaises(ValueError):WSP.exact_wsp_guards(m,rec,selected,guards)
             self.assertTrue(TF.production_hold(m,['motion'],[],qualification_scope=['authority']))
+            # Paired no-turn is not held, even with unrelated authority in
+            # the manifest; explicitly selecting a foreign guard is refused.
+            reg('ordinary-stage','stage',{'requests':[{'verb':'idle','params':{}}]})
+            reg('ordinary-motion','motion',{},['ordinary-stage'])
+            rec={i:(m.file(i),a) for i,a in m.d['artifacts'].items()}
+            self.assertEqual(WSP.exact_wsp_guards(m,rec,['ordinary-motion'],[]),())
+            self.assertFalse(TF.production_hold(m,['ordinary-motion'],[],qualification_scope=[]))
+            with self.assertRaisesRegex(ValueError,'foreign grounded turn'):WSP.exact_wsp_guards(m,rec,['ordinary-motion'],['authority'])
+    def test_actual_source_jump_and_turn_conditional_frontiers(self):
+        from regress import f6_grounded_jump as J, f6_grounded_turn as T
+        from motion import approved_native as AN,solve as SOL
+        with tempfile.TemporaryDirectory() as td:
+            home=Path(td)
+            for k in (0,1):
+                h=home/str(k);h.mkdir()
+                jh=h/'jump';jh.mkdir();P,L,S,rig,a=J.fixture(jh,k)
+                with self.assertRaisesRegex(ValueError,'requires exact selected reviewed pre-motion geometry authority'):AN.stage_scope(P,{'layout':L})
+                # Exact source with no jump; independent explicit idle
+                # phases and same surveyed support case, no authority owed.
+                p=J.F.planner.make(J.F.story.text_source(('A guard waits in a corridor.','A gardener waits in a garden.')[k]),seconds=5,delivery_rates=(24,48,60))
+                l=copy.deepcopy(L);l['requests']={v['id']:{'motion_phases':{'breathe':[f*10 for f in p['timing']['actions'][v['id']]['f']]}} for v in p['actions']}
+                idle=AN.stage_scope(p,{'layout':l});self.assertEqual([r['verb'] for r in idle['requests']],['idle'])
+                m0,err=SOL.solve(idle,rig);self.assertIsNotNone(m0,err)
+                th=h/'turn';th.mkdir();p1,l1,turn,rig1,a1=T.fixture(th,k)
+                m1,err=SOL.solve(turn,rig1);self.assertIsNotNone(m1,err)
+                m=Manifest(h/'manifest.json',project='numeric-source-frontier-'+str(k))
+                def reg(i,kind,d,parents=(),guards=()):
+                    f=h/(i+'.json');f.write_bytes(TF.W.canon(d)+b'\n');m.register(i,kind,str(f),parents=list(parents),guard_parents=list(guards),draft=False)
+                for i,plan,stage,motion in (('idle',p,idle,m0),('turn',p1,turn,m1)):
+                    reg(i+'-plan','plan-2',plan);reg(i+'-stage','stage',stage,[i+'-plan']);reg(i+'-motion','motion',motion,[i+'-plan',i+'-stage'])
+                rec={i:(m.file(i),a) for i,a in m.d['artifacts'].items()}
+                self.assertEqual(WSP.exact_wsp_guards(m,rec,['turn-stage'],[]),()) # pre-motion source procurement
+                self.assertEqual(WSP.exact_wsp_guards(m,rec,['idle-motion'],[]),())
+                self.assertFalse(TF.production_hold(m,['idle-motion'],[],qualification_scope=[]))
+                with self.assertRaisesRegex(ValueError,'missing exact grounded turn'):WSP.exact_wsp_guards(m,rec,['turn-motion'],[])
+                self.assertTrue(TF.production_hold(m,['turn-motion'],[],qualification_scope=[]))
+                # Registered but out-of-scope or forged guard cannot qualify.
+                reg('foreign-authority',TF.KIND,{'motion':TF.N.pin(m,'idle-motion')},['idle-motion'])
+                rec={i:(m.file(i),a) for i,a in m.d['artifacts'].items()}
+                with self.assertRaises(ValueError):WSP.exact_wsp_guards(m,rec,['turn-motion'],['foreign-authority'])
+                with self.assertRaisesRegex(ValueError,'foreign grounded turn'):WSP.exact_wsp_guards(m,rec,['idle-motion'],['foreign-authority'])
+                print('actual source conditional frontiers',k,'idle native samples',m0['samples_n'],'turn native strict failures',m1['solver']['independent_native_checks']['failed'],flush=True)
 if __name__=='__main__':unittest.main(verbosity=2)

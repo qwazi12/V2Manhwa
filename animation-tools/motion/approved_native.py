@@ -209,7 +209,7 @@ def camera(m,c,rec,selected,guards):
     ids,r=roles(rec,selected,('plan-2','stage','motion'));p,s,mid=(r[k] for k in ('plan-2','stage','motion'))
     rig=[i for i in ids if rec[i][1]['kind']=='skeleton'];need(rig and set(ids)=={p,s,mid,*rig},'exact camera plan/stage/motion/selected rig only')
     from motion import grounded_turn_force_authority as GTRF
-    qualified=GTRF.verified_qualification_guards(m,selected,guards) if any(rec[i][1]['kind']==GTRF.KIND for i in guards) else ()
+    qualified=GTRF.frontier_qualification_guards(m,selected,guards)
     # Full guards were approved above; only exact separately verified
     # qualification is removed from the articulation-specific role roster.
     AAG.rig_guard(m,c,rec,rig,[i for i in guards if i not in qualified])
