@@ -92,10 +92,11 @@ def route_inventory(policy=None,routes=None,root=ROOT):
                     tool=gate+'@'+hashlib.sha256(b''.join((root/x).read_bytes() for x in files)).hexdigest()[:12]
                     for x in files:
                         if x not in closures:
-                            need((root/x).suffix=='.py','routed checker dependency is not Python source')
-                            closures[x]=closure_digest(x)
+                            if (root/x).suffix=='.py':closures[x]=closure_digest(x)
+                            else:closures[x]=OB.dependency_fingerprint(root/x,root=root)
                     row.update(state='CONNECTED',callback=rel+':'+getattr(fn,'__qualname__',getattr(fn,'__name__','?')),
-                               callback_source_sha256=h(rel),tool=tool,files=ordered,checker_closure_sha256={x:closures[x] for x in files},
+                               callback_source_sha256=h(rel),tool=tool,files=ordered,checker_closure_sha256={x:closures[x] for x in files if isinstance(closures[x],str)},
+                               static_dependency_fingerprints={x:closures[x] for x in files if not isinstance(closures[x],str)},
                                detail='callable route + current source hashes; not executed')
                 except (ValueError,TypeError,AttributeError,OSError,RuntimeError,SyntaxError) as e:row.update(state='INVALID_ROUTE',detail=str(e)[:250])
             rows.append(row)
