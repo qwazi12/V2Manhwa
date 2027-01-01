@@ -53,6 +53,7 @@ LOCALIZED={
     'passive-support-proof/passive-support':('motion/passive_support_record.py','PAS-SUP-01'),
     'typed-story-scene-jobs/typed-story-scene-jobs':('plan/story_scene_jobs_record.py',('TSJ-01','TSJ-02')),
     'scene-narration-alignment-metadata/scene-narration-alignment-metadata':('narration/scene_narration_record.py',('SNR-01','SNR-02')),
+    'scene-narration-reviewed-global/scene-narration-reviewed-global':('narration/scene_narration_review.py',('SNRG-01','SNRG-02')),
     'scene-narration-review-requirements/scene-narration-review-requirements':('narration/scene_narration_record.py',('SNR-03','SNR-04')),
     'typed-story-scene-sound-work/typed-story-scene-sound-work':('finish/source_scene_sound_record.py',('TSSW-01','TSSW-02')),
     'typed-story-scene-join/typed-story-scene-join':('plan/story_scene_join_record.py',('TSC-01','TSC-02')),

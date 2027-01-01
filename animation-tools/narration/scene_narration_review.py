@@ -157,7 +157,14 @@ def stage_metadata(m,root,project,selected,guards,output,declared,*,mode=MODE,di
     except Exception:
         if f.is_file() and not f.is_symlink() and f.read_bytes()==b:f.unlink()
         raise
-    return dict(format=RULES,mode=mode,diagnostic=True,output=dict(**declared,sha256=W.sha(b)),media_authorized=False,production_release=False)
+    return receipt(declared,W.sha(b),[R.S.pin(rec,i) for i in selected],[R.S.pin(rec,i) for i in guards])
+
+def receipt(declared,sha,selected,guards):
+    need(declared==declaration(declared['id']) and W.ishex(sha),'wrong scoped reviewed narrator receipt')
+    need(roles(x['kind'] for x in selected if x['kind']!='code') and all(x['kind']=='code' for x in guards),'wrong exact reviewed narrator receipt roles')
+    need(len({x['id'] for x in selected+guards})==len(selected+guards),'duplicate reviewed narrator receipt role')
+    return dict(format=RULES,mode=MODE,diagnostic=True,output=dict(**declared,sha256=sha),selected=selected,guards=guards,
+                authority='PRIVATE_ORIGINAL_NARRATION_READ_AND_REVIEW_METADATA_ONLY',media_authorized=False,production_release=False)
 
 def gate(c):
     def row(r,v,msg):
