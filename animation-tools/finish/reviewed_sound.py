@@ -15,7 +15,7 @@ from finish import sound_assets as A,sound_editorial as E,sound_master as SM
 from world import state_gate as WG,record_worker as REC
 from manifest import Manifest
 import signer as SG
-RULES='reviewed-local-sfx-binding-1';FORMAT=RULES;KIND='reviewed-sfx-binding';REQUEST='reviewed-sfx-request-1';REVIEW='reviewed-sfx-semantic-review-1'
+RULES='reviewed-local-sfx-binding-2';FORMAT='reviewed-local-sfx-binding-1';KIND='reviewed-sfx-binding';REQUEST='reviewed-sfx-request-1';REVIEW='reviewed-sfx-semantic-review-1'
 COMMAND='finish/reviewed_sound.py';OUTPUT='sound/reviewed-bindings/reviewed-sfx-binding.json'
 ASSET_FIELDS='id blob rights class material supplied_by original_locator acquired_on duration_samples onset_sample'.split()
 def need(ok,why):
@@ -45,7 +45,9 @@ def obligations(ed,assets,rows):
     obligations have no permissible completion decision."""
     by={r['cue']:r for r in rows};cs=WG.rows(ed,'cues');need(set(by)==set(cs),'incomplete cue binding roster')
     need(len(rows)==len(by),'duplicated binding')
-    tasks=[]
+    tasks=[];placements={x['id']:x for x in ed.get('controlled_placements',[])}
+    def quiet(x):
+        p=placements.get(x.get('controlled_placement'));return p is not None and p['status']=='NO_IMPULSE_IN_SUPPORTED_NUMERIC_MODEL' and not p['explicit_sound_lexical_guard']
     def add(kind,id,record,allowed,why):
         tasks.append(dict(id=kind+':'+id,scope_sha256=SG.digest(record),allowed=allowed,reason=why))
     for k,c in cs.items():
@@ -55,6 +57,8 @@ def obligations(ed,assets,rows):
         # Only already measured duplicate auxiliary patch may be omitted,
         # and only if another independently supported same-stance primary
         # is actually included. Mere proximity or unknown event cannot clear.
+        elif quiet(c) and not r['asset'] and c['cause']['type']=='contact' and c['cause']['id'] in placements[c['controlled_placement']]['nonbearing_contact_ids']:
+            allowed=['NO_ADDED_IMPACT_CONTROLLED_CONTACT']
         elif c.get('possible_duplicate_contacts') and not r['asset']:
             hits=[j for j,x in cs.items() if x['cause']['type']=='contact' and x['cause']['id'] in c['possible_duplicate_contacts'] and x['kind']=='footstep' and by[j]['status']=='CANDIDATE_LOCAL_BINDING' and x['status']=='CANDIDATE_EXACT_CAUSE']
             allowed=['OMIT_REDUNDANT_AUXILIARY_CONTACT'] if len(hits)==1 else []
@@ -63,6 +67,7 @@ def obligations(ed,assets,rows):
         c=x['candidate_cues'];allowed=[]
         if x['status']=='NO_INTRINSIC_CUE':allowed=['NO_INTRINSIC_SOUND_REQUIRED']
         elif x['family']=='footsteps' and c and all(j in by and by[j]['status']=='CANDIDATE_LOCAL_BINDING' and cs[j]['status']=='CANDIDATE_EXACT_CAUSE' for j in c):allowed=['SOURCE_FOOTSTEPS_COVERED_BY_EXACT_CUES']
+        elif quiet(x) and x['id'] in placements[x['controlled_placement']]['source_events'] and all(j in by and quiet(cs[j]) and not by[j]['asset'] for j in c):allowed=['NO_ADDED_IMPACT_CONTROLLED_PROP_ACTION']
         # For source-mandated sounds not yet measured, no waiver. Existing
         # source-only environment/impact/voice/unknown rows remain blockers.
         add('source',x['id'],x,allowed,'source action must be completely represented; no unsupported audible onset or source silence inference')
@@ -72,7 +77,7 @@ def obligations(ed,assets,rows):
         allowed=[]
         if x.get('field')=='place_acoustics':allowed=['NO_ADDED_NON_DIEGETIC_OR_UNSPECIFIED_AMBIENCE']
         add('environment',x['id'],x,allowed,'no inferred physical acoustics; optional unspecified atmosphere may be omitted, actual world/source events need evidence')
-    for x in ed['object_events']:add('object',x['id'],x,[],'native object acoustic event not mapped; source event proof required')
+    for x in ed['object_events']:add('object',x['id'],x,['NO_ADDED_IMPACT_CONTROLLED_LOAD_TRANSFER'] if quiet(x) and x['id'] in placements[x['controlled_placement']]['native_object_events'] else [],'native controlled load transfer only; unknown event acoustic proof required')
     for x in ed['voice_slots']:add('voice',x['id'],x,['PRESERVE_EXACT_ORIGINAL_NARRATOR_SLOT'] if x['kind']=='narration' else [],'no speech replacement; exact original supplied narration remains separately verified')
     need(len({r['id'] for r in tasks})==len(tasks),'duplicate semantic obligation identity')
     return tasks
@@ -129,7 +134,7 @@ def gate(c):
         sel,req,rev=picks(m,parent_ids(m,c.id));D=derive(m,sel,req,rev);need(A.W.canon(D)==A.W.canon(doc(m,c.id)) and WG.snapshot(c)[1]==S,'reviewed successor differs from exact rederive')
         return [row('PASS','complete exact independent source, cue and non-sound dispositions with original local source approvals; no audio or release')]
     except (Exception,SystemExit) as e:return [row('FAIL',e)]
-REGISTRY=[dict(id='RSB-01',family='reviewed-local-sfx',department='sound',purpose='reviewed original-source successor accounts for every cue and source/environment obligation without draft adoption',applies_to=['studio','sound-cue'],checker='finish/reviewed_sound.py:gate',inputs=['plan-2','motion-3','sound-plan-2','reviewed-sfx-request-1','reviewed-sfx-semantic-review-1'],unit='source-event',tolerance='exact original source/native version and signed per-obligation dispositions',tolerance_source='independent causal source review and approved local assets',severity='blocking',controls=['reviewed_sound:test_actual_native_review'],faults=['reviewed_sound:test_unresolved_and_stale'])]
+REGISTRY=[dict(id='RSB-01',family='reviewed-local-sfx',department='sound',purpose='reviewed original-source successor accounts for every cue and source/environment obligation without draft adoption',applies_to=['studio','sound-cue'],checker='finish/reviewed_sound.py:gate',inputs=['plan-2','motion-3','sound-plan-2','reviewed-sfx-request-1','reviewed-sfx-semantic-review-1'],unit='source-event',tolerance='exact original source/native version and signed per-obligation dispositions',tolerance_source='independent causal source review and approved local assets',severity='blocking',controls=['reviewed_sound:test_actual_native_review','sound_world_events:test_actual_editorial_controlled_dispositions'],faults=['reviewed_sound:test_unresolved_and_stale','sound_world_events:test_false_onset_material_or_load'])]
 
 def run_reviewed(m,root,project,selected,guards=(),output=None,*,declared=None,code_only=True):
     need(type(code_only) is bool,'explicit reviewed metadata mode')

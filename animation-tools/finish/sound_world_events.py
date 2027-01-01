@@ -1,0 +1,111 @@
+"""Causal object and precipitation sound evidence. Numeric metadata only.
+Controlled C2 placement does not establish a collision impulse or sound.
+A diagnostic rain collector is not production acoustic evidence.
+"""
+import math,sys,re,json
+from fractions import Fraction
+from pathlib import Path
+import numpy as np
+ROOT=Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:sys.path.insert(0,str(ROOT))
+from grey3d.motion3_clock import MotionClock
+from world import prop_transport as PT,precipitation as PR,source_state_effects as SSE,motion3_air as AIR
+from plan import approach
+from motion import actions as MotionActions
+RATE=48000;RULES='sound-world-events-1'
+def need(ok,why):
+    if not ok:raise ValueError(why)
+def sample(C,i):
+    n=C.time(i)*RATE;need(n.denominator==1,'nonexact source sample clock');return n.numerator
+def same(x,y,tol=1e-6):
+    a,b=np.asarray(x,float),np.asarray(y,float);return a.shape==b.shape and np.isfinite(a).all() and np.isfinite(b).all() and np.max(np.abs(a-b))<=tol
+def by(rows,key='id'):
+    D={r[key]:r for r in rows};need(len(D)==len(rows),'duplicate native identity');return D
+# Lexical guard only, not automatic evidence that a source is silent.
+AUDIO=re.compile(r'\b(?:sound|noise|bang|clatter|crash|thud|click|squeak|scrape|rattle|ring|loud|slam|smash|shatter|crack)\w*\b',re.I)
+def controlled_placements(plan,stage,motion,events,actions):
+    C=MotionClock.from_motion(motion);objects=by(motion.get('objects',[]));surfaces=by(motion.get('surfaces',[]));st_surf=by(stage.get('surfaces',[]));requests=by(stage.get('requests',[]));people=by(stage.get('people',[]));props=by(stage.get('things',[]));contacts=by(motion.get('contacts',[]))
+    result=[];used=set()
+    for gid,g in motion.get('supported_grips',{}).items():
+        T=g.get('transport')
+        if T is None:continue
+        actor,obj=g['actor'],g['object'];need(obj not in used and obj in props and obj in objects and actor in people,'foreign or repeated prop transport');used.add(obj)
+        need(T.get('format')==PT.FORMAT and gid in contacts and contacts[gid]['mode']=='grip' and contacts[gid]['a']['actor']==actor and contacts[gid]['b']['object']==obj,'native supported transport grip mismatch')
+        # Source grounded supported-lift sequence, not inferred actor intent.
+        matches=[]
+        for eid,e in events.items():
+            if e['verb']!='reach' or e['actor']!=actor or e.get('target')!=obj:continue
+            q,_=approach.supported_lift(plan,actions[eid]['id'])
+            if q and q['lift']==T['lift_request'] and q['put_down']==T['place_request']:matches.append(q)
+        need(len(matches)==1,'native transport lacks exact source lift/place action sequence');q=matches[0]
+        src_actions={q[k] for k in ('reach','grip','lift','put_down','release') if k in q}
+        source=[eid for eid,a in actions.items() if a['id'] in src_actions]
+        need(len(source)==5 and all(events[e]['actor']==actor and events[e]['target']==obj for e in source),'source controlled prop actions incomplete')
+        need(T['lift_request'] in requests and T['place_request'] in requests,'missing actual staged lift/place request')
+        lr=requests[T['lift_request']];pr=requests[T['place_request']];lp=lr.get('params',{});pp=pr.get('params',{})
+        exact_ph={**MotionActions.phases(lr),**MotionActions.phases(pr)}
+        need(T['phases']==exact_ph and T['calibration']==lp.get('load_calibration') and T['lift_height_m']==lp.get('lift_height_m') and T['destination_surface']==pp.get('destination_surface') and T['destination_m'][::2]==pp.get('destination_xz'),'native transport phases, source calibration or destination differ from exact staged action')
+        dest=T['destination_surface'];orig=T['source_surface']
+        need(dest in surfaces and dest in st_surf and orig in surfaces and orig in st_surf,'unknown source/destination support')
+        need(surfaces[dest]['object']==st_surf[dest]['object'] and surfaces[dest].get('material')==st_surf[dest].get('material') and same(surfaces[dest]['local'],st_surf[dest]['local']),'destination material or geometry differs from current source stage')
+        finite_data=json.loads(json.dumps(dict(surfaces=[surfaces[s] for s in {orig,dest}],objects=[objects[o] for o in {surfaces[s]['object'] for s in {orig,dest}}]),allow_nan=False));f0=AIR.finite_floor(finite_data,orig);f1=AIR.finite_floor(finite_data,dest);at=props[obj]['at'];need(at['surface']==orig and same(T['source_m'],[at['p'][0],f0[0],at['p'][1]]) and abs(T['destination_m'][1]-f1[0])<1e-6,'prop placement does not meet exact finite receiver plane')
+        support=surfaces[dest];target=motion['things'][obj];mass=target['mass_kg'];need(type(mass) in (int,float) and mass>0,'unknown prop mass')
+        obj_material=props[obj].get('material','not stated');measured_surfaces=[x for x in surfaces.values() if x.get('object')==obj];need(measured_surfaces and all(x.get('material','not stated')==obj_material for x in measured_surfaces),'object surface material differs from exact staged prop')
+        tr=PT.trajectory(C,T['source_m'],T['destination_m'],T['lift_height_m'],T['phases'],mass)
+        trans=objects[obj]['transforms'];need(len(trans)==C.samples_n and same([x['p'] for x in trans],tr['pos']),'actual object positions differ from exact continuous transport')
+        track=target.get('transport_load_track');need(isinstance(track,list) and [x['i'] for x in track]==list(range(C.samples_n)),'complete actual native load track missing')
+        need(same([x['hand_on_prop_N'] for x in track],tr['hand'],1e-8) and same([x['prop_on_hand_N'] for x in track],-tr['hand'],1e-8) and same([x['support_normal_N'] for x in track],tr['base'],1e-8) and same([x['prop_accel_mps2'] for x in track],tr['acc'],1e-8),'native object load/acceleration differs from exact continuous solve')
+        ph=T['phases'];i=ph['lower'][1];u=ph['unload'][1];need(requests[T['place_request']]['i'][0]<=i<=requests[T['place_request']]['i'][1],'place contact onset outside source action scope')
+        states=target['grip_state'];state=lambda k:[x for x in states if x['i'][0]<=k<=x['i'][1]]
+        now,prior=state(i),state(i-1);need(len(now)==len(prior)==1 and now[0]['holder']==actor and now[0]['support']==dest and prior[0]['holder']==actor and prior[0]['support'] is None,'wrong exact destination support acquisition')
+        expected={'prop_load_taken':(ph['take_load'][1],orig),'prop_lifted':(ph['raise'][0]+1,None),'prop_placed':(i,dest),'prop_load_released':(u,dest)}
+        ev=[]
+        for kind,(tick,surf) in expected.items():
+            hits=[j for j,x in enumerate(target['events']) if x['kind']==kind];need(len(hits)==1,'missing or repeated exact prop load event '+kind);j=hits[0];x=target['events'][j]
+            need(x['i']==tick and x['actor']==actor and x['hand']==g['side'] and x['support']==surf,'prop event onset/actor/material support mismatch')
+            ev.append(f'{obj}:event:{j}')
+        for j,x in enumerate(target['events']):
+            if x['kind'] not in ('grasp_acquired','grasp_released'):continue
+            expected_i=g['hold'][0] if x['kind']=='grasp_acquired' else g['hold'][1]+1
+            need(x['i']==expected_i and x['actor']==actor and x['hand']==g['side'] and x['support']==(orig if x['kind']=='grasp_acquired' else dest),'grasp event differs from exact transport')
+            ev.append(f'{obj}:event:{j}')
+        # Actual bounded solver has zero contact velocity and progressive
+        # support transfer. No physical impulse or actual quiet audio claim.
+        need(np.linalg.norm(tr['vel'][i])<1e-9 and abs(tr['base'][i])<1e-8 and abs(tr['base'][u]-mass*PT.G)<1e-8 and np.all(np.diff(tr['base'][i:u+1])>=-1e-9),'placement not smooth support uptake')
+        text=' '.join(events[e]['quote'] for e in source)
+        material=support.get('material')
+        ids=[gid]
+        for k,c in contacts.items():
+            if k==gid or c['a'].get('actor')!=actor or c['b'].get('object')!=obj:continue
+            side=g['side'];patch=c['a'].get('patch','');ticks=c['i'];s=surfaces.get(c['b'].get('surface'),{})
+            pair=(patch in [side+'palm']+[side+x+'_pad' for x in ('thumb','index','middle','ring','little')] and s.get('object')==obj and c['mode']=='touch')
+            bounded=type(ticks.get('acquire')) is int and g['hold'][0]<=ticks['acquire']<=g['hold'][1]
+            if (c.get('contact_kind') in ('grasp_transition','edge_brush') and c.get('contact_parent') in (None,gid)) or (pair and bounded):ids.append(k)
+        result.append(dict(id='controlled-placement:'+gid,actor=actor,prop=obj,grip=gid,source_events=source,source_action_ids=sorted(src_actions),native_object_events=ev,nonbearing_contact_ids=ids,contact_i=i,contact_sample=sample(C,i),unload_samples=[sample(C,i),sample(C,u)],support=dest,support_material=material,object_material=obj_material,contact_velocity_mps=0.0,mass_kg=mass,support_normal_N_start=0.0,support_normal_N_end=mass*PT.G,explicit_sound_lexical_guard=bool(AUDIO.search(text)),status='NO_IMPULSE_IN_SUPPORTED_NUMERIC_MODEL',authority='PROPOSED_NO_ADDED_IMPACT_REVIEW_ONLY'))
+    return result
+
+def weather_candidate(raw,pins,tracks):
+    """Rederive actual authored numeric collector tracks, then causal proposed
+    rain/cessation/runoff windows. No weather approval or exact acoustics."""
+    need(PR.verify(raw,pins,tracks)=='NEEDS REVIEW','wrong actual precipitation candidate')
+    D=PR.pinread(raw,pins);M=D['motion'];spec=D['spec'];C=MotionClock.from_motion(M);N=sample(C,C.terminal_i);rows=tracks['rows'];out=[]
+    schedule=tracks['event_schedule'];births=by(tracks['births']);hits=tracks['collector_arrivals'];drain=tracks['outlet_discharge']
+    # Existing solver owns analytic crossing times. Ceil to first PCM sample
+    # not before the potential physical crossing; no acoustic propagation assumed.
+    def arrival(x):
+        a=Fraction(x['step_i'],1)/C.hz+Fraction(str(x['offset_s']));need(0<=a<=C.duration,'arrival outside exact motion scope')
+        return min(N,math.ceil(a*RATE))
+    for idx,e in enumerate(schedule):
+        i=e['i'];kind=e['verb'];material=spec['receiver_material']['name']
+        if kind=='rain':
+            hit=[arrival(x) for x in hits if births[x['id']]['source_event']==e['event']]
+            windows=[min(hit),min(N,max(hit)+1)] if hit else None
+            out.append(dict(event=e['event'],kind='rain',source=e['source'],native_i=i,source_sample=sample(C,i),possible_receiver_activity=windows,material=material,receiver=tracks['receiver_surface'],status='HOLD_DIAGNOSTIC_WEATHER_ACOUSTICS',reason='weighted liquid parcel arrivals, candidate bed only; no individual drops, true source field or acoustic onset measured'))
+        elif kind=='rain_stop':
+            previous=next((z for z in reversed(schedule[:idx]) if z['verb']=='rain'),None);need(previous is not None,'rain stop lacks exact previous source rain');post=[arrival(x) for x in hits if x['step_i']>=i and births[x['id']]['source_event']==previous['event']];need(not any(x['born_i']>=i for x in tracks['births'] if not any(z['verb']=='rain' and z['i']>i and z['i']<=x['born_i'] for z in schedule)),'rain emission persists after source stop')
+            out.append(dict(event=e['event'],kind='rain_stop',source=e['source'],native_i=i,source_sample=sample(C,i),poststop_receiver_arrival_count=len(post),last_possible_receiver_sample=max(post) if post else None,material=material,status='HOLD_DIAGNOSTIC_WEATHER_ACOUSTICS',reason='emission stops, airborne water still arrives; no instantaneous sound cutoff inferred'))
+        elif kind=='runoff':
+            spans=[x['i'] for x in drain if x['source_event']==e['event'] and x['mass_kg']>0];window=[sample(C,min(x[0] for x in spans)),sample(C,max(x[1] for x in spans))] if spans else None
+            out.append(dict(event=e['event'],kind='runoff',source=e['source'],native_i=i,source_sample=sample(C,i),possible_receiver_activity=window,material=material,receiver=tracks['receiver_surface'],status='HOLD_DIAGNOSTIC_WEATHER_ACOUSTICS',reason='positive candidate outlet discharge only; no actual downstream material/acoustic proof'))
+        else:raise ValueError('unsupported precipitation event')
+    return out
