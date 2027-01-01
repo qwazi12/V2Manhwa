@@ -222,10 +222,22 @@ class Desk:
         out=ACR.review_queue(SimpleNamespace(m=m,id=artifact,file=m.file(artifact)),binding)
         q2,m2=self._record();need(q2['head']==q['head'] and m2.d==m.d,'acoustic source/review scope changed; refresh')
         return dict(**out,head=q['head'],project_sha256=sha(self.project_raw),scope_sha256=self.scope_sha,config_sha256=self.config_sha)
+    def review_retake_status(self,*,artifact=None,diagnoses=(),verify_current=False):
+        from studio import review_retake_desk as RD
+        return RD.status(self,artifact=artifact,diagnoses=diagnoses,verify_current=verify_current)
     def retake_status(self,*,artifact=None,stage=None):
         from studio import retake_queue as RQ
         q,m=self._record();st=self.status();need(st['head']==q['head'],'manager changed during retake planning')
         d=RQ.build(m,q,PL.POLICY,job_states={r['stage']:r for r in st['queue']},code_only=self._retake_code_only(),only_artifact=artifact,only_stage=stage,declarations={i:z.get('makes',[]) for i,z in self.stages.items() if i in q['jobs']})
+        from studio import review_retake_desk as RD
+        # Existing retake tasks remain unchanged. Surface recorded negative
+        # playback reviews separately so a review job itself is not rerun.
+        if artifact is None and stage is None:
+            d['reviewed_defects']=RD.discover(m,q)
+        elif artifact is not None and m.d['artifacts'].get(artifact,{}).get('kind') in RD.CHECKERS and artifact in RD.managed(q):
+            d['reviewed_defects']=RD.discover(m,q,artifact=artifact)
+        elif stage is not None and stage in q['jobs']:
+            d['reviewed_defects']=RD.discover(m,q,stage=stage)
         q2,m2=self._record();need(q2['head']==q['head'] and m2.d==m.d,'retake scope changed during current review; refresh')
         return dict(**d,project_sha256=sha(self.project_raw),scope_sha256=self.scope_sha,config_sha256=self.config_sha)
     def recheck_artifact(self,artifact,task_id,*,head):
@@ -350,7 +362,7 @@ class Desk:
 
 def main(argv=None):
     a=argparse.ArgumentParser(description=__doc__);a.add_argument('--project',required=True);a.add_argument('--out',required=True);a.add_argument('--scope',required=True);a.add_argument('--scope-sha256',required=True);a.add_argument('--config',required=True);a.add_argument('--config-sha256',required=True);a.add_argument('--journal');a.add_argument('--head')
-    sub=a.add_subparsers(dest='cmd',required=True);sub.add_parser('init');sub.add_parser('status');sub.add_parser('schedule');ar=sub.add_parser('acoustic-review');ar.add_argument('artifact');ar.add_argument('--binding');z=sub.add_parser('claim-scheduled');z.add_argument('assignment_id');z.add_argument('--expected-head',required=True);c=sub.add_parser('claim');c.add_argument('worker');c.add_argument('--lease-ns',type=int,required=True);c.add_argument('--expected-head',required=True);c.add_argument('--stage');c.add_argument('--retry-claim');c.add_argument('--repair-reason');r=sub.add_parser('reconcile-review');r.add_argument('stage');r.add_argument('--expected-head',required=True);r.add_argument('--claim-stage');r.add_argument('--worker');r.add_argument('--lease-ns',type=int);h=sub.add_parser('handoff');h.add_argument('claim_id');h.add_argument('worker');t=sub.add_parser('retakes');t.add_argument('--artifact');t.add_argument('--stage');t=sub.add_parser('recheck');t.add_argument('artifact');t.add_argument('task_id');t.add_argument('--expected-head',required=True);t=sub.add_parser('claim-retake');t.add_argument('artifact');t.add_argument('task_id');t.add_argument('worker');t.add_argument('--lease-ns',type=int,required=True);t.add_argument('--expected-head',required=True);e=sub.add_parser('claim-execution-retake');e.add_argument('stage');e.add_argument('task_id');e.add_argument('worker');e.add_argument('--lease-ns',type=int,required=True);e.add_argument('--expected-head',required=True);v=sub.add_parser('reassign');v.add_argument('--handoff',required=True);v.add_argument('--handoff-sha256',required=True);v.add_argument('--worker',required=True);v.add_argument('--expected-head',required=True);v.add_argument('--reason',required=True);b=sub.add_parser('bind-handoffs');b.add_argument('--handoffs',required=True);b.add_argument('--handoffs-sha256',required=True);ns=a.parse_args(argv)
+    sub=a.add_subparsers(dest='cmd',required=True);sub.add_parser('init');sub.add_parser('status');sub.add_parser('schedule');rr=sub.add_parser('review-retakes');rr.add_argument('--artifact');rr.add_argument('--verify-current',action='store_true');rr.add_argument('--diagnoses');rr.add_argument('--diagnoses-sha256');ar=sub.add_parser('acoustic-review');ar.add_argument('artifact');ar.add_argument('--binding');z=sub.add_parser('claim-scheduled');z.add_argument('assignment_id');z.add_argument('--expected-head',required=True);c=sub.add_parser('claim');c.add_argument('worker');c.add_argument('--lease-ns',type=int,required=True);c.add_argument('--expected-head',required=True);c.add_argument('--stage');c.add_argument('--retry-claim');c.add_argument('--repair-reason');r=sub.add_parser('reconcile-review');r.add_argument('stage');r.add_argument('--expected-head',required=True);r.add_argument('--claim-stage');r.add_argument('--worker');r.add_argument('--lease-ns',type=int);h=sub.add_parser('handoff');h.add_argument('claim_id');h.add_argument('worker');t=sub.add_parser('retakes');t.add_argument('--artifact');t.add_argument('--stage');t=sub.add_parser('recheck');t.add_argument('artifact');t.add_argument('task_id');t.add_argument('--expected-head',required=True);t=sub.add_parser('claim-retake');t.add_argument('artifact');t.add_argument('task_id');t.add_argument('worker');t.add_argument('--lease-ns',type=int,required=True);t.add_argument('--expected-head',required=True);e=sub.add_parser('claim-execution-retake');e.add_argument('stage');e.add_argument('task_id');e.add_argument('worker');e.add_argument('--lease-ns',type=int,required=True);e.add_argument('--expected-head',required=True);v=sub.add_parser('reassign');v.add_argument('--handoff',required=True);v.add_argument('--handoff-sha256',required=True);v.add_argument('--worker',required=True);v.add_argument('--expected-head',required=True);v.add_argument('--reason',required=True);b=sub.add_parser('bind-handoffs');b.add_argument('--handoffs',required=True);b.add_argument('--handoffs-sha256',required=True);ns=a.parse_args(argv)
     try:
         d=Desk(ns.project,ns.out,ns.scope,ns.scope_sha256,ns.config,ns.config_sha256,journal=ns.journal,head=ns.head)
         if ns.cmd=='init':r=d.initialize()
@@ -359,6 +371,13 @@ def main(argv=None):
         elif ns.cmd=='acoustic-review':r=d.acoustic_review_status(ns.artifact,binding=ns.binding)
         elif ns.cmd=='claim-scheduled':r=d.claim_scheduled(ns.assignment_id,head=ns.expected_head)
         elif ns.cmd=='claim':r=d.claim(ns.worker,ns.lease_ns,head=ns.expected_head,stage=ns.stage,retry_claim=ns.retry_claim,repair_reason=ns.repair_reason)
+        elif ns.cmd=='review-retakes':
+            need(bool(ns.diagnoses)==bool(ns.diagnoses_sha256),'diagnosis packet and exact SHA required together')
+            diagnoses=[]
+            if ns.diagnoses:
+                need(ns.verify_current and ns.artifact and Path(ns.diagnoses).suffix=='.json','exact current registered review and bounded metadata diagnosis required')
+                path=Path(ns.diagnoses).absolute();need(path.resolve()==path and path.is_file() and not path.is_symlink() and path.stat().st_size<=8*1024*1024,'bounded exact local diagnosis metadata required');raw,doc=strict_pin(path,ns.diagnoses_sha256);need(len(raw)<=8*1024*1024 and isinstance(doc,list),'bounded diagnosis list required');diagnoses=doc
+            r=d.review_retake_status(artifact=ns.artifact,verify_current=ns.verify_current,diagnoses=diagnoses)
         elif ns.cmd=='retakes':r=d.retake_status(artifact=ns.artifact,stage=ns.stage)
         elif ns.cmd=='recheck':r=d.recheck_artifact(ns.artifact,ns.task_id,head=ns.expected_head)
         elif ns.cmd=='claim-execution-retake':r=d.claim_execution_retake(ns.stage,ns.task_id,ns.worker,ns.lease_ns,head=ns.expected_head)

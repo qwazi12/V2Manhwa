@@ -132,7 +132,11 @@ def build(m,q,policy,*,job_states=None,code_only=(),rules=None,max_tasks=MAX_TAS
                 if not problems:continue
                 if v and v['verdict']=='FAIL' and not m._signed(v,role,action='verdict',i=i,gate=g,rule_version=rv,finding='',decision=v['verdict'],evidence=v['evidence']):
                     for e in v['evidence']:
-                        if e['verdict']=='FAIL':task(i,g,rv,'HUMAN_REJECTED_RETAKE_REQUIRED',e.get('observed','negative independent decision'),e,target=target,retake=target is not None,role=role)
+                        if e['verdict']=='FAIL':
+                            from studio import review_retake_desk as RD
+                            if RD.review_role(a['kind'],g):
+                                task(i,g,rv,'REVIEW_DEFECT_INDEPENDENT_DIAGNOSIS_REQUIRED','Recorded playback defect; use desk review-retakes for exact source diagnosis, not a review-job rerun',e,target=None,retake=False,role='reviewer')
+                            else:task(i,g,rv,'HUMAN_REJECTED_RETAKE_REQUIRED',e.get('observed','negative independent decision'),e,target=target,retake=target is not None,role=role)
                 else:
                     other=[x for x in own if x.get('gate')!=g];can=source_current and not a.get('draft') and not other and current(i)
                     # Existing manager prerequisite checks still apply; this
