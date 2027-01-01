@@ -15,9 +15,9 @@ ORIGIN='canonical-chapter-panels'
 def work_scope(m,files,D,wi,wit,require_lineage,project=None):
     need(project is not None or not require_lineage,'canonical chapter private source scope missing')
     with (MA.stage_scope(m,project,MW.MODE,MW.declaration(wi)) if require_lineage else nullcontext()):
-        return _work_scope(m,files,D,wi,wit,require_lineage)
+        return _work_scope(m,files,D,wi,wit,require_lineage,project)
 
-def _work_scope(m,files,D,wi,wit,require_lineage):
+def _work_scope(m,files,D,wi,wit,require_lineage,project):
     from studio import scene_production_roles as S
     S.scoped_declaration(D,wi,MW.MODE,MW.WORKER,MW.KIND,MW.declaration(wi))
     wp=S.exact_current(m,files,D,wi,wit,'chapter-intrinsic-metric-work',require_lineage)
@@ -27,7 +27,14 @@ def _work_scope(m,files,D,wi,wit,require_lineage):
         if gate:S.exact_current(m,files,D,i,wit,gate,require_lineage)
     package=S.read(m,d['source']['id']);q=package['request'];src=S.read(m,d['normalized']['id']);rd=S.read(m,d['reading']['id'])
     need(q['request_sha256']==d['request_sha256'],'foreign exact chapter request')
-    p=PP.make(src,reading=rd,delivery_rates=(24,48,60));schedule=CN.propose_schedule(p,rd,q)
+    from studio import chapter_global_source_scope as C
+    p,schedule,narration=C.schedule_scope(q,src,rd,d)
+    if narration is not None:
+        np=narration['pin'];ni=np['id'];need(np==NRS.exact_pin(m,ni,files) and ni in S.semantic(m,wi),'foreign/guard-only current approved original chapter narrator timing')
+        nr=C.NR;S.scoped_declaration(D,ni,nr.NARRATOR,nr.WORKER,nr.NARRATOR,nr.declaration(nr.NARRATOR,ni))
+        S.exact_current(m,files,D,ni,wit,'chapter-narration-timing',require_lineage)
+        with (MA.stage_scope(m,project,nr.NARRATOR,nr.declaration(nr.NARRATOR,ni)) if require_lineage else nullcontext()):
+            need(S.read(m,ni)==d['narration_record'],'foreign exact current chapter narrator clock record')
     want=[x['scene'] for x in schedule['scenes']]
     need(p['plan_sha256']==d['source_plan_sha256'] and schedule['schedule_sha256']==d['schedule_sha256'] and want==[x['scene'] for x in d['scenes']] and len(want)==len(set(want)),'current canonical chapter local source scene schedule omissions/reorder')
     scenes=[]
@@ -52,7 +59,7 @@ def _runtime_lane(m,files,D,ri,wit,require_lineage,project):
     with (MA.stage_scope(m,project,LM.RETURN,LM.declaration(LM.RETURN,mi)) if require_lineage else nullcontext()):metric=S.read(m,mi)
     P=OP.plan_scope(q,src,rd,work,wp,metric,mp,d,rp,m.d['source']['event'])
     need(r['source_panel_coverage_verified'] is True,'chapter local panel coverage not independently current')
-    return dict(origin=ORIGIN,runtime=rp,metric_work=wp,metric_return=mp,scene=r['scene'],source=work['normalized'],reading=work['reading'],chapter_source=work['source'],chapter_record=work['chapter_record'],source_event=r['source_event'],source_units=r['source_units'],source_panels=r['source_panels'],source_events=r['source_events'],source_action_map=r['source_action_map'],source_panel_roles=r['source_panel_roles'],global_frames=r['global_frames'],global_native_range=[x*10 for x in r['global_frames']],local_native_range=r['local_native_range'],projected_source=r['projection_source'],projected_reading=r['projected_reader'],plan_sha256=P['plan_sha256'],plan_raw_sha256=W.sha(W.canon(P)),clock=a['clock'])
+    return dict(origin=ORIGIN,runtime=rp,metric_work=wp,metric_return=mp,scene=r['scene'],source=work['normalized'],reading=work['reading'],chapter_source=work['source'],chapter_record=work['chapter_record'],source_event=r['source_event'],source_units=r['source_units'],source_panels=r['source_panels'],source_events=r['source_events'],source_action_map=r['source_action_map'],source_panel_roles=r['source_panel_roles'],global_frames=r['global_frames'],global_native_range=[x*10 for x in r['global_frames']],local_native_range=r['local_native_range'],projected_source=r['projection_source'],projected_reading=r['projected_reader'],plan_sha256=P['plan_sha256'],plan_raw_sha256=W.sha(W.canon(P)),clock=a['clock'],**({'narration_clock_binding':r['narration_clock_binding']} if 'narration_clock_binding' in r else {}))
 
 # Closed source-documentary constructors before the ordinary local plan
 # exists. Earlier draft chapter inventory remains a separate planner route.

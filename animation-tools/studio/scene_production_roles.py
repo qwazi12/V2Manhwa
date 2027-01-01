@@ -254,7 +254,7 @@ def chapter_whole_source(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_l
         lane=lanes[s];pi,ri=lane['plan_id'],lane['runtime']['id'];need(semantic(m,pi)=={ri},'foreign current chapter ordinary plan runtime selected ancestor')
         exact_lane_ancestry(m,[pi,ri],lane)
         rows.append(dict(scene=s,plan=lane['plan'],source_units=lane['source_units'],source_events=lane['source_events'],source_panels=lane['source_panels'],global_frames=lane['global_frames'],global_native_range=lane['global_native_range'],direct_selected=[pin(m,i) for i in (pi,ri)]))
-    source=dict(origin=CH.ORIGIN,source=work['normalized'],reading=work['reading'],chapter_source=work['source'],chapter_record=work['chapter_record'],source_event=work['source_event'],canonical_scenes=ordered,clock=assembly['clock'],schedule_sha256=assembly['schedule_sha256'],native_range=[0,assembly['clock']['new_plan_frames']*10])
+    source=dict(origin=CH.ORIGIN,source=work['normalized'],reading=work['reading'],chapter_source=work['source'],chapter_record=work['chapter_record'],source_event=work['source_event'],canonical_scenes=ordered,clock=assembly['clock'],schedule_sha256=assembly['schedule_sha256'],native_range=[0,assembly['clock']['new_plan_frames']*10],**({'narration_timing':work['narration_timing']} if 'narration_timing' in work else {}))
     return dict(mode=GS.MODE,constructor=st['id'],source=source,selected=sorted(si),guards=[],scenes=rows,shared=[pin(m,wi)],global_composition_verified=False,production_release=False)
 
 def chapter_current_source_predecessor(m,project,files,D,ci,pd,lanes,work,assembly,wit,require_lineage):
@@ -269,6 +269,9 @@ def chapter_current_source_predecessor(m,project,files,D,ci,pd,lanes,work,assemb
         need(doc['format']==C.RULES and doc['origin']==CH.ORIGIN and doc['scope_sha256']==C.X.sha({k:v for k,v in doc.items() if k!='scope_sha256'}) and doc['current_source_scope_verified'] is True and doc['source_panel_coverage_verified'] is True and doc['production_release'] is False,'current actual canonical chapter global source proof required')
         need(doc['source_work']==next(iter(lanes.values()))['metric_work'] and doc['source']==work['source'] and doc['normalized']==work['normalized'] and doc['reading']==work['reading'] and doc['chapter_record']==work['chapter_record'] and doc['source_event']==work['source_event']==m.d['source']['event'] and doc['schedule_sha256']==assembly['schedule_sha256'] and doc['clock']==assembly['clock'] and doc['global_native_range']==base['source']['native_range'],'foreign current canonical chapter source/clock')
         need([r['scene'] for r in doc['scenes']]==[r['scene'] for r in base['scenes']],'canonical chapter global source scope omitted/reordered local scene')
+        if 'narration_record' in work:
+            need(doc.get('narration_timing')==work['narration_timing'] and doc.get('original_narrator_clock_verified') is True and doc['narration_timing_verified'] is False,'current timed chapter source must bind independently verified original narrator clock, not actual delivered audio')
+        else:need('narration_timing' not in doc and not doc.get('original_narrator_clock_verified'),'natural chapter source cannot claim measured narrator clock')
         for d,row in zip(doc['scenes'],base['scenes']):
             lane=lanes[row['scene']]
             need(d['plan']==lane['plan'] and d['runtime']==lane['runtime'] and d['metric_return']==lane['metric_return'] and d['source_panels']==row['source_panels'] and d['source_units']==row['source_units'] and d['source_events']==row['source_events'] and d['global_frames']==row['global_frames'] and d['global_native_range']==row['global_native_range'],'foreign current exact canonical chapter global source local row')

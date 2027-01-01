@@ -8,8 +8,44 @@ from studio import chapter_global_source_scope as G
 from motion import chapter_scene_runtime as RT,chapter_scene_local_metric as LM,worker as W
 from regress.chapter_scene_local_metric import cases
 from regress.scene_intrinsic_binding import pin
-def numeric(h,label,actor,places,props):
-    args=list(cases(h,label,actor,places,props));q,S,R,work=args[0][:4]
+def timed_cases(home,series,actor,locations,props):
+    """Pure actual timed source geometry fixture, using existing independent
+    numeric edge controls. Narrator metadata is expressly inert expected
+    template; no PCM or independent human record is authorized.
+    """
+    from regress.chapter_scene_timed_metric import expected_reviewed
+    from regress.chapter_scene_intrinsic_metric_work import Tests as Fixture
+    from regress.layout_requirements import fixture as metric_fixture
+    from regress.f6_motion import F
+    from world import chapter_environment_intrinsic as E,chapter_environment_native_material as N
+    data=list(Fixture().fixture(home,series,actor,'waits',locations,props,height=F.BODIES['tall']['height']))
+    q,S,R,work,wp,actors,ap,prop,pp,geometry,env,ep=data
+    record=expected_reviewed(q,S,R,work,wp);tp=dict(pin('timing',G.NR.NARRATOR),sha256=W.sha(W.canon(record)+b'\n'));schedule=G.NT.schedule_from_reviewed(q,S,R,record)
+    er=E.source_roster(q,S,R,work['scene_scope'],work['jobs'],narration_record=record);cal={};binds={}
+    for n,local in enumerate(schedule['scenes']):
+        scene=local['scene'];z=er[scene];p=local['plan'];h=home/('timed-local-'+str(n));h.mkdir();K,B,_,rigs=metric_fixture(p,h)
+        for a in actors['actors']:
+            if a['source_entity'] not in B['bindings']:continue
+            key=B['bindings'][a['source_entity']];r=W.exact_json(rigs[key],'fixture rig');r['character']=a['asset_actor'];rigs[key]=W.canon(r);B['rig_sha256'][key]=W.sha(rigs[key]);a['rig']['sha256']=W.sha(rigs[key]);a['source_geometry_sha256']=LM.sha(r)
+        g={k:K[k] for k in ('objects','surfaces','anchors')};sid=p['places'][0]['surfaces'][0]['id'];mat=p['places'][0]['surfaces'][0]['material'];mat=mat if mat not in N.UNKNOWN else 'brick'
+        app=dict(surface_materials={sid:mat},palette={mat:[30+n,70,120]},panel_states=[dict(panel=panel['panel'],crop_sha256=panel['crop_sha256'],analysis_sha256=panel['analysis_sha256'],source_claims_sha256=E.sha(dict(environment=panel['environment_claims'],facts=panel['source_environment_facts'],events=panel['source_environment_events'],elements=panel['elements'])),weather=None,lighting=None,sky=None) for panel in z['environment']['panels']])
+        for kind,measurements in ((E.GEOMETRY,g),(E.APPEARANCE,app)):cal[scene+kind]=W.canon(dict(format=kind,anchor=z['anchor'],basis='rh-yup-m',units=W.UNITS,method='calibrated-reference',origin='inert independent timed numerical template',measurements=measurements))
+        binds[scene]=K,B,rigs
+    env['scenes']=E.scope(q,S,R,work['scene_scope'],work['jobs'],cal,narration_record=record);env['narration_timing']=tp
+    mw=G.M.compile_scope(*data,narration_record=record,narrationpin=tp)
+    for j,local in zip(mw['scenes'],schedule['scenes']):
+        K,B,rigs=binds[j['scene']];Pr=dict(format='metric-prop-geometry-1',props={x['source_entity']:geometry['props'][x['source_entity']] for x in j['prop_intrinsics']})
+        intent=LM.intent(mw,j);packet=dict(format=LM.PACKET,intent=intent,kit='kit',binding='binding',claims='claims',calibrations=['cal'])
+        fields=[];values={};unit=local['source']['units'][0]
+        for role,obj in [('kit',K),('bindings',B),('props',Pr)]:
+            for path,v in LM.LA.leaves(obj):
+                k=role+path;values[k]=v;fields.append(dict(role=role,path=path,calibration='cal',measurement=k))
+        C=dict(format=LM.LA.CAL,origin='inert independent timed numeric fixture',basis='rh-yup-m',units=W.UNITS,source_unit=unit['id'],quote=unit['text'],span=[0,len(unit['text'])],method='surveyed-metric',values=values,scene_intent=intent)
+        envproof=dict(format=N.FORMAT,environment=dict(E.check_kit(env,j['scene'],local['plan'],K),binding=ep,source_work=wp,source_event=work['source_event']),environment_surface_materials=N.material_inputs(env,j['scene'],local['plan'],K),physical_verified=False,production_release=False)
+        yield [q,S,R,mw,packet,K,B,Pr,rigs,dict(format=LM.LA.CLAIMS,fields=fields),{'cal':C},envproof]
+
+def numeric(h,label,actor,places,props,*,timed=False):
+    args=list(timed_cases(h,label,actor,places,props) if timed else cases(h,label,actor,places,props));q,S,R,work=args[0][:4]
     wp=pin('work',G.M.KIND);wp['sha256']=W.sha(W.canon(work)+b'\n');rows=[]
     for n,a in enumerate(args):
         proof=LM.numeric(*a);m=dict(format=LM.AR,work=wp,source_event=work['source_event'],proof=proof,authority='CURRENT_SIGNED_LOCAL_DOCUMENTARY_NUMERIC_SCOPE_ONLY',physical_state_verified=False,physical_support_verified=False,production_release=False)
@@ -38,6 +74,25 @@ class Tests(unittest.TestCase):
                     elif fault=='panel':bad[-1][0]['runtime']['scope']['source_panels'].pop();bad[-1][0]['runtime_pin']['sha256']=W.sha(W.canon(bad[-1][0]['runtime'])+b'\n')
                     else:bad[-1][0]['plan_pin']['sha256']='0'*64
                     with self.subTest(fault=fault):self.assertRaises(ValueError,G.scope,*bad)
+    def test_two_timed_source_global_clocks_replay_exactly_no_actual_mix_claim(self):
+        with tempfile.TemporaryDirectory() as t:
+            for label,who,places,props in [('oak','Mira',['shop','yard'],['cup','crate']),('ash','Niko',['hall'],['clock'])]:
+                h=Path(t).resolve()/label;h.mkdir();a=numeric(h,label,who,places,props,timed=True);z=G.scope(*a)
+                work=a[3];N=work['narration_record']['original_pcm']['samples_per_channel']
+                self.assertEqual(z['clock']['authority'],G.NT.MEASURED);self.assertEqual(z['global_samples'],[0,N]);self.assertEqual(z['narration_timing'],work['narration_timing']);self.assertFalse(z['original_narrator_clock_verified']);self.assertFalse(z['narration_timing_verified']);self.assertFalse(z['production_release'])
+                self.assertTrue(all(x['narration_clock_binding']['actual_local_audio_verified'] is False for x in z['scenes']))
+                for fault in ('timing-pin','origin-clock','runtime-binding','foreign-pcm','local-window'):
+                    b=copy.deepcopy(a)
+                    if fault=='timing-pin':b[3]['narration_timing']['sha256']='f'*64
+                    elif fault=='origin-clock':b[3]['clock']['authority']='NEW_NATURAL_LOCAL_PROPOSAL_NOT_MEASURED_NARRATION'
+                    elif fault=='foreign-pcm':b[3]['narration_record']['original_pcm']['samples_per_channel']+=1;b[3]['narration_timing']['sha256']=W.sha(W.canon(b[3]['narration_record'])+b'\n')
+                    else:
+                        x=b[-1][0]['runtime']['scope']['narration_clock_binding']
+                        if fault=='runtime-binding':x['actual_local_audio_verified']=True
+                        else:x['global_frames'][1]+=2
+                        b[-1][0]['runtime_pin']['sha256']=W.sha(W.canon(b[-1][0]['runtime'])+b'\n')
+                    b[3]['scope_sha256']=G.X.sha({k:v for k,v in b[3].items() if k!='scope_sha256'});b[4]['sha256']=W.sha(W.canon(b[3])+b'\n')
+                    with self.subTest(fault=fault):self.assertRaises(ValueError,G.scope,*b)
     def test_private_scope_refuses_before_read(self):
         c=NS(m=NS(d={'artifacts':{'x':dict(kind=G.KIND,draft=False,version=1,sha256='a'*64,fp='b'*64)}}),id='x')
         with patch.object(G.MA,'active',side_effect=G.MA.Refused('no exact signed scope')),patch.object(G.PC,'exact') as read,patch.object(G.TREE,'selected_tree') as tree:

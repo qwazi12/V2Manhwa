@@ -13,11 +13,11 @@ from motion import worker as W
 from plan import schema as X
 from regress.chapter_scene_local_metric import cases
 
-def fixture(h,label,actor,places,props):
+def fixture(h,label,actor,places,props,*,timed=False):
     # Numerical source contexts produced by existing paired, unrelated
     # chapter-reader/schedule/metric controls. Fixture source records do not
     # convey approval; default selector below must fail without witnesses.
-    h0=h/'numeric';h0.mkdir();args=list(cases(h0,label,actor,places,props))
+    h0=h/'numeric';h0.mkdir();args=list(__import__('regress.chapter_global_source_scope',fromlist=['timed_cases']).timed_cases(h0,label,actor,places,props) if timed else cases(h0,label,actor,places,props))
     q,src,reading,work0=args[0][:4];m=Manifest(h/'manifest.json',project='chapter-fixture')
     P=dict(name=m.project,fps=[24,48,60],stages=[])
     def put(i,k,doc,parents=(),worker=None,mode=None,o=None):
@@ -32,8 +32,17 @@ def fixture(h,label,actor,places,props):
     sp=put('normalized','story-source',src,['canonical-package','chapter-record'],worker='studio/source_normalization.py',mode='normalize-source')
     rp=put('reading','story-reading',reading,['normalized','canonical-package'],worker='studio/source_normalization.py',mode='normalize-reading')
     work=copy.deepcopy(work0);work.update(source=pp,normalized=sp,reading=rp,chapter_record=cp,actual_source_coverage_verified=True)
+    parents=['canonical-package','chapter-record','normalized','reading']
+    if timed:
+        # Inert original narrator role shape only. No actual PCM identity
+        # or enrolled source/reviewer granted by this scope fixture.
+        from narration import chapter_scene_narration_record as N
+        put('timing-request',N.REQUEST,{},['canonical-package','normalized','reading'],worker=N.WORKER,mode=N.REQUEST,o=N.declaration(N.REQUEST,'timing-request'))
+        put('original-narrator',N.AUDIO,{})
+        tp=put('timing',N.NARRATOR,work['narration_record'],['timing-request','original-narrator'],worker=N.WORKER,mode=N.NARRATOR,o=N.declaration(N.NARRATOR,'timing'))
+        work['narration_timing']=tp;parents.append('timing')
     work['scope_sha256']=X.sha({k:v for k,v in work.items() if k!='scope_sha256'})
-    wp=put('work',CH.MW.KIND,work,['canonical-package','chapter-record','normalized','reading'],worker=CH.MW.WORKER,mode=CH.MW.MODE,o=CH.MW.declaration('work'))
+    wp=put('work',CH.MW.KIND,work,parents,worker=CH.MW.WORKER,mode=CH.MW.MODE,o=CH.MW.declaration('work'))
     for n,x in enumerate(args):
         x[3]=work
         # Derived numerical bound exact updated fixture package pin.
@@ -51,9 +60,9 @@ def fixture(h,label,actor,places,props):
     m.d['source']={'event':work['source_event']}
     return m,P,work
 
-def chapter_scope_fixture(h,label,actor,places,props):
+def chapter_scope_fixture(h,label,actor,places,props,*,timed=False):
     from studio import chapter_global_source_scope as C
-    m,P,w=fixture(h,label,actor,places,props);source=S.read(m,'normalized');reading=S.read(m,'reading');q=S.read(m,'canonical-package')['request']
+    m,P,w=fixture(h,label,actor,places,props,timed=timed);source=S.read(m,'normalized');reading=S.read(m,'reading');q=S.read(m,'canonical-package')['request']
     rows=[];ids=['work']
     for j,x in enumerate(w['scenes']):
         ri,pi,mi=f'runtime-{j}',f'plan-{j}',f'metric-{j}';ids.extend([ri,pi])
@@ -61,7 +70,7 @@ def chapter_scope_fixture(h,label,actor,places,props):
     d=C.scope(q,source,reading,w,S.pin(m,'work'),rows)
     # Inert fixture-only current source receipt shape; actual selector
     # without independent current private scope will refuse it.
-    d=C.CN.sealed(dict({k:v for k,v in d.items() if k!='scope_sha256'},current_source_scope_verified=True,source_panel_coverage_verified=True),'scope_sha256')
+    d=C.CN.sealed(dict({k:v for k,v in d.items() if k!='scope_sha256'},current_source_scope_verified=True,source_panel_coverage_verified=True,**({'original_narrator_clock_verified':True} if timed else {})),'scope_sha256')
     o=C.declaration('cgss');st=dict(id='cgss-stage',run=['{py}',C.WORKER,C.MODE],makes=[o],inputs=ids,diagnostic=False)
     f=h/'.store'/st['id']/'fixture-attempt'/o['path'];f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(W.canon(d)+b'\n');m.register('cgss',C.KIND,str(f.relative_to(h)),parents=ids,draft=False);P['stages'].append(st);m.d['source']={'event':w['source_event']}
     return m,P,w,d
@@ -261,4 +270,25 @@ class Tests(unittest.TestCase):
                 if len(joins)>1:
                     local_join('another-join-0',0);m.d['source']={'event':w['source_event']};st['inputs']=['cgss',joins[0],'another-join-0'];z=select();self.assertIsNone(z['scope']);self.assertTrue(z['problems']);st['inputs']=['cgss']+joins
                 f=m.file(joins[0]);f.write_bytes(b'{"stale":true}');z=select();self.assertIsNone(z['scope']);self.assertIn('not exact current',str(z['problems']))
+    def test_timed_chapter_registered_scope_binds_direct_current_original_editorial_clock(self):
+        from studio import chapter_global_source_scope as C
+        from finish import chapter_global_audio_work as A
+        with tempfile.TemporaryDirectory() as t:
+            for label,who,places,props in [('oak','Mira',['shop','yard'],['cup','crate']),('ash','Niko',['hall'],['clock'])]:
+                h=Path(t).resolve()/label;h.mkdir();m,P,w,d=chapter_scope_fixture(h,label,who,places,props,timed=True)
+                with patch.object(m,'source_ok',return_value=True):
+                    st=next(x for x in P['stages'] if x['id']=='cgss-stage')
+                    z=S.select(m,P,OB.files_now(m),inputs=st['inputs'],guards=[],construction=C.MODE,stage_id=st['id'],witness=lambda *x:True)
+                    self.assertEqual(z['scope'],'whole-source-construction',z['problems']);self.assertEqual(z['global_constructor']['source']['narration_timing'],S.pin(m,'timing'));self.assertFalse(z['production_release']);self.assertFalse(z['global_composition_verified'])
+                    self.assertTrue(all(x['narration_clock_binding']['actual_local_audio_verified'] is False for x in z['lanes']))
+                    # Wordless/natural diagnostic must not adopt independently
+                    # reviewed measured narration clock as a new natural one.
+                    intent=h/'audio-intent.json';intent.write_bytes(W.canon(dict(format='audio-intent-1',narration='spoken',effects=True,reason='inert timing scope')));m.register('audio-intent','audio-intent',intent.name,draft=False);m.d['source']={'event':w['source_event']}
+                    x=dict(id='audio-work',run=['{py}',A.WORKER,A.MODE],makes=[A.declaration('audio-work')],inputs=['cgss','audio-intent'],diagnostic=True);P['stages'].append(x)
+                    z=S.select(m,P,OB.files_now(m),inputs=x['inputs'],guards=[],construction=A.MODE,stage_id=x['id'],witness=lambda *x:True);self.assertIsNone(z['scope']);self.assertIn('natural source clock',str(z['problems']))
+                    # No independently replayed current actual source scope
+                    # exists in this inert registered fixture.
+                    held=S.select(m,P,OB.files_now(m),inputs=st['inputs'],guards=[],construction=C.MODE,stage_id=st['id']);self.assertNotEqual(held['scope'],'whole-source-construction')
+                    m.file('timing').write_bytes(b'{"stale":true}')
+                    held=S.select(m,P,OB.files_now(m),inputs=st['inputs'],guards=[],construction=C.MODE,stage_id=st['id'],witness=lambda *x:True);self.assertIsNone(held['scope']);self.assertTrue(held['problems'])
 if __name__=='__main__':unittest.main(verbosity=2)
