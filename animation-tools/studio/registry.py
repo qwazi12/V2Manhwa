@@ -54,7 +54,7 @@ SUITES = {
     'f6_world_on_record': 'regress/f6_world_on_record.py','f6_plan_world':'regress/f6_plan_world.py','world_source_proof':'regress/world_source_proof.py','dag_runner_adapter':'regress/dag_runner_adapter.py','f4_provider_guard':'regress/f4_provider_guard.py', 'f6_actor_state': 'regress/f6_actor_state.py', 'f6_air': 'regress/f6_air.py',
     'f6_motion': 'regress/f6_motion.py', 'f6_motion_worker': 'regress/f6_motion_worker.py', 'f6_wind_adapter': 'regress/f6_wind_adapter.py','wind_physical':'regress/f_wind_physical.py','wind_worker':'regress/f_wind_worker.py','air_invariants':'regress/f_air_invariants.py','visibility_worker':'regress/visibility_worker.py',
     'final_on_record':'regress/final_on_record.py','semantic_on_record':'regress/f_semantic_on_record.py','f_world_tracks_worker':'regress/f_world_tracks_worker.py','mux_worker':'regress/mux_worker.py','mux_execute':'regress/mux_execute.py','sound_master':'regress/sound_master.py','manager':'regress/manager.py','dag_scheduler':'regress/dag_scheduler.py','f8': 'regress/f8_finish.py', 'f8_bloodshot_scene': 'regress/f8_bloodshot_scene.py', 'f8_bloodshot_layers': 'regress/f8_bloodshot_layers.py', 'f8_bloodshot_worker':'regress/f8_bloodshot_worker.py',
-    'f8_sound_worker': 'regress/f8_sound_worker.py', 'f5_reader_launch': 'regress/f5_reader_launch.py', 'f5_narration': 'regress/f5_narration.py',
+    'f8_sound_worker': 'regress/f8_sound_worker.py','terminal_contact':'regress/terminal_contact.py', 'f5_reader_launch': 'regress/f5_reader_launch.py', 'f5_narration': 'regress/f5_narration.py',
     'f3_takeover': 'regress/f3_takeover.py', 'f_integration': 'regress/f_integration.py', 'f3_reuse': 'regress/f3_reuse.py',
     'f_routes': 'regress/f_routes.py', 'f6_camera_gate': 'regress/f6_camera_gate.py', 'f6_metric_layout': 'regress/f6_metric_layout.py',
     'f5_chapter_reader_bridge': 'regress/f5_chapter_reader_bridge.py',
@@ -428,6 +428,33 @@ def load_module(path, root=R):
     return module
 
 
+# Explicit semantic aliases only for these previously reviewed checker families.
+# Retain the originating declared scope in each row: an arbitrary new unknown
+# scope is still a registry blocker. No change to route authority or unit sets.
+_SCOPE_ALIASES = {
+ 'PVP-': {'preview-frame':('frame',)},
+ 'BSR-': {'artifact':('studio',)},
+ 'BSL-': {'artifact':('studio',)},
+ 'BSW-': {'artifact':('studio',)},
+ 'RPV-': {'artifact':('studio',)},
+ 'TL-': {'film':('export',)},
+ 'FIN-': {'film':('export',)},
+ 'DSN-': {'every character':('character',)},
+ 'SHT-': {'every character':('character',)},
+ 'ART-': {'every character before it is animated':('character',)},
+ 'TMP-': {'actor':('character',),'event':('action',)},
+ 'SUP-': {'actor':('character',),'actor or joined actors':('character',),'plant, grip, touch, rest':('contact',),'plant, slide or hold':('contact',),'slide':('contact',),'surface':('terrain',),'surface contact':('contact',)},
+ 'GRP-': {'grip':('contact',),'pair of actors':('character',),'touch or rest':('contact',)},
+ 'MCAM-': {'camera':('camera-position','camera-move')},
+ 'ASM-': {'every character in every drawn frame':('character','frame')},
+}
+def canonical_scope(row):
+    aliases=next((a for p,a in _SCOPE_ALIASES.items() if str(row.get('id','')).startswith(p)),{})
+    raw=kinds_of(row)
+    normalized=list(dict.fromkeys(k for label in raw for k in aliases.get(label,(label,))))
+    if normalized!=raw:row.update(applies_to=normalized,declared_applies_to=raw)
+    return row
+
 def collect(root=R):
     """(rules, findings about modules that could not be read)"""
     rules, bad = [dict(r) for r in LEGACY], []
@@ -448,7 +475,16 @@ def collect(root=R):
             row.setdefault('token', row.get('id'))
             row['version'] = stated_version(rel)
             row['checker'] = row.get('checker') or find_checker(path, rel, str(row.get('id') or ''))
-            rules.append(row)
+            if row['id']=='BPP-01' and rel=='finish/background_projection_preflight.py':row['checker']=rel+':finding'
+            # Existing f_all labels include their department prefix; these are
+            # actual source test names, not new test receipts.
+            if rel=='gates/conversion.py':
+                for f in ('controls','faults'):row[f]=[x.replace('fall:','fall:conversion: ',1) if x.startswith('fall:') else x for x in row[f]]
+            if rel=='gates/voice.py':
+                for f in ('controls','faults'):
+                    row[f]=[x.replace('fall:','fall:narration: ',1) if x.startswith('fall:') else x for x in row[f]]
+
+            rules.append(canonical_scope(row))
     return rules, bad
 
 
