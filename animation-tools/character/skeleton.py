@@ -18,7 +18,7 @@ THE FILE, format `skeleton-1` (one JSON file per character; build() makes it fro
   FORWARD KINEMATICS: M[joint] = M[parent] @ R(local[joint]);  P[joint] = P[parent] + M[parent] @ offset;  root {p, q} is the pelvis.
   PATCH NAMES, each with side L or R in front: palm, back_of_hand, thumb_pad index_pad middle_pad ring_pad little_pad, heel, ball, toe, sole,
   shoulder, elbow, hip, knee, and four faces _front _back _outer _inner of each of wrist_ring, forearm, upperarm, thigh, shin.
-  Without a side: chest, upper_back, belly, seat, head_front, head_back.  All faces are named as they lie at rest.
+  Without a side: chest, upper_back, belly, seat, head_front, head_back. Optional seat_bottom only from explicitly calibrated source sheet contact.  All faces are named as they lie at rest.
 
 MOVEMENTS in degrees, 0 = rest:
   spine1 spine2 chest: flex (+ forward), side (+ to own right), twist (+ to own right)      neck head: flex, side, turn
@@ -47,7 +47,7 @@ import numpy as np
 from common import SPECIES, Tally, angle, finding, guarded, number, point, register, sha_file, stamp, unit
 import joint_check as JC, figure as FIG
 
-VERSION = 'skl-2'; FORMAT = 'skeleton-1'; TOPOLOGY = 'human-1'
+VERSION = 'skl-3'; FORMAT = 'skeleton-1'; TOPOLOGY = 'human-1'
 FINGERS = ('thumb', 'index', 'middle', 'ring', 'little')
 PARENT = {'pelvis': None, 'spine1': 'pelvis', 'spine2': 'spine1', 'chest': 'spine2', 'neck': 'chest', 'head': 'neck', 'head_top': 'head'}
 for _s in 'LR':
@@ -231,8 +231,28 @@ def _over(joint, angles):
 WIDTHS = ('upperarm', 'forearm', 'thigh', 'shin', 'neck', 'head', 'torso', 'pelvis', 'hand', 'finger', 'foot')         # torso, pelvis: front to back. hand: palm to back. foot: ankle joint to outside of the sole is in the offsets; this is its breadth
 
 
+def seat_contact_problems(sheet):
+    """Optional measured downward bearing geometry. Omitted means unsupported,
+    not a guessed buttock patch. The rear-facing seat patch remains exactly
+    as before; source calibration truth is separately owed by the sheet."""
+    if 'seat_contact' not in sheet:return []
+    q=sheet['seat_contact'];ws=sheet.get('widths');w=ws.get('pelvis') if isinstance(ws,dict) else None
+    if not isinstance(q,dict) or set(q)!={'center_m','half_width_m','half_depth_m','evidence'}:return ['seat_contact needs exact measured local center, width/depth and source evidence']
+    if not point(q['center_m'],3) or not number(q['half_width_m']) or not number(q['half_depth_m']) or min(q['half_width_m'],q['half_depth_m'])<=0 or not number(w) or w<=0:return ['seat_contact has invalid measured dimensions']
+    x,y,z=q['center_m'];h=q['half_width_m'];d=q['half_depth_m']
+    # Bearing plane may not intersect the already defined rounded pelvis.
+    # Relative size only rejects foreign or impossible geometry; it is never
+    # used to invent contact dimensions.
+    if y>-.5*w+1e-6 or y< -w or abs(x)+h>2*w or abs(z)+d>2*w:return ['seat_contact contradicts calibrated pelvis geometry or is outside its local bounds']
+    e=q['evidence']
+    if not isinstance(e,dict) or set(e)!={'kind','source','sha256'} or e['kind'] not in ('synthetic','calibration') or not isinstance(e['source'],str) or not e['source'].strip() or not isinstance(e['sha256'],str) or len(e['sha256'])!=64 or any(c not in '0123456789abcdef' for c in e['sha256']):return ['seat_contact needs exact explicit calibration source identity and SHA256']
+    if e['kind']=='synthetic' and sheet.get('fixture') is not True:return ['synthetic seat geometry allowed only for explicit fixture']
+    return []
+
 def build(sheet, sheet_sha256, version=1):
     """character sheet data (character/sheet.py) -> skeleton-1 data. Lengths and radii are copied; none is made here."""
+    bad=seat_contact_problems(sheet)
+    if bad:raise ValueError('; '.join(bad))
     joints = []
     for j in JOINTS:
         kind = kind_of(j); order, moves = _signs(j) if kind else ('', {})
@@ -265,6 +285,9 @@ def _surfaces(sheet):
     across = abs(o['Lclavicle'][0] + o['Lshoulder'][0]); seat = abs(o['Lhip'][0]); trunk = np.linalg.norm(o['neck'])
     flat('chest', 'torso', 'chest', o['neck'] * .3 + front * w['torso'] / 2, front, up, .5 * trunk, .7 * across); flat('upper_back', 'torso', 'chest', o['neck'] * .3 - front * w['torso'] / 2, -front, up, .6 * trunk, .7 * across)
     flat('belly', 'torso', 'chest', -o['chest'] * .5 + front * w['torso'] / 2, front, up, .5 * np.linalg.norm(o['chest']), .6 * across); flat('seat', 'pelvis', 'pelvis', -front * w['pelvis'] / 2, -front, up, .4 * w['pelvis'], 1.2 * seat)
+    if 'seat_contact' in sheet:
+        q=sheet['seat_contact'];flat('seat_bottom','pelvis','pelvis',np.array(q['center_m']),-up,[1.,0.,0.],q['half_width_m'],q['half_depth_m'])
+        patches['seat_bottom']['evidence']=dict(q['evidence'])
     for name, n in (('head_front', front), ('head_back', -front)): disc(name, 'head', 'head', o['head_top'] * .5, n, w['head'])
     for s in 'LR':
         out = np.array([sign_of(s), 0, 0.]); P = lambda n: s + n
@@ -331,6 +354,13 @@ def problems(data):
     if want: P.append(f'no patch {", ".join(sorted(want)[:6])}')
     for n, q in data['patches'].items():
         if q.get('part') not in data['parts'] or q.get('frame') != data['parts'][q['part']]['frame'] or not _outline_ok(q): P.append(f'patch {n} is not a flat closed outline with a normal, moved by the part that owns it')
+    if 'seat_bottom' in data['patches']:
+        q=data['patches']['seat_bottom'];pel=data['parts'].get('pelvis',{})
+        if q.get('part')!='pelvis' or q.get('frame')!='pelvis' or q.get('normal')!=[0.,-1.,0.] or not _outline_ok(q) or not number(pel.get('radius')):
+            P.append('seat_bottom is not a calibrated downward pelvis bearing patch')
+        else:
+            pts=np.asarray(q['points'],float);d=np.ptp(pts,axis=0)/2
+            P+=seat_contact_problems(dict(fixture=data['fixture'],widths={'pelvis':2*pel['radius']},seat_contact=dict(center_m=q['center'],half_width_m=float(d[0]),half_depth_m=float(d[2]),evidence=q.get('evidence'))))
     return P
 
 
