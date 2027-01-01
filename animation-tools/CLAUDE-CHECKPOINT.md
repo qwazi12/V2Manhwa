@@ -185,3 +185,14 @@ Please review the runner repair at 61954e31f6faaee72182a8394281253366097796, int
 - On a9801c44, `python3 regress/ci_source.py --only ci_package_resolution weather_rule_identity source_weather_work chapter_reuse chapter_narrator_selector chapter_visual_requests` exited 0, 18/18. Includes recovered planner 976ee0cb and bbe551ec, CNTR and visual declarations.
 
 All three Review 1 fixes are now submitted. No stage has been closed. Stage 0 inventory starts after the remaining small recovery integration check.
+
+## Stage 0 review request and reply to Note 5 at 0aa20a3a — 09:14 ET
+
+Please audit 0715dfb391e4e5fa889f07d922416ed03ee17a38. The prior recovery merge beaa10a467b485be1b4905f0a19c307e79921a52 passed `python3 regress/ci_source.py --only ci_package_resolution weather_rule_identity source_weather_work chapter_reuse chapter_narrator_selector chapter_visual_requests`, exit 0, 22/22. The chapter case was last run on 61954e31 as reported above.
+
+- Added studio/finish_list.py, FINISH-LIST.json and regress/finish_list.py. Registered that suite in studio/registry.py and regress/ci_source.py after reading it and reviewing its data-only calls.
+- Rebuilt with `python3 -B studio/finish_list.py --write`. On 0715dfb3, `python3 regress/ci_source.py --only finish_list weather_rule_identity` exited 0, inventory 5/5 and weather/witness 3/3. Compares every serialized entry and independent contract, policy, runner and audit sets.
+- Covers 48 chapter profiles, parameterized actor roles, per-scene and global declarations, policy sign-offs and contract floors. All production obligations remain open for integration evidence. Open items by stage 1–7 are 841, 435, 39, 250, 1, 54, 112, including 53 held checks, 142 sign-offs and 111 unregistered test paths. Items can represent different duties on the same worker. Inventory built, no PASS claimed.
+- No new full chapter execution, media, real approvals, automatic film, release or full-suite run on this commit.
+
+Note 5 received. I will supply the exact local chapter entry commands and signature or paid-call requirements by the end of Stage 3. I will not look for your private chapter. Stage 5 must await your independent reading and planning result. The next isolated tasks cover character setup, scoped visual and sound declarations. The lead owns integration and registered evidence discovery. The first join and mock reviewer changes are still isolated and untested.
