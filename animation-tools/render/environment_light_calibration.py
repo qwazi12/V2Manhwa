@@ -145,14 +145,15 @@ def finding(c,v,msg):
     return [dict(rule=RULE,verdict=v,entity=c.id,shot='all',frames=None,unit='item',units=[c.id] if v=='PASS' else [],missing=[] if v=='PASS' else [c.id],observed=msg,expected='independent calibrated source light/receiver/material replay only; no actor shadow or final-picture approval',evidence=dict(kind='declared' if v=='NEEDS REVIEW' else 'measured',checker=WORKER,checker_version=RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))]
 def gate(c):
     try:
-        m=G.Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=G.closure(m,c.id,G.declared_paths(c));p,a=rec[c.id]
+        from world import source_proof as SP
+        SP.require_local_scope(c.m,c.project,[c.id]);m=G.Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=G.closure(m,c.id,G.declared_paths(c));p,a=rec[c.id]
         need(a['kind']==E.LIGHT and not a.get('draft') and p==Path(c.file).resolve() and all(c.m.d['artifacts'].get(j)==b for j,(_,b) in rec.items()),'wrong/stale light-design calibration artifact')
         ids=G.direct(a,rec,'background-layout');need(len(ids)==1,'exact selected layout required');lid=ids[0]
         from world import background_contracts as BC
         lp,la=rec[lid];ids,data=BC.geometry(rec,la);L,_=BC.layout_data(rec,la,lp,ids,data)
         states=E.checked_light(c,m,rec,lid,c.id,L);d=RPV.jd(rec,c.id)
         from render import native_light_authoring as NL
-        wait(d.get('format') in (E.LIGHT+'-2',NL.FORMAT) and isinstance(d.get('physical'),dict),'author light direction alone is not independently calibrated physical light')
+        wait(d.get('format') in (E.LIGHT+'-2',NL.FORMAT,NL.LOCAL_FORMAT) and isinstance(d.get('physical'),dict),'author light direction alone is not independently calibrated physical light')
         summary=replay(L,states,d['physical'],E.pin(la));verify_instrument(m,d,summary)
         need(G.closure(G.Manifest(m.path,project=m.project,trust=m.trust),c.id,G.declared_paths(c))==rec,'source/calibration evidence changed during replay')
         return finding(c,'PASS',f"{summary['samples']} independent source state/geometry calibrations, {summary['receiver_samples']} receiver probes; actor/full frame separate")

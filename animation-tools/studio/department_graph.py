@@ -837,7 +837,7 @@ def declaration(mode,sid,params):
         EF.declaration(out)
         return RUN.ENVIRONMENT_WORKER,'background',[out]
     if mode in SINGLE:
-        scopable=mode in (*RUN.PRECIP_MODEL_MODES,RUN.PRECIP_RETENTION_MODE,RUN.QUAL_PRECIP_MODE,*RUN.AIR_MODEL_MODES,*RUN.APPROVED_WIND_MODES,*RUN.CONTINUITY_APPROVED_MODES,*RUN.APPROVED_WORLD_MODES,RUN.NATIVE_WSP_MODE,RUN.APPROVED_DIRECTIVES_MODE,RUN.STATE_JOIN_MODE,RUN.CHAR_REUSE_MODE,*RUN.NATIVE_GUIDE_MODES) or mode in RUN.ARTICULATION_MODES+RUN.RIG_SUCCESSOR_MODES+RUN.C2_METADATA_MODES+RUN.COMPONENT_META+RUN.DESIGN_METADATA+RUN.DESIGN_ADOPTION+('c2-unsigned-package','design-jobs','design-art-jobs')
+        scopable=mode in ('environment-light-design',*RUN.PRECIP_MODEL_MODES,RUN.PRECIP_RETENTION_MODE,RUN.QUAL_PRECIP_MODE,*RUN.AIR_MODEL_MODES,*RUN.APPROVED_WIND_MODES,*RUN.CONTINUITY_APPROVED_MODES,*RUN.APPROVED_WORLD_MODES,RUN.NATIVE_WSP_MODE,RUN.APPROVED_DIRECTIVES_MODE,RUN.STATE_JOIN_MODE,RUN.CHAR_REUSE_MODE,*RUN.NATIVE_GUIDE_MODES) or mode in RUN.ARTICULATION_MODES+RUN.RIG_SUCCESSOR_MODES+RUN.C2_METADATA_MODES+RUN.COMPONENT_META+RUN.DESIGN_METADATA+RUN.DESIGN_ADOPTION+('c2-unsigned-package','design-jobs','design-art-jobs')
         need(set(params)=={'output_id'} or scopable and set(params)=={'output_id','scoped'} and params['scoped'] is True,'exact metadata output identity or explicit artifact scope required')
         worker,dept,kind,path=SINGLE[mode]
         if params.get('scoped') is True:
@@ -1678,7 +1678,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
             roles=[kinds[i] for i in selected]
             if mode=='environment-frame-plan':need(roles in (['renderrequest','environment-surface-package'],['renderrequest','environment-surface-package','environment-light-design']),'exact ordered environment request, source package and optional light design required')
-            else:need(roles[:2] in (['background-layout','environment-light-intent'],['background-layout','environment-light-authoring-request']) and len(roles)>2 and all(k in ('panel','data','world-source-evidence') for k in roles[2:]) and selected[2:]==sorted(selected[2:]),'light design needs selected layout, signed given intent and exact ordered source refs')
+            else:need(roles[:2] in (['background-layout','environment-light-intent'],['background-layout','environment-light-authoring-request']) and len(roles)>2 and all(k in (('panel','data','world-source-evidence','story-source') if roles[1]=='environment-light-authoring-request' else ('panel','data','world-source-evidence')) for k in roles[2:]) and selected[2:]==sorted(selected[2:]),'light design needs selected layout, signed given intent and exact ordered source refs')
         if mode==RUN.RANK_PROVIDER_MODE:
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
             need([kinds[i] for i in selected]==['renderrequest','depth-ranked-layer-ledger','bloodshot-executable'],'rank provider exact selected request, ranked ledger, executable order required')

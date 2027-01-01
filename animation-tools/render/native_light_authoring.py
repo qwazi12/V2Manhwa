@@ -7,15 +7,15 @@ instrument, actual shadow, pixels, renderer, provider or spending authority is
 invented. Legacy detached light intent is separate.
 """
 from pathlib import Path
-from world import background_contracts as BC,native_layout_authoring as NLA
+from world import background_contracts as BC,native_layout_authoring as NLA,source_proof as SP
 from finish import production_cels as PC,production_cel_worker as CW,cel_on_record as CEL
 from motion import worker as W
 from studio import role_output as RO
 from studio.art_terminal_verifier import signed
 from manifest import Manifest
-REQUEST='environment-light-authoring-request';RULES=REQUEST+'-1';WORKER='render/native_light_authoring.py'
+REQUEST='environment-light-authoring-request';RULES=REQUEST+'-2';WORKER='render/native_light_authoring.py'
 PACKET='environment-light-authoring-packet-1';OWNER='environment-light-authoring-owner';REVIEW='environment-light-authoring-review';OWNER_RULE=OWNER+'-1';REVIEW_RULE=REVIEW+'-1'
-FORMAT='environment-light-design-3';SOURCE_KINDS=('panel','data','world-source-evidence')
+FORMAT='environment-light-design-3';LOCAL_FORMAT='environment-light-design-4';LEGACY_SOURCE_KINDS=('panel','data','world-source-evidence');SOURCE_KINDS=(*LEGACY_SOURCE_KINDS,'story-source')
 need=PC.need;wait=PC.wait
 
 def declaration(id):
@@ -25,8 +25,39 @@ def declaration(id):
 def native_layout(rec,lid):
     return any(rec[i][1]['kind']==NLA.RESULT for i in PC.selected(rec[lid][1]))
 
-def layout_context(m,c,rec,selected,guards):
-    s=[i for i in selected if rec[i][1]['kind']!='code'];lids=[i for i in s if rec[i][1]['kind']=='background-layout']
+def local_claim_scope(ledger,layout,source_pin):
+    """Exact already independently reviewed local state/material claim roster;
+    not a calibrated emitter, material measurement or observed light."""
+    p=ledger['source_projection'];need(p['source']==source_pin and layout['scene']==p['scene'],'foreign exact local light source/scene')
+    # NLA proof already rederives all field values/earliest time. Use only
+    # actual state and material claims, preserve source event, unit and scope.
+    def relevant(path):return '/states/' in path or path.startswith('/surface_materials/') or '/palette/' in path
+    rows=[r for r in ledger['claims'] if relevant(r['path'])]
+    lo,hi=p['global_native_range'];want,_=NLA.expected(layout,hi-lo,{})
+    wanted={k:v for k,v in want.items() if relevant(k)}
+    need(rows and len({r['path'] for r in rows})==len(rows) and {r['path']:{k:r[k] for k in ('path','scope','value_sha256')} for r in rows}==wanted,'missing, stale or duplicate exact local state/material claim coverage')
+    # The canonical state/material path names and scopes are validated by the
+    # live NLA proof. No later source artifact or another scene can substitute.
+    need(all(r['evidence']['artifact']==source_pin and r['evidence']['unit'] in p['source_units'] for r in rows),'foreign exact local lighting/material provenance')
+    return dict(source_projection=p,source_claims_sha256=W.sha(W.canon(rows)),source_claim_count=len(rows))
+
+def local_layout_sources(m,c,rec,lid,src):
+    from gateset import Ctx
+    a=rec[lid][1];rid=[i for i in PC.selected(a) if rec[i][1]['kind']==NLA.RESULT];need(len(rid)==1,'exact current native layout source result required')
+    ledger=CEL.read(rec[rid[0]][0]);pi=ledger['context']['plan']['id']
+    if not SP.local_plan_record(rec,pi):
+        need(all(rec[i][1]['kind'] in LEGACY_SOURCE_KINDS for i in src),'legacy native light source kinds unchanged')
+        return None
+    out=NLA.authored(c,m,rec,a,rec[lid][0]);d=out['ledger'];p=d['source_projection'];si=p['source']['id']
+    need(si in src and PC.pin(rec[si][1])==p['source'] and p['source_event']==m.d['source']['event'],'local light request must directly select exact current original source')
+    for i in src:
+        if i==si:continue
+        need(rec[i][1]['kind']==SP.KIND,'unrelated upstream data cannot supply local light material or state')
+        q=SP.ledger_inspect(Ctx(c.root,c.project,rec[i][0],m=m,id=i));need(not q['missing'] and q['ledger'].get('format')==SP.NATIVE_FORMAT and q['ledger']['context']==d['context'] and q['ledger']['reading']==p['reading'],'foreign source-local world evidence in light request')
+    return local_claim_scope(d,d['layout'],p['source'])
+
+def layout_context(m,c,rec,selected,guards,*,include_local=False):
+    SP.require_local_scope(m,c.project,[*selected,*guards]);s=[i for i in selected if rec[i][1]['kind']!='code'];lids=[i for i in s if rec[i][1]['kind']=='background-layout']
     need(len(lids)==1 and all(rec[i][1]['kind']=='code' for i in guards),'exact native light request layout/source roles')
     lid=lids[0];src=sorted(i for i in s if rec[i][1]['kind'] in SOURCE_KINDS)
     need(src and s==[lid,*src] and all(not rec[i][1]['draft'] for i in [*selected,*guards]),'exact ordered native light source refs required')
@@ -35,10 +66,10 @@ def layout_context(m,c,rec,selected,guards):
     try:grant=NLA.grant(m)
     except NLA.Hold as e:raise PC.Hold(str(e)) from e
     PC.approved(c,m,[*selected,*guards]);lp,la=rec[lid];ids,data=BC.geometry(rec,la);L,_=BC.layout_data(rec,la,lp,ids,data)
-    return lid,src,L,grant
+    local=local_layout_sources(m,c,rec,lid,src);return (lid,src,L,grant,local) if include_local else (lid,src,L,grant)
 
 def request(m,c,rec,selected,guards):
-    lid,src,L,grant=layout_context(m,c,rec,selected,guards)
+    lid,src,L,grant,local=layout_context(m,c,rec,selected,guards,include_local=True)
     rows=[]
     for loc,z in sorted(L.locations.items()):
         ids=sorted(i for i,f in L.surfaces.items() if L.roles[f['object']]['location']==loc)
@@ -48,7 +79,7 @@ def request(m,c,rec,selected,guards):
                              finite_receiver_candidates=[i for i in ids if L.roles[L.surfaces[i]['object']]['role']!='prop']))
     need(rows,'missing complete native environment light state roster')
     return dict(format=RULES,layout=PC.pin(rec[lid][1]),sources=[PC.pin(rec[i][1]) for i in src],source_grant=grant,
-                states=rows,authority='CURRENT_LAYOUT_AUTHORING_REQUIREMENTS_ONLY',physical_light_verified=False,production_release=False)
+                states=rows,**(local or {}),authority='CURRENT_LAYOUT_AUTHORING_REQUIREMENTS_ONLY',physical_light_verified=False,production_release=False)
 
 def owner_evidence(packet):
     need(len(W.canon(packet))<=32*1024*1024,'bounded exact light author response')
@@ -87,8 +118,12 @@ def result(m,c,rec,selected,L):
     need(p['author']==ov['by'] and ov['by']==m.d['source']['by'] and ov['key_id']==m.d['source']['key_id'] and rv['evidence']==reviewer_evidence(p) and ov['by']!=rv['by'] and ov['key_id']!=rv['key_id'],'light owner/source/reviewer independence or exact scope differs')
     def observed(v):
         return dict(signer=v['by'],key_id=v['key_id'],event=v['event'],evidence_sha256=W.sha(W.canon(v['evidence'])))
-    d=dict(format=FORMAT,layout=req['layout'],sources=req['sources'],states=p['states'],authority='AUTHOR_DECLARED_DIRECTIONAL_CANDIDATE',
+    d=dict(format=LOCAL_FORMAT if 'source_projection' in req else FORMAT,layout=req['layout'],sources=req['sources'],states=p['states'],authority='AUTHOR_DECLARED_DIRECTIONAL_CANDIDATE',
            owner=observed(ov),reviewer=observed(rv),physical=p['physical'],source_request=PC.pin(a))
+    if 'source_projection' in req:
+        from studio.reader_attestation import principal_identity
+        need(principal_identity(ov['by'])!=principal_identity(rv['by']),'local light reviewer must be independent')
+        d.update({k:req[k] for k in ('source_projection','source_claims_sha256','source_claim_count')})
     from render import environment_frame_plan as E
     states=E.light_shape(d,req['layout'],req['sources'],L)
     return d,states,direct[0],ri
@@ -99,7 +134,7 @@ def stage_metadata(m,root,project,selected,guards,output,declared,*,mode=REQUEST
     need(RO.matches(declared,declaration(declared['id'])),'wrong exact light request declaration')
     hits=[s for s in project['stages'] if s.get('makes')==[declared]]
     need(len(hits)==1 and not hits[0].get('diagnostic') and hits[0].get('run')==['{py}',WORKER,REQUEST] and hits[0].get('inputs')==[i for i in selected if i not in guards],'exact native light request stage')
-    p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
+    SP.require_local_scope(m,project,[*selected,*guards]);p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
     d=request(live,c,rec,selected,guards);raw=W.canon(d)+b'\n';W.atomic_output(p,{declared['path']:raw});f=p/declared['path']
     try:
         now,cc,fresh=CW.selected_tree(live,root,project,selected,guards);need(fresh==rec and now.d['source']==live.d['source'] and W.sha(f.read_bytes())==W.sha(raw) and PC.same(request(now,cc,fresh,selected,guards),d),'current light request source changed')
@@ -112,7 +147,7 @@ def gate(c):
     def row(v,msg):
         a=c.m.d['artifacts'][c.id];return [dict(rule='NATIVE-LIGHT-REQUEST-01',verdict=v,entity=c.id,shot='all',unit='artifact',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=str(msg)[:300],expected='exact current derived light authoring request, not physical/visual authority',evidence=dict(kind='measured' if v=='PASS' else 'declared',source='current independent native layout and source grant',checker=WORKER,checker_version=RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))]
     try:
-        m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=PC.exact(m,c,c.id);p,a=rec[c.id]
+        SP.require_local_scope(c.m,c.project,[c.id]);m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=PC.exact(m,c,c.id);p,a=rec[c.id]
         need(a['kind']==REQUEST and not a['draft'] and p==Path(c.file).resolve(),'exact non-draft light authoring request')
         hits=[s for s in c.project['stages'] if s.get('makes')==[declaration(c.id)]]
         need(len(hits)==1 and not hits[0].get('diagnostic') and hits[0].get('run')==['{py}',WORKER,REQUEST] and hits[0].get('inputs')==[i for i in PC.selected(a) if rec[i][1]['kind']!='code'] and not hits[0].get('guard_inputs'),'actual derived native light request route missing')
@@ -123,4 +158,4 @@ def gate(c):
         return row('PASS','exact derived current layout-state source requirements; independent owner/reviewer light response remains mandatory')
     except (PC.Hold,NLA.Hold) as e:return row('NEEDS REVIEW',e)
     except (Exception,SystemExit) as e:return row('FAIL',e)
-REGISTRY=[dict(id='NATIVE-LIGHT-REQUEST-01',family='world',department='lighting',purpose='late exact native light authoring request without a new source root',applies_to=['studio','environment'],checker=WORKER+':gate',inputs=['background-layout',*SOURCE_KINDS],unit='artifact',tolerance='exact current source grant, layout and full finite light state obligations',tolerance_source='independently reviewed current native layout',severity='blocking',controls=['native_light_authoring:test_two_native_layouts_source_grant_lifecycle'],faults=['native_light_authoring:test_two_native_layouts_source_grant_lifecycle'])]
+REGISTRY=[dict(id='NATIVE-LIGHT-REQUEST-01',family='world',department='lighting',purpose='late exact native light authoring request without a new source root',applies_to=['studio','environment'],checker=WORKER+':gate',inputs=['background-layout',*SOURCE_KINDS],unit='artifact',tolerance='exact current source grant, layout and full finite light state obligations',tolerance_source='independently reviewed current native layout',severity='blocking',controls=['native_light_authoring:test_two_native_layouts_source_grant_lifecycle','native_light_local_source:test_two_source_local_light_contexts'],faults=['native_light_authoring:test_two_native_layouts_source_grant_lifecycle','native_light_local_source:test_two_source_local_light_contexts','native_light_local_source:test_exact_scoped_light_design'])]

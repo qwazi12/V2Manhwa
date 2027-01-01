@@ -28,8 +28,12 @@ pin=PC.pin
 def light_shape(d,lref,sref,layout):
     """Explicit source-backed author design, never infer light from RGB/weather."""
     from render import native_light_authoring as NL
-    if d.get('format')==NL.FORMAT:
-        keys(d,'format layout sources states authority owner reviewer physical source_request','current native light design')
+    if d.get('format') in (NL.FORMAT,NL.LOCAL_FORMAT):
+        fields='format layout sources states authority owner reviewer physical source_request'
+        if d['format']==NL.LOCAL_FORMAT:
+            fields+=' source_projection source_claims_sha256 source_claim_count'
+            need(PC.hx(d['source_claims_sha256']) and type(d['source_claim_count']) is int and d['source_claim_count']>0 and d['source_projection']['source'] in sref,'missing exact local source/light state claims')
+        keys(d,fields,'current native light design')
         for role in ('owner','reviewer'):
             keys(d[role],'signer key_id event evidence_sha256','current signed response reference')
         if d['physical'] is not None:
@@ -40,7 +44,7 @@ def light_shape(d,lref,sref,layout):
         keys(d,'format layout sources states authority owner reviewer physical','environment light design')
         C.packet_shape(d['physical'])
     else:keys(d,'format layout sources states authority owner reviewer','environment light design')
-    need(d['format'] in (LIGHT+'-1',LIGHT+'-2',NL.FORMAT) and d['layout']==lref and d['sources']==sref and d['authority']=='AUTHOR_DECLARED_DIRECTIONAL_CANDIDATE','foreign light design or authority')
+    need(d['format'] in (LIGHT+'-1',LIGHT+'-2',NL.FORMAT,NL.LOCAL_FORMAT) and d['layout']==lref and d['sources']==sref and d['authority']=='AUTHOR_DECLARED_DIRECTIONAL_CANDIDATE','foreign light design or authority')
     states=d['states'];need(isinstance(states,list) and 0<len(states)<=10000,'invalid directional state roster')
     result={}
     for row in states:
@@ -129,15 +133,17 @@ def stage_light(m,root,project,selected,guards,output,declared,*,code_only=True)
     """Canonical signed authored metadata import only, no new signatures.
     Source intent must be independently verified against its selected layout
     and sources. Consumer physical lighting remains explicitly unproven."""
+    from studio import role_output as RO
+    from world import source_proof as SP
     need(code_only is False,'code-only preview cannot write light metadata')
-    need(isinstance(declared,dict) and set(declared)=={'id','kind','path'} and declared['kind']==LIGHT and declared['path']==LIGHT_PATH,'wrong exact light design declaration')
-    p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
+    need(isinstance(declared,dict) and set(declared)=={'id','kind','path'} and RO.matches(declared,dict(id=declared['id'],kind=LIGHT,path=LIGHT_PATH)),'wrong exact light design declaration')
+    SP.require_local_scope(m,project,[*selected,*guards]);p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
     need(all(rec[i][1]['kind']=='code' for i in guards),'light implementation guard only')
     lids=[i for i in selected if rec[i][1]['kind']=='background-layout'];need(len(lids)==1,'exact selected native light layout required')
     from world import background_contracts as BC
     lp,la=rec[lids[0]];ids,data=BC.geometry(rec,la);L,_=BC.layout_data(rec,la,lp,ids,data)
     d,states,lid,iid=selected_light(c,live,rec,selected,L)
-    raw=MW.canon(d)+b'\n';f=W.atomic_stage(live,p,LIGHT_PATH,raw)
+    raw=MW.canon(d)+b'\n';f=W.atomic_stage(live,p,declared['path'],raw)
     try:
         again,_,now=CW.selected_tree(live,root,project,selected,guards)
         need(now==rec,'signed light import source changed')
@@ -146,7 +152,7 @@ def stage_light(m,root,project,selected,guards,output,declared,*,code_only=True)
     except Exception:
         if f.resolve()==f and f.is_file() and not f.is_symlink() and B.sha(f.read_bytes())==B.sha(raw):f.unlink()
         raise
-    return dict(format=RULES,mode=LIGHT,output=dict(id=declared['id'],kind=LIGHT,path=LIGHT_PATH,sha256=B.sha(raw)),
+    return dict(format=RULES,mode=LIGHT,output=dict(id=declared['id'],kind=LIGHT,path=declared['path'],sha256=B.sha(raw)),
         selected=[pin(rec[i][1]) for i in selected],guards=[pin(rec[i][1]) for i in guards],
         states=len(states),source_intent=pin(rec[iid][1]),physical_light_approved=False,production_eligible=False,authority='SIGNED_AUTHOR_LIGHT_DESIGN_ONLY')
 
@@ -334,7 +340,8 @@ def intent_gate(c):
 def light_gate(c):
     """Typed authored light-design metadata; no physical light observation."""
     try:
-        m=G.Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=G.closure(m,c.id,G.declared_paths(c));p,a=rec[c.id]
+        from world import source_proof as SP
+        SP.require_local_scope(c.m,c.project,[c.id]);m=G.Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=G.closure(m,c.id,G.declared_paths(c));p,a=rec[c.id]
         need(a['kind']==LIGHT and not a.get('draft') and p==Path(c.file).resolve() and all(c.m.d['artifacts'].get(j)==b for j,(_,b) in rec.items()),'wrong/stale exact light design')
         ids=G.direct(a,rec,'background-layout');need(len(ids)==1,'exact selected light layout required');lid=ids[0]
         from world import background_contracts as BC

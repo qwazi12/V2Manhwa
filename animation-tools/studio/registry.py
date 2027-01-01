@@ -249,6 +249,7 @@ SUITES = {
     'supplied_background_projection':'regress/supplied_background_projection.py',
     'supplied_background_adoption':'regress/supplied_background_adoption.py',
     'native_light_authoring':'regress/native_light_authoring.py',
+    'native_light_local_source':'regress/native_light_local_source.py',
     'render_request_pack_authority':'regress/render_request_pack_authority.py',
     'pack_gate_routing':'regress/pack_gate_routing.py',
     'source_reaction_scope':'regress/source_reaction_scope.py',

@@ -1298,7 +1298,7 @@ def coordinator_mode(st):
             if st.get('diagnostic') is not True or len(st['inputs']) not in (2,3):raise ValueError('environment frame plan is diagnostic only')
             EF.declaration(makes[0])
         else:
-            if st.get('diagnostic') or len(st['inputs'])<3 or set(makes[0])!={'id','kind','path'} or (makes[0]['kind'],makes[0]['path'])!=(EF.LIGHT,EF.LIGHT_PATH):raise ValueError('exact non-diagnostic signed author light design import required')
+            if st.get('diagnostic') or len(st['inputs'])<3 or set(makes[0])!={'id','kind','path'} or not RO.matches(makes[0],dict(id=makes[0]['id'],kind=EF.LIGHT,path=EF.LIGHT_PATH)):raise ValueError('exact non-diagnostic signed author light design import required')
         return mode
     if mode==RANK_PROVIDER_MODE:
         from render import ranked_candidate as RC

@@ -215,7 +215,7 @@ def qualify(m,c,rec,ids,o):
     else:
         # Legacy detached inputs cannot be used after native layout adoption.
         from render import native_light_authoring as NL
-        light=read(ids[5]);need(light.get('format')!=NL.FORMAT,'late native physical-light request required')
+        light=read(ids[5]);need(light.get('format') not in (NL.FORMAT,NL.LOCAL_FORMAT),'late native physical-light request required')
         d=read(j);intent_shape(d,o,[pin(x) for x in ids[:-1]]);OP.signatures(m,d,facts)
     # Enrollment is intentionally empty: no provided numbers, signed prose,
     # image observer or renderer may masquerade as radiometric instrument.
