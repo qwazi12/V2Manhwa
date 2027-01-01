@@ -193,6 +193,42 @@ class Tests(unittest.TestCase):
             bad=copy.deepcopy(selected);bad['view-stage'].pop('request');self.assertTrue(C.native_view_request_links(by,bad,bound))
         self.assertEqual(PL.POLICY['gates'][VR.KIND],OPT.GATES[VR.KIND]);self.assertEqual(PL.POLICY['human'][VR.OWNER],'owner');self.assertEqual(PL.POLICY['human'][VR.REVIEW],'reviewer');self.assertEqual(GS.ROUTES[VR.KIND]['calibrated-view-request'][0],VR.gate)
         for rule in VR.REGISTRY:self.assertFalse(REG.checker_problem(rule))
+    def test_native_calibrated_reference_request_exact_view_roster_and_shared_profiles(self):
+        import copy
+        from studio import optical_profile as OPT,department_graph as DG,run as RUN,policy as PL,gateset as GS,registry as REG
+        RR=OPT.RR;CA=OPT.CA
+        for src,mode in [('typed-text','native-generated'),('chapter-package','native-generated'),('chapter-package','native-reuse')]:
+            for profile in ('bloodshot','optical','ordinary-prop'):
+                roles=C.requirements(src,'wordless',['actor','other'],[24,48,60],character_mode=mode,render_mode=profile)
+                r=roles['optical-calibrated-reference-intent'];self.assertEqual(dict(r.kinds),{RR.KIND:1});self.assertEqual(r.mode,'production');self.assertTrue(r.optional)
+                anc=C.closure(roles,{i:set(v.direct+v.guard_direct+v.ancestors+v.any_direct+v.any_ancestors) for i,v in roles.items()})
+                self.assertIn('optical-calibrated-reference-intent',anc['optical-actor-reference']);self.assertNotIn('optical-actor-reference',anc['optical-calibrated-reference-intent'])
+                self.assertIn('optical-calibrated-pose-view',anc['optical-calibrated-reference-intent']);self.assertIn('cel-painted',anc['optical-calibrated-reference-intent'])
+                self.assertEqual(C.expected_coordinator('optical-calibrated-reference-intent',character_mode=mode,source_mode=src,render_mode=profile),RR.KIND)
+                self.assertIn(RR.KIND,OPT.SCOPED);self.assertNotIn(RR.KIND,OPT.forbidden(profile))
+                for n in (2,16):
+                    kinds=CA.BASE+[CA.VIEW]*n
+                    self.assertTrue(OPT.exact_roles('optical-calibrated-reference-intent',kinds,native=True))
+                    self.assertTrue(OPT.exact_roles('optical-actor-reference',kinds+[RR.KIND],native=True));self.assertFalse(OPT.exact_roles('optical-actor-reference',kinds+[CA.REF_INTENT],native=True))
+                    self.assertTrue(OPT.exact_roles('optical-actor-reference',kinds+[CA.REF_INTENT],native=False));self.assertFalse(OPT.exact_roles('optical-actor-reference',kinds+[RR.KIND],native=False))
+        old=C.requirements('typed-text','wordless',['actor'],[24,48,60],character_mode='supplied',render_mode='optical')['optical-calibrated-reference-intent'];self.assertEqual(old.mode,'supplied');self.assertEqual(dict(old.kinds),{CA.REF_INTENT:1})
+        for rate,shot,n in ((24,'corridor',2),(60,'station',3)):
+            scope=dict(fps=rate,shot=shot,i=0,logical='actor.head')
+            w,_,a=DG.declaration(RR.KIND,'request-stage',dict(output_id='request',**scope));v,_,b=DG.declaration(CA.REF,'ref-stage',dict(output_id='ref',**scope))
+            parents={f'source-{n}':(f'source-{n}',dict(id=f'source-{n}',kind=k)) for n,k in enumerate(CA.BASE)}
+            by={};viewstages=[]
+            for z in range(n):
+                vid=f'view-{z}';sid=vid+'-stage';_,_,d=DG.declaration(CA.VIEW,sid,dict(output_id=vid,view=f'persp-{z}',**scope));parents[vid]=(sid,d[0]);by[sid]={'makes':d};viewstages.append(sid)
+            by.update({'request-stage':dict(id='request-stage',run=['{py}',w,RR.KIND],inputs=list(parents),makes=a),'ref-stage':dict(id='ref-stage',run=['{py}',v,CA.REF],inputs=[*parents,'request'],makes=b)})
+            selected={'request-stage':parents,'ref-stage':{**parents,'request':('request-stage',a[0])}};bound={'optical-calibrated-reference-intent':['request-stage'],'optical-actor-reference':['ref-stage'],'optical-calibrated-pose-view':viewstages}
+            self.assertEqual(RUN.coordinator_mode(by['request-stage']),RR.KIND);self.assertFalse(RUN.media_stage(by['request-stage']));self.assertTrue(RUN.media_stage(by['ref-stage']))
+            self.assertEqual(C.native_reference_request_links(by,selected,bound),[])
+            bad=copy.deepcopy(by);bad['ref-stage']['makes'][0]['logical']='foreign';self.assertTrue(C.native_reference_request_links(bad,selected,bound))
+            bad=copy.deepcopy(by);bad['view-1-stage']['makes'][0]['view']='persp-0';self.assertTrue(C.native_reference_request_links(bad,selected,bound))
+            bad=copy.deepcopy(selected);bad['ref-stage']['foreign']=bad['ref-stage'].pop('view-0');self.assertTrue(C.native_reference_request_links(by,bad,bound))
+            bad=copy.deepcopy(selected);bad['ref-stage'].pop('request');self.assertTrue(C.native_reference_request_links(by,bad,bound))
+        self.assertEqual(PL.POLICY['gates'][RR.KIND],OPT.GATES[RR.KIND]);self.assertEqual(PL.POLICY['human'][RR.OWNER],'owner');self.assertEqual(PL.POLICY['human'][RR.REVIEW],'reviewer');self.assertEqual(GS.ROUTES[RR.KIND]['calibrated-reference-request'][0],RR.gate)
+        for rule in RR.REGISTRY:self.assertFalse(REG.checker_problem(rule))
     def test_reuse_requires_real_chapter_profile(self):
         with self.assertRaises(ValueError):C.requirements('typed-text','spoken',['guard'],[24,48,60],character_mode='native-reuse')
 if __name__=='__main__':unittest.main(verbosity=2)

@@ -309,6 +309,10 @@ def declaration(mode,sid,params):
         need(set(params)=={"output_id","fps","shot","i"},"exact independent full-shadow scope")
         j=params["output_id"];o=dict(id=j,kind=mode,path=f"source-shadow/{j}.json",fps=params["fps"],shot=params["shot"],frames=[params["i"],params["i"]],logical="all")
         S.declaration(o);return S.WORKER,"visual-qc",[o]
+    if mode==RUN.OPTICAL_REFERENCE_REQUEST_MODE:
+        from render import optical_calibrated_reference_request as RR
+        need(set(params)=={'output_id','fps','shot','i','logical'},'exact native scoped calibrated reference request')
+        return RR.WORKER,'quality',[RR.declaration(params['output_id'],params['fps'],params['shot'],params['i'],params['logical'])]
     if mode==RUN.OPTICAL_VIEW_REQUEST_MODE:
         from render import optical_calibrated_view_request as VR
         need(set(params)=={'output_id','fps','shot','i','logical','view'},'exact native scoped calibrated view request')
@@ -975,6 +979,10 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from render import source_shadow_proof as S
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};S.roles([kinds[i] for i in selected])
             rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates];need(makes[0]['fps'] in rates,'source shadow rate outside project')
+        if mode==RUN.OPTICAL_REFERENCE_REQUEST_MODE:
+            from render import optical_calibrated_reference_request as RR
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};RR.source_roles([kinds[i] for i in selected]);need(set(selected)==available,'exact native calibrated reference selected sources, no semantic guards')
+            rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates];need(makes[0]['fps'] in rates,'native calibrated reference request rate outside project')
         if mode==RUN.OPTICAL_VIEW_REQUEST_MODE:
             from render import optical_calibrated_view_request as VR
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};VR.source_roles([kinds[i] for i in selected]);need(set(selected)==available,'exact native calibrated view selected sources, no semantic guards')

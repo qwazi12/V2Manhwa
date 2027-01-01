@@ -1006,6 +1006,26 @@ def native_view_request_links(by,selected,bound):
             issue('optical-calibrated-pose-view',j,'exact current corresponding native view request selected, not legacy or guard-only')
     return faults
 
+def native_reference_request_links(by,selected,bound):
+    """Exact current calibrated view roster and same typed reference scope."""
+    faults=[];up=set(bound.get('optical-calibrated-reference-intent',[]));down=set(bound.get('optical-actor-reference',[]));viewstages=set(bound.get('optical-calibrated-pose-view',[]))
+    def issue(role,stage,why):faults.append(dict(code='NATIVE_REFERENCE_REQUEST_SCOPE',role=role,stage=stage,detail=why))
+    for i in up:
+        own=by[i].get('makes',[{}])[0];aid=own.get('id');hits=[j for j in down if aid in selected[j]]
+        if len(hits)!=1:issue('optical-calibrated-reference-intent',i,'each current derived reference request must have exactly one selected reference consumer');continue
+        j=hits[0];target=by[j].get('makes',[{}])[0]
+        views=[(dep,x) for dep,x in selected[i].values() if x['kind']==OPT.CA.VIEW]
+        rows=[next((o for o in by[dep].get('makes',[]) if o['id']==x['id']),{}) for dep,x in views]
+        if not 2<=len(rows)<=16 or len({r.get('view') for r in rows})!=len(rows) or any(dep not in viewstages for dep,_ in views) or any(any(r.get(k)!=own.get(k) for k in ('fps','shot','frames','logical')) for r in rows):
+            issue('optical-calibrated-reference-intent',i,'exact 2–16 canonical distinct calibrated views of one pose/frame/logical part')
+        if own.get('kind')!=OPT.RR.KIND or target.get('kind')!=OPT.CA.REF or any(own.get(k)!=target.get(k) for k in ('fps','shot','frames','logical')) or list(selected[j])!=[*selected[i],aid]:
+            issue('optical-actor-reference',j,'exact current derived reference request pose/frame and ordered selected base/view identities')
+    for j in down:
+        refs=[(dep,x) for dep,x in selected[j].values() if x['kind']==OPT.RR.KIND]
+        if len(refs)!=1 or refs[0][0] not in up:
+            issue('optical-actor-reference',j,'exact corresponding selected derived native reference request, not legacy or guard-only')
+    return faults
+
 def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,current_manifest=None):
     """Pure static assertion. Actual project loader should also validate path
     rules/command lineage before running. Returns candidate preflight contract
@@ -1395,6 +1415,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
         for q in native_metric_request_links(by,selected,bound):issue(q['code'],q['role'],q['detail'],q['stage'])
         for q in native_camera_request_links(by,selected,bound):issue(q['code'],q['role'],q['detail'],q['stage'])
         for q in native_view_request_links(by,selected,bound):issue(q['code'],q['role'],q['detail'],q['stage'])
+        for q in native_reference_request_links(by,selected,bound):issue(q['code'],q['role'],q['detail'],q['stage'])
         if render_mode=='optical':
             for q in native_frame_attestation_links(by,selected,bound):issue(q['code'],q['role'],q['detail'],q['stage'])
     # Scoped attempts may be parallel and each exact return uses only its own

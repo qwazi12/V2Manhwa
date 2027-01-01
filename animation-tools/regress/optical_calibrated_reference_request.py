@@ -75,8 +75,15 @@ class Tests(unittest.TestCase):
                 with patch.object(PC,'approved'),patch.object(CA,'view_payload',side_effect=observed),patch.object(CA,'view_report',side_effect=report),patch.object(CA.M,'expected_environment',side_effect=AssertionError('no actual source/pixel projection')),patch.object(CA.OP.RW,'read_png',side_effect=AssertionError('no media')),patch.object(CA.OR,'observer_process',side_effect=AssertionError('no observer')):
                     before=copy.deepcopy(m.d['source']);ll,cc,rr=CW.selected_tree(m,R,project,requestids,[]);req=RR.context(ll,cc,rr,requestids,[],ro);self.assertEqual(set(req['views']),set(views));self.assertFalse(req['independent_actual_reference_verified'])
                     attempt=home/'.staging'/('fixture-'+str(os.getpid()))/'reference-request-1';attempt.mkdir(parents=True)
-                    rec=RR.stage_metadata(m,R,project,requestids,[],attempt,ro,code_only=False);self.assertFalse(rec['production_release'])
-                    f=home/ro['path'];f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes((attempt/ro['path']).read_bytes());m.register(ro['id'],RR.KIND,ro['path'],parents=requestids,shot=shot,frames=[0,0]);ctx=Ctx(R,project,f,m=m,id=ro['id']);self.assertEqual(RR.gate(ctx)[0]['verdict'],'PASS');self.assertEqual(m.d['source'],before)
+                    from studio import run as RUN,department_graph as DG,lineage as LIN,studio_app as APP,policy as PL
+                    import gateset as GS
+                    actual=project['stages'][-2];worker,dept,declared=DG.declaration(RR.KIND,actual['id'],dict(output_id=ro['id'],fps=24,shot=shot,i=0,logical=logical))
+                    self.assertEqual((worker,declared),(RR.WORKER,[ro]));self.assertEqual(RUN.coordinator_mode(actual),RR.KIND);self.assertFalse(RUN.media_stage(actual));self.assertTrue(APP.verify_data_graph({'stages':[actual]}))
+                    with self.assertRaises(ValueError):RUN.coordinator_mode(dict(actual,diagnostic=True))
+                    rec=RUN.coordinator_call(RR.KIND,m,project,requestids,[],attempt,declared=ro);self.assertFalse(rec['production_release'])
+                    files={ro['path']:dict(sha256=rec['output']['sha256'])};self.assertTrue(LIN.optical_reference_request_matches(actual,rec,files,[pin(i) for i in requestids],[]))
+                    badreceipt=copy.deepcopy(rec);badreceipt['selected'][-1]['id']='foreign';self.assertFalse(LIN.optical_reference_request_matches(actual,badreceipt,files,[pin(i) for i in requestids],[]))
+                    f=home/ro['path'];f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes((attempt/ro['path']).read_bytes());m.register(ro['id'],RR.KIND,ro['path'],parents=requestids,shot=shot,frames=[0,0]);ctx=Ctx(R,project,f,m=m,id=ro['id']);self.assertEqual(RR.gate(ctx)[0]['verdict'],'PASS');self.assertEqual(GS.run_gates(m,ro['id'],PL.POLICY,ctx)['calibrated-reference-request'],'PASS');self.assertEqual(m.d['source'],before)
                     def response():
                         ll,cc,rr=CW.selected_tree(m,R,project,requestids+[ro['id']],[]);return RR.response(ll,cc,rr,requestids+[ro['id']],out)
                     with self.assertRaises(PC.Hold):response()

@@ -9,7 +9,7 @@ from finish import optical_face_hand as OFH,optical_mouth as OMC,mouth_calibrati
 from render import optical_production as OP,optical_qualification as Q,optical_review as OR,optical_parts as O,optical_auxiliary as A,native_occlusion_record as N,environment_recipe as ER,environment_visual as EV
 from film import optical_master as OM
 from render import optical_physical_light as L,source_shadow_proof as SSV
-from render import optical_metric_worker as M,optical_metric_proof as MP,optical_calibrated_acquisition as CA,optical_metric_request as MR,optical_frame_attestation_request as FR,optical_calibrated_camera_request as CR,optical_calibrated_view_request as VR
+from render import optical_metric_worker as M,optical_metric_proof as MP,optical_calibrated_acquisition as CA,optical_metric_request as MR,optical_frame_attestation_request as FR,optical_calibrated_camera_request as CR,optical_calibrated_view_request as VR,optical_calibrated_reference_request as RR
 
 MODES=('bloodshot','optical','ordinary-prop')
 WORKERS={
@@ -26,12 +26,13 @@ WORKERS[SSV.KIND]=SSV.WORKER
 WORKERS[FR.KIND]=FR.WORKER
 WORKERS[CR.KIND]=CR.WORKER
 WORKERS[VR.KIND]=VR.WORKER
-SCOPED={L.KIND,SSV.KIND,MR.KIND,FR.KIND,CR.KIND,VR.KIND,'optical-physical-light-request'}|set(CA.MODES)|{OP.RAW,O.MASK,O.PLATE,N.KIND,N.COVER,N.DEPTH,EV.RAW_KIND,EV.OBS_KIND,EV.KIND}
+WORKERS[RR.KIND]=RR.WORKER
+SCOPED={L.KIND,SSV.KIND,MR.KIND,FR.KIND,CR.KIND,VR.KIND,RR.KIND,'optical-physical-light-request'}|set(CA.MODES)|{OP.RAW,O.MASK,O.PLATE,N.KIND,N.COVER,N.DEPTH,EV.RAW_KIND,EV.OBS_KIND,EV.KIND}
 # Concrete writer routes now exist, but actual independent metric/visual
 # evidence and current owner approval remain unproved.
 UNBUILT={L.KIND,SSV.KIND,ER.KIND,ER.PROP_KIND,EV.RAW_KIND,EV.OBS_KIND,EV.KIND,N.COVER,N.DEPTH,N.KIND}
 NONOPTICAL={'ordinary-prop-visual-story-jobs','ordinary-prop-visual-story-review','ordinary-prop-actor-frame-semantics','ordinary-prop-actor-sequence-semantics','ordinary-prop-scene-visible-mask','ordinary-prop-scene-amodal-job','ordinary-prop-scene-amodal-mask','ordinary-prop-scene-empty-plate','ordinary-prop-scene-frame-acquisition','ordinary-prop-scene-frame-proof','ordinary-prop-rendered','ordinary-prop-visual-video','native-prop-contact-force-proof','ordinary-prop-amodal-capability','ordinary-prop-amodal-job','ordinary-prop-amodal-acquisition','ordinary-prop-amodal-complete','ordinary-prop-amodal-proof','prop-layer-rgba','ordinary-prop-ledger','ordinary-prop-scene','ordinary-prop-backend','ordinary-prop-render-candidate','ordinary-prop-render-readback','speech-mouth-frame-proof','speech-mouth-coverage','face-hand-frame-proof','face-hand-coverage','bloodshot-runtime-observation','bloodshot-render-candidate','bloodshot-backend','native-render-frame-observation','native-render-visible-acquisition','native-render-visible-mask','native-render-amodal-job','native-render-amodal-mask','native-render-empty-plate','rendered','video','final-mux-intent'}
-OPTICAL=(set(WORKERS)-{OM.MASTER,L.KIND,SSV.KIND}-set(M.MODES)-set(CA.MODES)-{CR.KIND,VR.KIND})|{OP.DELIVERY,OP.INTENT,OP.BACKEND,OR.INTENT,O.INTENT,O.DELIVERY,A.INTENT}
+OPTICAL=(set(WORKERS)-{OM.MASTER,L.KIND,SSV.KIND}-set(M.MODES)-set(CA.MODES)-{CR.KIND,VR.KIND,RR.KIND})|{OP.DELIVERY,OP.INTENT,OP.BACKEND,OR.INTENT,O.INTENT,O.DELIVERY,A.INTENT}
 SHARED_METRIC_ROLES={'optical-environment-props','optical-environment-package-intent','optical-environment-measurement-intent','optical-camera-intent','optical-calibrated-view-delivery','optical-calibrated-view-intent','optical-calibrated-reference-intent','optical-calibrated-view-job','optical-calibrated-pose-view','optical-actor-reference','optical-actor-coverage-intent','optical-actor-depth-intent','optical-environment-package','optical-environment-layer','optical-environment-measurement','optical-environment-observation','optical-actor-coverage','optical-actor-depth','optical-occlusion','optical-light-design','optical-light-design-intent','optical-physical-light-intent','optical-physical-light-proof',SSV.KIND,SSV.INTENT}
 
 # The whole-prop route is a distinct production profile. Common raster,
@@ -88,7 +89,8 @@ def add_metric_roles(r,*,native=False,source_mode='typed-text',optional=False,pa
     r('optical-calibrated-view-delivery','quality',CA.DELIVERY,mode='supplied',many=True,optional=True)
     if native:r('optical-calibrated-view-intent','quality',VR.KIND,any_=('optical-calibrated-view-job','optical-calibrated-view-delivery'),many=True,optional=True,workers=(VR.WORKER,),exact_parents={CA.JOB:1,CA.DELIVERY:1})
     else:r('optical-calibrated-view-intent','quality',CA.VIEW_INTENT,mode='supplied',many=True,optional=True)
-    r('optical-calibrated-reference-intent','quality',CA.REF_INTENT,mode='supplied',many=True,optional=True)
+    if native:r('optical-calibrated-reference-intent','quality',RR.KIND,direct=(p,package_role,'picture','camera'),any_=('actor-raster','cel-painted','optical-calibrated-pose-view'),many=True,optional=True,workers=(RR.WORKER,))
+    else:r('optical-calibrated-reference-intent','quality',CA.REF_INTENT,mode='supplied',many=True,optional=True)
     r('optical-calibrated-view-job','visual-qc',CA.JOB,direct=(p,package_role,'picture','camera','background-layout'),anc=tuple(packs),any_=('actor-raster','cel-painted','optical-camera-intent'),many=True,optional=True,workers=(CA.WORKER,))
     r('optical-calibrated-pose-view','visual-qc',CA.VIEW,any_=('optical-calibrated-view-job','optical-calibrated-view-delivery','optical-calibrated-view-intent'),many=True,optional=True,workers=(CA.WORKER,),exact_parents=dict.fromkeys((CA.JOB,CA.DELIVERY,VR.KIND if native else CA.VIEW_INTENT),1))
     r('optical-actor-reference','visual-qc',CA.REF,direct=(p,package_role,'picture','camera'),any_=('actor-raster','cel-painted','optical-calibrated-pose-view','optical-calibrated-reference-intent'),many=True,optional=True,workers=(CA.WORKER,))
@@ -188,6 +190,7 @@ def coordinator(role,*,native=False):
     if native and stem=='optical-frame-attestation':return FR.KIND
     if native and stem=='optical-camera-intent':return CR.KIND
     if native and stem=='optical-calibrated-view-intent':return VR.KIND
+    if native and stem=='optical-calibrated-reference-intent':return RR.KIND
     if native and stem in ('optical-environment-measurement-intent','optical-actor-coverage-intent','optical-actor-depth-intent'):return MR.KIND
     if native and stem=='optical-environment-package':
         from render import native_environment_package as NEP
@@ -234,10 +237,12 @@ def exact_roles(role,kinds,*,native=False):
         return True
     if mode==CR.KIND:CR.source_roles(kinds);return True
     if mode==VR.KIND:VR.source_roles(kinds);return True
+    if mode==RR.KIND:RR.source_roles(kinds);return True
     if mode in CA.MODES:
         CA.roles(mode,kinds)
         if mode==CA.JOB:return kinds[-1]==(CR.KIND if native else CA.CAMERA_INTENT)
         if mode==CA.VIEW:return kinds[-1]==(VR.KIND if native else CA.VIEW_INTENT)
+        if mode==CA.REF:return kinds[-1]==(RR.KIND if native else CA.REF_INTENT)
         return True
     if mode==SSV.KIND:SSV.roles(kinds);return True
     if mode=='optical-physical-light-request':L.roles([*kinds,'optical-physical-light-request']);return True
@@ -281,6 +286,8 @@ GATES[MR.KIND]={'metric-request':MR.RULES,MR.OWNER:MR.OWNER_RULE,MR.REVIEW:MR.RE
 GATES[FR.KIND]={'frame-attestation-request':FR.RULES,FR.OWNER:FR.OWNER_RULE,FR.REVIEW:FR.REVIEW_RULE}
 GATES[CR.KIND]={'calibrated-camera-request':CR.RULES,CR.OWNER:CR.OWNER_RULE,CR.REVIEW:CR.REVIEW_RULE}
 GATES[VR.KIND]={'calibrated-view-request':VR.RULES,VR.OWNER:VR.OWNER_RULE,VR.REVIEW:VR.REVIEW_RULE}
+GATES[RR.KIND]={'calibrated-reference-request':RR.RULES,RR.OWNER:RR.OWNER_RULE,RR.REVIEW:RR.REVIEW_RULE}
+OWNERS.add(RR.OWNER);REVIEWERS.add(RR.REVIEW)
 OWNERS.add(VR.OWNER);REVIEWERS.add(VR.REVIEW)
 OWNERS.add(CR.OWNER);REVIEWERS.add(CR.REVIEW)
 OWNERS.add(FR.OWNER);REVIEWERS.add(FR.REVIEW)
