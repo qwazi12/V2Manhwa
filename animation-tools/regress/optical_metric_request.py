@@ -70,7 +70,8 @@ class Tests(unittest.TestCase):
                         put('plate','plate',dict(fixture=True),['layout','plate-observation'])
                         put('catalog','background-plate-catalog',dict(fixture=True),['layout','plate'])
                         put('background-proof','background-observation',dict(fixture=True),['layout','catalog'])
-                        q=dict(inputs={'layerplan':{'id':'picture'},'camera':{'id':'camera'}},rates={'24':{'frames':[{'shot':shot,'i':0}]}})
+                        from render import request as RQ
+                        q=dict(inputs={'layerplan':RQ._name(m,'picture'),'camera':RQ._name(m,'camera')},rates={'24':{'frames':[{'shot':shot,'i':0,'n':0}]}})
                         path=home/'rq.json';path.write_bytes(W.canon(q)+b'\n');m.register('rq','renderrequest',path.name,parents=['motion','camera','picture'],guard_parents=['background-proof'])
                         put('package',MW0.ER.KIND,dict(format=NEP.FORMAT,inputs={'renderrequest':pin('rq')}),['rq','layout','catalog'])
                         raw=dict(id='raw-layer',kind=MW0.EV.RAW_KIND,path='optical-metric/raw-layer.png',fps=24,shot=shot,frames=[0,0],logical=MW0.EV.BACKGROUND)
@@ -99,10 +100,30 @@ class Tests(unittest.TestCase):
                     put('returns',PC.RETURN_KIND,dict(format=PC.RETURN_FORMAT,version=PC.RULES,job_set=pin('jobs'),returns=[dict(job=job['id'],cel=pin('cel'))],art_approved=False,production_release=False),['jobs','cel'])
                     put('actor-raster','bloodshot-raster',dict(fixture=True),['rq','cel','returns'])
                     co=out('coverage',MW0.N.COVER,'fixture.head');do=out('depth',MW0.N.DEPTH,'fixture.head')
-                    cov_ids=['rq','actor-raster','picture','package'];depth_ids=['rq','actor-raster','coverage','package']
+                    from render import optical_metric_proof as OMP
+                    # Registered numerical reference scope only. No actual
+                    # acquisition/observer standing or calibrated mesh asserted.
+                    reference=dict(format=OMP.REFERENCE+'-1',request=pin('rq'),package=pin('package'),raster=pin('actor-raster'),cel=pin('cel'),plan=pin('picture'),camera=pin('camera'),clock=dict(fps=24,shot=shot,i=0,frame=0),layer='fixture.head',vertices=[],triangles=[],views=[],measurements=[],capability='fixture-unmeasured',owner=None,reviewer=None)
+                    refparents=['rq','package','actor-raster','cel','picture','camera']
+                    put('reference',OMP.REFERENCE,reference,refparents)
+                    cov_ids=['rq','actor-raster','picture','package','reference'];depth_ids=['rq','actor-raster','coverage','package','reference']
                     for selected,target in ((env_ids,eo),(cov_ids,co),(depth_ids,do)):
                         mode=target['kind'];ro=R.declaration(target['id']+'-request',24,shot,0,target['logical'])
                         request_id=ro['id'];project['stages'] += [dict(id=request_id+'-stage',run=['{py}',R.WORKER,R.KIND],inputs=selected,makes=[ro]),dict(id=target['id']+'-stage',run=['{py}',MW0.WORKER,mode],inputs=[*selected,request_id],makes=[target])]
+                        # Each actually selected and re-registered foreign reference
+                        # retains the same pose/layer/tick except its exact
+                        # source pin or exported frame. Prior request checked
+                        # only package/request and native tick, so these passed.
+                        if mode==MW0.N.COVER:
+                            for field in ('raster','cel','plan','camera','clock'):
+                                foreign=copy.deepcopy(reference)
+                                if field=='clock':foreign[field]['frame']=1
+                                else:foreign[field]['fp']='1'*64
+                                put('reference',OMP.REFERENCE,foreign,refparents)
+                                lm,lc,lr=CW.selected_tree(m,ROOT,project,selected,[])
+                                with self.assertRaisesRegex(ValueError,'foreign exact calibrated actor pose/frame'):
+                                    R.context(lm,lc,lr,selected,[],ro)
+                            put('reference',OMP.REFERENCE,reference,refparents)
                         source_before=copy.deepcopy(m.d['source']);output=home/'.staging'/('fixture-'+str(os.getpid()))/(request_id+'-1');output.mkdir(parents=True)
                         from studio import run as RUN,department_graph as DG,lineage as LIN,studio_app as APP,policy as PL
                         import gateset as GS
@@ -153,7 +174,7 @@ class Tests(unittest.TestCase):
                         m.record(request_id,R.OWNER,'PASS',R.owner_evidence(bad),R.OWNER_RULE,by=people['owner']);m.record(request_id,R.REVIEW,'PASS',R.reviewer_evidence(bad),R.REVIEW_RULE,by=people['reviewer'])
                         with self.assertRaises(ValueError):response()
                         if mode==MW0.N.COVER:
-                            f=home/'coverage-metadata.json';f.write_bytes(W.canon(dict(clock,request=pin('rq'),raster=pin('actor-raster'),layer='fixture.head'))+b'\n');m.register('coverage',MW0.N.COVER,f.name,parents=allids,shot=shot,frames=[0,0])
+                            f=home/'coverage-metadata.json';f.write_bytes(W.canon(dict(clock,request=pin('rq'),raster=pin('actor-raster'),cel=pin('cel'),plan=pin('picture'),layer='fixture.head'))+b'\n');m.register('coverage',MW0.N.COVER,f.name,parents=allids,shot=shot,frames=[0,0])
                     m.source('DISPOSABLE revoked exact source',False,people['owner']);self.assertEqual(R.gate(ctx)[0]['verdict'],'NEEDS REVIEW')
                     m.source('DISPOSABLE renewed exact source',True,people['owner']);self.assertEqual(R.gate(ctx)[0]['verdict'],'FAIL')
                     print('NATIVE METRIC SOURCE CYCLE',k,'3 current request modes, old source root stale',flush=True)

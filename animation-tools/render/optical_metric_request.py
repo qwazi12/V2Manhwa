@@ -50,7 +50,8 @@ def context(m,c,rec,ids,guards,o):
     need(NEP.source_scope(m,c,pi),'late native request requires exact independently reviewed native environment package')
     pin=lambda i:PC.pin(rec[i][1]);read=lambda i:M.RPV.jd(rec,i)
     q=read(qi);pkg=read(pi);need(pkg['format']==NEP.FORMAT and pkg['inputs']['renderrequest']==pin(qi),'foreign native source package')
-    need(sum((x['shot'],x['i'])==(p['shot'],p['frames'][0]) for x in q['rates'][str(p['fps'])]['frames'])==1,'missing requested native frame')
+    frames=[x for x in q['rates'][str(p['fps'])]['frames'] if (x['shot'],x['i'])==(p['shot'],p['frames'][0])]
+    need(len(frames)==1,'missing requested native frame')
     if mode==M.EV.OBS_KIND:
         ri=M.one(rec,ids,M.EV.RAW_KIND);a=rec[ri][1]
         need(a['shot']==o['shot'] and a['frames']==o['frames'] and {qi,pi}<=set(PC.selected(a)),'foreign raw environment source native frame')
@@ -73,14 +74,26 @@ def context(m,c,rec,ids,guards,o):
         jobid=rec[ci][1]['draws']['item'];jobs=[v for v in jobset['jobs'] if v['id']==jobid]
         need(len(jobs)==1 and jobs[0]['layer']==o['logical'] and sum(x['cel']==pin(ci) and x['job']==jobid for x in ret['returns'])==1,'foreign exact native actor part')
         need(any((u['rate'],u['shot'],u['i'])==M.clock(p) for u in jobs[0]['uses']),'foreign native actor requested export clock')
+        from render import native_raster_plan as NRP,optical_metric_proof as OMP
+        # Derive every posed-reference role from the *current* raster pair
+        # and render request; a same tick/layer is not the same drawing/camera.
+        expected={}
+        for key,kind in (('layerplan','picture-plan'),('camera','camera')):
+            qpin=NRP.norm(q['inputs'][key]);j=qpin['id']
+            need(j in PC.selected(rec[qi][1]) and j in rec and rec[j][1]['kind']==kind and PC.same(qpin,pin(j)),'foreign exact native render '+key)
+            expected['plan' if key=='layerplan' else key]=pin(j)
+        n=frames[0]['n'];need(type(n) is int and n>=0,'missing exact native export frame index')
+        need(sum((u['rate'],u['shot'],u['i'],u['frame'])==(*M.clock(p),n) for u in jobs[0]['uses'])==1,'foreign exact native actor export frame index')
         if mode==M.N.COVER:
-            pici=M.one(rec,ids,'picture-plan');need(q['inputs']['layerplan']['id']==pici and pici in PC.selected(rec[qi][1]),'foreign native actor coverage plan')
+            pici=M.one(rec,ids,'picture-plan');need(expected['plan']==pin(pici),'foreign native actor coverage plan')
         else:
-            ci=M.one(rec,ids,M.N.COVER);cd=read(ci);M.check_scope(cd,p)
-            need(cd['request']==pin(qi) and cd['raster']==pin(ri) and cd['layer']==o['logical'],'foreign exact actor coverage frame/role')
-        for i in M.refs(rec,ids,'optical-actor-metric-surface-reference'):
-            d=read(i);clock=d['clock']
-            need(d['request']==pin(qi) and d['package']==pin(pi) and d['layer']==o['logical'] and (str(clock['fps']),clock['shot'],clock['i'])==M.clock(p),'foreign exact calibrated actor pose/frame')
+            cov=M.one(rec,ids,M.N.COVER);cd=read(cov);M.check_scope(cd,p)
+            need(all(PC.same(cd[k],v) for k,v in dict(request=pin(qi),raster=pin(ri),cel=pin(ci),plan=expected['plan'],layer=o['logical']).items()),'foreign exact actor coverage frame/role')
+        expected.update(request=pin(qi),package=pin(pi),raster=pin(ri),cel=pin(ci))
+        clock=dict(fps=o['fps'],shot=o['shot'],i=o['frames'][0],frame=n)
+        for i in M.refs(rec,ids,OMP.REFERENCE):
+            d=OMP.actor_reference_shape(read(i))
+            need(all(PC.same(d[k],v) for k,v in expected.items()) and d['clock']==clock and d['layer']==o['logical'],'foreign exact calibrated actor pose/frame')
     return dict(format=RULES,request=o,output=p,inputs=[pin(i) for i in ids],source_grant=g,authority='CURRENT_INDEPENDENT_METRIC_REQUIREMENTS_ONLY',independent_measurement_verified=False,production_release=False)
 
 def owner_evidence(p):
