@@ -36,7 +36,7 @@ def roles(m,d):
         need(set(readers)|{orig['id'],r['source']['id']}<=m._upstream(reading),'normalized reading has detached reader/source')
     else:direct.update(readers)
     need({orig['id'],r['source']['id'],*readers,*([reading] if reading else [])}<=m._upstream(r['plan']['id']),'plan has only guard or missing source provenance')
-    return dict(**{k:r[k]['id'] for k in base},packs={a:v['id'] for a,v in r['packs'].items()},source_mode=mode,reader_ids=readers,**({'reading_id':reading} if reading else {})),direct
+    return dict(**{k:r[k]['id'] for k in base},packs={a:v['id'] for a,v in r['packs'].items()},source_mode=mode,reader_ids=() if reading else readers,**({'reading_id':reading} if reading else {})),direct
 
 def row(c,rule,v,msg,kind='measured'):
     a=c.m.d['artifacts'][c.id]
