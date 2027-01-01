@@ -445,11 +445,20 @@ class Manager:
                 if z is not None:sound.append(z)
             H=self.policy.get('human',{})
             for x in P:
-                if H.get(x.get('gate'))=='owner' and x['code'] in ('NO VERDICT','UNSIGNED','BAD SIGNATURE','STALE VERDICT','NEEDS REVIEW'):
-                    try:r=fresh_ref(m,x['artifact'])
-                    except (ManagerError,OSError):continue
-                    other=[y for y in self.issues(m,[x['artifact']]) if H.get(y.get('gate'))!='owner' or y['code']=='FAIL']
-                    owner.append(dict(problem=x,artifact=asdict(r),actionable=not other))
+                if H.get(x.get('gate'))=='owner' and x['code'] in ('NO VERDICT','UNSIGNED','BAD SIGNATURE','STALE VERDICT','NEEDS REVIEW','OWNER PLAYBACK SCOPE'):
+                    try:r=fresh_ref(m,x['artifact']);a=m.d['artifacts'][r.id];rv=self.policy['gates'][a['kind']][x['gate']]
+                    except (ManagerError,OSError,KeyError,ValueError,TypeError):continue
+                    # Only parallel distinct owner decisions on this exact
+                    # artifact may be requested together. An unapproved
+                    # ancestor owner gate is a prerequisite, not a waiver.
+                    other=[y for y in self.issues(m,[r.id]) if not(y.get('artifact')==r.id and H.get(y.get('gate'))=='owner' and y['code'] in ('NO VERDICT','UNSIGNED','BAD SIGNATURE','STALE VERDICT','NEEDS REVIEW','OWNER PLAYBACK SCOPE'))]
+                    source=m.d.get('source',{})
+                    if not m.source_ok():other.append(dict(code='SOURCE PERMISSION',artifact=r.id,gate=x['gate'],detail='current exact owner source grant required before this approval work order'))
+                    try:refs=read_tree(m,[r.id]);closure=digest([asdict(refs[j]) for j in sorted(refs)])
+                    except (ManagerError,OSError,KeyError,ValueError,TypeError) as e:
+                        closure=None;other.append(dict(code='CURRENT SOURCE CLOSURE',artifact=r.id,gate=x['gate'],detail=str(e)[:240]))
+                    scope=dict(artifact=asdict(r),gate=x['gate'],rule_version=rv,project=m.project,scope_id=m.d.get('scope_id'),source_event=source.get('event'),source_scope_sha256=digest(source['scope']) if isinstance(source.get('scope'),dict) else None,closure_sha256=closure)
+                    owner.append(dict(problem=x,artifact=asdict(r),scope=scope,actionable=not other and not a.get('draft'),remaining=other,authority='EXACT OWNER DECISION WORK ORDER ONLY; no approval or signature'))
                 if H.get(x.get('gate'))=='reviewer' and x['code'] in ('NO VERDICT','UNSIGNED','BAD SIGNATURE','STALE VERDICT','NEEDS REVIEW'):
                     try:
                         r=fresh_ref(m,x['artifact']);a=m.d['artifacts'][r.id]
