@@ -12,7 +12,7 @@ from character import skeleton as SK
 from motion import worker as W
 from grey3d.motion3_clock import MotionClock
 from narration import source_review as SR
-KIND='optical-face-hand-coverage';RULES=KIND+'-6';WORKER='finish/optical_face_hand.py'
+KIND='optical-face-hand-coverage';RULES=KIND+'-7';WORKER='finish/optical_face_hand.py'
 REVIEW='optical-face-hand-raw-observation';REVIEW_RULE=REVIEW+'-3'
 BASE={'plan-2':'plan','stage':'stage','motion':'motion','camera':'camera','picture-plan':'picture','production-optical-part-observation':'parts'}
 need=F.need;hold=F.hold
@@ -137,7 +137,7 @@ def review_rows(doc,rows,masks,*,capture=False):
         q=f['clock'];r=q['fps'][0];n=q['frame']
         for a in f['actors']:
             if F.owed_actor(a):owed[(r,n,a['actor'])]=(f,a)
-    seen=set();last=None;mask=None;measured={}
+    seen=set();last=None;mask=None;measured={};features={}
     for row in rows:
         need(type(row) is dict and set(row)=={'rule','verdict','observed','measurement'} and row['rule']==REVIEW and row['verdict']=='PASS','invalid independent actual optical raw face-hand observation')
         x=row['measurement'];q=x['clock'];k=(q['fps'][0],q['frame'],x['actor']);fields={'image_sha256','clock','actor','face','hands','observed','method'}|({'appearance'} if k in owed and 'appearance' in owed[k][1] else set());need(set(x)==fields and x['method']=='INDEPENDENT_ACTUAL_OPTICAL_GROUP_MEASUREMENT_NO_RENDERER_LABELS_OR_PROJECTED_MARKS','raw observation cannot be projected or ordinary candidate proxy')
@@ -146,14 +146,18 @@ def review_rows(doc,rows,masks,*,capture=False):
         fk=(str(k[0]),k[1])
         if fk!=last:mask=masks(fk);last=fk
         raw={v:x[v] for v in fields-{'image_sha256','clock','method'}};F.raw_actor(a,raw,mask);seen.add(k)
+        if capture:
+            from finish import final_feature_temporal as FT
+            features.setdefault((k[0],k[1]),[]).append(FT.capture(a,raw))
         if capture and a.get('appearance',{}).get('owed'):
             from finish import final_attachment_evidence as FA
             measured.setdefault((k[0],k[1]),[]).append(FA.measurements(a,raw))
     hold(seen==set(owed),'actual all-rate optical face-hand reviewer coverage incomplete: missing '+str(len(set(owed)-seen)))
     if capture:
         from finish import final_attachment_evidence as FA
-        frames=[dict(clock=f['clock'],image_sha256=f['image']['sha256'],actors=measured.get((f['clock']['fps'][0],f['clock']['frame']),[])) for f in doc['frames']]
-        return len(seen),FA.temporal(frames)
+        frames=[dict(clock=f['clock'],image_sha256=f['image']['sha256'],actors=measured.get((f['clock']['fps'][0],f['clock']['frame']),[]),features=features.get((f['clock']['fps'][0],f['clock']['frame']),[])) for f in doc['frames']]
+        from finish import final_feature_temporal as FT
+        return len(seen),{**FA.temporal(frames),'held_face_hand':FT.temporal(frames)}
     return len(seen)
 
 def compact(doc):

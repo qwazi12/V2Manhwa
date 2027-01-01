@@ -16,7 +16,7 @@ from gates import body_topology as BT,rendered as RD
 from plan import schema as PS
 from grey3d.motion3_clock import MotionClock
 FRAME='ordinary-prop-actor-frame-semantics';SEQUENCE='ordinary-prop-actor-sequence-semantics'
-RULES='ordinary-prop-actor-semantics-4';WORKER='render/ordinary_prop_actor_semantics.py'
+RULES='ordinary-prop-actor-semantics-5';WORKER='render/ordinary_prop_actor_semantics.py'
 REVIEW='ordinary-prop-body-raw-observation';REVIEW_RULE=REVIEW+'-2'
 MODES=(FRAME,SEQUENCE)
 need=PC.need;wait=PC.wait
@@ -275,7 +275,8 @@ def sequence_data(motion,candidate,candidate_pin,prop_pin,rows,speech,*,attachme
     result=dict(frames=[seen[k][0] for k in sorted(seen)],required=len(actual),comparable_socket_transitions=checked,speech=m,authority='EXACT_CURRENT_ACTOR_BODY_FACE_HAND_AND_SOURCE_MOUTH_SEQUENCE_SCOPE_ONLY_NO_WHOLE_FILM_RELEASE')
     if attachments:
         from finish import final_attachment_evidence as FA
-        result['attachments']=FA.temporal([d['attachment_measurements'] for _,d in seen.values()])
+        from finish import final_feature_temporal as FT
+        records=[d['attachment_measurements'] for _,d in seen.values()];result['attachments']=FA.temporal(records);result['held_face_hand']=FT.temporal(records)
     return result
 
 def derive_sequence(c,m,rec,selected,guards):

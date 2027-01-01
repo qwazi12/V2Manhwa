@@ -3,7 +3,7 @@ from finish import face_hand_proof as F,production_cels as PC,sound_master as SM
 from grey3d.motion3_clock import MotionClock
 from motion import worker as W
 from narration import source_review as SR
-KIND='face-hand-coverage';RULES=KIND+'-2';WORKER='finish/face_hand_coverage.py'
+KIND='face-hand-coverage';RULES=KIND+'-3';WORKER='finish/face_hand_coverage.py'
 need=F.need;hold=F.hold
 
 def direct(m,ids):
@@ -50,7 +50,8 @@ def derive(c,m,rec,ids,guards):
     for d in docs:
         x=F.check_attachment_packet(m,d['inputs']['frame']['id'],d)
         rows.append(x)
-    z['attachments']=FA.temporal(rows)
+    from finish import final_feature_temporal as FT
+    z['attachments']=FA.temporal(rows);z['held_face_hand']=FT.temporal(rows)
     return dict(format=RULES,candidate=SR.pin(m,ci),motion=SR.pin(m,mi),coverage=z,production_release=False)
 
 def declaration(o):
@@ -82,4 +83,4 @@ def stage(m,root,project,selected,guards,output,declared,*,mode,approved_media=F
     with q.open('xb') as f:f.write(raw)
     MC.assert_only(p,q)
     return dict(format=RULES,mode=KIND,release=False,provider_authorized=False,selected=MC.selected_pins(rec,selected),guards=MC.selected_pins(rec,guards),output=dict(d,sha256=RP.sha(raw),bytes=len(raw)))
-REGISTRY=[dict(id='FACE-HAND-COVER-01',family='face-hand',department='visual-qc',purpose='complete current actual per-frame visible face/whole hand evidence all requested delivery rates',applies_to=['studio'],checker=WORKER+':gate',inputs=['motion','bloodshot-render-candidate',F.KIND],unit='item',tolerance='no missing, duplicate, foreign or substituted actual frame or present actor',tolerance_source='actual current independent frame proofs and exact native clock',severity='blocking',controls=[],no_control_reason='actual independent frame and reviewer evidence not enrolled/acquired',faults=['f_face_hand_proof:test_exact_all_rate_coverage'])]
+REGISTRY=[dict(id='FACE-HAND-COVER-01',family='face-hand',department='visual-qc',purpose='complete current actual per-frame visible face/whole hand evidence all requested delivery rates',applies_to=['studio'],checker=WORKER+':gate',inputs=['motion','bloodshot-render-candidate',F.KIND],unit='item',tolerance='no missing, duplicate, foreign or substituted actual frame or present actor',tolerance_source='actual current independent frame proofs and exact native clock',severity='blocking',controls=[],no_control_reason='actual independent frame and reviewer evidence not enrolled/acquired',faults=['f_face_hand_proof:test_exact_all_rate_coverage','f_final_feature_temporal:test_two_source_held_marks_nonshared_ticks'])]

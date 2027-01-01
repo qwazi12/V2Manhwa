@@ -14,7 +14,7 @@ from character import skeleton as SK,sheet as SH
 from grey3d.motion3_clock import MotionClock
 from motion import worker as W
 from narration import source_review as SR
-KIND='face-hand-frame-proof';RULES=KIND+'-8';WORKER='finish/face_hand_proof.py'
+KIND='face-hand-frame-proof';RULES=KIND+'-9';WORKER='finish/face_hand_proof.py'
 REVIEW='face-hand-raw-observation';REVIEW_RULE=REVIEW+'-3'
 BASE={'plan-2':'plan','stage':'stage','motion':'motion','camera':'camera','picture-plan':'picture','native-render-frame-observation':'frame'}
 need=MF.need;hold=MF.hold
@@ -229,9 +229,11 @@ def actor_scope(actor,sk,pack,pose,cam,state,frame,mask,*,identity=None):
     measure={p['id']:part_joints(p,expected[p['id']],obs.get(p['id']),M,J,canvas,mask) for p in parts}
     f=face_scope(actor,parts,measure,pack,canvas,dict(origin=J['head'],axes=axes['head'],front_center=sk.data['patches']['head_front']['center'],radius=sk.data['parts']['head']['radius']),cam,state)
     projected={k:px(M,J[k],*canvas) for s in 'LR' for k in (s+'wrist',s+'index1',s+'little1',*[s+d+'4' for d in SK.FINGERS])}
+    all_hand={k:px(M,J[k],*canvas) for p in parts if p['name'] not in ('head','neck') for k in p['bone']}
+    all_hand={k:None if v is None else v.tolist() for k,v in all_hand.items()}
     from finish import final_attachment_evidence as FA
     appearance=FA.scope(actor,sk.data,pack,J,M,frame,mask)
-    return dict(actor=actor,face=f,appearance=appearance,hands=[hand_scope(actor,s,parts,measure,pack,canvas,mask,projected=projected) for s in 'LR'],pose_sha256=W.sha(W.canon(pose)),**({'asset_actor':identity[actor]['asset_actor'],'actor_binding':identity[actor]} if identity else {}))
+    return dict(actor=actor,face=f,appearance=appearance,projection_sha256=W.sha(W.canon(frame['projection']['matrix'])),projected_hand_joints=all_hand,hands=[hand_scope(actor,s,parts,measure,pack,canvas,mask,projected=projected) for s in 'LR'],pose_sha256=W.sha(W.canon(pose)),**({'asset_actor':identity[actor]['asset_actor'],'actor_binding':identity[actor]} if identity else {}))
 
 def owed_actor(scope):return scope['face']['visible'] or any(h['visible'] for h in scope['hands']) or scope.get('appearance',{}).get('owed',False)
 
@@ -371,7 +373,7 @@ def derive(c,m,rec,ids,guards):
 def raw_review(m,frame_id,d,mask,*,capture=False):
     from studio.art_terminal_verifier import signed
     owed={z['actor']:z for z in d['actors'] if owed_actor(z)}
-    if not owed:return dict(clock=d['clock'],image_sha256=d['image']['sha256'],review_sha256=None,actors=[]) if capture else []
+    if not owed:return dict(clock=d['clock'],image_sha256=d['image']['sha256'],review_sha256=None,actors=[],features=[]) if capture else []
     try:v=signed(m,m.d['artifacts'][frame_id],REVIEW,REVIEW_RULE,'reviewer')
     except Exception as e:raise PC.Hold('current independent actual whole face/hand observation missing') from e
     rows={}
@@ -383,7 +385,8 @@ def raw_review(m,frame_id,d,mask,*,capture=False):
     for a,z in rows.items():raw_actor(owed[a],z,mask)
     if capture:
         from finish import final_attachment_evidence as FA
-        return dict(clock=d['clock'],image_sha256=d['image']['sha256'],review_sha256=W.sha(W.canon(v)),actors=[FA.measurements(owed[a],z) for a,z in sorted(rows.items()) if 'appearance' in owed[a] and owed[a]['appearance']['owed']])
+        from finish import final_feature_temporal as FT
+        return dict(clock=d['clock'],image_sha256=d['image']['sha256'],review_sha256=W.sha(W.canon(v)),actors=[FA.measurements(owed[a],z) for a,z in sorted(rows.items()) if 'appearance' in owed[a] and owed[a]['appearance']['owed']],features=[FT.capture(owed[a],z) for a,z in sorted(rows.items())])
     return sorted(rows)
 
 def check_attachment_packet(m,frame_id,d):
@@ -392,11 +395,14 @@ def check_attachment_packet(m,frame_id,d):
     from studio.art_terminal_verifier import signed
     x=d['attachment_measurements'];need(x['clock']==d['clock'] and x['image_sha256']==d['image']['sha256'],'foreign actual attachment measurement frame')
     owed=[a for a in d['actors'] if owed_actor(a)]
-    if not owed:need(x['review_sha256'] is None and not x['actors'],'unowed actor attachment fabricated');return x
+    if not owed:need(x['review_sha256'] is None and not x['actors'] and not x['features'],'unowed actor attachment fabricated');return x
     try:v=signed(m,m.d['artifacts'][frame_id],REVIEW,REVIEW_RULE,'reviewer')
     except Exception as e:raise PC.Hold('current signed actual attachment reviewer packet missing') from e
     need(x['review_sha256']==W.sha(W.canon(v)),'current signed actual attachment reviewer packet changed after frame gate')
     need({a['actor'] for a in x['actors']}=={a['actor'] for a in owed if a.get('appearance',{}).get('owed')},'complete current actual attachment actor measurement roster missing')
+    from finish import final_feature_temporal as FT
+    raw={r['measurement']['actor']:r['measurement'] for r in v['evidence']}
+    need(x['features']==[FT.capture(a,raw[a['actor']]) for a in sorted(owed,key=lambda a:a['actor'])],'current signed actual visible feature measurements differ from frame scope')
     return x
 
 def declaration(o):
