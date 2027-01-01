@@ -70,4 +70,33 @@ class Tests(unittest.TestCase):
             q=copy.deepcopy(req);q['assignments'][0]['asset_offset_samples']+=1
             j,e,c,r,p=H.source_plan(m,sel,q);m.record(i,H.ASSIGN,'PASS',[H.assignment_row(p)],H.RULES,by=people['owner']);tasks=RS.obligations(e,c,r);bad=[dict(id=x['id'],scope_sha256=x['scope_sha256'],decision=x['allowed'][0] if x['allowed'] else 'USE_EXACT_LOCAL_CUE',evidence='Inert invalid offset cannot waive native acoustic cause') for x in tasks]
             with self.assertRaises(ValueError):H.semantic_row(m,sel,q,bad)
+    def test_unsigned_manual_packets_two_native_sources(self):
+        from studio import sound_review_packet as T
+        meta=dict(rate=48000,channels=1,samples_per_channel=9600,encoding='PCM16LE_RIFF_WAVE')
+        for k in (0,1):
+            with tempfile.TemporaryDirectory() as t,patch.object(A,'pcm_header',return_value=meta):
+                m,ids,put,people,assets=self.fixture().project(Path(t).resolve(),k,with_request=False);native=list(ids);put('inventory','data',dict(format=P.INVENTORY,assets=assets));m.source('exact original inert fixture inventory',True,people['owner'])
+                def stage(sid,cmd,mode,selected,kind,path):return dict(id=sid,run=['{py}',cmd,mode],inputs=selected,makes=[dict(id=sid+'.out',kind=kind,path=path)])
+                project=dict(name=m.project,stages=[stage('proc',P.COMMAND,'sound-procurement',[*native,'inventory'],P.KIND,P.PATH),stage('binding',RS.COMMAND,'build',native,RS.KIND,RS.OUTPUT),stage('mix',L.COMMAND,'plan',['binding.out'],L.KIND,L.OUTPUT)])
+                def packet(mode,request,stage='binding'):
+                    before=m.path.read_bytes();o=T.packet(m,project,stage,mode,request);self.assertEqual(m.path.read_bytes(),before);self.assertFalse(o['approved']);self.assertFalse(o['media_authorized']);return o
+                for a in assets:
+                    for mode,person,kind in [('source-rights','owner','rights'),('source-listening','reviewer','listening')]:
+                        p=packet(mode,dict(procurement_stage='proc',asset=a['id']))['manual_packet'];self.assertEqual(p['role'],person);self.assertEqual(p['unsigned_evidence'],A.source_review_row(m,a['blob']['id'],a,kind));m.record(a['blob']['id'],p['gate'],'PASS',[p['unsigned_evidence']],p['rule_version'],by=people[person])
+                with self.assertRaises(ValueError):packet('semantic-work',{})
+                dp=P.build(m,[*native,'inventory']);choices=[dict(cue=r['cue'],asset=next(x['asset'] for x in r['options'] if x['status']=='CURRENT_RIGHTS_LISTENING_CANDIDATE')) for r in dp['rows']]
+                p=packet('assignment',dict(procurement_stage='proc',choices=choices))['manual_packet'];self.assertEqual(p['role'],'owner');m.record(p['artifact']['id'],p['gate'],'PASS',[p['unsigned_evidence']],p['rule_version'],by=people['owner'])
+                w=packet('semantic-work',{})['work'];self.assertFalse(w['blocked'])
+                with self.assertRaises(ValueError):packet('semantic',{'decisions':[]})
+                decisions=[dict(id=q['id'],scope_sha256=q['scope_sha256'],decision=q['allowed'][0],evidence='Disposable independent native metadata fixture; no actual listening.') for q in w['tasks']]
+                bad=copy.deepcopy(decisions);bad[0]['scope_sha256']='f'*64
+                with self.assertRaises(ValueError):packet('semantic',{'decisions':bad})
+                p=packet('semantic',{'decisions':decisions})['manual_packet'];self.assertEqual(p['role'],'reviewer');m.record(p['artifact']['id'],p['gate'],'PASS',[p['unsigned_evidence']],p['rule_version'],by=people['reviewer'])
+                d=RS.derive(m,native);put('binding.out',RS.KIND,d,native)
+                for mode,person in [('assignment-rights','owner'),('assignment-listening','reviewer')]:
+                    p=packet(mode,{},stage='mix')['manual_packet'];self.assertEqual(p['role'],person);m.record(p['artifact']['id'],p['gate'],'PASS',[p['unsigned_evidence']],p['rule_version'],by=people[person])
+                self.assertEqual(len(L.derive(m,'binding.out',{})['cues']),5 if k==0 else 0)
+                # Wrong selected scope must not mint a signable template.
+                project['stages'][1]['inputs']=[x for x in native if x!='motion']
+                with self.assertRaises(ValueError):packet('semantic-work',{})
 if __name__=='__main__':unittest.main(verbosity=2)
