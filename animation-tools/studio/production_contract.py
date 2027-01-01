@@ -409,6 +409,9 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
     r('ordinary-auxiliary-recipe','compositing','ordinary-auxiliary-recipe',direct=('render-request','plan','stage','world-directives','air-roster','air-spec','air-tracks','wind-field'),any_=('ordinary-auxiliary-design',),many=True,optional=True,workers=('render/ordinary_auxiliary.py',))
     r('ordinary-auxiliary-paint','compositing','ordinary-auxiliary-paint',direct=('render-request',),any_=('ordinary-auxiliary-recipe',),many=True,optional=True,workers=('render/ordinary_auxiliary.py',))
     r('effect-raster','compositing','bloodshot-raster',direct=('render-request',),any_=('ordinary-auxiliary-recipe','ordinary-auxiliary-paint'),anc=('world-directives','air-tracks'),many=True,optional=True,exact_parents={'renderrequest':1,'ordinary-auxiliary-recipe':1,'ordinary-auxiliary-paint':1},workers=('render/native_raster_worker.py',))
+    if native and render_mode=='bloodshot':
+        r('ordinary-prop-raster','compositing','prop-layer-rgba',direct=('render-request','prop-raster-request-set'),any_=('environment-props',),many=True,optional=True,workers=('render/ordinary_prop_raster.py',),exact_parents={'renderrequest':1,'prop-raster-request-set':1,'environment-prop-rgba':1})
+        r('ordinary-prop-ledger','compositing','ordinary-prop-ledger',direct=('render-request','prop-raster-request-set','actor-raster','background-raster','transparent-raster','effect-raster','ordinary-prop-raster'),optional=True,workers=('render/ordinary_prop_ledger.py',))
     r('layer-ledger','compositing','bloodshotlayers',direct=('render-request','actor-raster','background-raster','transparent-raster','effect-raster'),workers=('render/native_raster_worker.py',))
     # Backend contract carries exact signed independent isolation and owner
     # permission, not arbitrary executable path or provider tool. The backend
@@ -489,6 +492,7 @@ GATE_FLOOR={
  **{k:{'source-record',k+'-review'} for k in ('provider-auth-attestation','provider-billing-attestation','provider-quota-attestation','studio-readiness')},
  **{k:{'document'} for k in ('provider-budget','provider-preflight','provider-readiness','provider-ledger')},
  'approved-native-state-join':{'native-state-join'},
+ 'prop-layer-rgba':{'prop-raster-source'},'ordinary-prop-ledger':{'prop-layer-ledger'},
  'prop-raster-request-set':{'prop-raster-requests'},
  'aperture-kinematic-review':{'aperture-kinematic','aperture-kinematic-owner','aperture-kinematic-reviewer'},'aperture-source-authority':{'aperture-source-authority'},'native-aperture-state':{'native-aperture-state'},'aperture-motion-candidate':{'aperture-motion-candidate'},
  'aperture-work':{'aperture-work'},
@@ -634,7 +638,7 @@ def project_structure(p,policy,root,home):
 def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',character_mode='supplied',source_mode='typed-text',render_mode='bloodshot'):
     if role=='renderer-backend':return 'bloodshot-backend'
     if role=='render-request':return 'approved-render-request'
-    if role in ('prop-render-work','prop-layer-scope','prop-raster-request-set'):return role
+    if role in ('ordinary-prop-raster','ordinary-prop-ledger','prop-render-work','prop-layer-scope','prop-raster-request-set'):return role
     if character_mode!='supplied' and role in ('stage','motion','camera'):return 'approved-native-'+role
     if character_mode!='supplied' and role in ('world-source-evidence','world-directive-evidence','wind-transition-evidence'):return 'world-source-evidence-adopt'
     if character_mode!='supplied' and role=='world-directives':return 'approved-world-directives'

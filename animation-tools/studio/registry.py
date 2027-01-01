@@ -53,6 +53,7 @@ SUITES = {
     'reader_commit_reveal':'regress/reader_commit_reveal.py',
     'approved_native_state_join':'regress/approved_native_state_join.py',
     'f6_foot_roll_lazy':'regress/f6_foot_roll_lazy.py',
+    'f_ordinary_prop_consumer':'regress/f_ordinary_prop_consumer.py',
     'f_prop_raster_requests':'regress/f_prop_raster_requests.py',
     'native_aperture':'regress/native_aperture.py',
     'aperture_adapter':'regress/aperture_adapter.py',

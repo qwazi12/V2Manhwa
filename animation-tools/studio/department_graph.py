@@ -106,6 +106,14 @@ SINGLE={
  'sound-procurement':(RUN.SOUND_WORKER,'sound','sound-procurement-draft','sound-procurement.json'),
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
 def declaration(mode,sid,params):
+    if mode==RUN.ORDINARY_PROP_RASTER_MODE:
+        from render import prop_raster_requests as PR
+        need(set(params)=={"output_id","fps","shot","i","logical"},"exact native whole-prop raster request")
+        return RUN.ORDINARY_PROP_RASTER_WORKER,"compositing",[PR.output(PR.ORDINARY_RAW,params["output_id"],dict(rate=str(params["fps"]),shot=params["shot"],i=params["i"]),params["logical"])]
+    if mode==RUN.ORDINARY_PROP_LEDGER_MODE:
+        from render import ordinary_prop_ledger as OPL
+        need(set(params)=={"output_id"},"exact whole-prop ordered ledger ID")
+        return RUN.ORDINARY_PROP_LEDGER_WORKER,"compositing",[OPL.declaration(params["output_id"])]
     if mode==RUN.PROP_RASTER_REQUEST_MODE:
         from render import prop_raster_requests as PR
         need(set(params)=={"output_id"},"exact prop raster request set ID required");return RUN.PROP_RASTER_REQUEST_WORKER,"render",[PR.declaration(params["output_id"])]
@@ -510,6 +518,13 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             forbidden=OPT.NONOPTICAL if profile=='optical' else OPT.OPTICAL
             need(not ((prior|added)&forbidden) and (mode!='master' if profile=='optical' else mode!='optical-master'),'mixed ordinary and optical production finishing profiles')
 
+        if mode in (RUN.ORDINARY_PROP_RASTER_MODE,RUN.ORDINARY_PROP_LEDGER_MODE):
+            from collections import Counter
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};c=Counter(kinds[i] for i in selected)
+            if mode==RUN.ORDINARY_PROP_RASTER_MODE:
+                need(c==Counter({'renderrequest':1,'prop-raster-request-set':1,'environment-prop-rgba':1}) and set(selected)==available,'exact native prop request and independently source-approved prop paint')
+                rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates];need(makes[0]['fps'] in rates,'native prop rate outside exact project')
+            else:need(c['renderrequest']==c['prop-raster-request-set']==1 and c['bloodshot-raster']>0 and c['prop-layer-rgba']>0 and set(c)=={'renderrequest','prop-raster-request-set','bloodshot-raster','prop-layer-rgba'} and set(selected)==available,'exact current base+prop raster ledger selected roles')
         if mode==RUN.PROP_RASTER_REQUEST_MODE:
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}

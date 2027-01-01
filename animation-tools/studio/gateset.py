@@ -246,6 +246,12 @@ def precipitation_model_gate(c):
 def air_model_gate(c):
     from world import air_model_qualification as AQ
     return AQ.gate(c)
+def ordinary_prop_raster_gate(c):
+    from render import ordinary_prop_raster as OPR
+    return OPR.gate(c)
+def ordinary_prop_ledger_gate(c):
+    from render import ordinary_prop_ledger as OPL
+    return OPL.gate(c)
 def prop_raster_request_gate(c):
     from render import prop_raster_requests as PR
     return PR.gate(c)
@@ -305,6 +311,8 @@ ROUTES={
  'precipitation-model-qualification':{'precipitation-model-qualification':(precipitation_model_gate,['world/precipitation_model_qualification.py','world/precipitation.py','world/precipitation_exposure.py','world/precipitation_contact.py','world/air_model_qualification.py','world/approved_wind.py','world/source_proof.py','studio/source_normalization.py','studio/source_review_identity.py','studio/manifest.py','studio/signer.py'])},
  'air-model-calibration-request':{'air-model-request':(air_model_gate,['world/air_model_qualification.py','world/approved_wind.py','world/approved_world_compile.py','world/source_proof.py','world/motion3_air.py','world/air_invariants.py','studio/signer.py','studio/manifest.py','grey3d/motion3_clock.py'])},
  'air-model-calibration':{'air-model-qualification':(air_model_gate,['world/air_model_qualification.py','world/approved_wind.py','world/approved_world_compile.py','world/source_proof.py','world/motion3_air.py','world/air_invariants.py','studio/signer.py','studio/manifest.py','grey3d/motion3_clock.py'])},
+ 'prop-layer-rgba':{'prop-raster-source':(ordinary_prop_raster_gate,['render/ordinary_prop_raster.py','render/prop_raster_requests.py','render/prop_render_work.py','render/prop_layer_scope.py','render/raster_provenance.py','world/environment_art_returns.py','studio/media_authority.py','studio/manifest.py','assets/historical_character_archive.py'])},
+ 'ordinary-prop-ledger':{'prop-layer-ledger':(ordinary_prop_ledger_gate,['render/ordinary_prop_ledger.py','render/ordinary_prop_raster.py','render/prop_raster_requests.py','render/native_raster_worker.py','render/raster_provenance.py','render/bloodshot_scene.py','studio/media_authority.py','studio/manifest.py'])},
  'prop-raster-request-set':{'prop-raster-requests':(prop_raster_request_gate,['render/prop_raster_requests.py','render/prop_render_work.py','render/prop_layer_scope.py','render/request.py','render/raster_provenance.py','studio/media_authority.py','studio/manifest.py','assets/historical_character_archive.py'])},
  'prop-layer-scope':{'prop-layer-scope':(prop_layer_scope_gate,['render/prop_layer_scope.py','render/prop_render_work.py','world/prop_continuity.py','render/raster_provenance.py','render/request.py','finish/production_cels.py','studio/media_authority.py'])},
  'prop-render-work':{'prop-render-work':(prop_render_work_gate,['render/prop_render_work.py','world/prop_production.py','world/environment_art_returns.py','world/environment_art_jobs.py','render/raster_provenance.py','render/request.py','finish/production_cels.py','finish/production_cel_worker.py','assets/historical_character_archive.py','studio/media_authority.py','motion/stage.py','motion/solve.py','gates/motion_camera.py','finish/xsheet.py'])},
