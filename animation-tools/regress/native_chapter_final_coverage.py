@@ -60,6 +60,8 @@ class Tests(unittest.TestCase):
             projection=N.project(m,P,ROOT,POLICY,pack,fs,self.reg)
             plan=O.generate({k:v for k,v in projection['pack'].items() if k!='found'},self.reg)
             plan['problems']+=projection['pack']['found']
+            # Demand a precise live cause rather than the production fail-closed fallback.
+            C.live(m,P,ROOT,projection['pack'],POLICY,fs,projection)
             a,ans,consumed=C.current(m,P,ROOT,projection['pack'],plan,self.reg,POLICY,fs,projection)
             self.assertTrue(ans, (pack.get('native_role_selection'),projection.get('policy_blockers'),states))
             self.assertTrue(consumed)
