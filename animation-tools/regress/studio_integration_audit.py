@@ -76,5 +76,11 @@ class Tests(unittest.TestCase):
         LN=self.M['LN'];broken=copy.copy(rb)
         with mock.patch.object(LN,'visual_finish_matches',names_nothing):
             workers={w:tuple(ms) for w,ms in IA.runner_workers(self.M['RUN']).items()};planted=IA.receipt_binding(self.M,workers)['in-process-visual-finish']
-        self.assertEqual(len(planted['unnamed']),planted['modes']);self.assertEqual(broken['in-process-visual-finish'],rb['in-process-visual-finish'])
+        self.assertEqual(len(planted['unnamed']),planted['modes']-planted['exactly_bound']);self.assertEqual(broken['in-process-visual-finish'],rb['in-process-visual-finish'])
+        # a mode bound exactly by studio/receipt_binding.py is not reported; without that binding it is
+        RB=sys.modules.get('studio.receipt_binding')
+        if RB is not None:
+            with mock.patch.object(LN,'visual_finish_matches',names_nothing),mock.patch.object(RB,'owns',lambda mode:False):
+                bare=IA.receipt_binding(self.M,workers)['in-process-visual-finish']
+            self.assertEqual(bare['exactly_bound'],0);self.assertEqual(len(bare['unnamed']),bare['modes']);self.assertGreater(planted['exactly_bound'],0)
 if __name__=='__main__':unittest.main(verbosity=2)
