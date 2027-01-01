@@ -1,12 +1,13 @@
 """Exact diagnostic source continuity and native world-authoring replay."""
 from pathlib import Path
+from studio import role_output as RO
 from world import continuity_directives as CD,state_gate as WG,plan_world as PW
 from plan import continuity_obligations as CO
 from motion import worker as W
 RULES='continuity-record-1';ADOPT_RULE='continuity-adoption-1';LEDGER='source-continuity';AUTHOR='continuity-authoring';COMPILE='continuity-world-compile'
 APPROVED_LEDGER='approved-source-continuity';APPROVED_AUTHOR='approved-continuity-authoring';SYMBOLIC_RULES='approved-continuity-symbolic-1'
 SYMBOLIC_MODES=(APPROVED_LEDGER,APPROVED_AUTHOR)
-SOURCE_REQUIREMENTS='source-continuity-requirements';SOURCE_RULES='source-continuity-requirements-1'
+SOURCE_REQUIREMENTS='source-continuity-requirements';SOURCE_RULES='source-continuity-requirements-2'
 MODES={SOURCE_REQUIREMENTS:(SOURCE_REQUIREMENTS,SOURCE_REQUIREMENTS+'.json'),'source-continuity':(LEDGER,'source-continuity.json'),'continuity-compile':(COMPILE,'continuity-world-compile.json'),'continuity-authoring':(AUTHOR,'continuity-authoring.json'),'continuity-directives':('world-directives','world-directives.json'),'native-continuity-proof':('native-continuity-proof','native-continuity-proof.json')}
 MODES.update({k:(k,k+'.json') for k in SYMBOLIC_MODES})
 def need(ok,msg):
@@ -26,7 +27,11 @@ def approved_requirements(m,c,rec,ids,guards):
     selected=[i for i in ids if rec[i][1]['kind']!='code']
     need(len(selected)==1 and rec[selected[0]][1]['kind']=='plan-2' and rec[selected[0]][1].get('draft') is False,'exact approved current plan-2 required')
     from studio import native_chapter_coverage as NC
+    need(all(i in m.d['artifacts'] for i in guards),'unregistered source obligation guard')
     NC.verify_guard(m,c,selected[0],guards)
+    from world import source_proof as SP
+    if SP.local_plan_record(rec,selected[0]):
+        SP.continuity_projection(c,m,rec,selected[0])
     PC.wait(m.source_ok(),'current source authorization required for obligations record')
     PC.approved(c,m,[*ids,*guards])
     p=WG.read(rec[selected[0]][0]);v=CO.derive(p)
@@ -40,7 +45,8 @@ def requirements_gate(c):
         f['evidence']['checker_version']=SOURCE_RULES
         return f
     try:
-        m,S=WG.snapshot(c);a=S[c.id][0];need(a['kind']==SOURCE_REQUIREMENTS and a.get('draft') is False,'draft cannot supply approved source obligations')
+        from world import source_proof as SP
+        SP.require_local_scope(c.m,c.project,[c.id]);m,S=WG.snapshot(c);a=S[c.id][0];need(a['kind']==SOURCE_REQUIREMENTS and a.get('draft') is False,'draft cannot supply approved source obligations')
         ids=PC.selected(a);guards=PC.guarded(a);_,_,rec=CW.selected_tree(m,c.root,c.project,ids,guards)
         want=approved_requirements(m,c,rec,ids,guards)
         need(PW.canon(want)==PW.canon(WG.read(c.file)),'source obligations changed or self-resealed')
@@ -68,6 +74,9 @@ def approved_ledger(m,c,rec,ids,guards):
     PC.wait(m.source_ok(),'current owner source scope required')
     PC.approved(c,m,[*ids,*guards])
     q=rec[r['requirements']][1];need([i for i in PC.selected(q) if rec[i][1]['kind']!='code']==[r['plan']],'foreign independent source requirements ancestry')
+    from world import source_proof as SP
+    if SP.local_plan_record(rec,r['plan']):
+        SP.continuity_projection(c,m,rec,r['plan'])
     p=WG.read(rec[r['plan']][0]);d=WG.read(rec[r['requirements']][0]);v=CO.derive(p)
     need(d==dict(format=SOURCE_RULES,plan=PC.pin(rec[r['plan']][1]),obligations=v,authority='SOURCE_WORLD_OBLIGATIONS_ONLY',production_release=False),'wrong exact source requirements replay')
     need(CO.verify(p,CO.canon(v)) and v['world_verified'] is False and v['production_eligible'] is False,'symbolic source obligations cannot certify world')
@@ -80,7 +89,8 @@ def symbolic_gate(c,mode):
         f['evidence']['checker_version']=SYMBOLIC_RULES;f['expected']='exact current source and approved symbolic declaration only; physical, material, visual and release gates remain independently required'
         return [f]
     try:
-        m,S=WG.snapshot(c);a=S[c.id][0];need(a['kind']==mode and a['draft'] is False,'symbolic continuation cannot be draft')
+        from world import source_proof as SP
+        SP.require_local_scope(c.m,c.project,[c.id]);m,S=WG.snapshot(c);a=S[c.id][0];need(a['kind']==mode and a['draft'] is False,'symbolic continuation cannot be draft')
         ids=PC.selected(a);guards=PC.guarded(a);_,_,rec=CW.selected_tree(m,c.root,c.project,ids,guards)
         if mode==APPROVED_LEDGER:raw=approved_ledger(m,c,rec,ids,guards)
         else:
@@ -140,10 +150,11 @@ def stage_metadata(m,root,project,selected_ids,guards,output,declared,*,mode,cod
     if code_only:
         need(output is None,'code-only preview cannot target output')
         return dict(format=RULES,authority='CODE_ONLY_NO_OUTPUT',production_eligible=False)
-    need(type(declared) is dict and set(declared)=={'id','kind','path'} and declared['kind']==kind and declared['path']==name and AD.ident(declared['id']),'wrong exact continuity output')
+    need(type(declared) is dict and set(declared)=={'id','kind','path'} and AD.ident(declared['id']) and (RO.matches(declared,dict(id=declared['id'],kind=kind,path=name)) if mode in (SOURCE_REQUIREMENTS,*SYMBOLIC_MODES) else (declared['kind'],declared['path'])==(kind,name)),'wrong exact continuity output')
     hits=[s for s in project['stages'] if declared['id'] in [o['id'] for o in s.get('makes',[])]]
     need(len(hits)==1 and (not hits[0].get('diagnostic') if mode in (SOURCE_REQUIREMENTS,*SYMBOLIC_MODES) else hits[0].get('diagnostic') is True) and hits[0].get('run')==['{py}','world/continuity_record.py',mode] and hits[0].get('makes')==[declared],'continuity metadata coordinator must remain diagnostic')
-    p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected_ids,guards)
+    from world import source_proof as SP
+    SP.require_local_scope(m,project,[*selected_ids,*guards]);p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected_ids,guards)
     ids=[i for i in selected_ids if rec[i][1]['kind']!='code'];need(set(ids)==set(hits[0]['inputs']),'continuity selected input list differs')
     if mode==SOURCE_REQUIREMENTS:
         raw=PW.canon(approved_requirements(live,c,rec,selected_ids,guards))
@@ -164,7 +175,7 @@ def stage_metadata(m,root,project,selected_ids,guards,output,declared,*,mode,cod
         current,ctx,now=CW.selected_tree(live,root,project,selected_ids,guards);need(now==rec,'world continuity scope changed')
         if mode in SYMBOLIC_MODES:need(current.d['source']==live.d['source'],'current symbolic source grant changed')
         if mode in (SOURCE_REQUIREMENTS,*SYMBOLIC_MODES):CW.snapshot_same(live,c,rec,selected_ids,guards)
-    fresh();W.atomic_output(p,{name:raw});f=p/name
+    name=declared['path'];fresh();W.atomic_output(p,{name:raw});f=p/name
     try:fresh();need(f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw),'continuity staged bytes changed')
     except Exception:
         if p.resolve()==p and f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw):f.unlink()

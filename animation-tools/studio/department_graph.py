@@ -803,7 +803,7 @@ def declaration(mode,sid,params):
         EF.declaration(out)
         return RUN.ENVIRONMENT_WORKER,'background',[out]
     if mode in SINGLE:
-        scopable=mode in (RUN.CHAR_REUSE_MODE,*RUN.NATIVE_GUIDE_MODES) or mode in RUN.ARTICULATION_MODES+RUN.RIG_SUCCESSOR_MODES+RUN.C2_METADATA_MODES+RUN.COMPONENT_META+RUN.DESIGN_METADATA+RUN.DESIGN_ADOPTION+('c2-unsigned-package','design-jobs','design-art-jobs')
+        scopable=mode in (*RUN.CONTINUITY_APPROVED_MODES,*RUN.APPROVED_WORLD_MODES,RUN.NATIVE_WSP_MODE,RUN.APPROVED_DIRECTIVES_MODE,RUN.STATE_JOIN_MODE,RUN.CHAR_REUSE_MODE,*RUN.NATIVE_GUIDE_MODES) or mode in RUN.ARTICULATION_MODES+RUN.RIG_SUCCESSOR_MODES+RUN.C2_METADATA_MODES+RUN.COMPONENT_META+RUN.DESIGN_METADATA+RUN.DESIGN_ADOPTION+('c2-unsigned-package','design-jobs','design-art-jobs')
         need(set(params)=={'output_id'} or scopable and set(params)=={'output_id','scoped'} and params['scoped'] is True,'exact metadata output identity or explicit artifact scope required')
         worker,dept,kind,path=SINGLE[mode]
         if params.get('scoped') is True:

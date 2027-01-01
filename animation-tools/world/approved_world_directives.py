@@ -5,6 +5,7 @@ or renderer. Signed WSP must cover the raw bytes, and current numeric continuity
 guard independently rederives those bytes. No new source approval/signing.
 """
 from pathlib import Path
+from studio import role_output as RO
 from world import source_proof as SP,approved_continuity_compile as ACC,state_gate as WG,plan_world as PW
 from finish import production_cels as PC,production_cel_worker as CW
 from motion import worker as W
@@ -17,7 +18,7 @@ def declaration(mode,i):
     return dict(id=i,kind=KIND,path=PATH)
 def derive(m,root,project,selected,guards):
     from gateset import Ctx
-    live,c,rec=CW.selected_tree(m,root,project,selected,guards)
+    SP.require_local_scope(m,project,[*selected,*guards]);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
     ids=[i for i in selected if rec[i][1]['kind']!='code'];gid=[i for i in guards if rec[i][1]['kind']!='code']
     r={k:next((i for i in ids if rec[i][1]['kind']==kind),None) for k,kind in ROLES.items()}
     need(None not in r.values() and len(ids)==len(set(ids))==len(r) and set(r.values())==set(ids),'exact current raw directive and signed WSP/plan/stage/motion selected only')
@@ -39,10 +40,10 @@ def stage_metadata(m,root,project,selected,guards,output,declared,*,mode,code_on
     need(mode==MODE and type(code_only) is bool,'exact approved directive mode required')
     if code_only:
         need(output is None,'code-only scope cannot write directives');return dict(format=RULES,production_release=False)
-    need(declared==declaration(mode,declared['id']),'wrong exact approved directive output')
+    need(RO.matches(declared,declaration(mode,declared['id'])),'wrong exact approved directive output')
     hits=[s for s in project.get('stages',[]) if declared['id'] in [o['id'] for o in s.get('makes',[])]]
     need(len(hits)==1 and hits[0].get('diagnostic',False) is False and hits[0].get('run')==['{py}',WORKER,MODE] and hits[0]['makes']==[declared],'fixed approved world directive coordinator required')
-    p=CW.attempt_folder(m,output);raw=derive(m,root,project,selected,guards);W.atomic_output(p,{PATH:raw});f=p/PATH
+    p=CW.attempt_folder(m,output);raw=derive(m,root,project,selected,guards);W.atomic_output(p,{declared['path']:raw});f=p/declared['path']
     try:need(derive(m,root,project,selected,guards)==raw and W.sha(f.read_bytes())==W.sha(raw),'approved directive source changed during publication')
     except Exception:
         if f.is_file() and not f.is_symlink() and W.sha(f.read_bytes())==W.sha(raw):f.unlink()

@@ -6,10 +6,11 @@ is checked. Air/material, independent source/world and visible evidence remain
 separate duties. No provider, media dispatch, key enrollment or signing.
 """
 from pathlib import Path
+from studio import role_output as RO
 from world import continuity_directives as CD,continuity_record as CR,state_gate as WG,plan_world as PW
 from finish import production_cels as PC,production_cel_worker as CW
 from motion import worker as W
-KIND='approved-continuity-compile';RULES='approved-continuity-compile-3';PATH=KIND+'.json'
+KIND='approved-continuity-compile';RULES='approved-continuity-compile-4';PATH=KIND+'.json'
 ROLES={'plan':'plan-2','stage':'stage','motion':'motion','ledger':'approved-source-continuity','author':'approved-continuity-authoring'}
 def need(ok,msg):
     if not ok:raise ValueError(msg)
@@ -41,7 +42,8 @@ def compile_approved(raw,pins):
     need(d['production_eligible'] is False and d['production_blocking'] is True,'numeric continuity cannot certify physical/material/visual scope')
     return d
 def derive(m,root,project,ids,guards=()):
-    live,c,rec=CW.selected_tree(m,root,project,ids,guards)
+    from world import source_proof as SP
+    SP.require_local_scope(m,project,[*ids,*guards]);live,c,rec=CW.selected_tree(m,root,project,ids,guards)
     r=CR.roles(live,ids,ROLES)
     from motion import grounded_turn_force_authority as GTRF
     qualified=GTRF.frontier_qualification_guards(live,ids,guards)
@@ -53,6 +55,7 @@ def derive(m,root,project,ids,guards=()):
     def direct(k,parents):
         a=rec[r[k]][1];need({r[x] for x in parents}<={v['id'] for v in a['parents']},'foreign or missing selected current '+k+' ancestry')
     direct('stage',['plan']);direct('motion',['stage']);direct('ledger',['plan']);direct('author',['plan','stage','ledger'])
+    if SP.local_plan_record(rec,r['plan']):SP.continuity_projection(c,live,rec,r['plan'])
     raw={k:Path(rec[i][0]).read_bytes() for k,i in r.items()}
     pins={k:rec[i][1]['sha256'] for k,i in r.items()};need(all(W.sha(raw[k])==pins[k] for k in r),'registered continuity bytes changed')
     d=compile_approved(raw,pins);reviews=numeric_review_scope(d)
@@ -62,7 +65,8 @@ def gate(c):
     def row(v,why):
         q=CR.row(c,'CONT-COMPILE-APPROVED',v,why);q['expected']='approved source/native actor coverage and exact derived directives; separate physical/material/visual requirements mandatory';q['evidence'].update(checker='world/approved_continuity_compile.py',checker_version=RULES);return [q]
     try:
-        m,S=WG.snapshot(c);a=S[c.id][0];need(a['kind']==KIND and a.get('draft') is False,'approved continuity must be a distinct non-draft source metadata record')
+        from world import source_proof as SP
+        SP.require_local_scope(c.m,c.project,[c.id]);m,S=WG.snapshot(c);a=S[c.id][0];need(a['kind']==KIND and a.get('draft') is False,'approved continuity must be a distinct non-draft source metadata record')
         want=derive(m,c.root,c.project,PC.selected(a),PC.guarded(a));need(PW.canon(want)==PW.canon(WG.read(c.file)),'compiled continuity differs from exact current source/native replay')
         need(WG.snapshot(c)[1]==S,'continuity scope changed during replay')
         if want['numeric_review']['numeric_coverage_holds']:
@@ -73,16 +77,16 @@ def gate(c):
 def stage_metadata(m,root,project,selected,guards,output,declared,*,code_only=True):
     if code_only:
         need(output is None,'code-only preview cannot target output');return dict(format=RULES,production_release=False)
-    need(type(declared) is dict and set(declared)=={'id','kind','path'} and declared['kind']==KIND and declared['path']==PATH,'exact approved continuity declaration required')
+    need(type(declared) is dict and set(declared)=={'id','kind','path'} and RO.matches(declared,dict(id=declared['id'],kind=KIND,path=PATH)),'exact approved continuity declaration required')
     hits=[x for x in project['stages'] if declared['id'] in [o['id'] for o in x.get('makes',[])]]
     need(len(hits)==1 and hits[0].get('diagnostic') is not True and hits[0].get('run')==['{py}','world/approved_continuity_compile.py',KIND] and hits[0]['makes']==[declared],'approved continuity coordinator scope differs')
     p=CW.attempt_folder(m,output);d=derive(m,root,project,selected,guards);raw=PW.canon(d)
-    W.atomic_output(p,{PATH:raw})
-    try:need(PW.canon(derive(m,root,project,selected,guards))==raw and W.sha((p/PATH).read_bytes())==W.sha(raw),'approved continuity changed during staging')
+    W.atomic_output(p,{declared['path']:raw})
+    try:need(PW.canon(derive(m,root,project,selected,guards))==raw and W.sha((p/declared['path']).read_bytes())==W.sha(raw),'approved continuity changed during staging')
     except Exception:
-        if (p/PATH).is_file() and not (p/PATH).is_symlink() and W.sha((p/PATH).read_bytes())==W.sha(raw):(p/PATH).unlink()
+        if (p/declared['path']).is_file() and not (p/declared['path']).is_symlink() and W.sha((p/declared['path']).read_bytes())==W.sha(raw):(p/declared['path']).unlink()
         raise
-    return dict(format=RULES,output=dict(id=declared['id'],kind=KIND,path=PATH,sha256=W.sha(raw)),production_release=False)
+    return dict(format=RULES,output=dict(id=declared['id'],kind=KIND,path=declared['path'],sha256=W.sha(raw)),production_release=False)
 def check_directives(c,m,rec,a,p):
     """Production world evidence still owns material and source claims.
     When approved compile is declared, its exact generated directives must

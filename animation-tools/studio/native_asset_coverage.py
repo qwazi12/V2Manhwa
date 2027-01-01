@@ -26,7 +26,7 @@ OWNERS={
  'reader-reveal-set':(('reader-reveal-set',),'reader-commit-reveal-1',('reader-protocol',)),
  'reader-reveal-register':(('reader-reveal-register',),'reading-register-1',('reader-protocol',)),
  'reader-reveal-comparison':(('reader-reveal-comparison',),'readings-compared-1',('reader-protocol',)),
- 'source-continuity-requirements':(('source-continuity-requirements',),'source-continuity-requirements-1',('source-obligations',)),
+ 'source-continuity-requirements':(('source-continuity-requirements',),'source-continuity-requirements-2',('source-obligations',)),
  'approved-source-continuity':(('approved-source-continuity',),'source-continuity-1',('approved-source-continuity',)),
  'metric-source-work-order':(('metric-source-work-order',),'metric-source-work-order-record-1',('metric-source',)),
  'metric-source-candidate':(('metric-source-candidate',),'metric-source-candidate-record-1',('metric-source',)),

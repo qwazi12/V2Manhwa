@@ -46,6 +46,19 @@ class Tests(unittest.TestCase):
                     req=NLA.request(m,c,rec,selected,[]);ctx,C,values,clock,units,first,shots,_,_,_,by=NLA.numeric_context(m,c,rec,selected,[])
                     self.assertEqual(req['context']['story'],si);self.assertEqual(req['source_projection']['runtime'],runtime);self.assertEqual(req['source_projection']['global_native_range'],r['local_native_range']);self.assertEqual(set(units),set(r['source_units']));self.assertEqual(values['story'],P['source']);self.assertEqual(clock.terminal_i,r['local_native_range'][1]-r['local_native_range'][0]);self.assertFalse(req['production_release']);self.assertFalse(by)
                     self.assertNotEqual(values['story'],src);self.assertEqual({u['id'] for u in req['obligations']['units']},set(first))
+                    # Actual existing source/native continuity computation from
+                    # the exact current source projection, never a new reader.
+                    from world import continuity_record as CR,source_state_effects as SSE
+                    from plan import continuity_obligations as CO
+                    ss,rr,sc=SP.continuity_projection(c,m,rec,'plan','story','reading')
+                    self.assertEqual(ss,P['source']);self.assertEqual(sc['source'],si);self.assertEqual(sc['reading'],ri)
+                    self.assertTrue(SSE.compile_obligations(ss,P,rr)['source_reading_bound'])
+                    self.assertRaises(ValueError,SSE.compile_obligations,src,P,reading)
+                    self.assertRaises(ValueError,SP.continuity_projection,c,m,rec,'plan','story','authority')
+                    q=CR.approved_requirements(m,c,rec,['plan'],[]);self.assertEqual(q['obligations'],CO.derive(P));self.assertFalse(q['production_release'])
+                    put('requirements',CR.SOURCE_REQUIREMENTS,q,['plan']);A['requirements']=rec['requirements'][1]
+                    self.assertEqual(CR.approved_ledger(m,c,rec,['plan','requirements'],[]),CO.canon(CO.derive(P)))
+
                     # Legacy direct global source path cannot replace exact local ancestry.
                     refs={'parents':[dict(id=i) for i in selected]}
                     self.assertRaises(ValueError,SP.context,{'context':C},rec,refs,native_story=True)
@@ -88,8 +101,48 @@ class Tests(unittest.TestCase):
             elif fault=='origin':bad[0]['makes'][0]['kind']='original-story-source-record'
             else:bad[1]['diagnostic']=True
             self.assertRaises(ValueError,RUN.native_layout_source_inputs,st,bad,ids,ROOT)
+    def test_repeated_world_declared_paths(self):
+        from studio import run as RUN,department_graph as DG,role_output as RO
+        from world import approved_native_state_join as NJ,continuity_record as CR
+        import json
+        # Pure ordinary graph load: two typed plan declarations only, no
+        # execution or approval. RUN catches the actual duplicate output path.
+        with tempfile.TemporaryDirectory() as d:
+            h=Path(d);project=dict(name='world-scopes',fps=[24,48,60],stages=[])
+            for x in ('a','b'):
+                project['stages'].append(dict(id='plan-'+x,department='planning',run=['{py}','plan/schema.py'],makes=[dict(id='plan-'+x,kind='plan-2',path='plan-'+x+'.json')]))
+                worker,dept,makes=DG.declaration(CR.SOURCE_REQUIREMENTS,'req-'+x,{'output_id':'req-'+x})
+                project['stages'].append(dict(id='req-'+x,department=dept,run=['{py}',worker,CR.SOURCE_REQUIREMENTS],needs=['plan-'+x],inputs=['plan-'+x],makes=makes))
+            path=h/'p.json';path.write_text(json.dumps(project))
+            with self.assertRaises(RUN.Invalid) as e:RUN.load(path,h/'out')
+            self.assertIn('same file',str(e.exception))
+            for st in project['stages'][1::2]:
+                o=st['makes'][0];o['path']=RO.scoped(o['id'],o['path'])
+                self.assertEqual(RUN.coordinator_mode(st),CR.SOURCE_REQUIREMENTS)
+            path.write_text(json.dumps(project));RUN.load(path,h/'out')
+            for x in ('a','b'):
+                _,_,out=DG.declaration(NJ.KIND,'join-'+x,{'output_id':'join-'+x,'scoped':True})
+                self.assertEqual(out,[NJ.declaration('join-'+x,scoped=True)])
+                st=dict(id='join-'+x,run=['{py}',NJ.WORKER,NJ.KIND],inputs=['role-'+str(i) for i in range(len(NJ.ROLES)+1)],makes=out)
+                self.assertEqual(RUN.coordinator_mode(st),NJ.KIND)
+                st['makes'][0]['path']=RO.scoped('foreign-'+x,NJ.PATH)
+                self.assertRaises(ValueError,RUN.coordinator_mode,st)
+            for mode,n,g in ((CR.SOURCE_REQUIREMENTS,1,0),(CR.APPROVED_LEDGER,2,0),(CR.APPROVED_AUTHOR,4,1),('approved-continuity-compile',5,0),('native-world-source-evidence',6,0),('approved-world-directives',5,1),('approved-world-compile',4,0),('approved-actor-state-plan',4,0),('approved-air-roster',4,0),('approved-air-spec',5,0)):
+                if mode=='native-world-source-evidence':mode=RUN.NATIVE_WSP_MODE
+                for x in ('a','b'):
+                    i='out-'+x;worker,dept,out=DG.declaration(mode,i,{'output_id':i,'scoped':True})
+                    st=dict(id=i,run=['{py}',worker,mode],inputs=['role-'+str(j) for j in range(n)],makes=out)
+                    if g:st['guard_inputs']=['guard-'+str(j) for j in range(g)]
+                    self.assertEqual(RUN.coordinator_mode(st),mode)
+                    out[0]['path']=RO.scoped('foreign',DG.SINGLE[mode][3])
+                    self.assertRaises(ValueError,RUN.coordinator_mode,st)
     def test_no_local_scope_before_tree(self):
         op=dict(id='ordinary-plan',run=['{py}',OP.WORKER,OP.MODE],makes=[OP.declaration('plan')]);m=NS(d={'artifacts':{'plan':{}}},_upstream=lambda i:set())
         with patch.object(SP.MA,'stage_scope',side_effect=SP.MA.Refused('no private scope')),patch.object(NLA.CW,'selected_tree',side_effect=AssertionError('unexpected private read')) as read:
             self.assertRaises(ValueError,NLA.stage,m,ROOT,{'stages':[op]},['plan'],[],None,NLA.declaration(NLA.REQUEST,'x'),mode=NLA.REQUEST,code_only=False);read.assert_not_called()
+            from world import approved_native_state_join as NJ,approved_continuity_compile as ACC,approved_world_directives as AWD
+            self.assertRaises(ValueError,NJ.derive,m,ROOT,{'stages':[op]},['plan'],[]);read.assert_not_called()
+            self.assertRaises(ValueError,ACC.derive,m,ROOT,{'stages':[op]},['plan'],[]);read.assert_not_called()
+            self.assertRaises(ValueError,AWD.derive,m,ROOT,{'stages':[op]},['plan'],[]);read.assert_not_called()
+
 if __name__=='__main__':unittest.main(verbosity=2)

@@ -195,6 +195,25 @@ def local_projection(c,m,rec,pi,si,ri=None):
         ensure_subset(original,local,r['source_units'])
         return dict(runtime=PC.pin(rec[rid][1]),source=PC.pin(rec[si][1]),reading=PC.pin(rec[r0][1]),source_event=r['source_event'],scene=r['scene'],global_frames=r['global_frames'],global_native_range=r['local_native_range'],source_units=r['source_units'],story=local)
 
+def continuity_projection(c,m,rec,pi,si=None,ri=None):
+    """Replay exact canonical local source and projected reading for the
+    ordinary world department. A projected reader is never a new live
+    independent reader; retain its original approved global reader pin."""
+    from motion import scene_runtime as RT
+    from finish import production_cels as PC
+    need(local_plan_record(rec,pi),'no exact source-local ordinary plan')
+    rid=next(i for i in PC.selected(rec[pi][1]) if rec[i][1]['kind']==RT.PLAN)
+    r=RT.read(rec,rid)['scope']
+    source_i=r['source']['id'] if si is None else si
+    reading_i=r['reading']['id'] if ri is None else ri
+    q=local_projection(c,m,rec,pi,source_i,reading_i)
+    R=r['projected_reader'];P=CEL.read(rec[pi][0])
+    from plan import story
+    need(not story.check_reading(R,q['story']) and story.ledger(R)==P['reader']['events'] and R.get('relations',[])==P['reader'].get('relations',[]),'foreign exact projected scene reader')
+    # Its authority is the current global reader and exact OP replay above.
+    scope={k:v for k,v in q.items() if k!='story'}
+    return q['story'],R,scope
+
 def ensure_subset(original,local,units):
     # Original unit IDs, bytes/offset/span metadata, and order retained. No
     # foreign source unit or edited textual alias can justify a local claim.
@@ -498,8 +517,9 @@ def declaration(mode,i):
     return dict(id=i,kind=KIND,path=PATH)
 
 def stage_declared(c,a):
+    from studio import role_output as RO
     hits=[s for s in c.project.get('stages',[]) if a['id'] in [o['id'] for o in s.get('makes',[])]]
-    need(len(hits)==1 and hits[0].get('diagnostic',False) is False and hits[0].get('run')==['{py}',WORKER,MODE] and hits[0].get('makes')==[declaration(MODE,a['id'])],'native WSP ledger requires exact trusted signed-packet adoption')
+    need(len(hits)==1 and hits[0].get('diagnostic',False) is False and hits[0].get('run')==['{py}',WORKER,MODE] and len(hits[0].get('makes',[]))==1 and RO.matches(hits[0]['makes'][0],declaration(MODE,a['id'])),'native WSP ledger requires exact trusted signed-packet adoption')
     return hits[0]
 
 def packet_input(rec,ids):

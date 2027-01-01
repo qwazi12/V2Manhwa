@@ -156,7 +156,7 @@ def derive(m,c,rec,selected,guards,kind):
 
 def stage_declared(c,a,kind):
     hits=[s for s in c.project['stages'] if a['id'] in [o['id'] for o in s.get('makes',[])]]
-    need(len(hits)==1 and hits[0].get('diagnostic',False) is False and hits[0].get('run')==['{py}',WORKER,MODES[kind]] and hits[0].get('makes')==[declaration(MODES[kind],a['id'])],'exact trusted approved world coordinator required')
+    need(len(hits)==1 and hits[0].get('diagnostic',False) is False and hits[0].get('run')==['{py}',WORKER,MODES[kind]] and len(hits[0].get('makes',[]))==1 and RO.matches(hits[0]['makes'][0],declaration(MODES[kind],a['id'])),'exact trusted approved world coordinator required')
     return hits[0]
 
 def approved_replay(c,m,rec,a,p):
@@ -176,7 +176,7 @@ def stage_metadata(m,root,project,selected,guards,output,declared,*,mode,code_on
     if code_only:
         need(output is None,'code-only cannot write approved world output');return dict(mode=mode,production_release=False)
     kind=OUTPUTS[mode];need(RO.matches(declared,declaration(mode,declared['id'])),'wrong approved world declaration')
-    p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
+    SP.require_local_scope(m,project,[*selected,*guards]);p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards)
     st=stage_declared(c,declared,kind);need(set(st['inputs'])=={i for i in selected if rec[i][1]['kind']!='code'},'world stage input mismatch')
     raw,_=derive(live,c,rec,selected,guards,kind)
     CW.snapshot_same(live,c,rec,selected,guards);W.atomic_output(p,{declared['path']:raw});f=p/declared['path']

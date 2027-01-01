@@ -171,7 +171,8 @@ def approved_gate(c):
         r['evidence'].update(checker='world/continuity_authority.py',checker_version=APPROVED_RULES)
         return [r]
     try:
-        m,S=WG.snapshot(c);a=S[c.id][0];need(a['kind']==CR.APPROVED_AUTHOR and a['draft'] is False,'draft/foreign approved symbolic author')
+        from world import source_proof as SP
+        SP.require_local_scope(c.m,c.project,[c.id]);m,S=WG.snapshot(c);a=S[c.id][0];need(a['kind']==CR.APPROVED_AUTHOR and a['draft'] is False,'draft/foreign approved symbolic author')
         ids,guards=PC.selected(a),PC.guarded(a);_,_,rec=CW.selected_tree(m,c.root,c.project,ids,guards)
         raw,_=approved_author(m,c,rec,ids,guards)
         need(raw==c.file.read_bytes(),'approved symbolic authored bytes changed')
