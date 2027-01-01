@@ -36,20 +36,25 @@ def role_ids(rec,s,g,mode):
 def registered_scope(project,o,s,g,rec):
     mode=o['kind'];need(o==declaration(mode,o['id'],o['fps']),'wrong artifact-ID scoped whole visual output')
     hs=[st for st in project['stages'] if st.get('run')==['{py}',WORKER,mode] and st.get('makes')==[o]]
-    need(len(hs)==1 and not hs[0].get('diagnostic') and set(hs[0].get('inputs',[]))==set(role_ids(rec,s,g,mode)) and not hs[0].get('guard_inputs'),'exact ordinary signed whole-source visual media declaration required')
+    need(len(hs)==1 and not hs[0].get('diagnostic') and hs[0].get('inputs')==role_ids(rec,s,g,mode) and not hs[0].get('guard_inputs'),'exact ordered signed whole-source visual media declaration required')
     return hs[0]
 def expected_rows(admission,rate):
     """Pure complete expected RGB/PTS roster, no actual frame decoding."""
     need(admission['format']==V.RULES and admission['authority']=='EXACT_CURRENT_LOCAL_VISUAL_SOURCE_ASSEMBLY_ADMISSION_ONLY' and admission['actual_video_written'] is False and admission['whole_video_decoded'] is False and admission['whole_visual_reviewed'] is False and admission['audio_verified'] is False and admission['production_release'] is False and type(rate) is int and rate in V.RATES,'wrong current complete visual admission scope')
-    k=str(rate);rows=[];scene_ids=[];digest_rows=[];cursor=0;clips=set();native=0
+    if admission.get('origin')=='canonical-chapter-panels':V.verify_chapter_frames(admission,rate)
+    k=str(rate);rows=[];scene_ids=set();cursor=0;clips=set();native=0
     w,h=admission['canvas'];need(type(w) is int and type(h) is int and w>0 and h>0,'invalid exact visual assembly canvas')
     for s in admission['scenes']:
         z=s['rates'][k];lo,hi=z['destination_frames'];nl,nh=s['global_native_range'];p=V.fullpin(z['clip'],'video');need(p['id'] not in clips and s['scene'] not in scene_ids and type(lo) is type(hi) is int and lo==cursor and lo<hi and nl==native and nh>nl and [nl,nh]==z['global_native_range'] and z['native_step']==240//rate and [nl,nh]==[lo*z['native_step'],hi*z['native_step']] and z['source_frames']==[0,hi-lo] and z['source_native_range']==[0,nh-nl],'foreign/duplicate/missing scoped source scene/clip')
         need(z['frame_count']==hi-lo==len(z['ordered_bgr_sha256']) and all(PC.hx(x) for x in z['ordered_bgr_sha256']) and z['frame_roster_sha256']==V.hashrows(z['ordered_bgr_sha256']),'invalid exact per-scene ordered BGR roster')
-        clips.add(p['id']);scene_ids.append(s['scene']);rows.extend(dict(decoded_bgr_sha256=x) for x in z['ordered_bgr_sha256']);cursor=hi;native=nh
+        clips.add(p['id']);scene_ids.add(s['scene']);rows.extend(dict(decoded_bgr_sha256=x) for x in z['ordered_bgr_sha256']);cursor=hi;native=nh
     duration=Fraction(cursor,rate);r=admission['rates'][k]
     need(rows and cursor<=VV.MAX_FRAMES and r['frames']==cursor and r['fps']==[rate,1] and r['native_step']==240//rate and Fraction(*r['duration'])==duration and admission['clock']['exports'][k]==cursor and admission['global_native_range']==[0,native] and admission['global_samples']==[0,native*200],'exact global visual terminal/clock mismatch')
     return [w,h],rows
+
+def ordered_clips(expected, actual):
+    need(actual == expected and len({p['id'] for p in actual}) == len(expected),
+         'missing, stale, repeated or reordered source-local visual clips')
 
 def scope(c,m,rec,s,g,o):
     mode=o['kind'];MA.active(mode);registered_scope(c.project,o,s,g,rec);ids=role_ids(rec,s,g,mode)
@@ -57,12 +62,14 @@ def scope(c,m,rec,s,g,o):
     need(a['source_event']==m.d['source']['event'] and m.source_ok(),'foreign current whole-source visual admission grant');hold(DA.approved_live(m,ai,'global-visual-admission'),'current independent whole-source visual admission witness missing')
     size,rows=expected_rows(a,o['fps']);expected=[x['rates'][str(o['fps'])]['clip'] for x in a['scenes']]
     if mode==CLIP:
-        clips=[i for i in ids if rec[i][1]['kind']=='video'];need(set(clips)=={x['id'] for x in expected} and all(x==V.pins(rec,x['id']) for x in expected),'foreign/omitted/duplicated local visual clip source')
+        ordered_clips(expected,[V.pins(rec,i) for i in ids if i!=ai])
         for x in expected:hold(DA.approved_live(m,x['id'],'delivered'),'current independently decoded local visual clip missing')
         return ai,a,size,rows,expected
     ci=next(i for i in ids if rec[i][1]['kind']==CLIP);hold(DA.approved_live(m,ci,'global-visual-clip'),'current independently decoded whole visual clip gate missing')
     d=RO.declared_output(c.project,ci,CLIP);need(d==declaration(CLIP,ci,o['fps']),'foreign whole-source actual clip rate or path')
-    actual=[i for i in PC.selected(rec[ci][1]) if rec[i][1]['kind']!='code'];need(set(actual)=={ai}|{x['id'] for x in expected} and all(x==V.pins(rec,x['id']) for x in expected),'foreign exact whole-source clip/admission role lineage')
+    actual=[i for i in PC.selected(rec[ci][1]) if rec[i][1]['kind']!='code']
+    need(actual.count(ai)==1,'foreign exact whole-source clip/admission role lineage')
+    ordered_clips(expected,[V.pins(rec,i) for i in actual if i!=ai])
     return ai,a,size,rows,V.pins(rec,ci)
 
 def concat_command(exe,rate,output):

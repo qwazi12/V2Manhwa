@@ -39,6 +39,9 @@ def roles(mode,kinds):
     return mode in MODES and Counter(kinds)==C
 def dsha(x):return W.sha(W.canon(x))
 def expected_pixels(v,rate):
+    if v.get('origin')=='canonical-chapter-panels':
+        from film import scene_global_visual_admission as V
+        V.verify_chapter_frames(v,rate)
     k=str(rate);step=240//rate;end=v['global_native_range'][1];need(type(end) is int and end>0 and end%step==0,'nonintegral canonical global visual export')
     out=[];at=0
     for s in v['scenes']:
