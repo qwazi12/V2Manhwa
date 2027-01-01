@@ -179,8 +179,23 @@ class Tests(unittest.TestCase):
         typed, typed_roles = fixture(1, False)
         with self.assertRaises(ValueError):
             plan(typed, typed_roles, self.home)
-        for base in (typed, chapter):
-            p = DG.extend(base, jobs, self.home)['project']
+        # The deliberately incomplete typed skeleton has no original metric
+        # ancestry. The full graph must reject it even before playback.
+        with self.assertRaisesRegex(ValueError, 'exact original current metric'):
+            DG.extend(typed, jobs, self.home)
+        from regress.scene_global_mux_graph import build
+        original = build(self.home, 1, single=True)
+        reviews = []
+        for r in FR.RATES:
+            ids = [f'mux-{suffix}-{r}' for suffix in ('admission','output','decoded')]
+            sid = 'playback-'+str(r)
+            reviews.append(dict(id=sid, mode=F.REVIEW, needs=ids, inputs=ids,
+                                params=dict(output_id=sid, fps=r)))
+        ids = [q['id'] for q in reviews]
+        reviews.append(dict(id='playback-complete', mode=F.COMPLETE, needs=ids, inputs=ids,
+                            params=dict(output_id='playback-complete')))
+        for base, requests in ((original, reviews), (chapter, jobs)):
+            p = DG.extend(base, requests, self.home)['project']
             self.assertEqual(set(PUB.declaration_scope(p)['rates']), {24, 48, 60})
             self.assertIn('separate current owner', PUB.decision(p))
             p['stages'].pop()
