@@ -17,6 +17,7 @@ import policy as PL
 # evidence of ownership. Scope the specific declared rule to the exact
 # routed callback and declared source closure; no positive receipt invented.
 LOCALIZED={
+    'aperture-stance-candidate/aperture-stance':('motion/aperture_stance.py',('APERTURE-STANCE-01','APERTURE-STANCE-02')),
     'approved-chapter-coverage/approved-chapter-coverage':('series/approved_chapter_coverage.py','APPROVED-CHAPTER-COVERAGE-01'),
     'ordinary-prop-scene/prop-scene':('render/ordinary_prop_proof.py','OPPS-01'),
     'ordinary-prop-backend/prop-backend':('render/ordinary_prop_runtime.py','OPRT-01'),

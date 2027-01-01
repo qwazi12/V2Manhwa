@@ -240,6 +240,8 @@ def requirements(source_mode,audio_mode,cast,rates,sound_mode='procedural',chara
         r('aperture-source-authority','world','aperture-source-authority',direct=('aperture-kinematic-review',),optional=True,workers=('world/native_aperture.py',))
         r('native-aperture-state','world','native-aperture-state',direct=('aperture-source-authority',),optional=True,workers=('world/native_aperture.py',))
         r('aperture-handle-authoring','motion','data',mode='source',optional=True)
+        r('aperture-stance-bounds','motion','data',mode='source',optional=True)
+        r('aperture-stance-candidate','motion','aperture-stance-candidate',direct=('native-aperture-state','source-normalized','reading-comparison','plan','layout','aperture-handle-authoring','aperture-stance-bounds',*rigs),mode='diagnostic',optional=True,workers=('motion/aperture_stance.py',))
         r('coupled-aperture-candidate','motion','coupled-aperture-candidate',direct=('native-aperture-state','source-normalized','reading-comparison','plan','layout','aperture-handle-authoring',*rigs),mode='diagnostic',optional=True,workers=('motion/coupled_aperture.py',))
         r('aperture-motion-candidate','motion','aperture-motion-candidate',direct=('native-aperture-state','plan','layout',*rigs),mode='diagnostic',optional=True,workers=('motion/aperture_adapter.py',))
         r('aperture-work','world','aperture-work',direct=('source-normalized','reading-comparison','plan','layout','aperture-authoring-source'),mode='diagnostic',optional=True,workers=('world/aperture_work.py',))
@@ -503,6 +505,7 @@ GATE_FLOOR={
  'ordinary-prop-scene':{'prop-scene'},'ordinary-prop-backend':{'prop-backend','prop-isolation-review','prop-render-owner'},'ordinary-prop-render-candidate':{'prop-candidate'},'ordinary-prop-render-readback':{'prop-independent-readback'},
  'prop-layer-rgba':{'prop-raster-source'},'ordinary-prop-ledger':{'prop-layer-ledger'},
  'prop-raster-request-set':{'prop-raster-requests'},
+ 'aperture-stance-candidate':{'aperture-stance'},
  'coupled-aperture-candidate':{'coupled-aperture'},
  'aperture-kinematic-review':{'aperture-kinematic','aperture-kinematic-owner','aperture-kinematic-reviewer'},'aperture-source-authority':{'aperture-source-authority'},'native-aperture-state':{'native-aperture-state'},'aperture-motion-candidate':{'aperture-motion-candidate'},
  'aperture-work':{'aperture-work'},
@@ -661,7 +664,7 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if character_mode!='supplied' and role in ('adaptive-geometry-review','approved-adaptive-constraints','layout'):return 'approved-adaptive-layout' if role=='layout' else role
     if role in ('source-continuity-requirements','approved-source-continuity','approved-continuity-authoring','approved-continuity-compile','source-continuity','continuity-authoring','continuity-compile','native-continuity-proof'):return role
     if role=='approved-native-state-join':return role
-    if role in ('coupled-aperture-candidate','aperture-kinematic-review','aperture-source-authority','native-aperture-state','aperture-motion-candidate'):return role
+    if role in ('aperture-stance-candidate','coupled-aperture-candidate','aperture-kinematic-review','aperture-source-authority','native-aperture-state','aperture-motion-candidate'):return role
     if role in ('aperture-work','precipitation-retention-model','qualified-precipitation-work','precipitation-model-request','precipitation-model-qualification'):return role
     if role in ('precipitation-authoring','precipitation-spec','precipitation-tracks','precipitation-exposure'):return role
     if (render_mode=='optical' or role in OPT.SHARED_METRIC_ROLES) and OPT.coordinator(role,native=character_mode!='supplied'):return OPT.coordinator(role,native=character_mode!='supplied')
