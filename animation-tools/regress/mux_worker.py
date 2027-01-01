@@ -77,11 +77,19 @@ class Cases(unittest.TestCase):
             D=dict(format=MW.SM.FORMAT,version=MW.SM.VERSION,roles={'report':MW.SM.pin('report',m.d['artifacts']['report'])},clock=dict(samples_per_channel=48000),pcm=dict(pcm_sha256={'mix':'a'*64,'voice':'b'*64,'effects':'c'*64}),cue_scope=[dict(id='step')],voice_slots=[])
             master=project/'master.json';master.write_bytes(MW.enc(D));m.register('master','sound-master',master.name,parents=['report'])
             def run(i):return GS.run_gates(m,i,policy,GS.Ctx(project,{},m.file(i),m=m,id=i))
-            with patch.object(PL,'POLICY',policy),patch.object(MW.SM,'_listening_ids',return_value=({},{})),patch.object(MW.SM,'from_snapshot',return_value=D) as mock_pcm:
+            with patch.object(PL,'POLICY',policy),patch.object(MW.SM,'_listening_ids',return_value=({'report':'report'},{})),patch.object(MW.SM,'from_snapshot',return_value=D) as mock_pcm:
                 self.assertEqual(run('report')['listening'],'NEEDS REVIEW');old=m.verdict('report','listening',MW.SM.LISTEN_RULES);f=old['evidence'][1];self.assertEqual(f['sample_scope'],[0,48000]);self.assertEqual(f['units'],[[0,47999]]);self.assertEqual(f['missing_units'],[]);self.assertEqual(f['evidence']['kind'],'proxy');self.assertFalse(f.get('legacy'));self.assertEqual(f['entity'],'report');ar=m.d['artifacts']['report'];self.assertEqual(GS.witness_rows(m,'report',ar['version'],ar['fp'],'listening',MW.SM.LISTEN_RULES),old['evidence'])
                 self.assertRaises(MW.Refused,MW.live_master,m,policy,'master','report')
                 m.resolve('report','listening',f['finding'],people['reviewer-test'],'mock fixture scope only','mock data-only exact sample and cue scope',rule_version=MW.SM.LISTEN_RULES)
-                self.assertEqual(run('master')['sound-master'],'PASS');a,F=MW.live_master(m,policy,'master','report');self.assertEqual(a,m.verdict('master','sound-master',MW.SM.RULES)['evidence']);self.assertEqual(F,old['evidence']);self.assertEqual(F[1]['units'],[[0,47999]]);am=m.d['artifacts']['master'];self.assertEqual(GS.witness_rows(m,'master',am['version'],am['fp'],'sound-master',MW.SM.RULES),a)
+                # The inert PCM adapter still must return the exact report
+                # identity. Empty/foreign role maps are not valid even if
+                # independent listening results and mocked PCM match.
+                for claimed in ({},{'report':'foreign'}):
+                    with patch.object(MW.SM,'_listening_ids',return_value=(claimed,{})):
+                        fault=MW.SM.master_findings(m,policy,'master')[0]
+                        self.assertEqual(fault['verdict'],'FAIL')
+                        self.assertIn('exact independently rederived source report roles',fault['observed'])
+                self.assertEqual(run('master')['sound-master'],'PASS',m.verdict('master','sound-master',MW.SM.RULES));a,F=MW.live_master(m,policy,'master','report');self.assertEqual(a,m.verdict('master','sound-master',MW.SM.RULES)['evidence']);self.assertEqual(F,old['evidence']);self.assertEqual(F[1]['units'],[[0,47999]]);am=m.d['artifacts']['master'];self.assertEqual(GS.witness_rows(m,'master',am['version'],am['fp'],'sound-master',MW.SM.RULES),a)
                 # Scoped reviewer approval cannot survive changed readback.
                 changed=copy.deepcopy(D);changed['pcm']['pcm_sha256']['mix']='f'*64;mock_pcm.return_value=changed;self.assertRaises(MW.Refused,MW.live_master,m,policy,'master','report');mock_pcm.return_value=D
                 shifted=copy.deepcopy(D);shifted['clock']['samples_per_channel']=47999;mock_pcm.side_effect=lambda snap,ids: shifted if not snap else D
@@ -107,10 +115,10 @@ class Cases(unittest.TestCase):
             D=dict(format=MW.SM.FORMAT,version=MW.SM.VERSION,roles={'report':MW.SM.pin('report',m.d['artifacts']['report'])},clock=dict(samples_per_channel=48000),pcm=dict(pcm_sha256={'mix':'a'*64,'voice':'b'*64,'effects':'c'*64}),cue_scope=[dict(id='step')],voice_slots=[])
             put('master','sound-master',D,['report']);m.source('synthetic exact source',True,by=people['owner'])
             def run(i):return GS.run_gates(m,i,policy,GS.Ctx(d,{},m.file(i),m=m,id=i))
-            with patch.object(PL,'POLICY',policy),patch.object(MW.SM,'_listening_ids',return_value=({},{})),patch.object(MW.SM,'from_snapshot',return_value=D):
+            with patch.object(PL,'POLICY',policy),patch.object(MW.SM,'_listening_ids',return_value=({'report':'report'},{})),patch.object(MW.SM,'from_snapshot',return_value=D):
                 self.assertEqual(run('report')['listening'],'NEEDS REVIEW');f=m.findings('report','listening',rule_version=MW.SM.LISTEN_RULES)[0]
                 m.resolve('report','listening',f['finding'],people['reviewer'],'mock scope only','mock registered exact cue scope',rule_version=MW.SM.LISTEN_RULES)
-                self.assertEqual(run('master')['sound-master'],'PASS');MW.live_master(m,policy,'master','report')
+                self.assertEqual(run('master')['sound-master'],'PASS',m.verdict('master','sound-master',MW.SM.RULES));MW.live_master(m,policy,'master','report')
                 put('omitted','data',{'guard':'changed'},['original']);put('omitted','data',{'guard':'original'},['original'])
                 self.assertTrue(m.source_ok()) # derived sibling, not a new source root
                 self.assertEqual(m.d['artifacts']['omitted']['version'],3)
