@@ -75,12 +75,16 @@ def join(refs,q,F,rows,sem,source,execution,review):
     PC.keys(review,'format request source execution frame_observations sequence_observations authority','independent optical review')
     need(review['format']==REVIEW+'-1' and review['request']==qr and review['source']==source_ref and review['execution']==exec_ref and review['authority']=='INDEPENDENT_ACTUAL_PRODUCTION_OPTICAL_REVIEW_ONLY','foreign review')
     need(all(isinstance(a,list) and len(a)==len(rows) for a in (source['frames'],execution['frames'],review['frame_observations'])),'incomplete exact production source/execution/review frame roster')
-    result=[];by_tick={};light_ids=set()
+    attestation_kinds={s['attestation']['kind'] for s in source['frames']}
+    need(len(attestation_kinds)==1 and attestation_kinds<= {'production-optical-frame-attestation','production-optical-frame-attestation-request'},'mixed or foreign exact native optical frame attestation roles')
+    attestation_kind=next(iter(attestation_kinds))
+    result=[];by_tick={};light_ids=set();attestation_ids=set()
     for (rate,n),s,e,r in zip(rows,source['frames'],execution['frames'],review['frame_observations']):
         w=rows[rate,n];clock={k:w[k] for k in ('rate','n','i','shot','time','t_ns')}
         PC.keys(s,'clock baseline_frame_sha256 approved_frame_sha256 frame_scope_sha256 source_evidence raw attestation occlusion physical_light','source frame')
-        need([s[k]['kind'] for k in ('raw','attestation','occlusion','physical_light')]==['production-optical-source-frame','production-optical-frame-attestation','native-occlusion-observation','optical-physical-light-proof'],'foreign approved optical frame roles')
+        need([s[k]['kind'] for k in ('raw','attestation','occlusion','physical_light')]==['production-optical-source-frame',attestation_kind,'native-occlusion-observation','optical-physical-light-proof'],'foreign approved optical frame roles')
         from render import optical_metric_proof as MP
+        MP.exact_pin(s['attestation']);need(s['attestation']['id'] not in attestation_ids,'reused optical frame attestation');attestation_ids.add(s['attestation']['id'])
         MP.exact_pin(s['physical_light']);need(s['physical_light']['id'] not in light_ids,'reused physical-light frame proof');light_ids.add(s['physical_light']['id'])
         need(s['clock']==clock and s['frame_scope_sha256']==w['frame_scope_sha256'] and all(PC.hx(s[k]) for k in ('baseline_frame_sha256','approved_frame_sha256')),'stale optical receiver/actor/source or clock')
         expected_source={i:dict(clock=clock,requirement=i,frame_scope_sha256=w['frame_scope_sha256'],baseline_frame_sha256=s['baseline_frame_sha256'],approved_frame_sha256=s['approved_frame_sha256']) for i in SOURCE_UNITS}

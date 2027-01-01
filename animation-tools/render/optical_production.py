@@ -18,6 +18,7 @@ RULES='production-optical-upstream-2'
 RAW='production-optical-source-frame'
 DELIVERY='production-optical-source-delivery'
 INTENT='production-optical-frame-attestation'
+ATTESTATION_REQUEST='production-optical-frame-attestation-request'
 BACKEND='production-optical-backend-intent'
 SOURCE=Q.SOURCE;EXECUTION=Q.EXECUTION
 SOURCE_PATH='production-optical-source-proof.json';EXEC_PATH='production-optical-render/render-execution.json'
@@ -84,7 +85,7 @@ def world_source(m,c,rec,qi,bi,wi):
 def source_roles(kinds):
     pre=['renderrequest','bloodshotlayers','plan-2','shot-plan','world-source-evidence']
     n=kinds.count(RAW)
-    need(n>0 and kinds==pre+[N.KIND]*n+['optical-physical-light-proof']*n+[RAW]*n+[INTENT]*n,'exact approved request/baseline/story/world, one occlusion/independent physical light/raw/attestation per native frame')
+    need(n>0 and any(kinds==pre+[N.KIND]*n+['optical-physical-light-proof']*n+[RAW]*n+[k]*n for k in (INTENT,ATTESTATION_REQUEST)),'exact approved request/baseline/story/world, one occlusion/independent physical light/raw/attestation per native frame')
     return n
 
 def observation_facts(m,d,role):
@@ -110,7 +111,12 @@ def source_shape(d,clock,request,baseline,plan,shots,world,occlusion,raw,scope,d
     return e
 
 def independently_observed(m,d,raw):
-    signatures(m,d,observation_facts);name=SOURCE_CAPABILITIES.get(d['capability'])
+    signatures(m,d,observation_facts);_observer_measurement(d,raw)
+
+def _observer_measurement(d,raw):
+    # Only the approved source-proof caller can admit this measurement.
+    # Native registered response and legacy embedded signatures are distinct.
+    name=SOURCE_CAPABILITIES.get(d['capability'])
     PC.wait(name is not None,'actual approved optical source observer not enrolled')
     r=d['observer'];clock=d['clock'];units=sorted(Q.SOURCE_UNITS)
     need(isinstance(r,dict) and r.get('receipt',{}).get('observer')==name and r.get('parts')==d['source_evidence'],'foreign actual source observation')
@@ -130,9 +136,12 @@ def prepare_source(m,root,project,ids,guards,o):
     P.native(q,F['movement'],F['xsheet'],F['layerplan'],ledger)
     need(len(rows)==n and qi in PC.selected(rec[bi][1]),'incomplete production optical scope or foreign approved baseline')
     world=world_source(live,c,rec,qi,bi,wi);need(world==refs[4],'foreign exact current optical world scope')
+    from world import approved_native_state_join as NJ
+    native=any(rec[i][1]['kind']==NJ.KIND for i in PC.guarded(rec[qi][1]))
+    need(all(rec[i][1]['kind']==(ATTESTATION_REQUEST if native else INTENT) for i in ids[5+3*n:]),'native derived frame requests and legacy supplied attestation roles cannot mix')
     out=[]
     for ((rate,frame),w),ni,li,ri,ii in zip(rows.items(),ids[5:5+n],ids[5+n:5+2*n],ids[5+2*n:5+3*n],ids[5+3*n:]):
-        clock={k:w[k] for k in ('rate','n','i','shot','time','t_ns')};oa=rec[ni][1];ra=rec[ri][1];att=RPV.jd(rec,ii);npin,rpin=PC.pin(oa),PC.pin(ra)
+        clock={k:w[k] for k in ('rate','n','i','shot','time','t_ns')};oa=rec[ni][1];ra=rec[ri][1];npin,rpin=PC.pin(oa),PC.pin(ra)
         from render import optical_physical_light as OPL
         OPL.require_frame(live,c,rec,li,refs[0],npin,clock)
         nd=RPV.jd(rec,ni)
@@ -148,8 +157,13 @@ def prepare_source(m,root,project,ids,guards,o):
         # actor raster/coverage/depth & environment observation. Exact raw
         # approved frame can only be used with the same occlusion evidence.
         rp=PC.selected(ra);need(len(rp)==5 and rp[:4]==[qi,bi,ni,wi] and rec[rp[4]][1]['kind']==DELIVERY and ra.get('shot')==w['shot'] and ra.get('frames')==[w['i'],w['i']],'raw source lacks approved native scene parents')
+        if native:
+            from render import optical_frame_attestation_request as FR
+            att=FR.response(live,c,rec,ii,[*ids[:5],ni,li,ri],o)
+        else:att=RPV.jd(rec,ii)
         source_shape(att,clock,*refs,npin,rpin,w['frame_scope_sha256'],att['approved_frame_sha256'])
-        independently_observed(live,att,rpin)
+        if native:_observer_measurement(att,rpin)
+        else:independently_observed(live,att,rpin)
         # Independent NOC replay; any unknown depth/receiver remains an
         # unwaivable source failure. No new source pixels inferred here.
         from gateset import Ctx
@@ -382,4 +396,4 @@ def input_gate(c):
             d=RPV.jd(rec,c.id);need(d.get('format')==a['kind']+'-1','wrong typed optical intent format')
     except (Exception,SystemExit) as e:v,msg='FAIL',str(e)[:300]
     return [dict(rule='POS-INPUT',verdict=v,entity=c.id,shot='all',frames=None,unit='candidate-execution',units=[c.id] if v=='PASS' else [],missing=[] if v=='PASS' else [c.id],observed=msg,expected='typed source supplied identity only',evidence=dict(kind='measured',checker='render/optical_production.py',checker_version=RULES,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))]
-REGISTRY=[dict(id=r,token=r,family='render',department='render',purpose='exact approved-only optical evidence and output, independent actual capability mandatory',applies_to=['studio','frame'],checker='render/optical_production.py:'+f,inputs=k,unit='candidate-execution',tolerance='exact source observation, native scope, independent execution/readback',tolerance_source='current approved native source and isolated renderer',severity='blocking',controls=['optical_production:test_source_shape','optical_production:test_execution_contract'],faults=['optical_production:test_bad_source','optical_production:test_no_scope','optical_review_identity:test_optical_physical_and_pose_roles']) for r,f,k in [('POS-INPUT','input_gate',[DELIVERY,INTENT,BACKEND]),('POS-RAW','raw_gate',[RAW,DELIVERY]),('POS-SOURCE','gate',[SOURCE,RAW,INTENT]),('POS-EXEC','gate',[EXECUTION,SOURCE,BACKEND])]]
+REGISTRY=[dict(id=r,token=r,family='render',department='render',purpose='exact approved-only optical evidence and output, independent actual capability mandatory',applies_to=['studio','frame'],checker='render/optical_production.py:'+f,inputs=k,unit='candidate-execution',tolerance='exact source observation, native scope, independent execution/readback',tolerance_source='current approved native source and isolated renderer',severity='blocking',controls=['optical_production:test_source_shape','optical_production:test_execution_contract'],faults=['optical_production:test_bad_source','optical_production:test_no_scope','optical_review_identity:test_optical_physical_and_pose_roles']) for r,f,k in [('POS-INPUT','input_gate',[DELIVERY,INTENT,BACKEND]),('POS-RAW','raw_gate',[RAW,DELIVERY]),('POS-SOURCE','gate',[SOURCE,RAW,INTENT,ATTESTATION_REQUEST]),('POS-EXEC','gate',[EXECUTION,SOURCE,BACKEND])]]
