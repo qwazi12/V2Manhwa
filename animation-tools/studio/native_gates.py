@@ -67,9 +67,21 @@ def layout_data(c,L,P,p):
     if L['plan_sha256']!=sha(p) or L['plan_semantic_sha256']!=P.get('plan_sha256'):raise Refused('metric layout is not bound to current exact plan bytes and semantic digest')
     return L['layout']
 
+def narrator_input(c,P,p,L):
+    from motion import narrator_disposition as ND
+    a=c.m.d['artifacts'][c.id];A=c.m.d['artifacts'];ids=[q['id'] for q in a['parents'] if A[q['id']]['kind']==ND.KIND]
+    marker=L.get('narrator_disposition_sha256')
+    if len(ids)!=(1 if marker is not None else 0):raise Refused('exact direct typed narrator disposition required iff layout binds it')
+    if not ids:return None
+    aid=ids[0];entry=A[aid];raw=c.m.file(aid).read_bytes()
+    if not a['draft'] or not entry['draft'] or ND.sha(raw)!=marker or entry['sha256']!=marker:raise Refused('narrator disposition scope or draft/hash changed')
+    ND.validate(P,raw,plan_raw=p.read_bytes())
+    if ND.canon(ND.selected(c.m,[q['id'] for q in entry['parents']]))!=raw:raise Refused('narrator disposition lacks exact current independently signed source/body review')
+    return raw
+
 def layout(c):
     def go():
-        _,p,P=one(c,'plan-2');d=json.loads(c.file.read_text());layout_data(c,d,P,p)
+        _,p,P=one(c,'plan-2');d=json.loads(c.file.read_text());L=layout_data(c,d,P,p);speech=narrator_input(c,P,p,L)
         contract=one(c,ML.CONTRACT,True)
         if contract:
             _,_,C=contract; by={}; A=c.m.d['artifacts']
@@ -87,7 +99,7 @@ def layout(c):
                 if key in rigs and rigs[key]!=by[h]:raise Refused('one skeleton name maps to two byte identities')
                 rigs[key]=by[h]
             if set(by)!={v['skeleton_sha256'] for v in C['actors'].values()}:raise Refused('unrelated skeleton parents')
-            exact=ML.generate(p.read_bytes(),C,rigs)
+            exact=ML.generate(p.read_bytes(),C,rigs,narrator_disposition=speech)
             if canonical(d)!=canonical(exact):raise Refused('metric-layout differs from exact generated registered plan/regions/rig replay')
             return [row(c,'NAT-LAYOUT','PASS','metric-layout exactly rederived from registered plan, region contract and skeleton bytes')]
         if ML.VERSION in d['source'] or 'contract_sha256=' in d['source']:raise Missing('generated layout has no registered metric scene constraint contract')
@@ -96,7 +108,7 @@ def layout(c):
 
 def stage(c):
     def go():
-        pi,p,P=one(c,'plan-2');li,l,L=one(c,LAYOUT);d=json.loads(c.file.read_text());ex=ST.from_plan(P,layout_data(c,L,P,p))
+        pi,p,P=one(c,'plan-2');li,l,L=one(c,LAYOUT);d=json.loads(c.file.read_text());layout=layout_data(c,L,P,p);speech=narrator_input(c,P,p,layout);ex=ST.from_plan(P,layout,narrator_disposition=speech)
         if canonical(d)!=canonical(ex):raise Refused('stage is not exact deterministic re-derivation of plan/layout')
         probs=ST.problems(d,tuple(ST.VERB.values())); F=[]
         if probs:F += [row(c,'NAT-STAGE','NEEDS REVIEW' if s.startswith('unresolved:') else 'FAIL',s,kind='declared' if s.startswith('unresolved:') else 'measured') for s in probs]

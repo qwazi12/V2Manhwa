@@ -123,7 +123,7 @@ def plan_and_layout(entries,plan_id,layout_id,diagnostic):
     require(l['basis']=='rh-yup-m' and l['unit']=='m' and l['units']==UNITS,'metric layout has unsupported/unknown units or basis')
     require(isinstance(l['source'],str) and l['source'].strip(),'metric layout lacks source provenance')
     require(l['plan_sha256']==entries[plan_id]['sha256'] and l['plan_semantic_sha256']==seal,'metric layout bound to another plan artifact')
-    x=l['layout'];require(isinstance(x,dict) and set(x)<={'people','surfaces','objects','things','requests','wind','tracks','declared','seat_support','supported_surfaces'},'unsupported layout data')
+    x=l['layout'];require(isinstance(x,dict) and set(x)<={'people','surfaces','objects','things','requests','wind','tracks','declared','seat_support','supported_surfaces','narrator_disposition_sha256'},'unsupported layout data')
     actors={r['id'] for r in plan['characters']};props={r['id'] for r in plan['props']};surfaces={s['id'] for p in plan['places'] for s in p['surfaces']};actions={a['id'] for a in plan['actions']}
     for k,need in (('people',actors),('things',props),('surfaces',surfaces)):
         have=x.get(k,{})
@@ -243,7 +243,20 @@ def stage_data(entries,plan_id,layout_id,diagnostic):
     import stage as ST
     import actions as AC
     if 'seat_support' in layout:registered_code(entries,HERE/'posture_stage.py')
-    stage=ST.from_plan(plan,layout);bad=ST.problems(stage,AC.VERBS)
+    dispositions=[i for i,r in entries.items() if r['kind']=='narrator-disposition']
+    marker=layout.get('narrator_disposition_sha256')
+    require(len(dispositions)==(1 if marker is not None else 0),'exact selected narrator disposition required iff layout binds it')
+    raw=None
+    if dispositions:
+        require(diagnostic and entries[dispositions[0]]['draft'] is True,'narrator disposition remains diagnostic only')
+        registered_code(entries,HERE/'narrator_disposition.py')
+        from motion import narrator_disposition as ND
+        aid=dispositions[0];_,raw=read_json(entries,aid,{'narrator-disposition'})
+        require(ishex(marker) and sha(raw)==marker,'narrator disposition does not match exact layout hash')
+        parent(entries,layout_id,aid)
+        _,plan_raw=read_json(entries,plan_id,{'plan-2'})
+        ND.validate(plan,raw,plan_raw=plan_raw)
+    stage=ST.from_plan(plan,layout,narrator_disposition=raw);bad=ST.problems(stage,AC.VERBS)
     require(not bad,'metric stage refused: '+'; '.join(bad[:10]))
     if not diagnostic:require(not stage.get('declared') and not stage.get('unresolved'),'metric layout/action defaults require review before non-diagnostic motion')
     return plan,l,layout,stage,ST.clock(stage)
@@ -271,6 +284,8 @@ def run(inputs,plan_id,layout_id,mapping,model_id,output,*,diagnostic=False,widt
         require(stage_id is not None,'physical motion requires registered stage-1 direct input')
         prior,_=read_json(entries,stage_id,{'data','stage','metric-stage'});require(prior.get('format')=='stage-1' and canon(prior)==canon(stage),'registered stage-1 differs from exact plan/layout rederive')
         parent(entries,stage_id,plan_id);parent(entries,stage_id,layout_id)
+        for aid,r in entries.items():
+            if r['kind']=='narrator-disposition':parent(entries,stage_id,aid)
         if not diagnostic:require(not entries[stage_id]['draft'],'draft stage cannot authorize non-diagnostic movement')
     if 'supported_posture' in stage:registered_code(entries,HERE/'posture_stage.py',HERE/'supported_posture.py')
     skels=skeleton_inputs(entries,mapping,layout,diagnostic)

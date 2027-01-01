@@ -63,6 +63,34 @@ class Tests(unittest.TestCase):
         layout=L.generate(self.plan_raw,ct,ss,narrator_disposition=raw)['layout'];st=ST.from_plan(self.p,layout,narrator_disposition=raw)
         self.assertFalse(ST.problems(st));m,c,why=S.solve_bundle(st,self.paths,width=160,height=120);self.assertIsNotNone(m,why)
         self.assertTrue(any(x['action']=='narrator_recount' for x in m['state']['clerk']))
+        # Actual typed component path replays selected disposition in both
+        # the motion worker and the independent native gate; raw/guard-only
+        # substitution and a foreign marker are refused.
+        from studio import native_gates as NG,run as RUN
+        from motion import worker as MW
+        layout_full=L.generate(self.plan_raw,ct,ss,narrator_disposition=raw)
+        f=self.reg('layout','metric-layout',layout_full,['accepted-plan','disposition'],True)
+        A=self.m.d['artifacts']
+        def entry(i):
+            a=A[i]
+            return dict(path=str(self.m.file(i)),kind=a['kind'],draft=a['draft'],draws=a.get('draws'),parents=a['parents'],fingerprint=a['fp'],sha256=a['sha256'],version=a['version'])
+        E={i:entry(i) for i in ('accepted-plan','disposition','layout')}
+        for name in ('living_continuity.py','narrator_disposition.py'):
+            E['code-'+name]=dict(kind='code',path=str(ROOT/'motion'/name),draws=None)
+        E['code-continuity']=dict(kind='code',path=str(ROOT/'plan'/'continuity_obligations.py'),draws=None)
+        _,_,_,actual,_=MW.stage_data(E,'accepted-plan','layout',True)
+        self.assertEqual(actual,st)
+        for mutate in ('missing','wrong-kind','not-diagnostic'):
+            q=copy.deepcopy(E)
+            if mutate=='missing':del q['disposition']
+            if mutate=='wrong-kind':q['disposition']['kind']='data'
+            with self.assertRaises(ValueError):MW.stage_data(q,'accepted-plan','layout',mutate!='not-diagnostic')
+        self.assertEqual(NG.narrator_input(Ctx(ROOT,{},f,m=self.m,id='layout'),self.p,self.m.file('accepted-plan'),layout_full['layout']),raw)
+        dec=dict(id='result',kind=ND.KIND,path='narrator-disposition.json')
+        cfg=dict(run=['{py}','motion/narrator_disposition.py','build'],diagnostic=True,inputs=[*self.body_parents,'body'],makes=[dec])
+        self.assertEqual(RUN.coordinator_mode(cfg),ND.KIND)
+        for badcfg in (dict(cfg,diagnostic=False),dict(cfg,inputs=cfg['inputs'][:-1])):
+            with self.assertRaises(ValueError):RUN.coordinator_mode(badcfg)
         # New legitimate body version invalidates old approval and derived
         # source record, without mutating any original source bytes.
         changed=copy.deepcopy(self.body);changed['events'][0]['reason']='New independent body direction not reviewed'
