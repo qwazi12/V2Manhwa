@@ -10,8 +10,8 @@ from regress.typed_story_scene_assembly import pair,A,B
 from regress.layout_requirements import fixture as metric_fixture
 from character import skeleton as SK
 
-def case(text,home,scene_index=0):
-    S,R,*_=pair(text);wk,wp,act,ap,prop,pp=fixture(text,S,R)
+def case(text,home,scene_index=0,source_pair=None):
+    S,R=source_pair if source_pair is not None else pair(text)[:2];wk,wp,act,ap,prop,pp=fixture(text,S,R)
     sp=pin('story-source','story-source');rp=pin('story-reading','story-reading');wk.update(normalized=sp,reading=rp)
     a=SA.compile(S,R);s=a['scenes'][scene_index];K,B0,Pr,ss=metric_fixture(s['plan'],home)
     for row in act['actors']:

@@ -8,7 +8,7 @@ from finish import scene_runtime_sound_roster as R,sound_editorial as E,source_a
 from motion import scene_runtime as RT,worker as W
 from studio import media_authority as MA,role_output as RO
 from world import precipitation_coordinator as TREE
-WORKER='finish/scene_runtime_acoustic_work.py';KIND=MODE='typed-scene-runtime-acoustic-work';RULES=KIND+'-1'
+WORKER='finish/scene_runtime_acoustic_work.py';KIND=MODE='typed-scene-runtime-acoustic-work';RULES=KIND+'-2'
 need=PC.need
 
 def declaration(i):
@@ -72,6 +72,7 @@ def work(source,reading,roster,roster_pin):
                 add('narrator-gap',str(n),None,z['gap_source_ownership'],z['original_samples'],'No narrator speech is not actual room silence, SFX or ambient cue. Preserve original interval.',['INDEPENDENT_LOCAL_SOURCE_GAP_OWNERSHIP','INDEPENDENT_SCENE_ACOUSTIC_DISPOSITION_WITHOUT_NARRATOR_RETIME'],original_gap_id=z['original']['id'],original_narrator_interval=z,voice_gap_is_actual_silence=False)
         scenes.append(dict(scene=sid,location=place,global_samples=[a,b],sound_work=row['local_sound_work'],work_ids=scene_packet,narrator_mode='spoken' if nr else 'wordless',actual_scene_silence=None))
     cuts=[]
+    need(len(roster['cuts'])==len(join['cuts'])==len(scenes)-1,'foreign or missing source acoustic cut')
     for q,z in zip(roster['cuts'],join['cuts']):
         need(q['cut']==z['id'] and q['global_sample']==z['native_tick']*200 and q['actual_acoustic_continuity'] is None and q['previous_bed_reused'] is False and q['tail_carry_authorized'] is False,'foreign cross-scene acoustic review scope')
         cuts.append(dict(cut=q['cut'],from_scene=q['from_scene'],to_scene=q['to_scene'],from_location=q['from_location'],to_location=q['to_location'],global_sample=q['global_sample'],required_independent_evidence=['EXACT_SOURCE_EDITORIAL_BRIDGE_AND_LOCAL_ACOUSTIC_PERSPECTIVE','INDEPENDENT_ACTUAL_TAIL_OR_BED_DISPOSITION','ORIGINAL_NARRATOR_CLOCK_AND_VOICE_PROTECTION'],actual_acoustic_continuity=None,actual_tail=None,actual_transition=None,scheduled=False,status='HOLD_NO_ASSUMED_GLOBAL_WORLD_OR_AUDIO_CARRY'))

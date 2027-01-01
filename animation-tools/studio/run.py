@@ -1203,7 +1203,7 @@ def coordinator_mode(st):
     if mode==SCENE_RUNTIME_SOUND_ROSTER_MODE:
         from finish import scene_runtime_sound_roster as A
         n=st.get('inputs');o=makes[0] if isinstance(makes,list) and len(makes)==1 else None
-        if st.get('diagnostic') is not True or st.get('guard_inputs') or st.get('cwd','.')!='.' or not isinstance(n,list) or len(n)<2 or len(set(n))!=len(n) or not isinstance(o,dict) or o!=A.declaration(o.get('id')):raise ValueError('exact private diagnostic runtime sound roster scope required')
+        if st.get('diagnostic') is not True or st.get('guard_inputs') or st.get('cwd','.')!='.' or not isinstance(n,list) or len(n)<1 or len(set(n))!=len(n) or not isinstance(o,dict) or o!=A.declaration(o.get('id')):raise ValueError('exact private diagnostic runtime sound roster scope required')
         return mode
     if mode==SCENE_RUNTIME_SOUND_MODE:
         from finish import scene_runtime_sound as A

@@ -7,19 +7,19 @@ from finish import scene_runtime_sound as S,production_cels as PC,production_cel
 from motion import scene_runtime as RT,worker as W
 from studio import media_authority as MA,role_output as RO
 from world import precipitation_coordinator as TREE
-WORKER='finish/scene_runtime_sound_roster.py';KIND=MODE='typed-scene-runtime-sound-roster';RULES=KIND+'-1'
+WORKER='finish/scene_runtime_sound_roster.py';KIND=MODE='typed-scene-runtime-sound-roster';RULES=KIND+'-2'
 need=PC.need
 def declaration(i):
     need(PC.AD.ident(i),'invalid source sound roster id')
     return dict(id=i,kind=KIND,path=RO.scoped(i,KIND+'.json'))
 def roles(kinds):
-    k=list(kinds);return len(k)>=2 and all(x==S.KIND for x in k)
+    k=list(kinds);return len(k)>=1 and all(x==S.KIND for x in k)
 def digest(d):return W.sha(W.canon(d))
 def scope(source,reading,sourcepin,readingpin,records,narrator=None):
     """Pure exact source roster. The registered wrapper independently
     verifies each local work; this cannot grant audio or source authority."""
     A=S.SA.compile(source,reading);J=S.J.compile(source,reading,A);join=S.JOIN.compile(source,reading,A,J)
-    need(type(records) is list and len(records)==len(J['scenes'])>=2,'every independently compiled source scene required')
+    need(type(records) is list and len(records)==len(J['scenes'])>=1,'every independently compiled source scene required')
     need(len({p['id'] for p,d in records})==len(records) and all(p['kind']==S.KIND for p,d in records),'duplicate/foreign local sound record')
     first=records[0][1];intent=first['global_audio_intent'];event=first['source_event'];ip=first['global_audio_intent_pin'];lp=first['local_narrator_timing_pin']
     need(intent.get('narration') in ('spoken','wordless') and ((lp is not None)==(intent['narration']=='spoken')) and ((narrator is not None)==(lp is not None)),'exact global narrator intent required')
@@ -61,10 +61,11 @@ def scope(source,reading,sourcepin,readingpin,records,narrator=None):
         work.append(dict(task,work_id='runtime-sound:'+digest(task)))
     need(all_units==[u['id'] for u in source['units']] and len(all_events)==len(set(all_events)) and set(all_events)=={e['id'] for e in reading['events']} and cursor==A['clock']['plan_frames']*2000,'incomplete global source acoustic ownership')
     need(all_words==list(range(len(all_words))) and len(all_gaps)==len(set(all_gaps)),'duplicate/reordered original narrator identity')
+    need(len(join['cuts'])==len(work)-1,'canonical source cut coverage differs')
     for left,right,z in zip(work,work[1:],join['cuts']):
         need(z['from_scene']==left['scene'] and z['to_scene']==right['scene'] and z['native_tick']*200==left['global_samples'][1]==right['global_samples'][0],'foreign editorial cut')
         cuts.append(dict(cut=z['id'],from_scene=left['scene'],to_scene=right['scene'],from_location=left['location'],to_location=right['location'],global_sample=z['native_tick']*200,source_cut_sha256=digest(z),actual_physical_elapsed=None,actual_acoustic_continuity=None,previous_bed_reused=False,tail_carry_authorized=False,automatic_silence=False,status='HOLD_INDEPENDENT_EDITORIAL_AUDIO_TRANSITION_AND_SOURCE_PERSPECTIVE_REQUIRED'))
-    return dict(format=RULES,source_event=event,source=sourcepin,reading=readingpin,source_sha256=source['sha256'],reading_sha256=join['reading_sha256'],join_sha256=join['join_sha256'],global_audio_intent=ip,local_narrator_timing=lp,sample_rate=48000,global_samples=[0,cursor],scenes=work,cuts=cuts,original_word_ids=all_words,original_gap_fragments=[list(z) for z in all_gaps],holds=['ALL_LOCAL_INDEPENDENT_ACOUSTIC_AND_SOURCE_ASSET_APPROVALS_REQUIRED','ACTUAL_NATIVE_CONTACT_WIND_AND_RECEIVER_SOUND_EVIDENCE_REQUIRED','ACTUAL_ORIGINAL_NARRATOR_AND_LOCAL_SPEAKER_SCOPE_ONLY_NOT_MIX','ACTUAL_LISTENING_CROSS_CUT_PERSPECTIVE_AND_ASSET_RIGHTS_REQUIRED'],source_work_only=True,actual_audio_verified=False,automatic_mix=False,production_blocking=True,production_release=False)
+    return dict(format=RULES,source_event=event,source=sourcepin,reading=readingpin,source_sha256=source['sha256'],reading_sha256=join['reading_sha256'],join_sha256=join['join_sha256'],global_audio_intent=ip,local_narrator_timing=lp,sample_rate=48000,global_samples=[0,cursor],scenes=work,cuts=cuts,original_word_ids=all_words,original_gap_fragments=[list(z) for z in all_gaps],holds=['ALL_LOCAL_INDEPENDENT_ACOUSTIC_AND_SOURCE_ASSET_APPROVALS_REQUIRED','ACTUAL_NATIVE_CONTACT_WIND_AND_RECEIVER_SOUND_EVIDENCE_REQUIRED','ACTUAL_ORIGINAL_NARRATOR_AND_LOCAL_SPEAKER_SCOPE_ONLY_NOT_MIX','ACTUAL_LISTENING_AND_ASSET_RIGHTS_REQUIRED']+(['ACTUAL_CROSS_CUT_PERSPECTIVE_REQUIRED'] if cuts else []),source_work_only=True,actual_audio_verified=False,automatic_mix=False,production_blocking=True,production_release=False)
 
 def derive(m,c,rec,s,g):
     MA.active(MODE);ids=[i for i in s if rec[i][1]['kind']!='code']
