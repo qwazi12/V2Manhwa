@@ -124,11 +124,10 @@ class _Evidence:
         first = by[targets[0][1]]
         grant = MA.require(m,project,RUN.coordinator_mode(first),first['makes'])
         approved = {x['id']:x for x in grant['stages']}
-        closure = set(ids)
-        for i in ids:
-            m._all_upstream(i,closure)
+        from studio import character_code_guards as CG
+        self.impl = CG.verify(m,ids,by,outs,selected,guards)
         index = {o['id']:(sid,o) for sid,rows in outs.items() for o in rows}
-        for i in closure | {o['id'] for _,_,o in targets}:
+        for i in self.impl.semantic | {o['id'] for _,_,o in targets}:
             sid,_ = index[i]
             st = by[sid]
             if RUN.media_stage(st):
@@ -136,11 +135,12 @@ class _Evidence:
                      'outside approved media scope')
         self.args = (m,root,project,sorted(ids),[])
         live,c,rec = tree.selected_tree(*self.args)
-        need(live.d==m.d and live.source_ok() and set(rec)==closure
+        need(live.d==m.d and live.source_ok() and set(rec)==self.impl.closure
              and not lineage.unproven(live,ids,project['stages']), 'stale production lineage')
         CEL.approved(c,live,sorted(ids))
         self.live,self.rec = live,rec
         for i,(path,a) in rec.items():
+            if i in self.impl.code:continue
             sid,o = index[i]
             need(a['kind']==o['kind'] and a['draft'] is False and a.get('draws')==o.get('draws')
                  and set(CEL.noncode(a,rec))==set(selected[sid])
@@ -226,6 +226,7 @@ class _Evidence:
         live,c,rec = tree.selected_tree(*self.args)
         need(live.d==self.live.d and self.rec==rec and live.source_ok(), 'current actor records changed')
         CEL.approved(c,live,self.args[3])
+        self.impl.recheck()
 
 
 def issues(project,scope,by,outs,selected,guards,bound,*,root=PC.ROOT,current_manifest=None):

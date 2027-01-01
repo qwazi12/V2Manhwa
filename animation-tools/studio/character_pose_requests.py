@@ -175,8 +175,10 @@ class _Actor:
             if a['kind'] == AMI.PACKET:
                 need(AMI.registered_packet(m, m.file(i)) == i, 'unregistered independent packet')
                 signed(m, a, AMI.PACKET_REVIEW, AMI.PACKET_REVIEW_RULE)
+        from studio import character_code_guards as CG
+        self.impl = CG.verify(m,self.ids,by,out,selected,guards)
         live, c, rec = tree.selected_tree(m, PC.ROOT, project, self.ids, [])
-        need(m.d == live.d and not lineage.unproven(live, self.ids, project['stages']),
+        need(m.d == live.d and set(rec)==self.impl.closure and not lineage.unproven(live, self.ids, project['stages']),
              'stale character snapshot or production receipt')
         CEL.approved(c, live, self.ids)
         self.live, self.c, self.rec = live, c, rec
@@ -234,6 +236,7 @@ class _Actor:
         from world import precipitation_coordinator as tree
         live, _, rec = tree.selected_tree(self.live, PC.ROOT, self.project, self.ids, [])
         need(live.d == self.live.d and rec == self.rec and live.source_ok(), 'changed approved pose records')
+        self.impl.recheck()
 
     def pin(self, i):
         need(i in self.owner and i in self.rec, 'missing approved actor record '+i)
