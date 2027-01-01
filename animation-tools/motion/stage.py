@@ -125,6 +125,10 @@ def problems(stage, verbs=()):
                 q=r['params']['grounded_jump'];GJ.validate(q)
                 if q['plan_sha256']!=stage['source']['plan_sha256'] or q['action']!=r['id'] or q['actor']!=r['actor'] or q['surface'] not in surfaces:P.append(f"request {r['id']}: stale/foreign stationary jump")
             except (ValueError,KeyError,TypeError):P.append(f"request {r['id']}: missing exact stationary jump calibration")
+        if r.get('verb')=='turn' and (r.get('params') or {}).get('grounded_target_turn') is not None:
+            from motion import grounded_turn as GT
+            try:GT.stage_record(stage,r)
+            except (ValueError,KeyError,TypeError,StopIteration):P.append(f"request {r['id']}: missing exact source-bound grounded target turn")
         if r.get('verb')=='crouch':
             from motion import grounded_crouch as GC
             try:
@@ -585,6 +589,12 @@ def from_plan(plan, layout=None, *, narrator_disposition=None):
                 if set(params)!={'grounded_jump'} or extra.get('target') is not None or part is not None or engine_phases:raise ValueError('jump permits exact stationary calibration only')
                 f=GJ.source(plan,a,params['grounded_jump']);engine_phases={k:[at(v[0]),at(v[1])] for k,v in f.items()}
             except (ValueError,KeyError,TypeError,StopIteration) as exc:un.append(dict(field=f"requests.{a['id']}.grounded_jump",why=str(exc)))
+        if engine=='turn' and (a.get('target') in {p['id'] for p in plan['props']} or 'grounded_target_turn' in params):
+            try:
+                from motion import grounded_turn as GT
+                if set(params)!={GT.PARAM} or extra.get('target') is not None or part is not None or engine_phases:raise ValueError('source prop target turn requires independent metric/rig binding, no overridden angle/target/phase')
+                bounds=GT.source(plan,a,params[GT.PARAM],target,L);params['grounded_turn_i']=[at(v) for v in bounds]
+            except (ValueError,KeyError,TypeError,StopIteration) as e:un.append(dict(field=f"requests.{a['id']}.grounded_target_turn",why=str(e)))
         if engine=='crouch':
             try:
                 from motion import grounded_crouch as GC

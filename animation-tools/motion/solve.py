@@ -294,6 +294,8 @@ class Solver:
             if r['id'] in done: continue
             B = W.bodies[r['actor']]; r = dict(r, params=r.get('params') or {})
             try:
+                if 'grounded_target_turn' in r['params'] and self.people[r['actor']].sha!=r['params']['grounded_target_turn'].get('rig_sha256'):
+                    raise Refused(r['id'],'stale/foreign exact target turn rig',actor=B.id)
                 if r.get('phases'): A.phases(r)
                 if 'locomotion_chain' in r['params']:
                     from motion import locomotion_chain as LC
@@ -1499,7 +1501,7 @@ def solve(stage, skeletons):
                     if MR.requests_for(stage,a):M['skeletons'][a]['character']=P.sk.character
                 M['solver']['moving_respiration_witness']=MR.measure(stage,M,{a:P.path.read_bytes() for a,P in S.people.items()})
             hard={'run','slip','fall','support','pull','grab','release','crouch','elevated_step','grounded_jump'}
-            if moving or any(r['verb'] in hard or r['verb']=='hold_prop' for r in stage['requests']) or any(t.holder0 for t in S.W.things.values()):
+            if moving or any(r['verb'] in hard or r['verb']=='hold_prop' or 'grounded_target_turn' in (r.get('params') or {}) for r in stage['requests']) or any(t.holder0 for t in S.W.things.values()):
                 import tempfile
                 gate_dir=str(HERE.parent/'gates')
                 if gate_dir not in sys.path:sys.path.insert(0,gate_dir)
@@ -1561,6 +1563,10 @@ def solve(stage, skeletons):
                         from motion import grounded_crouch as GC
                         try:M['solver']['grounded_crouch_witness']=GC.measure(M,stage,S.people,S.W)
                         except ValueError as e:raise Refused(None,'actual grounded posture refused: '+str(e))
+                    if any('grounded_target_turn' in (r.get('params') or {}) for r in stage['requests']):
+                        from motion import grounded_turn as GT
+                        try:M['solver']['grounded_target_turn_witness']=GT.measure(M,stage,root,findings)
+                        except (ValueError,KeyError,TypeError,StopIteration) as e:raise Refused(None,'actual grounded source turn refused: '+str(e))
                     M['solver']['independent_native_checks']=dict(failed=0,review=sum(f['verdict']=='NEEDS REVIEW' for f in findings),diagnostic_only=True)
         if M is not None and stage.get('native_loaded_turn',{}).get('contract',{}).get('format')=='native-loaded-turn-intent-2':
             from motion import native_turn_source_lifecycle as LC

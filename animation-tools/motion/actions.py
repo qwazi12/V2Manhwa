@@ -155,12 +155,17 @@ def nod(B,W,rq):
 
 def turn(B, W, rq):
     """pivot: the body turns on the spot at a steady rate, eased in and out; the feet are put down again one at a time, each no more than a twelfth of a turn on"""
-    a, b = rq['i']; t = rq.get('target') or {}; M = B.M; c = B.centre(); now = B.facing(a); hz = B.hz
-    if 'facing' in t: to = float(t['facing'])
+    a, b = rq['i']; t = rq.get('target') or {}; M = B.M; c = B.centre(); hz = B.hz;surface=None
+    if 'grounded_target_turn' in (rq.get('params') or {}):
+        from motion import grounded_turn as GT
+        try:a,b,to,surface=GT.prepare(B,W,rq)
+        except (ValueError,KeyError,TypeError,StopIteration) as e:raise Refused(rq['id'],str(e),actor=B.id)
+        now=B.facing(a)
+    elif 'facing' in t: to = float(t['facing'])
     elif 'point' in t or 'place' in t: p = t.get('point') or [t['place'][0], 0, t['place'][1]]; to = bearing(np.array([p[0], 0, p[2]]) - c * [1, 0, 1])
     elif 'person' in t: to = bearing((W.bodies[t['person']].centre() - c) * [1, 0, 1])
     else: raise Refused(rq['id'], f'{B.id}: a turn needs an angle, a place or a person to face', actor=B.id)
-    d = wrap(to - now); T = (b - a) / hz; n = max(2, math.ceil(abs(d) / 30) + 1); Ta = T / n; peak = abs(d) / (T - Ta)
+    now=B.facing(a);d = wrap(to - now); T = (b - a) / hz; n = max(2, math.ceil(abs(d) / 30) + 1); Ta = T / n; peak = abs(d) / (T - Ta)
     if peak > TURN_RATE: raise Refused(rq['id'], f'{B.id}: a turn of {abs(d):.0f} degrees in {T:.2f} s goes at {peak:.0f} degrees a second; {TURN_RATE:g} is the most (it needs {abs(d) / TURN_RATE / (1 - 1 / n):.2f} s)', actor=B.id, limit=TURN_RATE, asked=peak)
     if abs(d) < .5: B.state(rq, 'turns'); return
     if Ta < .8 * M['t_swing']: raise Refused(rq['id'], f'{B.id}: {n} steps do not fit in {T:.2f} s; they need {.8 * M["t_swing"] * n:.2f} s', actor=B.id)
@@ -168,7 +173,7 @@ def turn(B, W, rq):
     first = 'L' if d > 0 else 'R'; cuts = np.linspace(a + 1, b - 1, n + 1).round().astype(int); over = max(1, round(.06 * (cuts[1] - cuts[0])))
     for j in range(n):
         s = first if j % 2 == 0 else 'LR'[first == 'L']; lift, land = int(cuts[j]) + over, int(cuts[j + 1]) - over; again = int(cuts[j + 2]) + over if j + 2 < n else None
-        yaw = now + (float(at((land + again) / 2)) if again else d); B.step(rq, s, lift, land, c + left_of(yaw) * M['hip_half'] * (1 if s == 'L' else -1) - heading(yaw) * M['sole_fwd'], yaw)
+        yaw = now + (float(at((land + again) / 2)) if again else d); B.step(rq, s, lift, land, c + left_of(yaw) * M['hip_half'] * (1 if s == 'L' else -1) - heading(yaw) * M['sole_fwd'], yaw,surface=surface)
     k = np.arange(a, b + 1); B.yaw[k] += at(k); B.yaw[b + 1:] += d; B.state(rq, 'turns', rq['target'])
 
 
