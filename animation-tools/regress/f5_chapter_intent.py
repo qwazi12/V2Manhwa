@@ -8,60 +8,15 @@ ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT/'regress'),str(R
 from series import intake,registry as REG,reader_bridge as RB
 from plan import readings as RD,chapter_intent as CI,planner,story,schema as X
 from f5_chapter_reader_bridge import png
-T='2026-12-31T00:00:00Z'
-def put(path,d):path.write_bytes(RB.canon(d));return path
-def fixture(root,series,who,verb,place,assets,*,raw_source=False):
-    d=root/series;(d/'crops').mkdir(parents=True);(d/'records').mkdir();ds=[];script=[];segs=[]
-    places=[place]*len(assets) if isinstance(place,str) else list(place)
-    for n,asset in enumerate(assets,1):
-        room=places[n-1]
-        pid=f'page001_panel_{n:03}';short=f'001_{n:03}'
-        desc=dict(panel_id=pid,width=4,height=3,file=pid+'.png',role='art',visual_description=f'{who} {verb}.',ocr_text='',lines=[])
-        ds.append(desc);(d/'crops'/desc['file']).write_bytes(png())
-        put(d/'records'/f'{short}.json',dict(panel=short,size_px=[4,3],summary=f'{who} {verb}.',setting=f'A {room}.',characters=[dict(who=who,action_now=verb,confidence='certain',box=[.15,.12,.8,.92])],elements=[dict(kind='prop',name=asset)],text=[],unsure_about=[]))
-        script.append(dict(scene_id=n,panel_ids=[pid],text=f'Narrator: {who} {verb}.'));segs.append(dict(seg_index=n-1,panel_id=pid,start=n-1,end=n,beats=[]))
-    put(d/'descriptions.json',ds);put(d/'script.json',script);put(d/'segments.json',segs)
-    put(d/'project.json',dict(series=series,url=f'https://example.invalid/{series}/chapter/1',chapter='1',duration=2,n_segments=2))
-    m=intake.manifest(d,records=d/'records');reg=REG.Registry(root/(series+'-registry'),series);reg.register_chapter(m)
-    p=m['panels'][0];ev=[dict(chapter=1,panel=p['id'],kind='crop',sha256=p['crop']['sha256'])]
-    for name,kind in [(who,'character'),*[(x,'location') for x in dict.fromkeys(places)],*[(a,'prop') for a in assets]]:
-        G,_=reg.put(dict(id=series+':'+name.lower(),kind=kind,name=name,status='source-confirmed',level=1 if kind=='character' else None,evidence=ev))
-        assert not any(g['verdict']=='FAIL' for g in G),G
-    reg.save();r=reg.d;scope=dict(format='chapter-reading-scope-1',version=1,series_id=series,chapter=1,variant=m.get('variant'),edition=m.get('edition'),ordered_panels=[p['id'] for p in m['panels']],manifest_sha256=m['manifest_sha256'],registry_sha256=r['registry_sha256'],registry_as_of_chapter=1,prior_manifests=[],cast_bindings=[dict(panel=p['id'],figure=0,entity=series+':'+who.lower()) for p in m['panels']])
-    b=tuple(RB.canon(x) for x in (m,r,scope));q=RB.build(*b,{k:RB.sha(x) for k,x in zip(('manifest','registry','scope'),b)},[root])['request']
-    return (q,m,r,scope) if raw_source else q
+from regress import chapter_metadata_fixture as panel
+from regress.chapter_metadata_fixture import T, envelopes, put
 
-def envelopes(q,who,verb,place,assets,*,corroborate=True):
-    ctx=q['chapter_context'];text=q['text'];source=story.text_source(text)
-    U={u['id']:u for u in source['units']}
-    places=[place]*len(assets) if isinstance(place,str) else list(place)
-    files=[]
-    for prefix in ('a','b'):
-        records=[];person=prefix+'person';location=prefix+'place'
-        def rec(i,typ,u,quote,**kw):records.append(dict(id=prefix+i,type=typ,unit=u,quote=quote,**kw))
-        for n,p in enumerate(ctx['panels']):
-            def unit(field):
-                s=next(z for z in p['spans'] if z['field']==field)
-                hits=[u['id'] for u in U.values() if u['at'][0]<=s['at'][0] and u['at'][1]>=s['at'][1]]
-                assert len(hits)==1,(s,hits,U)
-                return hits[0]
-            summary=unit('summary');detail=unit('characters[0].who + action_now');setting=unit('setting');prop=unit('elements[0].name')
-            room=places[n];place_id='place'+str(places.index(room));location=prefix+place_id
-            if n==0:
-                rec('person','entity',summary,who,what='person',name=who)
-            else:rec('personref'+str(n),'reference',summary,who,means=[person],among=[person])
-            if places.index(room)==n:rec(place_id,'entity',setting,'A '+room,what='place',name=room)
-            else:rec('placeref'+str(n),'reference',setting,'A '+room,means=[location],among=[location])
-            rec('prop'+str(n),'entity',prop,assets[n],what='thing',name=assets[n])
-            event=prefix+'event'+str(n);rec('event'+str(n),'event',summary,verb,verb=verb[:-1],actor=person)
-            rec('detailref'+str(n),'reference',detail,who,means=[person],among=[person])
-            if corroborate:rec('corrob'+str(n),'corroboration',detail,verb,event=event,verb=verb[:-1],actor=person)
-            else:rec('duplicate'+str(n),'event',detail,verb,verb=verb[:-1],actor=person)
-        doc=dict(format=RD.FORMAT,reader='reader-'+prefix,kind='person',recorded_as='fixture',made_at=T,source_sha256=q['source_sha256'],records=records,request_sha256=q['request_sha256'],chapter_context_sha256=ctx['context_sha256'],chapter_coverage=[dict(kind=r['kind'],id=r['id'],sha256=r['sha256'],status=r['allowed'][0]) for r in ctx['response_contract']['required']])
-        files.append(RB.canon(doc))
-    reg=RD.new_register(text,q)
-    for f in files:RD.register(reg,f,text,T,chapter_request=q)
-    return files,reg
+
+def fixture(root,series,who,verb,place,assets,*,raw_source=False):
+    # Retain this suite's existing crop provider and patchable JSON writer.
+    return panel.fixture(root,series,who,verb,place,assets,raw_source=raw_source,
+                         write_crop=lambda path: path.write_bytes(png()),write_json=put)
+
 
 class Tests(unittest.TestCase):
     def setUp(self):

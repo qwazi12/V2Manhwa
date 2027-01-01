@@ -11,22 +11,7 @@ from plan import story,readings as RD,planner as PP
 from motion import worker as W
 from manifest import Manifest
 import manifest as MF,keys,gateset as GS
-T='2026-12-31T00:00:00Z'
-def attach_accountability(p,m,people):
-    # Raw source/reader/register/review artifacts have already been registered
-    # by the actual first ordinary runner. Create only disposable test signatures
-    # using separate reader keys and exact live artifact identity, then register
-    # the new source root before the fixture owner signs complete source scope.
-    from studio import reader_attestation as RA
-    P=json.loads(p.read_bytes());st=next(s for s in P['stages'] if s['id']=='reading-normalization');source=next(s for s in P['stages'] if s['id']=='source-normalization')['inputs'][0];by={}
-    for i in st['inputs']:
-        if m.d['artifacts'].get(i,{}).get('kind')!='data' or i==source:continue
-        doc=W.exact_json(m.file(i).read_bytes(),'fixture actual registered source');by.setdefault(doc['format'],[]).append(i)
-    d=RA.create(m,source,by[RD.REGISTER][0],by[RD.FORMAT],by['reading-review-1'][0],[people['reader-a'],people['reader-b']],people['reviewer']);path=p.parent/'reader-accountability.json';raw=W.canon(d);path.write_bytes(raw)
-    i='src:'+path.name;m.register(i,'data',os.path.relpath(path,m.root),draft=False,note='disposable independently signed reader accountability source');sid='reader-accountability';P['stages'].insert(P['stages'].index(st),dict(id=sid,department='intake',kind='data',files=[str(path)],assets={str(path):{'sha256':W.sha(raw),'is':'disposable signed independent reader accountability'}}))
-    for s in P['stages']:
-        if s.get('run',[])[-1:] in (['normalize-reading'],['compile-plan']):s['needs'].append(sid);s['inputs'].append(i)
-    p.write_bytes(W.canon(P));return d
+from regress.source_fixture_helpers import T, attach_accountability
 class Tests(unittest.TestCase):
     def setUp(self):
         t=tempfile.TemporaryDirectory();self.addCleanup(t.cleanup);self.h=Path(t.name).resolve();self.trust,self.people=keys.make(self.h/'keys',{'owner':'owner','reviewer':'reviewer','reader-a':'reader','reader-b':'reader'})

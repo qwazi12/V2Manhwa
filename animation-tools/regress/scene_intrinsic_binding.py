@@ -14,7 +14,7 @@ from regress.typed_story_scene_assembly import pair,A as TEXT_A,B as TEXT_B,exit
 from motion import worker as W
 from studio.native_character_contract import pose_slots
 
-def pin(i,k,h='a'*64):return dict(id=i,kind=k,version=1,fp='b'*64,sha256=h)
+from regress.source_fixture_helpers import pin
 def fixture(text,source,reading):
     sp=pin('raw','data',W.sha(text.encode()));sa=pin('source-authority',S.SOURCE);wp=pin('source-work',S.WORK);ap=pin('actor-intrinsic',A.KIND);pp=pin('prop-intrinsic',P.BIND)
     scope=S.source_scope(source,reading,sp['sha256']);work=dict(format=S.WORK_RULE,source=sp,source_authority=sa,source_event='fixture-source-event',jobs=S.design_jobs(scope),art_approved=False,provider_authorized=False,metric_calibrated=False)
