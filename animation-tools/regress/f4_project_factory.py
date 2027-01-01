@@ -47,6 +47,12 @@ class Tests(unittest.TestCase):
             self.assertEqual(r['status'],'DIAGNOSTIC_GRAPH_ONLY')
             self.assertIn('wind-field',r['stage_ids']);self.assertIn('sound',r['stage_ids']);self.assertIn('picture',r['stage_ids'])
             self.assertNotIn('production',r['stage_ids'])
+            editorial=next(x for x in r['project']['stages'] if x['id']=='sound-editorial')
+            self.assertTrue(editorial['diagnostic'])
+            self.assertEqual(set(editorial['inputs']),{'story-source','plan','metric-stage','motion','shots','audio-intent','soundplan','wind-source','wind-contract','wind-pin','wind-field','rig-'+('tall' if k==0 else 'small')})
+            self.assertTrue({'source-normalization','plan','stage','motion','shots','sound','audio-intent'}<=set(editorial['needs']))
+            self.assertIn('sound-editorial-review',{x['stage'] for x in r['holds']})
+
             self.assertEqual(r,F.create(F.canon(s),F.sha(F.canon(s)),h))
             self.assertTrue(all(x['diagnostic'] for x in r['project']['stages'] if 'run' in x))
             args=[a for st in r['project']['stages'] if 'run' in st for a in st['run']]
@@ -82,5 +88,5 @@ class Tests(unittest.TestCase):
         self.assertTrue(all(m['artifacts'][i]['draft'] for i in ('plan','metric-layout','metric-stage','motion')))
     def test_06_spoken_intent_requires_exact_narration(self):
         h,s=self.fixture(0);p=Path(s['audio_intent']['path']);d=dict(format='audio-intent-1',narration='spoken',effects=True,reason='explicit narration needed');p.write_bytes(F.canon(d));s['audio_intent']['sha256']=F.sha(p.read_bytes())
-        r=self.build(h,s);self.load(h,r);self.assertNotIn('shots',r['stage_ids']);self.assertIn('narration',{x['stage'] for x in r['holds']})
+        r=self.build(h,s);self.load(h,r);self.assertNotIn('shots',r['stage_ids']);self.assertIn('narration',{x['stage'] for x in r['holds']});self.assertNotIn('sound-editorial',r['stage_ids'])
 if __name__=='__main__':unittest.main(verbosity=2)

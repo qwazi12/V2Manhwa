@@ -335,7 +335,21 @@ def create(spec_bytes,spec_sha256,home):
     else:hold('picture','camera or exposure plan missing')
     if 'shots' in st_ids and 'wind-field' in st_ids:
         stage('sound','sound',['motion','shots',*rig_stages,'wind-source','wind-contract','wind-pin','wind-field'],['finish/soundplan.py','build','{out}/motion/motion.json','{out}/shot-plan/shots.json','{stage}/soundplan.json','{out}/wind-source/wind.json','{out}/wind-pin/wind-pin.json','{out}/wind-contract/wind-contract.json',*rig_paths],[output('soundplan','sound-plan','soundplan.json')])
-    else:hold('sound','shot plan or independently authored wind field missing')
+        # A native sound plan alone cannot inventory source dialogue, quiet
+        # actions, room/air, material obligations, or missing causal foley.
+        # Existing editorial worker is independently replayed and draft-only.
+        # Offline source rederive works only for an offline-rules plan.
+        if plan is not None and (pair is not None or plan['reader']['worker']=='offline-rules'):
+            eddeps=['source-normalization','plan','stage','motion','shots','audio-intent','sound','wind-source','wind-contract','wind-pin','wind-field',*skels.values()]
+            edinputs=['story-source','plan','metric-stage','motion','shots','audio-intent','soundplan','wind-source','wind-contract','wind-pin','wind-field',*skels.values()]
+            if pair is not None:eddeps.append('reading-normalization');edinputs.append('story-reading')
+            stage('sound-editorial','sound',eddeps,['finish/sound_editorial.py','--inputs','{inputs}','--output','{stage}/sound-editorial','--diagnostic'],[output('sound-editorial','sound-editorial','sound-editorial/sound-editorial.json')])
+            stages[-1]['inputs']=edinputs
+            hold('sound-editorial-review','actual source acoustic, foley/material, ambience and speaker evidence remains independent; diagnostic does not establish audible cues')
+        else:hold('sound-editorial','source reader and native sound plan cannot establish exact source event ledger')
+    else:
+        hold('sound','shot plan or independently authored wind field missing')
+        hold('sound-editorial','exact native sound plan/clock unavailable; source dialogue and acoustic obligations remain unresolved')
     for dept,why in [('design','approved source-linked character/prop/environment sheets, articulation and palettes'),('background','approved location layout/plates and world source evidence'),('drawing','approved typed asset pack, guides, drawing jobs and independent image returns'),('visual-qc','independent observers/reviewer for actual frame anatomy, geometry, continuity and art'),('render','authorized renderer and approved exact layer stack'),('audio-master','authorized sound cue assets, listening proof and approved narration'),('final','verified film assembly, sequence/shot gates and owner playback/source/release signatures')]:
         hold(dept,why)
     # Actual registered capability/demand roster runs from current exact
