@@ -42,17 +42,21 @@ def wrap(c,rule,fn):
 def plan(c):
     def go():
         d=json.loads(c.file.read_text());src=one(c,'story-source-1')[2]
-        if not isinstance(d,dict) or canonical(d.get('source'))!=canonical(src):raise Refused('plan embedded source differs from independently registered story source')
+        if not isinstance(d,dict) or not isinstance(d.get('source'),dict) or canonical({k:v for k,v in d['source'].items() if k!='title'})!=canonical({k:v for k,v in src.items() if k!='title'}):raise Refused('plan embedded source units differ from independently registered story source')
         # schema.check uses a canonical semantic hash rather than raw bytes.
         c._c['verified_plan_sha']=PLAN.sha(d)
         F=PLAN.check(d)
         if (d.get('reader') or {}).get('worker')!='offline-rules':
-            reading=one(c,'story-reading-1',True)
-            if reading is None:F.append(row(c,'NAT-PLAN','NEEDS REVIEW','non-offline reading must be a separately registered story-reading-1 exact parent',kind='declared'))
+            reading=one(c,story.READING,True)
+            if reading is None:F.append(row(c,'NAT-PLAN','NEEDS REVIEW','non-offline reading must be a separately registered normalized reading-1 exact parent',kind='declared'))
             else:
                 C=reading[2];bad=story.check_reading(C,src)
                 if bad or C.get('source_sha256')!=src.get('sha256') or canonical(story.ledger(C))!=canonical(d['reader']['events']):raise Refused('registered external reading differs from embedded plan events or source: '+'; '.join(bad)[:180])
-                F.append(row(c,'NAT-PLAN','NEEDS REVIEW','external reading record matches but independent reader-comparison/approval gate is required',kind='declared'))
+                from plan import planner
+                issues=planner.validate_source_effects(d,C)
+                if issues:raise Refused('normalized independent reading/source effects differ: '+'; '.join(issues)[:180])
+                if C.get('recorded_as')!='live' or not PLAN.reviewed(d)[0]:F.append(row(c,'NAT-PLAN','NEEDS REVIEW','normalized external reading replay matches; actual live independent signature still required',kind='declared'))
+        if d['reader']['worker']=='offline-rules' and any(c.m.d['artifacts'][r['id']]['kind']=='story-source' for r in c.m.d['artifacts'][c.id]['parents']):F.append(row(c,'NAT-PLAN','NEEDS REVIEW','offline grammar only; actual independent source readers required for production',kind='declared'))
         F.append(row(c,'NAT-PLAN','PASS','registered story source matches the canonical plan input'))
         return F
     return wrap(c,'NAT-PLAN',go)

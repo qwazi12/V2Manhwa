@@ -105,7 +105,7 @@ from finish import sound_worker as SW, sound_master as SM
 import motion_camera as MCAM
 from narration import timing_record as NTR
 from film import semantic_jobs_record as SJR
-from studio import capability_record as CAP,source_routes as CSR
+from studio import capability_record as CAP,source_routes as CSR,source_normalization as SN
 from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR, background_observation as BGO, background_projection_preflight as BPP, production_cels as PCR, art_execution as AEX
 from motion import blender_preview_worker as BP, preview_proof as PRV, camera_intent_worker as CAMI, layout_author_record as LAR
 from studio import legacy_on_record as LEG,provider_source_record as PSR,provider_doc_record as PDR
@@ -124,9 +124,12 @@ BLOOD=['render/bloodshot_layers.py','render/bloodshot_scene.py','render/request.
 PDRCODE=['studio/provider_doc_record.py','studio/provider_source_record.py','studio/provider_guard.py','studio/manifest.py','studio/signer.py','assets/pack_gate.py','finish/art_dispatch.py']
 CSRCODE=['series/chapter_source_record.py','series/catalog.py','series/reader_bridge.py','series/legacy_catalog_adapter.py','studio/chapter_project_entry.py','studio/signer.py','studio/source_routes.py','studio/manifest.py']
 BSCODE=['render/isolated_backend.py','render/candidate_coordinator.py','render/worker.py','render/raster_provenance.py','render/proof_on_record.py','render/request.py','finish/production_cels.py','studio/manifest.py']
+SNCODE=['studio/source_normalization.py','studio/project_factory.py','plan/story.py','plan/readings.py','plan/schema.py','plan/planner.py','world/state_gate.py']
 ROUTES={
+ SN.SOURCE:{'normalize-source':(SN.source_gate,SNCODE)},
+ SN.READING:{'normalize-reading':(SN.reading_gate,SNCODE)},
  'chapter-source-record':{'source-context':(CSR.csr_gate,CSRCODE)},
- 'design-job-set':{'design-jobs':(CSR.design_gate,['assets/design_jobs.py','studio/source_routes.py','assets/pack_gate.py','character/sheet.py','character/skeleton.py']+CSRCODE)},
+ 'design-job-set':{'design-jobs':(CSR.design_gate,['assets/design_jobs.py','assets/design_job_worker.py','studio/source_routes.py','assets/pack_gate.py','character/sheet.py','character/skeleton.py']+CSRCODE)},
  IB.EXE_KIND:{'source-record':(IB.executable_gate,BSCODE)},
  IB.KIND:{'backend':(IB.backend_gate,BSCODE)},
  'capability-preflight':{'inventory':(CAP.gate,['studio/capability_record.py','studio/capability_preflight.py','studio/project_factory.py','motion/stage.py','motion/actions.py','world/source_state_effects.py'])},
@@ -144,7 +147,7 @@ ROUTES={
  'cel':{'cel':(LEG.artifact,LEGCODE)},
  'plate':{'plate':(LEG.artifact,LEGCODE)},
  'sound':{'sound':(LEG.artifact,LEGCODE)},
- 'plan-2':{'plan':(CSR.plan_gate,NATIVE+['plan/schema.py','plan/story.py','narration/timing_record.py','narration/align.py','narration/plan_timing.py']+CSRCODE)},
+ 'plan-2':{'plan':(CSR.plan_gate,NATIVE+['plan/schema.py','plan/story.py','narration/timing_record.py','narration/align.py','narration/plan_timing.py']+CSRCODE+SNCODE)},
  'metric-layout':{'layout':(NG.layout,NATIVE+['motion/stage.py','motion/layout.py','motion/worker.py','character/skeleton.py'])},
  'stage':{'stage':(NG.stage,NATIVE+['motion/stage.py','motion/actions.py','grey3d/motion3_clock.py'])},
  'camera':{'camera':(MCAM.gate,['gates/motion_camera.py','gates/rendered.py','grey3d/motion3_clock.py','studio/manifest.py','motion/camera.py','motion/stage.py','grey3d/motion3_coordinates.py','motion/actions.py'])},

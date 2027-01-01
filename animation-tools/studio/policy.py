@@ -13,7 +13,7 @@ from finish import sound_worker as SW, sound_master as SM
 import motion_camera as MCAM
 from narration import timing_record as NTR
 from film import semantic_jobs_record as SJR
-from studio import capability_record as CAP,source_routes as CSR
+from studio import capability_record as CAP,source_routes as CSR,source_normalization as SN
 from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR, background_observation as BGO, background_projection_preflight as BPP, production_cels as PCR, art_execution as AEX, art_dispatch as AD
 from motion import blender_preview_worker as BP, preview_proof as PRV, camera_intent_worker as CAMI, layout_author_record as LAR
 from studio import legacy_on_record as LEG,provider_source_record as PSR,provider_doc_record as PDR
@@ -27,9 +27,11 @@ POLICY=dict(
  parts=['design','sheet','rig','world','character-sheet','skeleton','articulation','cel','conversion','asset-catalog','asset-pack','cel-job-set','cel-return-set','cel-candidate','production-cel-job-set','production-art-raw','production-cel','production-cel-return-set','metric-layout','stage','background-layout','background-plate-catalog','actor-state-plan','actor-visibility','air-spec','air-roster'],    # kinds a film is made with. A project that has only these and raw files makes no film and owes nothing as one; any other kind, a plan or a coverage file makes it a film, and everything the film owes must be covered (studio/obligations.py)
  left_handed=['bake'],                               # kinds in the older left-handed world. None of them may meet motion-3 (right-handed) in one stage: studio/run.py always refuses a bake, because no converter exists for one; older geometry records come in through a conversion
  picture=['drawings','rendered','video','film'],     # kinds that show the movement: a stage that makes one must have a movement among everything it is made from
- internal=[IB.EXE_KIND,IB.KIND,'chapter-source-record','design-job-set','capability-preflight','semantic-review-job-set','narration-source-audio','narration-plan-timing','native-raster-plan','adaptive-constraints']+list(PDR.TOOL+PDR.EVIDENCE+PDR.DOC)+['asset-catalog','asset-pack','cel-job-set','cel-return-set','cel-candidate','production-cel-job-set','production-art-raw','production-cel','production-cel-return-set','production-cel-delivery','art-execution-authorization','provider-terminal-delivery-evidence','provider-terminal-attestation','provider-charge-attestation','provider-settlement-attestation','provider-executor-attestation','provider-process-start-attestation','provider-charge-source','provider-request','provider-billing-record','metric-layout','stage','shot-plan','native-guides','native-preview-plan','native-preview-frame','native-preview-proof','xsheet','picture-plan','sound-plan','renderrequest','renderresult','bloodshot-raster','bloodshotlayers','bloodshot-render-candidate','final-mux-intent','actor-state-tracks','world-compile','world-directives','world-source-evidence','actor-state-plan','actor-visibility','air-tracks','air-spec','air-roster','wind-field','wind-source','wind-contract','wind-pin','sound-worker-pcm','sound-worker-report','sound-master','background-layout','background-plate-catalog','background-requests','background-observation','prop-continuity','source-state-effects','precipitation-spec','precipitation-tracks','camera-intent','background-projection-preflight','video'],
+ internal=[SN.SOURCE,SN.READING,IB.EXE_KIND,IB.KIND,'chapter-source-record','design-job-set','capability-preflight','semantic-review-job-set','narration-source-audio','narration-plan-timing','native-raster-plan','adaptive-constraints']+list(PDR.TOOL+PDR.EVIDENCE+PDR.DOC)+['asset-catalog','asset-pack','cel-job-set','cel-return-set','cel-candidate','production-cel-job-set','production-art-raw','production-cel','production-cel-return-set','production-cel-delivery','art-execution-authorization','provider-terminal-delivery-evidence','provider-terminal-attestation','provider-charge-attestation','provider-settlement-attestation','provider-executor-attestation','provider-process-start-attestation','provider-charge-source','provider-request','provider-billing-record','metric-layout','stage','shot-plan','native-guides','native-preview-plan','native-preview-frame','native-preview-proof','xsheet','picture-plan','sound-plan','renderrequest','renderresult','bloodshot-raster','bloodshotlayers','bloodshot-render-candidate','final-mux-intent','actor-state-tracks','world-compile','world-directives','world-source-evidence','actor-state-plan','actor-visibility','air-tracks','air-spec','air-roster','wind-field','wind-source','wind-contract','wind-pin','sound-worker-pcm','sound-worker-report','sound-master','background-layout','background-plate-catalog','background-requests','background-observation','prop-continuity','source-state-effects','precipitation-spec','precipitation-tracks','camera-intent','background-projection-preflight','video'],
  raw=['panel','code','data','report'],            # inputs and by-products: source panels (release permission is judged on the source record), tool code, plain data, reports
  gates={
+  SN.SOURCE:{'normalize-source':SN.RULES},
+  SN.READING:{'normalize-reading':SN.RULES},
   'chapter-source-record':{'source-context':CSR.CSR_RULE},
   'design-job-set':{'design-jobs':CSR.DJ_RULE,'dispatch':'not-built'},
   IB.EXE_KIND:{'source-record':IB.RULES},
@@ -40,7 +42,7 @@ POLICY=dict(
   **{k:{'source-record':PDR.RULES,PDR_EVIDENCE_GATES[k]:PDR_EVIDENCE_GATES[k]+'-1'} for k in PDR.EVIDENCE},
   **{k:{'document':PDR.RULES} for k in PDR.DOC},
   'plan':  {'coverage':coverage.RULES+'+'+LEG.RULES,'frames':timeline.RULES+'+'+LEG.RULES},
-  'plan-2':{'plan':NG.PLAN.RULES+'+'+NG.RULES+'+'+NTR.RULES+'+'+CSR.PLAN_RULE},
+  'plan-2':{'plan':NG.PLAN.RULES+'+'+NG.RULES+'+'+NTR.RULES+'+'+CSR.PLAN_RULE+'+'+SN.RULES},
   'adaptive-constraints':{'author':LAR.RULES,'source-authority':'not-built'},
   'metric-layout':{'layout':NG.RULES,'review':'review-1'},
   'stage':{'stage':NG.RULES},

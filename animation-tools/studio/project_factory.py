@@ -62,8 +62,8 @@ def validate_plan(raw,source_raw,source_mode,pair=None):
     text,q=source_text(source_raw,source_mode);source=STORY.text_source(text,'typed story')
     need(bool(text.strip()) and all(p['source'].get(k)==source[k] for k in ('kind','units','sha256')),'plan source is not the exact frozen source')
     if pair is not None:
-        C=RD.compare(text,pair['responses'],pair['register'],chapter_request=q)
-        reading=C['reading'];need(p['reader'].get('events')==STORY.ledger(reading) and p['reader'].get('readers')==reading['readers'],'plan did not use this exact independent reader pair')
+        C=RD.compare(text,pair['responses'],pair['register'],review=pair.get('review'),chapter_request=q)
+        reading=C['reading'];need(p['reader'].get('events')==STORY.ledger(reading) and p['reader'].get('readers')==reading['readers'] and p['reader'].get('review')==reading.get('review'),'plan did not use this exact independent reader pair/review')
     elif p['reader'].get('worker')=='offline-rules':
         reading=STORY.OfflineReader().read(source);need(p['reader'].get('events')==STORY.ledger(reading),'frozen offline plan diverges from deterministic source reading')
     return p
@@ -84,7 +84,7 @@ def json_candidate(kind,raw):
     if kind=='narration':need(set(d)=={'format','text','audio','words','scope','plan'} and all(isinstance(d[k],str) and HEX.fullmatch(d[k]) for k in ('text','audio','words','scope','plan')),'exact narration parent hashes required')
     return d
 
-def adopt(inputs,source_id,sha256,kind,output,*,bound=(),source_mode=None,story_id=None,pair_ids=()):
+def adopt(inputs,source_id,sha256,kind,output,*,bound=(),source_mode=None,story_id=None,pair_ids=(),review_id=None):
     """Existing registered snapshot; exact bytes only. No arbitrary file copy."""
     need(kind in NAMES,'unsupported typed adoption')
     path,h,E=W.snapshot(inputs)
@@ -101,7 +101,7 @@ def adopt(inputs,source_id,sha256,kind,output,*,bound=(),source_mode=None,story_
         p=None
         if pair_ids:
             need(len(pair_ids)==3,'exact two readers and their register required')
-            p=dict(responses=[get(i) for i in pair_ids[:2]],register=W.exact_json(get(pair_ids[2]),'reading register'))
+            p=dict(responses=[get(i) for i in pair_ids[:2]],register=W.exact_json(get(pair_ids[2]),'reading register'),review=W.exact_json(get(review_id),'reading review') if review_id else None)
         validate_plan(b,get(story_id),source_mode,pair=p)
     elif kind=='skeleton':
         s=rig(b)
@@ -121,7 +121,7 @@ def adopt(inputs,source_id,sha256,kind,output,*,bound=(),source_mode=None,story_
 
 def create(spec_bytes,spec_sha256,home):
     s=pin(spec_bytes,spec_sha256);home=Path(home).resolve();need(home.is_dir(),'explicit project directory required')
-    fields={'format','name','source','plan','reader_pair','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
+    fields={'format','name','source','plan','reader_pair','reading_review','chapter_source','metric_constraints','metric_layout','adaptive_layout','skeletons','world_directives','wind_authoring','audio_intent','narration','retime_narration','width','height','sensor_width_mm','fps'}
     need(type(s) is dict and set(s)<=fields and s.get('format')==FORMAT and isinstance(s.get('name'),str) and ID.fullmatch(s['name']),'invalid factory spec/name')
     fps=s.get('fps');need(type(fps) is list and bool(fps) and len(set(fps))==len(fps) and all(type(x) is int and x in (24,48,60) for x in fps),'explicit export rates required')
     holds=[];stages=[];inputs={};raws={};ids={};st_ids=set()
@@ -149,21 +149,42 @@ def create(spec_bytes,spec_sha256,home):
     if type(src) is not dict or set(src)!={'format','ref'}:raise FactoryError('exact source mode and supplied source file required')
     sr=source_stage('story',src['ref']);text,q=source_text(raws[sr['id']],src['format'])
     if q and (q.get('chapter_context') or {}).get('unresolved'):hold('source','chapter context contains unresolved source evidence')
-    pair=None;pairrefs=[]
+    source_replay=None
+    if s.get('chapter_source') is not None:
+        need(src['format']=='chapter-package','chapter replay supplied for non-chapter source')
+        cs=s['chapter_source'];need(type(cs) is dict and set(cs)=={'spec','original_refs'} and type(cs['original_refs']) is list,'exact chapter replay spec/original roster required')
+        csref=source_stage('chapter-replay-spec',cs['spec'])
+        raws_refs=[]
+        for i,r in enumerate(cs['original_refs']):
+            kind='panel' if Path(r['path']).suffix.lower() in ('.png','.jpg','.jpeg','.webp') else 'data'
+            raws_refs.append(source_stage('chapter-original-'+str(i),r,kind))
+        stage('chapter-source','intake',[sr['stage'],csref['stage'],*[r['stage'] for r in raws_refs]],['series/chapter_source_record.py','--inputs','{inputs}','--spec',csref['id'],'--package',sr['id'],'--output','{stage}/chapter-source'],[output('chapter-source-record','chapter-source-record','chapter-source/chapter-source-record.json')]);source_replay='chapter-source'
+    elif src['format']=='chapter-package':hold('chapter-source','no independently registered current source replay spec and original bytes')
+    sdeps=[sr['stage']]+([source_replay] if source_replay else [])
+    stage('source-normalization','intake',sdeps,['studio/source_normalization.py','--inputs','{inputs}','--source',sr['id'],'--output','{stage}/source-normalization','--diagnostic'],[output('story-source','story-source','source-normalization/source.json')])
+    pair=None;pairrefs=[];reviewref=None
     if s.get('reader_pair') is not None:
         r=s['reader_pair'];need(type(r) is dict and set(r)=={'first','second','register'},'exact reader pair and register refs required')
         pairrefs=[source_stage('reader-'+k,r[k]) for k in ('first','second','register')]
         pair=dict(responses=[raws[r['id']] for r in pairrefs[:2]],register=W.exact_json(raws[pairrefs[2]['id']],'reader register'))
-        comparison=RD.compare(text,pair['responses'],pair['register'],chapter_request=q)
+        if s.get('reading_review') is not None:
+            reviewref=source_stage('reading-review',s['reading_review']);pair['review']=W.exact_json(raws[reviewref['id']],'reading review')
+        comparison=RD.compare(text,pair['responses'],pair['register'],review=pair.get('review'),chapter_request=q)
+        flags=['studio/source_normalization.py','--inputs','{inputs}','--source',sr['id'],'--normalize','story-source','--reader',pairrefs[0]['id'],'--reader',pairrefs[1]['id'],'--register',pairrefs[2]['id'],'--output','{stage}/reading-normalization','--diagnostic']
+        if reviewref:flags+=['--review',reviewref['id']]
+        stage('reading-normalization','planning',[sr['stage'],'source-normalization',*[r['stage'] for r in pairrefs]]+([reviewref['stage']] if reviewref else []),flags,[output('story-reading','story-reading','reading-normalization/reading.json')])
         if comparison['reading']['unresolved'] or comparison['disagreements'] or comparison['ungrounded']:hold('reading','independent reading remains unresolved')
-    else:hold('reading','no independent source reader pair supplied; offline or frozen plan only')
+    else:
+        need(s.get('reading_review') is None,'review supplied without independent reader pair')
+        hold('reading','no independent source reader pair supplied; offline or frozen plan only')
     plan=None;pr=None;plan_path=None
     if s.get('plan') is None:hold('plan','no sealed story-bound plan-2; never choose shot timings or actions')
     else:
         pr=source_stage('plan',s['plan']);plan=validate_plan(raws[pr['id']],raws[sr['id']],src['format'],pair)
         flags=['--story',sr['id'],'--source-mode',src['format']]
         for r in pairrefs:flags+=['--reader',r['id']]
-        plan_path=typed('original-plan' if s.get('retime_narration') is True else 'plan','planning','plan-2',pr,bound=[sr,*pairrefs],flags=flags)
+        if reviewref:flags+=['--reading-review',reviewref['id']]
+        plan_path=typed('original-plan' if s.get('retime_narration') is True else 'plan','planning','plan-2',pr,bound=[sr,*pairrefs]+([reviewref] if reviewref else []),flags=flags,extra=['source-normalization']+(['reading-normalization'] if pair else [])+([source_replay] if source_replay else []))
         if plan.get('unresolved'):hold('plan','frozen plan contains unresolved semantic obligations')
     # Existing narration bytes are staged before motion only when explicitly
     # requested. No synthesis, alignment inference or stale metric rebinding.
@@ -194,7 +215,7 @@ def create(spec_bytes,spec_sha256,home):
             plan,new=NTR.rederive(raws[pr['id']],raws[sr['id']],raws[nr['id']],{k:raws[r['id']] for k,r in zip(('text','audio','words','scope','plan'),rr)})
             deps=['original-plan','narration',sr['stage'],*[r['stage'] for r in rr]]
             stage('narration-timing','planning',deps,['narration/timing_record.py','--inputs','{inputs}','--plan','original-plan','--source',sr['id'],'--narration','narration','--output','{stage}/timing','--diagnostic'],[output('narration-timing','narration-plan-timing','timing/timing.json')])
-            stage('plan','planning',['narration-timing',sr['stage'],*[r['stage'] for r in pairrefs]],['narration/timing_record.py','--inputs','{inputs}','--adopt','narration-timing','--output','{stage}/retimed','--diagnostic'],[output('plan','plan-2','retimed/plan.json')])
+            stage('plan','planning',['narration-timing',sr['stage'],'source-normalization',*[r['stage'] for r in pairrefs]]+(['reading-normalization'] if pair else [])+([source_replay] if source_replay else []),['narration/timing_record.py','--inputs','{inputs}','--adopt','narration-timing','--output','{stage}/retimed','--diagnostic'],[output('plan','plan-2','retimed/plan.json')])
             raw=X.canon(plan).encode();pr=dict(pr,id='retimed-prediction',sha256=sha(raw));raws[pr['id']]=raw;plan_path='{out}/retimed/plan.json';hold('retiming-review','native timing is replayable, actual semantic and word-time witness still required')
     common_plan=plan is not None and all(type(x) is int and x%2==0 for x in [plan['timing']['frames']]+[i for shot in plan['shots'] for i in shot['f']])
     if plan is not None and not common_plan:hold('common-clock','frozen plan contains a terminal/cut outside shared 24/48/60 grid; replan explicitly, never silently round or rebind')
@@ -314,11 +335,11 @@ def create(spec_bytes,spec_sha256,home):
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='cmd',required=True)
     c=sub.add_parser('create');c.add_argument('--spec',type=Path,required=True);c.add_argument('--spec-sha256',required=True);c.add_argument('--project-out',type=Path,required=True);c.add_argument('--report-out',type=Path,required=True)
-    a=sub.add_parser('adopt');a.add_argument('--inputs',required=True);a.add_argument('--source',required=True);a.add_argument('--sha256',required=True);a.add_argument('--kind',required=True);a.add_argument('--output',required=True);a.add_argument('--bound',action='append',default=[]);a.add_argument('--story');a.add_argument('--source-mode');a.add_argument('--reader',action='append',default=[])
+    a=sub.add_parser('adopt');a.add_argument('--inputs',required=True);a.add_argument('--source',required=True);a.add_argument('--sha256',required=True);a.add_argument('--kind',required=True);a.add_argument('--output',required=True);a.add_argument('--bound',action='append',default=[]);a.add_argument('--story');a.add_argument('--source-mode');a.add_argument('--reader',action='append',default=[]);a.add_argument('--reading-review')
     ns=p.parse_args(argv)
     try:
         if ns.cmd=='adopt':
-            bound=[tuple(x.split('=',1)) for x in ns.bound];adopt(ns.inputs,ns.source,ns.sha256,ns.kind,ns.output,bound=bound,source_mode=ns.source_mode,story_id=ns.story,pair_ids=ns.reader);return 0
+            bound=[tuple(x.split('=',1)) for x in ns.bound];adopt(ns.inputs,ns.source,ns.sha256,ns.kind,ns.output,bound=bound,source_mode=ns.source_mode,story_id=ns.story,pair_ids=ns.reader,review_id=ns.reading_review);return 0
         po=ns.project_out.resolve();ro=ns.report_out.resolve();need(po!=ro and po.parent==ro.parent and not po.exists() and not ro.exists(),'output paths must be distinct new files in same project folder')
         report=create(ns.spec.read_bytes(),ns.spec_sha256,po.parent);created=[]
         try:

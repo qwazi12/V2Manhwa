@@ -3,7 +3,7 @@ from pathlib import Path
 from world import state_gate as WG
 from motion import worker as W
 CSR_RULE='chapter-source-record-1'
-DJ_RULE='design-job-set-1'
+DJ_RULE='design-job-set-2'
 PLAN_RULE='chapter-plan-source-record-1'
 def need(ok,msg):
     if not ok:raise ValueError(msg)

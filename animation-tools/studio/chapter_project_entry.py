@@ -154,7 +154,7 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
         with p.open('xb') as w:w.write(b)
         created.append(p);out[label]=stable_ref(p,b);return out[label]
     def write(label,obj):return publish(label,PF.canon(obj))
-    source_status={};context=None;q=None;package=None;plan=None;plan_ref=None;comparison=None
+    source_status={};context=None;q=None;package=None;plan=None;plan_ref=None;comparison=None;chapter_replay=None
     try:
         if spec['mode']=='chapter':
             package,source_status,context=chapter(spec['source'],F,Path(trust or SG.PINNED),checked_at)
@@ -164,6 +164,11 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
                 report=dict(format='chapter-project-entry-report-1',name=name,entry_spec_sha256=spec_sha,permissions_checked_at=checked_at,status='BLOCKED',source=source_status,holds=holds,outputs={},production_blocking=True)
                 write('entry-report.json',report);return report
             q=package['request'];text=q['text'];source_ref=write('chapter-package.json',package);source_mode='chapter-package'
+            # Capture the actual independently checked historical and current
+            # local source roster before readers or derived files are read.
+            from series import chapter_source_record as CSR
+            csr_spec=write('chapter-replay-spec.json',CSR.spec(spec['source']))
+            chapter_replay=dict(spec=csr_spec,original_refs=[dict(path=str(p),sha256=h) for p,h in sorted(F.cache.items())])
             if q['chapter_context']['unresolved']:hold('source','chapter contains unresolved visual/text/registry/catalog source evidence')
         else:
             exact(spec['source'],'ref','typed source')
@@ -206,6 +211,8 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
                     if any(x['verdict']=='NEEDS REVIEW' for x in findings):hold('plan-review','native plan gates still require review')
         fs=dict(f,format=PF.FORMAT,name=name,source=dict(format=source_mode,ref=source_ref))
         if pair is not None:fs['reader_pair']=pair
+        if spec.get('reading_review') is not None:fs['reading_review']=spec['reading_review']
+        if chapter_replay is not None:fs['chapter_source']=chapter_replay
         if plan_ref is not None:fs['plan']=plan_ref
         fs_raw=PF.canon(fs);fs_ref=publish('factory-spec.json',fs_raw)
         freport=PF.create(fs_raw,fs_ref['sha256'],home);P=freport['project']
