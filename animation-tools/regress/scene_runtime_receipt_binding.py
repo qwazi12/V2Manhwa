@@ -21,6 +21,7 @@ def kinds(mode,n):
         'chapter-scene-prop-geometry-review':['chapter-scene-design-work-orders']+['data']*(1+2*n),
         'approved-chapter-scene-prop-intrinsic-binding':['chapter-scene-prop-geometry-review'],
         'typed-scene-local-finishing-work':['typed-scene-global-department-join','typed-scene-runtime-department-join'],
+        'chapter-local-environment-work':['chapter-scene-design-work-orders','chapter-local-metric-scope'],
         'chapter-local-metric-scope':['chapter-scene-design-work-orders','chapter-native-schedule','chapter-coverage'],
         CSAI.REVIEW:['chapter-scene-design-work-orders']+list(CSAI.ROLES.values())*n,
         CSAI.BIND:[CSAI.REVIEW],
