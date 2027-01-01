@@ -3,9 +3,12 @@ from pathlib import Path
 from world import state_gate as WG
 from motion import worker as W
 CSR_RULE='chapter-source-record-1'
-DJ_RULE='design-job-set-3'
+DJ_RULE='design-job-set-4'
 DAJ_RULE='design-art-jobs-1'
-DAC_RULE='design-art-candidate-set-1'
+DAC_RULE='design-art-candidate-set-2'
+DRS_RULE='design-return-source-1'
+DAR_RULE='design-raw-provenance-1'
+DCP_RULE='design-art-candidate-pack-1'
 PLAN_RULE='chapter-plan-source-record-1'
 def need(ok,msg):
     if not ok:raise ValueError(msg)
@@ -25,6 +28,18 @@ def design_candidate_gate(c):
     from assets import design_dispatch as DA
     need(DA.RETURN_RULES==DAC_RULE,'design candidate rule drift')
     return DA.return_gate(c)
+def design_return_source_gate(c):
+    from assets import design_returns as DR
+    need(DR.SOURCE_RULES==DRS_RULE,'design return source rule drift')
+    return DR.source_gate(c)
+def design_raw_gate(c):
+    from assets import design_returns as DR
+    need(DR.RULES==DAR_RULE,'design raw rule drift')
+    return DR.raw_gate(c)
+def design_candidate_pack_gate(c):
+    from assets import design_returns as DR
+    need(DR.PACK_FORMAT==DCP_RULE,'design pack rule drift')
+    return DR.pack_gate(c)
 def chapter_plan(c):
     def row(v,msg,kind='measured'):
         a=c.m.d['artifacts'][c.id];return dict(rule='CPS-01',verdict=v,entity=c.id,shot='all',frames=None,unit='item',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=str(msg)[:300],expected='exact selected chapter package + current signed original source replay record; no detached historical permission',evidence=dict(kind=kind,source='actual current registered source/package/plan ancestry and independent chapter permission replay',checker='studio/source_routes.py',checker_version=PLAN_RULE,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))

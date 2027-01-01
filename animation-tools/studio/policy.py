@@ -17,7 +17,7 @@ from studio import capability_record as CAP,source_routes as CSR,source_normaliz
 from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR, background_observation as BGO, background_projection_preflight as BPP, production_cels as PCR, art_execution as AEX, art_dispatch as AD
 from motion import blender_preview_worker as BP, preview_proof as PRV, camera_intent_worker as CAMI, layout_author_record as LAR
 from studio import legacy_on_record as LEG,provider_source_record as PSR,provider_doc_record as PDR
-from render import worker as RW, proof_on_record as RPO, raster_provenance as RPV, native_raster_plan as NRP, isolated_backend as IB, candidate_coordinator as BSC
+from render import worker as RW, proof_on_record as RPO, raster_provenance as RPV, native_raster_plan as NRP, isolated_backend as IB, candidate_coordinator as BSC, environment_recipe as ENV, environment_visual as EV
 sys.path.insert(0,str(R/'film')); import final_on_record as FIN, mux_worker as MUX, semantic_on_record as SEM; sys.path.remove(str(R/'film'))
 
 PDR_EVIDENCE_GATES={k:k+'-review' for k in PDR.EVIDENCE}
@@ -27,7 +27,7 @@ POLICY=dict(
  parts=['design','sheet','rig','world','character-sheet','skeleton','articulation','cel','conversion','asset-catalog','asset-pack','cel-job-set','cel-return-set','cel-candidate','production-cel-job-set','production-art-raw','production-cel','production-cel-return-set','metric-layout','stage','background-layout','background-plate-catalog','actor-state-plan','actor-visibility','air-spec','air-roster'],    # kinds a film is made with. A project that has only these and raw files makes no film and owes nothing as one; any other kind, a plan or a coverage file makes it a film, and everything the film owes must be covered (studio/obligations.py)
  left_handed=['bake'],                               # kinds in the older left-handed world. None of them may meet motion-3 (right-handed) in one stage: studio/run.py always refuses a bake, because no converter exists for one; older geometry records come in through a conversion
  picture=['drawings','rendered','video','film'],     # kinds that show the movement: a stage that makes one must have a movement among everything it is made from
- internal=[SN.SOURCE,SN.READING,IB.EXE_KIND,IB.KIND,'chapter-source-record','design-job-set','design-art-job-set','design-art-candidate-set','design-art-raw','capability-preflight','semantic-review-job-set','narration-source-audio','narration-plan-timing','native-raster-plan','adaptive-constraints']+list(PDR.TOOL+PDR.EVIDENCE+PDR.DOC)+['asset-catalog','asset-pack','cel-job-set','cel-return-set','cel-candidate','production-cel-job-set','production-art-raw','production-cel','production-cel-return-set','production-cel-delivery','art-execution-authorization','provider-terminal-delivery-evidence','provider-terminal-attestation','provider-charge-attestation','provider-settlement-attestation','provider-executor-attestation','provider-process-start-attestation','provider-charge-source','provider-request','provider-billing-record','metric-layout','stage','shot-plan','native-guides','native-preview-plan','native-preview-frame','native-preview-proof','xsheet','picture-plan','sound-plan','renderrequest','renderresult','bloodshot-raster','bloodshotlayers','bloodshot-render-candidate','final-mux-intent','actor-state-tracks','world-compile','world-directives','world-source-evidence','actor-state-plan','actor-visibility','air-tracks','air-spec','air-roster','wind-field','wind-source','wind-contract','wind-pin','sound-worker-pcm','sound-worker-report','sound-master','background-layout','background-plate-catalog','background-requests','background-observation','prop-continuity','source-state-effects','precipitation-spec','precipitation-tracks','camera-intent','background-projection-preflight','video'],
+ internal=[SN.SOURCE,SN.READING,IB.EXE_KIND,IB.KIND,'chapter-source-record','design-job-set','design-art-job-set','design-art-candidate-set','design-art-raw','design-art-return-bytes','design-art-candidate-pack',ENV.KIND,ENV.PROP_KIND,EV.KIND,EV.RAW_KIND,EV.OBS_KIND,'capability-preflight','semantic-review-job-set','narration-source-audio','narration-plan-timing','native-raster-plan','adaptive-constraints']+list(PDR.TOOL+PDR.EVIDENCE+PDR.DOC)+['asset-catalog','asset-pack','cel-job-set','cel-return-set','cel-candidate','production-cel-job-set','production-art-raw','production-cel','production-cel-return-set','production-cel-delivery','art-execution-authorization','provider-terminal-delivery-evidence','provider-terminal-attestation','provider-charge-attestation','provider-settlement-attestation','provider-executor-attestation','provider-process-start-attestation','provider-charge-source','provider-request','provider-billing-record','metric-layout','stage','shot-plan','native-guides','native-preview-plan','native-preview-frame','native-preview-proof','xsheet','picture-plan','sound-plan','renderrequest','renderresult','bloodshot-raster','bloodshotlayers','bloodshot-render-candidate','final-mux-intent','actor-state-tracks','world-compile','world-directives','world-source-evidence','actor-state-plan','actor-visibility','air-tracks','air-spec','air-roster','wind-field','wind-source','wind-contract','wind-pin','sound-worker-pcm','sound-worker-report','sound-master','background-layout','background-plate-catalog','background-requests','background-observation','prop-continuity','source-state-effects','precipitation-spec','precipitation-tracks','camera-intent','background-projection-preflight','video'],
  raw=['panel','code','data','report'],            # inputs and by-products: source panels (release permission is judged on the source record), tool code, plain data, reports
  gates={
   SN.SOURCE:{'normalize-source':SN.RULES},
@@ -35,7 +35,14 @@ POLICY=dict(
   'chapter-source-record':{'source-context':CSR.CSR_RULE},
   'design-job-set':{'design-jobs':CSR.DJ_RULE},
   'design-art-job-set':{'design-art-jobs':CSR.DAJ_RULE,AD.AUTH_GATE:AD.AUTH_RULES},
-  'design-art-raw':{'raw-delivery':'not-built'},
+  'design-art-return-bytes':{'design-return-source':CSR.DRS_RULE},
+  'design-art-raw':{'raw-provenance':CSR.DAR_RULE},
+  'design-art-candidate-pack':{'design-candidate-pack':CSR.DCP_RULE},
+  ENV.KIND:{'environment-source':ENV.RULES,'production-visual':'not-built'},
+  ENV.PROP_KIND:{'source-art':'not-built'},
+  EV.KIND:{'environment-visual':EV.RULES,'production-visual':'not-built'},
+  EV.RAW_KIND:{'source-art':'not-built'},
+  EV.OBS_KIND:{'independent-depth':'not-built'},
   'design-art-candidate-set':{'design-candidate':CSR.DAC_RULE},
   IB.EXE_KIND:{'source-record':IB.RULES},
   IB.KIND:{'backend':IB.RULES,IB.REVIEW:IB.REVIEW_RULE,IB.OWNER:IB.OWNER_RULE},

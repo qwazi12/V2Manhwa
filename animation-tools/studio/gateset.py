@@ -109,7 +109,7 @@ from studio import capability_record as CAP,source_routes as CSR,source_normaliz
 from finish import cel_on_record as CEL, shot_plan as SHOTS, native_guides as NGUIDE, cel_visual_review as CVR, background_observation as BGO, background_projection_preflight as BPP, production_cels as PCR, art_execution as AEX
 from motion import blender_preview_worker as BP, preview_proof as PRV, camera_intent_worker as CAMI, layout_author_record as LAR
 from studio import legacy_on_record as LEG,provider_source_record as PSR,provider_doc_record as PDR
-from render import worker as RW, proof_on_record as RPO, raster_provenance as RPV, native_raster_plan as NRP, isolated_backend as IB, candidate_coordinator as BSC
+from render import worker as RW, proof_on_record as RPO, raster_provenance as RPV, native_raster_plan as NRP, isolated_backend as IB, candidate_coordinator as BSC, environment_recipe as ENV, environment_visual as EV
 sys.path.insert(0,str(R/'film')); import final_on_record as FIN, mux_worker as MUX, semantic_on_record as SEM; sys.path.remove(str(R/'film'))
 NATIVE=['studio/native_gates.py','gates/rendered.py']
 LEGCODE=['studio/legacy_on_record.py','plan/coverage.py','gates/timeline.py','world/state_gate.py']
@@ -129,7 +129,12 @@ ROUTES={
  SN.SOURCE:{'normalize-source':(SN.source_gate,SNCODE)},
  SN.READING:{'normalize-reading':(SN.reading_gate,SNCODE)},
  'design-art-job-set':{'design-art-jobs':(CSR.design_art_gate,['assets/design_dispatch.py','assets/design_jobs.py','assets/design_job_worker.py','finish/art_authority_shape.py','studio/source_routes.py']+PRODUCTIONCEL+CSRCODE)},
- 'design-art-candidate-set':{'design-candidate':(CSR.design_candidate_gate,['assets/design_dispatch.py','finish/art_authority_shape.py','studio/source_routes.py']+PRODUCTIONCEL+CSRCODE)},
+ 'design-art-candidate-set':{'design-candidate':(CSR.design_candidate_gate,['assets/design_returns.py','assets/design_dispatch.py','finish/art_authority_shape.py','studio/source_routes.py']+PRODUCTIONCEL+CSRCODE)},
+ 'design-art-return-bytes':{'design-return-source':(CSR.design_return_source_gate,['assets/design_returns.py','studio/source_routes.py']+PRODUCTIONCEL+CSRCODE)},
+ 'design-art-raw':{'raw-provenance':(CSR.design_raw_gate,['assets/design_returns.py','studio/source_routes.py']+PRODUCTIONCEL+CSRCODE)},
+ 'design-art-candidate-pack':{'design-candidate-pack':(CSR.design_candidate_pack_gate,['assets/design_returns.py','studio/source_routes.py']+PRODUCTIONCEL+CSRCODE)},
+ ENV.KIND:{'environment-source':(ENV.gate,['render/environment_recipe.py','render/request.py','world/background_contracts.py','world/background_plan.py','studio/manifest.py','gates/rendered.py'])},
+ EV.KIND:{'environment-visual':(EV.gate,['render/environment_visual.py','render/environment_recipe.py','render/request.py','studio/observer.py','studio/manifest.py','gates/rendered.py'])},
  'chapter-source-record':{'source-context':(CSR.csr_gate,CSRCODE)},
  'design-job-set':{'design-jobs':(CSR.design_gate,['assets/design_jobs.py','assets/design_job_worker.py','finish/performance_exposure.py','studio/source_routes.py','assets/pack_gate.py','character/sheet.py','character/skeleton.py']+CSRCODE)},
  IB.EXE_KIND:{'source-record':(IB.executable_gate,BSCODE)},
