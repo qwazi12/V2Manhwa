@@ -345,6 +345,7 @@ def build(receipt_source=REG.RECEIPTS):
                     owners.add('world/continuity_adoption.py') # exact conditional diagnostic adoption + existing WSP
                 if pair=='plan-2/plan' and own=='studio/source_routes.py' and f.__name__=='plan_gate' and 'narration/timing_record.py' in files:
                     owners.add('narration/timing_record.py')  # explicit independent retiming adoption callback in the plan gate chain
+                    if 'studio/scene_ordinary_plan.py' in files:owners.add('studio/scene_ordinary_plan.py') # exact separately reviewed source-local ordinary projection branch
                 # This one legacy wrapper deliberately delegates the ART-xx
                 # records to the older mapped-point checker; it downgrades
                 # visual conclusions to proxy and is not current artistic QA.

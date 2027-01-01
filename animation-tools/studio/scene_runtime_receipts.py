@@ -26,6 +26,7 @@ STAGE='approved-typed-scene-runtime-stage'
 SPECS={
  'chapter-scene-prop-geometry-review':(CHAPTER_PROP,False,()),
  'approved-chapter-scene-prop-intrinsic-binding':(CHAPTER_PROP,False,()),
+ 'approved-scene-ordinary-plan':('studio/scene_ordinary_plan.py',False,()),
  'typed-scene-local-finishing-work':('finish/scene_finishing_work.py',True,('typed-scene-global-department-join','typed-scene-runtime-department-join')),
  'chapter-scene-actor-intrinsic-review':(CHAPTER_INTRINSIC,False,()),
  'approved-chapter-scene-actor-intrinsic-binding':(CHAPTER_INTRINSIC,False,()),

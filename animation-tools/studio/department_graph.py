@@ -166,6 +166,10 @@ def declaration(mode,sid,params):
         from assets import scene_actor_intrinsic as A
         need(set(params)=={"output_id"},"exact actor intrinsic binding identity")
         return A.WORKER,"character-design",[A.declaration(params["output_id"])]
+    if mode==RUN.SCENE_ORDINARY_PLAN_MODE:
+        from studio import scene_ordinary_plan as A
+        need(set(params)=={'output_id'},'exact local ordinary plan identity')
+        return A.WORKER,'planning',[A.declaration(params['output_id'])]
     if mode==RUN.SCENE_FINISHING_WORK_MODE:
         from finish import scene_finishing_work as A
         need(set(params)=={'output_id'},'exact local finishing work identity')
@@ -1013,6 +1017,11 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from assets import scene_actor_intrinsic as A
             kinds={o["id"]:o["kind"] for n in q["needs"] for o in out[n]}
             need(A.roles(kinds[i] for i in selected) and set(selected)==available,"exact current source actor roles and independent approved design/rig/pose evidence required")
+        if mode==RUN.SCENE_ORDINARY_PLAN_MODE:
+            from studio import scene_ordinary_plan as A
+            kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
+            producers={o['id']:by[n] for n in q['needs'] for o in out[n]}
+            need(A.roles(kinds[i] for i in selected) and set(selected)==available and all(not producers[i].get('diagnostic') and RUN.coordinator_mode(producers[i])==A.RT.PLAN for i in selected),'exact selected non-draft source-local runtime plan required')
         if mode==RUN.SCENE_FINISHING_WORK_MODE:
             from finish import scene_finishing_work as A
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}

@@ -265,7 +265,7 @@ POLICY=dict(
   **{k:{'source-record':PDR.RULES,PDR_EVIDENCE_GATES[k]:PDR_EVIDENCE_GATES[k]+'-1'} for k in PDR.EVIDENCE},
   **{k:{'document':PDR.RULES} for k in PDR.DOC},
   'plan':  {'coverage':coverage.RULES+'+'+LEG.RULES,'frames':timeline.RULES+'+'+LEG.RULES},
-  'plan-2':{'plan':NG.PLAN.RULES+'+'+NG.RULES+'+'+NTR.RULES+'+'+CSR.PLAN_RULE+'+'+SN.RULES+'+approved-plan-compilation-2'},
+  'plan-2':{'plan':NG.PLAN.RULES+'+'+NG.RULES+'+'+NTR.RULES+'+'+CSR.PLAN_RULE+'+'+SN.RULES+'+approved-plan-compilation-2+approved-scene-ordinary-plan-1'},
   'historical-current-component-geometry':{'historical-component-geometry':CSR.HCG_RULE},
   'historical-character-asset-observation':{'historical-observation-data':CSR.HCO_RULE},
   'historical-character-readoption-jobs':{'historical-readoption-jobs':CSR.HCR_RULE},
