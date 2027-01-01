@@ -775,7 +775,7 @@ def coordinator_mode(st):
     if mode in NORMALIZATION_MODES:
         from studio import source_normalization as SN
         ins=st.get('inputs')
-        if st.get('cwd','.')!='.' or not isinstance(ins,list) or len(ins) not in {'normalize-source':(1,2),'normalize-reading':(5,6,7,8),'compile-plan':(6,7,8,9,10,11,12),'reader-work-orders':(3,4)}[mode] or len(ins)!=len(set(ins)) or not isinstance(makes,list) or len(makes)!=1:raise ValueError('exact trusted normalization selected roles required')
+        if st.get('cwd','.')!='.' or not isinstance(ins,list) or len(ins) not in {'normalize-source':(1,2),'normalize-reading':(5,6,7,8,10),'compile-plan':(6,7,8,9,10,11,12,14),'reader-work-orders':(3,4)}[mode] or len(ins)!=len(set(ins)) or not isinstance(makes,list) or len(makes)!=1:raise ValueError('exact trusted normalization selected roles required')
         SN.declaration(mode,makes[0]);return mode
     if mode in READER_PROTOCOL_MODES:
         from studio import reader_commit_reveal as RC

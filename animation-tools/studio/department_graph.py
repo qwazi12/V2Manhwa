@@ -616,10 +616,12 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
                 need((cnt==typed and not guards) or (cnt==chapter and guards==Counter({'series-research-continuity':1})),'exact source, reader roster and chapter-only history guard required')
             elif mode=='normalize-reading':
                 base=Counter({'data':6,'story-source':1})
-                need(cnt in (base,base+Counter({'reader-work-orders':1})) and not guards,'exact independently accountable reader roles and current native work order')
+                protocol=Counter({'data':5,'story-source':1,'reader-work-orders':1,'reader-reveal-set':1,'reader-reveal-register':1,'reader-reveal-comparison':1})
+                need(cnt in (base,base+Counter({'reader-work-orders':1}),protocol) and not guards,'exact independently accountable reader roles and current native work order/protocol')
             else:
                 base=Counter({'data':6,'story-source':1,'story-reading':1});native=base+Counter({'reader-work-orders':1});chapter=Counter({'chapter-source-record':1,'series-research':1})
-                need(cnt in (base,base+chapter+Counter({'series-research-continuity':1}),native,native+chapter+Counter({'series-research-continuity':1})) and not guards,'exact normalized source/reader, native work order, and current chapter history selected')
+                protocol=Counter({'data':5,'story-source':1,'story-reading':1,'reader-work-orders':1,'reader-reveal-set':1,'reader-reveal-register':1,'reader-reveal-comparison':1})
+                need(cnt in (base,base+chapter+Counter({'series-research-continuity':1}),native,native+chapter+Counter({'series-research-continuity':1}),protocol,protocol+chapter+Counter({'series-research-continuity':1})) and not guards,'exact normalized source/reader, native work order/protocol, and current chapter history selected')
         if mode in RUN.READER_PROTOCOL_MODES:
             from studio import reader_commit_reveal as RC
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};k=[kinds[i] for i in selected]
