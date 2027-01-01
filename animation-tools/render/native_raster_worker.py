@@ -102,7 +102,8 @@ def derive_recipe(m,c,rec,selected,qid,q,F,_within_stage=None):
         cache_key=('return',ri)
         if cache_key not in cache:
             rc=Ctx(c.root,c.project,rec[ri][0],m=m,id=ri)
-            r,f=PC.inspect_returns(rc);need(f and all(x['verdict']=='PASS' for x in f),'production cel joins not independently clear')
+            from render import return_cache
+            r,f=return_cache.read(m,rc,rec,ri);need(f and all(x['verdict']=='PASS' for x in f),'production cel joins not independently clear')
             jids=[x['id'] for x in rec[ri][1]['parents'] if rec[x['id']][1]['kind']==PC.JOB_KIND]
             need(len(jids)==1,'exact production jobset missing');jobset=RPV.jd(rec,jids[0]);rows=RPV.production_rows(r,f,jobset)
             for k,v in [('motion','movement'),('camera','camera'),('xsheet','xsheet'),('plan','layerplan')]:

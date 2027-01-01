@@ -356,7 +356,9 @@ def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,
     if dag is not None:(stg/'dag-unreconciled').write_text('coordinator active or outcome uncertain; preserve until proven reaped')
     dag_uncertain=False
     schedule=None
-    m=Manifest(out/'manifest.json',project=P['name']); gateset.reset_witness(m); src=P.get('source',{})
+    m=Manifest(out/'manifest.json',project=P['name']); gateset.reset_witness(m)
+    from render import return_cache
+    return_cache.clear(m);src=P.get('source',{})
     if m.d['source'].get('origin')!=src.get('origin',''): m.source(src.get('origin',''),False,note=src.get('note',''))          # never True from a project file
     def views():
         """point OUT/<path> at the version on record for every published file; return the ones that could not be pointed"""
