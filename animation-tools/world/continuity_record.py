@@ -4,7 +4,7 @@ from world import continuity_directives as CD,state_gate as WG,plan_world as PW
 from plan import continuity_obligations as CO
 from motion import worker as W
 RULES='continuity-record-1';LEDGER='source-continuity';AUTHOR='continuity-authoring';COMPILE='continuity-world-compile'
-MODES={'source-continuity':(LEDGER,'source-continuity.json'),'continuity-compile':(COMPILE,'continuity-world-compile.json')}
+MODES={'source-continuity':(LEDGER,'source-continuity.json'),'continuity-compile':(COMPILE,'continuity-world-compile.json'),'continuity-authoring':(AUTHOR,'continuity-authoring.json'),'continuity-directives':('world-directives','world-directives.json')}
 def need(ok,msg):
     if not ok:raise ValueError(msg)
 def selected(a,S):return [q['id'] for q in a['parents'] if S[q['id']][0]['kind']!='code']
@@ -67,7 +67,10 @@ def stage_metadata(m,root,project,selected_ids,guards,output,declared,*,mode,cod
     ids=[i for i in selected_ids if rec[i][1]['kind']!='code'];need(set(ids)==set(hits[0]['inputs']),'continuity selected input list differs')
     if mode=='source-continuity':
         plan=roles(live,ids,{'plan':'plan-2'})['plan'];d=CO.derive(WG.read(live.file(plan)));raw=CO.canon(d)
-    else:d=compile_selected(live,root,project,ids);raw=PW.canon(d)
+    elif mode=='continuity-compile':d=compile_selected(live,root,project,ids);raw=PW.canon(d)
+    else:
+        from world import continuity_adoption as CA
+        raw=(CA.author_selected if mode=='continuity-authoring' else CA.directives_selected)(live,root,project,ids)
     def fresh():
         _,_,now=CW.selected_tree(live,root,project,selected_ids,guards);need(now==rec,'world continuity scope changed')
     fresh();W.atomic_output(p,{name:raw});f=p/name
@@ -77,3 +80,12 @@ def stage_metadata(m,root,project,selected_ids,guards,output,declared,*,mode,cod
         raise
     return dict(format=RULES,mode=mode,output=dict(id=declared['id'],kind=kind,path=name,sha256=W.sha(raw)),selected=[PC.pin(rec[i][1]) for i in selected_ids],guards=[PC.pin(rec[i][1]) for i in guards],production_release=False,production_eligible=False)
 REGISTRY=[dict(id=i,family='continuity-record',purpose=p,applies_to=['studio'],inputs=['source-continuity-1','continuity-authoring-1','continuity-world-compile-1'],unit='item',tolerance='exact native/source and selected immutable replay',tolerance_source='independent source continuity ledger and actual native world compiler',department='world',severity='blocking',checker='world/continuity_record.py:'+fn,controls=['continuity_record:test_exact_registered_replay'],faults=['continuity_record:test_wrong_or_guard_only_scope']) for i,p,fn in [('CONT-01','source world actor/prop continuity obligation replay','source'),('CONT-02','exact authored directive source binding','author'),('CONT-03','unverified world source/authoring/visual scopes remain HOLD','compile_gate'),('CONT-04','exact independently replayed native continuity compiler','compile_gate')]]
+
+def world_directives_source_proof(c):
+    """Exact adopted diagnostic directives add independent replay; ordinary
+    source-approved directives retain the unchanged WSP proof route."""
+    from world import continuity_adoption as CA,source_proof as WSP
+    a=c.m.d['artifacts'][c.id]
+    if any(c.m.d['artifacts'].get(x['id'],{}).get('kind')==COMPILE for x in a['parents']):
+        return CA.gate(c)+WSP.gate(c)
+    return WSP.gate(c)

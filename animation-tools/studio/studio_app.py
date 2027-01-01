@@ -36,8 +36,8 @@ def verify_data_graph(project):
         metadata={'reviewed-sfx-binding','component-catalog-recipe','multiview-component-catalog','approved-multiview-asset-pack','local-master','local-sfx-plan','sound-master','design-jobs','design-art-jobs','design-candidate-batch','design-candidate-pack','character-sheet-recipe','candidate-design-adoption','original-source'}
         try:mode=RUN.coordinator_mode(st)
         except (ValueError,TypeError,KeyError) as e:raise Held('invalid trusted metadata coordinator: '+str(e)) from e
-        if mode in ('performance-exposure','performance-work-orders'):
-            need(st.get('diagnostic') is True,'performance coordinator is diagnostic metadata only')
+        if mode in ('performance-exposure','performance-work-orders','source-continuity','continuity-compile','continuity-authoring','continuity-directives'):
+            need(st.get('diagnostic') is True,'performance/world continuity coordinator is diagnostic metadata only')
         elif mode is not None:
             need(mode in metadata and not st.get('diagnostic'),'only closed non-diagnostic metadata coordinators are supported: '+st['id'])
         else:

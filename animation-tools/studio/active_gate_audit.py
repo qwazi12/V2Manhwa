@@ -79,6 +79,10 @@ def build(receipt_source=REG.RECEIPTS):
                          route_tool=f'{gate}@{GS.ident(files)}' if valid else '',route_closure_sha256=sha(digests) if valid else '',
                          source_error='' if valid else 'missing actual callback or declared source closure')
                 owners={own,*files[:1]}
+                if pair=='world-directives/source-proof' and own=='world/continuity_record.py' and f.__name__=='world_directives_source_proof' and 'world/continuity_adoption.py' in files:
+                    owners.add('world/continuity_adoption.py') # exact conditional diagnostic adoption + existing WSP
+                if pair=='plan-2/plan' and own=='studio/source_routes.py' and f.__name__=='plan_gate' and 'narration/timing_record.py' in files:
+                    owners.add('narration/timing_record.py')  # explicit independent retiming adoption callback in the plan gate chain
                 # This one legacy wrapper deliberately delegates the ART-xx
                 # records to the older mapped-point checker; it downgrades
                 # visual conclusions to proxy and is not current artistic QA.
