@@ -64,6 +64,26 @@ class Controls(unittest.TestCase):
         self.assert_rule(f,'BND-02','PASS')
         self.assert_rule(f,'BND-03','NEEDS REVIEW')
         self.assertTrue(all(x['evidence']['kind']=='declared' for x in f if x['rule']=='BND-03'))
+    def test_exact_selected_articulation_conditional_binding(self):
+        # Numeric scope only: two real source-native morphologies. Art is
+        # inert metadata; simulate solely the upstream fresh gate predicate,
+        # never record an art PASS or claim 45 independently observed poses.
+        for k,name in enumerate(('tall','small')):
+            rig=Path(numeric_skeleton(self.p,name));rid=f'rig-{k}';aid=f'art-{k}';mid=f'motion-{k}'
+            self.m.register(rid,'skeleton',rig.name,draft=True)
+            _,_,stage=fixture(k);motion,report=S.solve(stage,{name:str(rig)});self.assertIsNotNone(motion,report)
+            self.put(aid,'articulation',{'format':'articulation-1','fixture':'structural conditional control only'},[rid])
+            self.put(mid,'motion',motion,[rid,aid]);c=self.ctx(mid)
+            with patch.object(c,'found',side_effect=lambda i,g:'PASS' if (i,g)==(aid,'articulation') else None):
+                f=B.bound(c)
+            for r in ('BND-02','BND-03'):
+                rows=[x for x in f if x['rule']==r];self.assertEqual(len(rows),len(motion['skeletons']));self.assertTrue(all(x['verdict']=='PASS' and x['units']==[[0,motion['samples_n']-1]] for x in rows))
+            f=B.bound(c);self.assert_rule(f,'BND-03','NEEDS REVIEW')
+            # Same bytes/identity is insufficient if the exact articulation
+            # enters only as a guard rather than a selected direct motion role.
+            self.put(mid,'motion',motion,[rid],guard_parents=[aid]);c=self.ctx(mid)
+            with patch.object(c,'found',return_value='PASS'):
+                self.assert_rule(B.bound(c),'BND-03','NEEDS REVIEW')
     def test_missing_actual_drawings_unwaivable(self):
         self.put('draw','drawings',dict(format='drawings-1',frames=[]))
         f=B.drawings(self.ctx('draw'));self.assert_rule(f,'BND-05','FAIL')

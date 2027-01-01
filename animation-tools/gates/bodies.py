@@ -497,11 +497,12 @@ def _r(id, applies, unit, department, controls, faults): return dict(id=id, fami
                                                                     controls=['bnd_binding:' + x for x in controls], faults=['bnd_binding:' + x for x in faults], checker='gates/bodies.py')
 REGISTRY = [_r('BND-01', ['character'], 'item', 'character', ['test_sheet_exact_registered'], ['test_sheet_foreign_or_guard_only','test_duplicate_sheet_alias_refused']),
             _r('BND-02', ['character'], 'sample', 'animation', ['test_native_motion_exact_rig_and_basis'], ['test_foreign_guard_rig_and_left_handed','test_duplicate_rig_alias_refused']),
-            _r('BND-03', ['character'], 'sample', 'character', [], ['test_native_motion_exact_rig_and_basis','test_alias_articulation_does_not_authorize_rig']),
+            _r('BND-03', ['character'], 'sample', 'character', ['test_exact_selected_articulation_conditional_binding'], ['test_native_motion_exact_rig_and_basis','test_alias_articulation_does_not_authorize_rig','test_exact_selected_articulation_conditional_binding']),
             _r('BND-04', ['studio'], 'item', 'animation', ['test_native_motion_exact_rig_and_basis'], ['test_foreign_guard_rig_and_left_handed']),
             _r('BND-05', ['character'], 'frame', 'drawing', [], ['test_missing_actual_drawings_unwaivable']),
             _r('BND-06', ['layer'], 'frame', 'compositing', ['test_exact_layer_metadata_and_foreign_layer_scope'], ['test_exact_layer_metadata_and_foreign_layer_scope'])]
 for _r in REGISTRY:
+    if _r['id']=='BND-03':_r['control_scope']='conditional selected-rig/articulation lineage only; upstream art witness simulated in two numeric controls, actual independent 45-pose art still owed'
     if _r['id']=='BND-06':
         _r['controls']+=['native_layer_provenance:test_exact_native_held_exposure_and_rate','native_render_assets:test_exact_root_paths_and_blind_observer_no_layer_label']
         _r['faults']+=['native_layer_provenance:test_foreign_native_use_wrong_side_and_stale_raster','native_layer_provenance:test_observed_raster_and_roster_exact_not_logical_alias','native_layer_provenance:test_native_actual_gate_missing_ledger_never_falls_back','native_render_assets:test_wrong_path_hash_role_scope_guard_and_alias_rejected','native_render_assets:test_actual_manifest_unbuilt_mask_gate_holds']
