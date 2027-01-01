@@ -20,7 +20,7 @@ from plan import schema as PLAN
 from world import plan_world as PW,wind_adapter as WIND
 from grey3d.motion3_clock import MotionClock,export_rate
 
-RULES='world-source-5'
+RULES='world-source-6'
 FORMAT='world-source-evidence-1';NATIVE_FORMAT='world-source-evidence-2'
 MODE='world-source-evidence-adopt';WORKER='world/source_proof.py';PATH='world-source-evidence.json'
 KIND='world-source-evidence'

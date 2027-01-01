@@ -12,7 +12,7 @@ from finish import production_cels as PC,production_cel_worker as CW,cel_on_reco
 from grey3d.motion3_clock import MotionClock
 from studio import role_output as RO
 from manifest import Manifest
-WORKER='motion/approved_native.py';STAGE='approved-native-stage';MOTION='approved-native-motion';CAMERA='approved-native-camera';MODES=(STAGE,MOTION,CAMERA);RULES='approved-native-geometry-3'
+WORKER='motion/approved_native.py';STAGE='approved-native-stage';MOTION='approved-native-motion';CAMERA='approved-native-camera';MODES=(STAGE,MOTION,CAMERA);RULES='approved-native-geometry-4'
 need=PC.need
 def declaration(mode,i):
     need(mode in MODES and PC.AD.ident(i),'exact native metadata stage')

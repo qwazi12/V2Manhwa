@@ -9,7 +9,7 @@ from pathlib import Path
 from world import continuity_directives as CD,continuity_record as CR,state_gate as WG,plan_world as PW
 from finish import production_cels as PC,production_cel_worker as CW
 from motion import worker as W
-KIND='approved-continuity-compile';RULES='approved-continuity-compile-2';PATH=KIND+'.json'
+KIND='approved-continuity-compile';RULES='approved-continuity-compile-3';PATH=KIND+'.json'
 ROLES={'plan':'plan-2','stage':'stage','motion':'motion','ledger':'approved-source-continuity','author':'approved-continuity-authoring'}
 def need(ok,msg):
     if not ok:raise ValueError(msg)
