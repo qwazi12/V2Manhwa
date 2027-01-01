@@ -104,6 +104,7 @@ SUITES = {
     'scene_source_registry_scope':'regress/scene_source_registry_scope.py',
     'finishing_department_chain':'regress/finishing_department_chain.py',
     'finishing_department_duties':'regress/finishing_department_duties.py',
+    'finished_review':'regress/finished_review.py',
     'finishing_department_duties_coverage':'regress/finishing_department_duties_coverage.py',
     'studio_integration_audit':'regress/studio_integration_audit.py',
     'studio_integration_source_pairs':'regress/studio_integration_source_pairs.py',

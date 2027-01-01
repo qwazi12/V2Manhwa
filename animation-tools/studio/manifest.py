@@ -56,7 +56,7 @@ if __name__ in ('manifest','studio.manifest'):
 sys.path.insert(0,str(Path(__file__).resolve().parent)); import signer as SG
 from findings import reason_of
 LOCK_WAIT=30
-SOURCE_RULE='source-permission-2'; DELIVERY_KINDS=frozenset({'film'}); DELIVERY_GATES=frozenset({'timeline','final-decoded','sequence','shot','playback'})
+SOURCE_RULE='source-permission-2'; DELIVERY_KINDS=frozenset({'film'}); DELIVERY_GATES=frozenset({'timeline','final-decoded','sequence','shot','continuity','audiovisual-review','playback'})
 SCHEMA=2; VERDICTS=('PASS','FAIL','NEEDS REVIEW','NOT APPLICABLE')
 class Blocked(SystemExit):
     def __init__(s,problems):
