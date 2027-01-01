@@ -475,11 +475,16 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
         need(render_mode in OPT.MODES and profile in (None,render_mode),'explicit render profile cannot be replaced')
         doc['render_mode']=profile=render_mode
     if profile is not None:need(profile in OPT.MODES,'unknown explicit project render profile')
+    # Each request appends only a closed declaration. Cache exact current
+    # stage/artifact descriptors, then run the complete independent structural
+    # validator once again before returning. Never expose an intermediate graph.
+    root,home=Path(root).resolve(),Path(home).resolve()
+    by,out,_,_,_,_=PC.project_structure(doc,policy,root,home)
+    kinds_present={x['kind'] for rows in out.values() for x in rows}
     for q in requests:
         need(type(q) is dict and set(q) in ({'id','mode','needs','inputs','params'},{'id','mode','needs','selectors','params'}),'closed department request shape; no arbitrary command or output path')
         sid,mode=q['id'],q['mode']
         need(identifier(sid) and type(q['params']) is dict,'invalid stage/parameter identity')
-        by,out,_,_,_,_=PC.project_structure(doc,policy,Path(root).resolve(),Path(home).resolve())
         need(sid not in by and isinstance(q['needs'],list) and len(q['needs'])==len(set(q['needs'])) and all(n in by for n in q['needs']),'existing exact acyclic dependencies required')
         available={a['id'] for n in q['needs'] for a in out[n]};selected=q['inputs'] if 'inputs' in q else selected_roles(q['selectors'],q['needs'],out)
         need(isinstance(selected,list) and selected and all(isinstance(x,str) for x in selected) and len(selected)==len(set(selected)) and set(selected)<=available,'selected role must be an actual direct dependency artifact')
@@ -487,7 +492,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
         need(all(identifier(o['id']) or (mode=='raster' and re.fullmatch('native-raster-[a-f0-9]{64}',o['id'])) or (mode=='depth-rank-raster' and re.fullmatch('depth-rank-[a-f0-9]{64}',o['id'])) or (mode=='environment-rank-raster' and re.fullmatch('environment-rank-[a-f0-9]{64}',o['id'])) for o in makes),'invalid output identity')
         need(all(o['kind'] in policy['gates'] for o in makes),'typed actual gate not registered yet')
         if profile is not None:
-            prior={x['kind'] for rows in out.values() for x in rows};added={x['kind'] for x in makes}
+            prior=kinds_present;added={x['kind'] for x in makes}
             forbidden=OPT.NONOPTICAL if profile=='optical' else OPT.OPTICAL
             need(not ((prior|added)&forbidden) and (mode!='master' if profile=='optical' else mode!='optical-master'),'mixed ordinary and optical production finishing profiles')
 
@@ -694,8 +699,13 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
         if mode not in RUN.CONTINUITY_APPROVED_MODES and mode in RUN.PRECIP_MODES+RUN.PERFORMANCE_MODES+RUN.CONTINUITY_MODES+RUN.RANK_MODES+RUN.PRIVATE_SOURCE_READ_MODES+(RUN.NARRATOR_BODY_MODE,RUN.RANK_PROVIDER_MODE,'sound-procurement','sound-delivery-credit-work',RUN.DUCK_MODE,RUN.QUAL_PRECIP_MODE,'environment-frame-plan',RUN.ENV_RANK_MODE,RUN.ACTOR_SHADOW_MODE,RUN.EFFECT_WORK_MODE)+RUN.EFFECT_GEOMETRY_MODES:st['diagnostic']=True
         need(RUN.coordinator_mode(st)==(None if mode in ('prop-continuity-production','source-ambient-response','precipitation-contact-budget') else mode),'declaration does not match actual trusted runner')
         doc['stages'].append(st)
-        need(not OPT.profile_issues(doc),'mixed production render profile')
-        PC.project_structure(doc,policy,Path(root).resolve(),Path(home).resolve())
+        by[sid]=st;out[sid]=PC.source_outputs(st,home,policy,root)
+        kinds_present.update(x['kind'] for x in out[sid])
+    # Full output-ID/path-prefix collision checks, selected/guard structure,
+    # exact worker scope and profile/fence all remain mandatory. No partially
+    # invalid graph is returned or written, regardless of batch size.
+    need(not OPT.profile_issues(doc),'mixed production render profile')
+    PC.project_structure(doc,policy,root,home)
     return dict(format=RULES,status='UNEXECUTED_PRODUCTION_DECLARATIONS',project=doc,media_authorized=False,release_authorized=False,requests=len(requests))
 
 def write_project(project_file,project_sha,request_file,request_sha,output_file):

@@ -49,6 +49,19 @@ class Tests(unittest.TestCase):
         views=[dict(self.req,id='view-'+a,mode='design-view-materialized',params={'output_id':'front-'+a,'role':'turnaround:front','scoped':True}) for a in ('a','b')]
         out=D.extend(self.project,views,self.home)['project']['stages'][-2:]
         self.assertTrue(all(R.coordinator_mode(x)=='design-view-materialized' and R.media_stage(x) for x in out));self.assertNotEqual(out[0]['makes'][0]['path'],out[1]['makes'][0]['path'])
+    def test_incremental_batch_preserves_full_graph_validation(self):
+        from unittest.mock import patch
+        mode='design-jobs'
+        qs=[dict(self.req,id='actor-'+str(i),mode=mode,params=dict(output_id='jobs-'+str(i),scoped=True)) for i in range(48)]
+        with patch.object(PC,'project_structure',wraps=PC.project_structure) as check:
+            batch=D.extend(self.project,qs,self.home)['project']
+            self.assertEqual(check.call_count,2)
+        step=self.project
+        for q in qs:step=D.extend(step,[q],self.home)['project']
+        self.assertEqual(batch,step)
+        with self.assertRaises(ValueError):D.extend(self.project,[*qs,dict(qs[-1],id='different-stage')],self.home)
+        with self.assertRaises(ValueError):D.extend(self.project,[*qs,dict(qs[-1],id='different-stage',inputs=['foreign'])],self.home)
+        self.assertEqual(len(self.project['stages']),1)
     def test_atomic_nested_metadata_is_exact_and_no_traversal(self):
         from motion import worker as W
         from studio import role_output as RO
