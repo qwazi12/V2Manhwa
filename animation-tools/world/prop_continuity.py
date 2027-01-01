@@ -7,12 +7,12 @@ from pathlib import Path
 import numpy as np
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT),str(ROOT/'studio')]
-from world import actor_state as ACT, motion3_air as AIR, background_plan as B, background_gate as G
+from world import actor_state as ACT, motion3_air as AIR, background_plan as B, background_gate as G,finite_prop_contact as FPC
 from motion import stage as ST, rectangular_props as RP
 from manifest import Manifest
 from character import skeleton as SK
 from plan import schema as PS
-RULES='prop-continuity-4'; KIND='prop-continuity'; FORMAT=KIND+'-1'
+RULES='prop-continuity-5'; KIND='prop-continuity'; FORMAT=KIND+'-1'
 # Numerical stage vertex rounding only, no universal physical tolerance.
 EPS=2e-6
 REGISTRY=[dict(id='PCW-0'+str(i),family='world',department='world',purpose=p,applies_to=a,
@@ -108,7 +108,7 @@ def support(vertices,static_surfaces):
         if n[1]<.999999:continue
         heights=(vertices-poly[0])@n
         inside=np.array([B.inside(poly,n,v-z*n) for v,z in zip(vertices,heights)])
-        if np.any((heights < -EPS)&inside) and np.any(heights>EPS):penetrates.append(sid)
+        if FPC.crosses(vertices,poly,n,EPS):penetrates.append(sid)
         bottom=abs(heights)<=EPS
         if bottom.sum()>=3 and np.all(heights>=-EPS) and np.all(inside[bottom]):
             supporting.append(sid)
@@ -166,10 +166,19 @@ def analyze(P,S,M,AP,AT,AR,AS,AA,V=None,CAM=None):
     for oid,o in world.items():
         m=objs[oid]
         need(m['static'] and len(m['transforms'])==1 and same(m['transforms'][0],{'p':o['p'],'q':o['q']}),'fixed world transform changed '+oid)
-    for f in S['surfaces']:
+    # Exact source passive closed supports carry separately registered full
+    # cuboid geometry. Do not treat their extra faces as foreign, or infer
+    # closed material volume for a source counter represented only by its top.
+    from motion import passive_support as PP
+    SFS.verify_native_supports(S,M,support_roles)
+    passive=PP.stage_record(S);extra=PP.extra_faces(S) if passive else []
+    closed_fixed={}
+    for f in [*S['surfaces'],*extra]:
         need(f['id'] in surfs and same(f,surfs[f['id']]),'stage surface/material changed '+f['id'])
         poly,norm=B.polygon(f['local'],f['id']);R,p=transform(objs[f['object']],0)
         fixed[f['id']]=(poly@R.T+p,R@norm)
+        if f['object'] in passive:closed_fixed.setdefault(f['object'],[]).append(fixed[f['id']])
+    closed_fixed={pid:(np.concatenate([v for v,_ in faces]),faces) for pid,faces in closed_fixed.items()}
     need(set(surfs)==set(fixed)|{k for k,v in surfs.items() if v['object'] in props},'extra world surface')
     need(set(M.get('things',{}))==set(props),'motion things mass roster mismatch')
     shapes={};rectangles=set()
@@ -214,6 +223,8 @@ def analyze(P,S,M,AP,AT,AR,AS,AA,V=None,CAM=None):
             need(owner==wowner and mode==wmode,'semantic plan vs actor prop state differs '+pid+' tick '+str(k))
             R,p=transform(objs[pid],k);v,F=shapes[pid]
             vertices=v@R.T+p;boxes[pid]=(vertices,[(q@R.T+p,R@normal) for q,normal in F])
+            for oid,(wv,wf) in closed_fixed.items():
+                need(not overlap(vertices,boxes[pid][1],wv,wf),'native closed fixed source support penetration '+pid+'/'+oid+' tick '+str(k))
             grips=cr[pid][k];sides=[(x,y) for x,y,_ in grips]
             need(len(sides)==len(set(sides)),'duplicate active hand grip '+pid)
             measured_support,penetrates=support(vertices,fixed)
@@ -254,6 +265,8 @@ def analyze(P,S,M,AP,AT,AR,AS,AA,V=None,CAM=None):
                         R0,p0=transform(objs[pid],k-1)
                         need(np.linalg.norm(p-p0)<=EPS and np.max(abs(R-R0))<=EPS,'resting prop jumps/rotates '+pid+' tick '+str(k))
                     supporting=measured_support
+                    location=want.get('at');named=support_roles['fixed'].get(location,{}).get('surface',location if location in fixed else None)
+                    if named is not None and named not in measured_support:scope.hold(pid,k,k,'exact source named rest support lacks complete finite base containment; other support cannot substitute '+named)
                     if k==0:
                         sid=t['at']['surface'];poly,normal=fixed[sid]
                         heights=(vertices-poly[0])@normal
@@ -318,3 +331,7 @@ def gate(c):
 for _r in REGISTRY:
     if _r['id']=='PCW-03':
         _r['controls'].append('prop_rest_anchor:test_actual_two_source_cut_rest_pose');_r['faults'].append('prop_rest_anchor:test_actual_two_source_cut_rest_pose')
+
+for _r in REGISTRY:
+    if _r['id']=='PCW-03':
+        _r['controls']+=['finite_prop_contact:test_two_actual_source_native_geometry','finite_prop_contact:test_two_actual_declared_carry_shape_crossings','finite_prop_contact:test_tilted_corner_projection_is_not_plane_contact'];_r['faults']+=['finite_prop_contact:test_two_actual_source_native_geometry','finite_prop_contact:test_two_actual_declared_carry_shape_crossings','finite_prop_contact:test_tilted_corner_projection_is_not_plane_contact']
