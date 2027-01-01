@@ -13,7 +13,6 @@ for p in (ROOT,ROOT/'studio',ROOT/'gates'):
     if str(p) not in sys.path:sys.path.insert(0,str(p))
 from motion import worker as W
 from plan import schema as X
-from studio import project_factory as PF
 from series import reader_bridge as RB
 from assets import pack as PACK
 from character import sheet as SH,skeleton as SK
@@ -254,6 +253,7 @@ def build(m,plan_id,source_id,*,source_mode,source_record_id=None,reader_ids=(),
         need(len(reader_ids) in (3,4) and len(set(reader_ids))==len(reader_ids),'exact two readers/register and optional review required')
         Q=[pin(m,i) for i in reader_ids];refs.extend(x[0] for x in Q);pair=dict(responses=[x[1] for x in Q[:2]],register=W.exact_json(Q[2][1],'readers'))
         if len(Q)==4:pair['review']=W.exact_json(Q[3][1],'independent reading review')
+    from studio import project_factory as PF
     P=PF.validate_plan(pr,sr,source_mode,pair);need(P['reader']['worker']=='offline-rules' or pair is not None,'nonoffline plan requires independently registered reading pair')
     need(not any(x['verdict']=='FAIL' for x in X.check(P)),'native plan has failed checks');_,q=PF.source_text(sr,source_mode)
     ctx=q['chapter_context'] if q else None;asof=((ctx or {}).get('world_reference') or {}).get('catalog_as_of') or {}

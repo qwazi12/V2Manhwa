@@ -154,9 +154,9 @@ def declaration(mode,sid,params):
         need(set(params)=={'output_id'},'exact native local scene candidate identity')
         return T.WORKER,'motion',[T.declaration(params['output_id'])]
     if mode in (RUN.TYPED_STORY_JOBS_MODE,RUN.TYPED_STORY_JOIN_MODE,RUN.FINITE_FRACTURE_MODE):
-        from plan import story_scene_jobs_record as SJ,story_scene_join_record as SC
+        from plan import story_scene_jobs_record as SJ,story_scene_join_record as SCENES_JOIN
         from world import finite_fracture as FF
-        u={RUN.TYPED_STORY_JOBS_MODE:SJ,RUN.TYPED_STORY_JOIN_MODE:SC,RUN.FINITE_FRACTURE_MODE:FF}[mode]
+        u={RUN.TYPED_STORY_JOBS_MODE:SJ,RUN.TYPED_STORY_JOIN_MODE:SCENES_JOIN,RUN.FINITE_FRACTURE_MODE:FF}[mode]
         need(set(params)=={'output_id'},'exact source-bound diagnostic identity')
         return u.WORKER,'world' if mode==RUN.FINITE_FRACTURE_MODE else 'planning',[u.declaration(params['output_id'])]
     if mode==getattr(RUN,'TYPED_STORY_SCENE_MODE','typed-story-scene-assembly'):
