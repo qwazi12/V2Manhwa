@@ -1,0 +1,18 @@
+"""Actual unified studio prepare and source-only run, no new media."""
+import copy,json,sys,tempfile,unittest
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT),str(ROOT/'studio')]
+from studio import studio_app as A,chapter_project_entry as E,project_factory as F
+class Tests(unittest.TestCase):
+    def setUp(self):
+        self.t=tempfile.TemporaryDirectory();self.addCleanup(self.t.cleanup);self.p=Path(self.t.name).resolve();self.story=self.p/'story.txt';self.story.write_text('A clerk waits.');self.spec=self.p/'entry.json';self.spec.write_bytes(F.canon(dict(format=E.FORMAT,name='original-entry',mode='typed-text',source={'ref':{'path':str(self.story),'sha256':A.sha(self.story.read_bytes())}},seconds='natural',factory={'fps':[24,48,60]})));self.h=A.sha(self.spec.read_bytes());self.report=E.entry(self.spec.read_bytes(),self.h,self.p);self.rp=self.p/'original-entry-entry-report.json';self.rh=A.sha(self.rp.read_bytes())
+    def test_prepare_then_actual_data_run_not_production(self):
+        r,p,c=A.prepared(self.spec,self.h,self.rp,self.rh);self.assertTrue(c['production_blocking']);self.assertTrue(A.verify_data_graph(p));out=self.p/'data-out';v=A.run_data(self.spec,self.h,self.rp,self.rh,out);self.assertFalse(v['production_ready']);self.assertTrue(v['release']['blocked']);self.assertFalse(any(x.suffix in ('.mp4','.wav','.png') for x in out.rglob('*')))
+        g=out/'gate-report.json';s=A.status(g,A.sha(g.read_bytes()));self.assertFalse(s['production_ready'])
+    def test_changed_source_refused(self):
+        self.story.write_text('A clerk runs.')
+        with self.assertRaises(A.Held):A.prepared(self.spec,self.h,self.rp,self.rh)
+    def test_foreign_commands_and_media_rejected(self):
+        for st in (dict(id='bad',run=['{py}','render/worker.py'],diagnostic=True,makes=[]),dict(id='bad',run=['{py}','motion/worker.py'],diagnostic=True,makes=[dict(kind='film',path='fake.json')]),dict(id='bad',run=['{py}','motion/worker.py'],makes=[dict(kind='data',path='out.json')])):
+            with self.assertRaises(A.Held):A.verify_data_graph({'stages':[st]})
+if __name__=='__main__':unittest.main()

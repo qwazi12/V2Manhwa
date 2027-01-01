@@ -1,0 +1,79 @@
+"""Single front door for the data-only studio while production is under build.
+
+`prepare`: exact local story/chapter evidence to the generic factory entry.
+`run-data`: independently rederive exact prepared graph, then run only its
+closed data-stage worker set. No arbitrary project commands or media output.
+`status`: report actual saved runner outcome, never 'production ready' based on
+metadata. Live animation/provider/render/release remains a separate explicit
+approved workflow; the current app cannot initiate it.
+"""
+import argparse,datetime,hashlib,json,sys
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[1]
+for p in (ROOT,ROOT/'studio'):
+    if str(p) not in sys.path:sys.path.insert(0,str(p))
+from studio import chapter_project_entry as ENTRY,project_factory as FACTORY,run as RUN,signer as SG
+from series import reader_bridge as RB
+RULES='studio-app-1'
+# Explicit implemented data-only stage entrypoints. Unknown additions are held,
+# not silently executed simply because an output has a JSON extension.
+DATA_WORKERS=frozenset(('studio/project_factory.py','motion/layout_author.py','motion/layout_author_record.py','motion/layout.py','motion/worker.py','motion/camera_intent_worker.py','world/plan_world.py','world/track_worker.py','world/visibility_worker.py','world/record_worker.py','world/wind_worker.py','world/precipitation_record.py','finish/shot_plan.py','finish/xsheet.py','finish/layerplan.py','finish/soundplan.py','finish/native_guides.py','narration/plan_timing_record.py'))
+class Held(ValueError):pass
+def need(ok,why):
+    if not ok:raise Held(why)
+def sha(b):return hashlib.sha256(b).hexdigest()
+def read(path,pin,home):
+    p=Path(path);need(p.is_absolute() and p.resolve(strict=True)==p and p.is_file() and p.is_relative_to(home),'source is not an exact local project file')
+    b=p.read_bytes();need(sha(b)==pin,'pinned source/project changed');return b
+def ref(x,home):
+    need(type(x) is dict and set(x)=={'path','sha256'},'invalid path/hash reference');return read(x['path'],x['sha256'],home)
+def verify_data_graph(project):
+    need(type(project) is dict and isinstance(project.get('stages'),list) and project['stages'],'missing actual project graph')
+    for st in project['stages']:
+        if 'run' not in st:continue
+        cmd=st['run'];need(st.get('diagnostic') is True and isinstance(cmd,list) and len(cmd)>=2 and cmd[0]=='{py}' and cmd[1] in DATA_WORKERS,'stage is not a known data-only factory worker: '+st['id'])
+        for o in st['makes']:
+            need(Path(o['path']).suffix.lower() in ('.json','.txt','.md','.csv') and o['kind'] not in ('film','video','soundtrack','plate','production-art-raw','production-cel','bloodshot-raster','native-preview-frame','rendered','sound-worker-pcm'),'data graph contains a media/production output')
+    return True
+
+def prepared(entry_spec_path,entry_spec_sha,report_path,report_sha):
+    """Current verified prepared graph; no unsigned frozen authorization."""
+    p=Path(entry_spec_path).resolve();home=p.parent;sraw=read(p,entry_spec_sha,home);spec=ENTRY.parse(sraw,'entry spec')
+    r=ENTRY.parse(read(Path(report_path).resolve(),report_sha,home),'entry report');need(r['format']=='chapter-project-entry-report-1' and r['entry_spec_sha256']==entry_spec_sha and r['name']==spec['name'] and r['production_blocking'] is True,'entry report belongs to another source or claims production')
+    need(isinstance(r.get('project'),dict),'entry held before project generation')
+    fs=ref(r['outputs']['factory-spec.json'],home);praw=ref(r['project'],home);project=ENTRY.parse(praw,'project')
+    if spec['mode']=='chapter':
+        # Permissions may have been withdrawn after preparation. Repeat the
+        # actual local as-of and current source permission/byte check now.
+        F=RB.Files([home]);when=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+        package,source_status,_=ENTRY.chapter(spec['source'],F,SG.PINNED,when);need(package is not None and source_status==r['source'],'current chapter source permission/evidence no longer stands');need(ENTRY.parse(ref(r['outputs']['chapter-package.json'],home),'original chapter package')==package,'chapter source or catalog changed since preparation');F.verify()
+    elif spec['mode']=='typed-text':need(sha(ref(spec['source']['ref'],home))==r['source']['sha256'],'typed source changed')
+    else:raise Held('unknown source mode')
+    current=FACTORY.create(fs,sha(fs),home);need(current['production_blocking'] is True and current['project']==project,'prepared graph is not current factory output');verify_data_graph(project)
+    return r,project,current
+
+def run_data(entry_spec_path,entry_spec_sha,report_path,report_sha,out):
+    r,p,cur=prepared(entry_spec_path,entry_spec_sha,report_path,report_sha);home=Path(entry_spec_path).resolve().parent;out=Path(out).resolve();need(out.is_relative_to(home) and out!=home,'data output must be dedicated project subfolder')
+    report,code=RUN.run(r['project']['path'],out,quiet=True,release=None,dag=None)
+    need(report.get('released') is None,'data-only application may never release')
+    return dict(format=RULES,status='DATA_RUN_BLOCKED' if report.get('release',{}).get('blocked') else 'DATA_RUN_COMPLETE_NOT_PRODUCTION',production_ready=False,runner_exit=code,stages=report.get('stages',[]),factory_holds=cur['holds'],release=report.get('release'))
+
+def status(report_path,report_sha):
+    p=Path(report_path).resolve();r=ENTRY.parse(read(p,report_sha,p.parent),'runner report');need(type(r) is dict and isinstance(r.get('stages'),list),'wrong runner report');states={}
+    for s in r['stages']:states[s['state']]=states.get(s['state'],0)+1
+    return dict(format=RULES,report_sha256=report_sha,reported_stage_states=states,reported_release=r.get('release'),production_ready=False,authority='saved runner result only; no current gate or playback certification')
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='action',required=True)
+    a=sub.add_parser('prepare');a.add_argument('--entry-spec',required=True,type=Path);a.add_argument('--entry-sha256',required=True)
+    a=sub.add_parser('run-data');a.add_argument('--entry-spec',required=True,type=Path);a.add_argument('--entry-sha256',required=True);a.add_argument('--report',required=True,type=Path);a.add_argument('--report-sha256',required=True);a.add_argument('--out',required=True,type=Path)
+    a=sub.add_parser('status');a.add_argument('--report',required=True,type=Path);a.add_argument('--report-sha256',required=True)
+    n=p.parse_args()
+    try:
+        if n.action=='prepare':
+            s=n.entry_spec.resolve();result=ENTRY.entry(read(s,n.entry_sha256,s.parent),n.entry_sha256,s.parent)
+        elif n.action=='run-data':result=run_data(n.entry_spec,n.entry_sha256,n.report,n.report_sha256,n.out)
+        else:result=status(n.report,n.report_sha256)
+        print(json.dumps(result,indent=2,default=str));return 3 if n.action!='status' and result.get('status')!='DATA_RUN_COMPLETE_NOT_PRODUCTION' else 0
+    except (ValueError,KeyError,TypeError,OSError,RUN.Invalid) as e:print(json.dumps({'status':'BLOCKED','production_ready':False,'reason':str(e)[:350]}),file=sys.stderr);return 2
+if __name__=='__main__':raise SystemExit(main())
