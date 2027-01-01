@@ -342,10 +342,13 @@ class Manifest:
         if s._held:locked()
         else:
             with s._lock():
-                s._held=True;s._load()
+                s._held=True
                 try:
+                    s._load()
                     if locked():s._write()
-                except BaseException:s._load();raise
+                except BaseException:
+                    s._load()
+                    raise
                 finally:s._held=False
         return list(rows)
     def _register(s,i,kind,path,parents,shot,frames,draft,note,draws=None,guard_parents=()):
