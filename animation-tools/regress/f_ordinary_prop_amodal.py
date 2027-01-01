@@ -107,4 +107,20 @@ class T(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'fabricated force'):A.completeness(req,c,b)
         b=copy.deepcopy(rows);b[0][1]['clock']['rate']='60'
         with self.assertRaisesRegex(ValueError,'duplicate/foreign'):A.completeness(req,c,b)
+    def test_current_force_scope_passive_and_false_contact(self):
+        # Structural numeric fixture only; actual stage additionally requires
+        # real same-process NPCF gates and exact selected motion/material.
+        c=pin(A.PP.CANDIDATE,'c');req=dict(format=A.PR.RULES,profile='bloodshot',frames=[]);proofs=[]
+        for rate in ('24','48','60'):
+            k=dict(rate=rate,n=0,i=0,shot='shot')
+            req['frames'].append(dict(clock=k,props=[dict(logical='prop.box',scope_sha256='a'*64,scope=dict(prop='box',held_contact=dict(mode='rest')))]))
+            proofs.append((pin(A.PROOF,rate),dict(format=A.RULES,kind=A.PROOF,candidate=c,clock=k,logical='prop.box',scope_sha256='a'*64,measurement=dict(force_authority=False))))
+        force=dict(format=A.NF.RULES,authority='ACTOR_PROP_FORCE_OBLIGATION_AND_CALIBRATED_NATIVE_FEASIBILITY_ONLY',visual_verified=False,production_release=False,status='PASS',holds=[],scope=dict(clock=dict(terminal_i=20),holds=[],props={'box':dict(mode='PASSIVE_REST_NO_ACTOR_CONTACT_FORCE_OWED',contact_spans=[],attached_spans=[],unmeasured_actor_force=False)}),force=[])
+        out=A.completeness(req,c,proofs,force,pin(A.NF.KIND));self.assertFalse(out['holds']);self.assertTrue(all(not q['actor_force_owed'] for q in out['force_coverage']));self.assertFalse(out['production_release'])
+        bad=copy.deepcopy(force);bad['scope']['props']['box']['contact_spans']=[[0,1]]
+        with self.assertRaisesRegex(ValueError,'falsely exempted'):A.completeness(req,c,proofs,bad,pin(A.NF.KIND))
+        bad=copy.deepcopy(force);bad['scope']['props']['box']['unmeasured_actor_force']=True
+        with self.assertRaisesRegex(ValueError,'calibrated actor/prop force missing'):A.completeness(req,c,proofs,bad,pin(A.NF.KIND))
+        bad=copy.deepcopy(force);bad['scope']['props']['box']['attached_spans']=[[0,1]]
+        with self.assertRaisesRegex(ValueError,'attached/rest'):A.completeness(req,c,proofs,bad,pin(A.NF.KIND))
 if __name__=='__main__':unittest.main()

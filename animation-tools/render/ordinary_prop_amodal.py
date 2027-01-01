@@ -12,14 +12,14 @@ from types import MappingProxyType,SimpleNamespace as NS
 import numpy as np
 from finish import production_cels as PC,production_cel_worker as CW
 from render import ordinary_prop_proof as PP,ordinary_prop_runtime as RT,ordinary_prop_readback as VIS,prop_raster_requests as PR,prop_render_work as PW,environment_visual as EV,raster_provenance as RPV,proof_on_record as RP
-from world import environment_art_returns as EAR,prop_continuity as CONT,background_plan as BG
+from world import environment_art_returns as EAR,prop_continuity as CONT,background_plan as BG,native_prop_contact_force as NF
 from motion import preview_visual as PV,worker as W
 from studio import media_authority as MA,semantic_witness as SW,source_review_identity as SRI
 from assets import historical_character_archive as HA
 import observer as OB
 WORKER='render/ordinary_prop_amodal.py'
 JOB='ordinary-prop-amodal-job';CAP='ordinary-prop-amodal-capability';ACQ='ordinary-prop-amodal-acquisition';PROOF='ordinary-prop-amodal-proof';ALL='ordinary-prop-amodal-complete'
-RULES='ordinary-prop-amodal-1';MODES=(JOB,ACQ,PROOF,ALL);ANSWER='independent-prop-amodal-answer-1'
+RULES='ordinary-prop-amodal-2';MODES=(JOB,ACQ,PROOF,ALL);ANSWER='independent-prop-amodal-answer-1'
 REVIEW='ordinary-prop-amodal-review';REVIEW_RULE=REVIEW+'-1';CAP_REVIEW='ordinary-prop-amodal-capability-review';CAP_REVIEW_RULE=CAP_REVIEW+'-1'
 CAPS=('amodal-silhouette','hidden-pixel-association','metric-depth','visible-contact','whole-hand-finger-identity','independent-source-view')
 ENROLLED=MappingProxyType({});LIVE={}
@@ -411,7 +411,7 @@ def proof(m,c,rec,selected,guards,o):
     SRI.apart(v['key_id'],d['capability_reviewer_key'],d['source_owner_key'])
     return dict(format=RULES,kind=PROOF,job=d['job'],acquisition=PC.pin(a),candidate=d['candidate'],clock=d['clock'],logical=d['logical'],scope_sha256=d['scope_sha256'],measurement=d['measurement'],review=dict(event=v['event'],key_id=v['key_id'],evidence_sha256=PC.digest(v['evidence'])),authority='INDEPENDENTLY_REVIEWED_ACTUAL_VISIBLE_AMODAL_DEPTH_CONTACT_NOT_FORCE',production_release=False)
 
-def completeness(req,candidate,proof_rows):
+def completeness(req,candidate,proof_rows,force=None,force_pin=None):
     need(req['format']==PR.RULES and req['profile']=='bloodshot','foreign prop request profile')
     owed={(f['clock']['rate'],f['clock']['n'],u['logical']):(f['clock'],u['scope_sha256']) for f in req['frames'] for u in f['props']}
     need(len(owed)==sum(len(f['props']) for f in req['frames']),'duplicate current source prop use')
@@ -421,7 +421,23 @@ def completeness(req,candidate,proof_rows):
         key=(d['clock']['rate'],d['clock']['n'],d['logical']);need(key not in actual and owed.get(key)==(d['clock'],d['scope_sha256']),'duplicate/foreign prop per-frame proof')
         actual[key]=pin
     wait(set(owed)==set(actual),'missing exact all-rate per-use independent prop evidence')
-    return dict(format=RULES,kind=ALL,candidate=candidate,units=[dict(clock=owed[k][0],logical=k[2],scope_sha256=owed[k][1],proof=actual[k]) for k in sorted(actual)],authority='COMPLETE_INDEPENDENT_PROP_VISUAL_SCOPE_NOT_FORCE_OR_WHOLE_FILM',holds=['independently qualified source exact native support/grip/load-transfer and force evidence not connected; 2D pixels cannot measure newtons','whole final film independent actor/body/scene/semantic approval remains required'],production_release=False)
+    holds=[];checked=[]
+    if force is None:holds.append('current independently qualified native prop contact/load transfer proof missing; 2D pictures cannot measure newtons')
+    else:
+        need(force_pin is not None and force_pin['kind']==NF.KIND and force['format']==NF.RULES and force['authority']=='ACTOR_PROP_FORCE_OBLIGATION_AND_CALIBRATED_NATIVE_FEASIBILITY_ONLY' and force['visual_verified'] is False and force['production_release'] is False,'foreign force record/authority')
+        wait(force['status']=='PASS' and not force['holds'] and not force['scope']['holds'],'current source-native actor prop force qualification incomplete')
+        rows=force['scope']['props'];qualified={x['prop']:x for x in force['force']};need(len(qualified)==len(force['force']),'duplicate native calibrated prop force role')
+        for f in req['frames']:
+            for u in f['props']:
+                k=u['scope']['prop'];i=f['clock']['i'];row=rows.get(k);need(row is not None and 0<=i<=force['scope']['clock']['terminal_i'],'force proof missing native prop/tick')
+                active=any(a<=i<=b for a,b in row['attached_spans']);mode=u['scope']['held_contact']['mode']
+                need((mode=='attached')==active and mode in ('rest','attached'),'force proof attached/rest state differs from visual scope')
+                if row['unmeasured_actor_force']:
+                    d=qualified.get(k);wait(d is not None and d['native_samples']==[0,force['scope']['clock']['terminal_i']],'independent actual calibrated actor/prop force missing')
+                    need(d['authority']=='CURRENT_INDEPENDENT_SOURCE_CALIBRATED_NUMERICAL_WRENCH_FEASIBILITY_NOT_OBSERVED_TISSUE_PRESSURE','visual pressure substituted for independent calibrated force')
+                else:need(row['mode']=='PASSIVE_REST_NO_ACTOR_CONTACT_FORCE_OWED' and not row['contact_spans'] and not active and k not in qualified,'actor-contact prop falsely exempted as passive')
+                checked.append(dict(rate=f['clock']['rate'],n=f['clock']['n'],prop=k,actor_force_owed=row['unmeasured_actor_force']))
+    return dict(format=RULES,kind=ALL,candidate=candidate,units=[dict(clock=owed[k][0],logical=k[2],scope_sha256=owed[k][1],proof=actual[k]) for k in sorted(actual)],force_proof=force_pin,force_coverage=checked,authority='COMPLETE_INDEPENDENT_PROP_VISUAL_AND_REQUIRED_NATIVE_FORCE_SCOPE_NOT_WHOLE_FILM',holds=holds,whole_final_semantic_review_required=True,production_release=False)
 
 def derive(m,c,rec,selected,guards,o,mode,*,record=None):
     need(o==declaration(mode,o['id'],None if mode==ALL else clock_of(o),o.get('logical')),'foreign prop evidence declaration')
@@ -430,15 +446,25 @@ def derive(m,c,rec,selected,guards,o,mode,*,record=None):
     if mode==PROOF:return proof(m,c,rec,selected,guards,o)
     by={}
     for i in selected:by.setdefault(rec[i][1]['kind'],[]).append(i)
-    need(set(by)=={PP.CANDIDATE,PR.KIND,PROOF} and len(by[PP.CANDIDATE])==len(by[PR.KIND])==1 and by[PROOF],'exact complete prop candidate/request and independently reviewed proof roster')
+    need(set(by)=={PP.CANDIDATE,PR.KIND,PROOF,NF.KIND} and all(len(by[k])==1 for k in (PP.CANDIDATE,PR.KIND,NF.KIND)) and by[PROOF],'exact complete prop candidate/request, native force and independently reviewed proof roster')
     PC.approved(c,m,[*selected,*guards]);ci,ri=(by[k][0] for k in (PP.CANDIDATE,PR.KIND));candidate,_=RT.read_current(c,m,rec,ci);need(candidate['prop_requests']==PC.pin(rec[ri][1]),'foreign prop completeness request')
     rows=[]
     for i in by[PROOF]:
         a=rec[i][1];d=proof(m,c,rec,PC.selected(a),PC.guarded(a),declared(NS(m=m,project=c.project),i,PROOF));need(same(d,RPV.jd(rec,i)),'stale actual independently reviewed per-use prop proof');rows.append((PC.pin(a),d))
-    return completeness(RPV.jd(rec,ri),PC.pin(rec[ci][1]),rows)
+    fi=by[NF.KIND][0];a=rec[fi][1];HA.require_read_scope(m,c.project,fi,NF.WORKER,NF.MODE)
+    from policy import POLICY
+    from gateset import witness_rows
+    rv=POLICY['gates'].get(NF.KIND,{}).get('contact-force');need(rv==NF.RULES,'current native prop contact force gate not wired')
+    evidence=witness_rows(m,fi,a['version'],a['fp'],'contact-force',rv);wait(evidence and {x['rule'] for x in evidence if x['verdict']=='PASS'}=={'NPCF-01','NPCF-02'} and all(x['verdict']=='PASS' for x in evidence),'current independent native force proof missing')
+    force=RPV.jd(rec,fi);req=RPV.jd(rec,ri);wi=req['inputs']['work']['id'];need(wi in m._upstream(ri),'foreign native prop work')
+    work=RPV.jd(rec,wi)
+    need(all(force['roles'][k]==work['inputs'][j] for k,j in [('motion','motion'),('stage','stage'),('actor-state-tracks','tracks'),(NF.PPP.KIND,'physics')]),'native force source motion/prop physics differs from actual visual candidate')
+    return completeness(req,PC.pin(rec[ci][1]),rows,force,PC.pin(a))
 
 def stage(m,root,project,selected,guards,output,declared,*,mode,approved_media=False):
     need(approved_media is True,'explicit signed exact private prop amodal source/evidence scope required');MA.active(mode);MA.require(m,project,mode,declared)
+    if mode==ALL:
+        fs=[i for i in selected if m.d['artifacts'].get(i,{}).get('kind')==NF.KIND];need(len(fs)==1,'exact selected native prop force proof required');HA.require_read_scope(m,project,fs[0],NF.WORKER,NF.MODE)
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards);d=derive(live,c,rec,selected,guards,declared,mode);CW.snapshot_same(live,c,rec,selected,guards)
     raw=W.canon(d)+b'\n';need(len(raw)<=MAX_PACKET,'bounded exact private independent amodal evidence packet');W.atomic_output(p,{declared['path']:raw});f=p/declared['path']
     try:CW.snapshot_same(live,c,rec,selected,guards);need(f.read_bytes()==raw,'actual independent evidence changed')
@@ -457,15 +483,18 @@ def gate(c):
             # No private bytes; given capability metadata exact actual enrolled.
             rec=PC.exact(c.m,c,c.id);need(not a['draft'] and not PC.selected(a) and not PC.guarded(a),'exact given independent capability record');capability(RPV.jd(rec,c.id))
         else:
-            MA.active(mode);o=declared(c,c.id,mode);rec=PC.exact(c.m,c,c.id);record=RPV.jd(rec,c.id)
+            MA.active(mode);o=declared(c,c.id,mode)
+            if mode==ALL:
+                fs=[i for i in PC.selected(a) if c.m.d['artifacts'].get(i,{}).get('kind')==NF.KIND];need(len(fs)==1,'exact selected native prop force proof required');HA.require_read_scope(c.m,c.project,fs[0],NF.WORKER,NF.MODE)
+            rec=PC.exact(c.m,c,c.id);record=RPV.jd(rec,c.id)
             d=derive(c.m,c,rec,PC.selected(a),PC.guarded(a),o,mode,record=record if mode==ACQ else None)
             need(same(d,record) and PC.exact(c.m,c,c.id)==rec,'edited/stale actual current prop independent evidence')
         out=[finding(c,rule,'PASS','actual independent source/measurement scope current; no force/release approval')]
-        if mode==ALL:out.append(finding(c,'OPL-02','NEEDS REVIEW','complete independently measured prop visual scope does not prove actual source-qualified support/hand force or load transfer; physical evidence still held'))
+        if mode==ALL:out.append(finding(c,'OPL-02','NEEDS REVIEW' if d['holds'] else 'PASS',str(d['holds'])[:250] if d['holds'] else 'complete actual independent prop region/contact scope and current source-qualified required native actor force; passive props owe no actor load; not final film approval'))
         return out
     except (PC.Hold,MA.Refused,HA.Hold,EAR.Hold) as e:return [finding(c,rule,'NEEDS REVIEW',e)]
     except Exception as e:
         from render.native_render_acquisition import Hold as VisibleHold
         return [finding(c,rule,'NEEDS REVIEW' if isinstance(e,VisibleHold) else 'FAIL',e)]
 
-REGISTRY=[dict(id=r,family='ordinary-prop-amodal',department='render',purpose=p,applies_to=['prop','frame','contact'],checker=WORKER+':gate',inputs=[JOB,CAP,ACQ,PROOF,ALL,PP.CANDIDATE,PP.PROOF,PR.KIND],unit='prop-amodal-contact',tolerance='exact native identity/source and full silhouette/depth; no unknown hidden or contact/force pass',tolerance_source='independent actual observer, approved original source geometry, actual current frame and independent reviewer',severity='blocking',controls=[],no_control_reason='no actual enrolled observer/production source/media or independently qualified native force in code-only build',faults=['f_ordinary_prop_amodal:test_hidden_depth_and_unknown','f_ordinary_prop_amodal:test_contact_wrong_actor_hand_and_missing_fingers','f_ordinary_prop_amodal:test_source_alpha_and_no_enrollment','f_ordinary_prop_amodal:test_all_rate_completeness']) for r,p in [('OPA-00','actual independently enrolled full prop amodal/contact observer qualification'),('OPA-01','independent actual anonymous source-view job exact native frame scope'),('OPA-02','independently captured whole silhouette/depth/contact actual local observation'),('OPA-03','separate independent current reviewer approval of exact actual capture'),('OPA-04','exact all-rate complete independently observed prop scope'),('OPL-02','missing independent actual native force/load-transfer/physical support remains held')]]
+REGISTRY=[dict(id=r,family='ordinary-prop-amodal',department='render',purpose=p,applies_to=['prop','frame','contact'],checker=WORKER+':gate',inputs=[JOB,CAP,ACQ,PROOF,ALL,PP.CANDIDATE,PP.PROOF,PR.KIND,NF.KIND],unit='prop-amodal-contact',tolerance='exact native identity/source and full silhouette/depth; no unknown hidden or contact/force pass',tolerance_source='independent actual observer, approved original source geometry, actual current frame and independent reviewer',severity='blocking',controls=[],no_control_reason='no actual enrolled observer/production source/media or independently qualified native force in code-only build',faults=['f_ordinary_prop_amodal:test_hidden_depth_and_unknown','f_ordinary_prop_amodal:test_contact_wrong_actor_hand_and_missing_fingers','f_ordinary_prop_amodal:test_source_alpha_and_no_enrollment','f_ordinary_prop_amodal:test_all_rate_completeness']) for r,p in [('OPA-00','actual independently enrolled full prop amodal/contact observer qualification'),('OPA-01','independent actual anonymous source-view job exact native frame scope'),('OPA-02','independently captured whole silhouette/depth/contact actual local observation'),('OPA-03','separate independent current reviewer approval of exact actual capture'),('OPA-04','exact all-rate complete independently observed prop scope'),('OPL-02','complete actual prop visual contact and independently qualified required native force, or explicit HOLD')]]
