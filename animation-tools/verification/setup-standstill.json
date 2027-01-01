@@ -2191,7 +2191,7 @@
      "state": "outside_stage_1"
     },
     {
-     "reason": "Separate physical scenes require current local plans.",
+     "reason": "Current source-bound intrinsic packages, local metric returns and signed runtime plans required.",
      "roles": [
       "plan"
      ],

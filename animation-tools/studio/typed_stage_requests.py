@@ -244,7 +244,17 @@ def enrich(project, scope, home, rows, requirements, *, manifest=None):
     local = READING in bound and _scene_required(project, scope, home, graph)
     if local:
         from studio import typed_plan_bindings as TP
-        return TP.enrich(project,scope,home,rows,graph,manifest=manifest)
+        rows=TP.enrich(project,scope,home,rows,graph,manifest=manifest)
+        # The existing whole-story performance producer requires one compiled
+        # plan. Local producers must never let that prerequisite disappear.
+        if performance in phases:
+            missing=[k for k in requirements[performance].direct if k not in bound]
+            need(missing and performance not in bound,'singleton performance cannot replace local scenes')
+            rows=[dict(row,status='WAIT_DEPENDENCIES',missing=missing,proposal=None,
+                       detail='Current local performance inputs required.',provider_authorized=False,
+                       production_release=False,execution_authorized=False,media_authorized=False)
+                  if row['role']==performance else row for row in rows]
+        return rows
     if base == 'original-plan' and 'plan' in bound:
         _retimed(requirements, bound, graph)
     for role, mode in phases.items():
