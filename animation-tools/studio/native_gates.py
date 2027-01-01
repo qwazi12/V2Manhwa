@@ -39,6 +39,39 @@ def wrap(c,rule,fn):
     except Missing as x:return [row(c,rule,'NEEDS REVIEW',str(x),kind='declared')]
     except (Exception,SystemExit) as x:return [row(c,rule,'FAIL',f'{type(x).__name__}: {x}')]
 
+def chapter_plan(c,d,q):
+    """A natural chapter plan remains exact source-adaptive output. A
+    reviewed narration successor is not another natural-time plan: replay
+    its exact original source-adaptive plan and separately its authorized
+    timing document, including the immutable current chapter coverage guard.
+    """
+    from plan import chapter_intent as CI
+    from narration import reviewed_coordinator as RC,source_review as SR
+    from studio import native_chapter_coverage as NC
+    from motion import worker as W
+    CI.verify_plan_context(d,q)
+    m=c.m;A=m.d['artifacts'];a=A[c.id]
+    ids=[r['id'] for r in a['parents'] if A[r['id']]['kind']!='code']
+    ts=[i for i in ids if A[i]['kind']==SR.KIND]
+    if not ts:
+        if one(c,'reviewed-narration-timing-1',True):raise Refused('foreign noncanonical reviewed chapter timing parent')
+        return CI.verify_adapted(d,q)
+    timing=one(c,'reviewed-narration-timing-1')
+    if len(ts)!=1 or timing[0]!=ts[0] or a.get('draft') is not False:raise Refused('exact non-draft reviewed chapter timing role required')
+    st=[s for s in c.project.get('stages',[]) if any(o.get('id')==c.id for o in s.get('makes',[]))]
+    guards=[r['id'] for r in a.get('guard_parents',[])]
+    if len(st)!=1 or st[0].get('diagnostic') or st[0].get('run')!=['{py}',RC.COMMAND,'reviewed-narration-plan'] or set(st[0].get('inputs',[]))!=set(ids) or set(st[0].get('guard_inputs',[]))!={i for i in guards if A[i]['kind']!='code'}:raise Refused('wrong exact reviewed chapter plan producer')
+    orig=NC.original_for_timing(m,'reviewed-narration-plan',ids)
+    if orig==c.id or orig not in m._upstream(c.id) or A[orig]['kind']!='plan-2' or A[orig].get('draft') is not False:raise Refused('missing current original approved chapter plan')
+    raw=m.file(orig).read_bytes()
+    if hashlib.sha256(raw).hexdigest()!=A[orig]['sha256']:raise Refused('original approved chapter plan bytes changed')
+    original=W.exact_json(raw,'exact original canonical chapter plan')
+    CI.verify_plan_context(original,q);CI.verify_adapted(original,q)
+    want=RC.document(m,'reviewed-narration-plan',ids)
+    if want!=d:raise Refused('reviewed chapter plan differs from exact current narration replay')
+    NC.check_retime_guard(m,c,'reviewed-narration-plan',ids,guards,want)
+    return want
+
 def plan(c):
     def go():
         d=json.loads(c.file.read_text());src=one(c,'story-source-1')[2]
@@ -61,7 +94,7 @@ def plan(c):
                     from series.source_text import source_text
                     _,q=source_text(chapter[1].read_bytes(),'chapter-package')
                     if d['reader'].get('relations')!=C.get('relations'):raise Refused('chapter plan reader relations differ from actual independent reading')
-                    CI.verify_plan_context(d,q);CI.verify_adapted(d,q)
+                    chapter_plan(c,d,q)
                 elif any(r.get('type') in ('chapter-context','chapter-credit','corroboration') for r in d['reader'].get('relations',[])):
                     raise Refused('chapter-context relations lack exact direct canonical chapter source')
                 if C.get('recorded_as')!='live' or not PLAN.reviewed(d)[0]:F.append(row(c,'NAT-PLAN','NEEDS REVIEW','normalized external reading replay matches; actual live independent signature still required',kind='declared'))
