@@ -1,0 +1,39 @@
+{
+ "format": "receipt-1",
+ "suite": "regress/f_native_environment_intent.py",
+ "suite_digest": "7aeeecfe5bc63dbf2b123590689aabc2a192f0333b975c248c630b0fcff35ee1",
+ "checkers": {
+  "assets/design_dispatch.py": "7aeeecfe5bc63dbf2b123590689aabc2a192f0333b975c248c630b0fcff35ee1",
+  "world/native_environment_intent.py": "7aeeecfe5bc63dbf2b123590689aabc2a192f0333b975c248c630b0fcff35ee1",
+  "world/native_layout_authoring.py": "7aeeecfe5bc63dbf2b123590689aabc2a192f0333b975c248c630b0fcff35ee1"
+ },
+ "python": "3.13.2",
+ "exit": 0,
+ "ran": [
+  {
+   "test": "test_complete_disjoint_partition_and_alias_refusal",
+   "state": "ok"
+  },
+  {
+   "test": "test_current_response_exact_owner_review_and_partition",
+   "state": "ok"
+  },
+  {
+   "test": "test_exact_design_command_never_cel",
+   "state": "ok"
+  },
+  {
+   "test": "test_legacy_raw_intent_actual_dispatch_refused",
+   "state": "ok"
+  },
+  {
+   "test": "test_no_new_source_root_and_exact_native_profile",
+   "state": "ok"
+  },
+  {
+   "test": "test_typed_intent_work_order_exact_replay",
+   "state": "ok"
+  }
+ ],
+ "log_sha256": "8acd46f670a3d866875b956ea619d4d16346af60295623d897d19505c19fbf88"
+}

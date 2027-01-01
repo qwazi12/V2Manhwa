@@ -1,0 +1,26 @@
+{
+ "format": "receipt-1",
+ "suite": "regress/profile_gate_inventory.py",
+ "suite_digest": "7aeeecfe5bc63dbf2b123590689aabc2a192f0333b975c248c630b0fcff35ee1",
+ "checkers": {
+  "studio/production_contract.py": "7aeeecfe5bc63dbf2b123590689aabc2a192f0333b975c248c630b0fcff35ee1",
+  "studio/profile_gate_inventory.py": "7aeeecfe5bc63dbf2b123590689aabc2a192f0333b975c248c630b0fcff35ee1"
+ },
+ "python": "3.13.2",
+ "exit": 0,
+ "ran": [
+  {
+   "test": "test_declared_hold_and_human_role_not_machine_pass",
+   "state": "ok"
+  },
+  {
+   "test": "test_policy_floor_and_callback_omissions_cannot_hide",
+   "state": "ok"
+  },
+  {
+   "test": "test_profiles_distinguish_real_wiring_not_readiness",
+   "state": "ok"
+  }
+ ],
+ "log_sha256": "a75156b7fe0ac8300b02cc9cd54b6aa842b310bc9e9dec441ca151cfa195cd6f"
+}

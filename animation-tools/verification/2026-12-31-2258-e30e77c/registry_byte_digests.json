@@ -1,0 +1,25 @@
+{
+ "format": "receipt-1",
+ "suite": "regress/registry_byte_digests.py",
+ "suite_digest": "7aeeecfe5bc63dbf2b123590689aabc2a192f0333b975c248c630b0fcff35ee1",
+ "checkers": {
+  "studio/registry.py": "7aeeecfe5bc63dbf2b123590689aabc2a192f0333b975c248c630b0fcff35ee1"
+ },
+ "python": "3.13.2",
+ "exit": 0,
+ "ran": [
+  {
+   "test": "test_actual_same_size_and_mtime_import_change",
+   "state": "ok"
+  },
+  {
+   "test": "test_exact_closure_hash_and_newly_resolved_dependency",
+   "state": "ok"
+  },
+  {
+   "test": "test_receipt_rechecks_actual_bytes",
+   "state": "ok"
+  }
+ ],
+ "log_sha256": "a3b9ae903fa28db71adfa8707fcbe7535690f064b3d3eb6996bf03c054193e26"
+}

@@ -1,0 +1,34 @@
+{
+ "format": "receipt-1",
+ "suite": "regress/repair_batch.py",
+ "suite_digest": "7aeeecfe5bc63dbf2b123590689aabc2a192f0333b975c248c630b0fcff35ee1",
+ "checkers": {
+  "studio/repair.py": "7aeeecfe5bc63dbf2b123590689aabc2a192f0333b975c248c630b0fcff35ee1",
+  "studio/run.py": "7aeeecfe5bc63dbf2b123590689aabc2a192f0333b975c248c630b0fcff35ee1"
+ },
+ "python": "3.13.2",
+ "exit": 0,
+ "ran": [
+  {
+   "test": "test_batched_orders_match_individually_and_read_once",
+   "state": "ok"
+  },
+  {
+   "test": "test_concurrent_manifest_change_escalates",
+   "state": "ok"
+  },
+  {
+   "test": "test_duplicate_findings_merge_units_no_regression",
+   "state": "ok"
+  },
+  {
+   "test": "test_guard_ancestor_and_invalidated",
+   "state": "ok"
+  },
+  {
+   "test": "test_project_change_before_planning_and_worker_refuses",
+   "state": "ok"
+  }
+ ],
+ "log_sha256": "922b08a750788a8fe2cf6c974fb0ecd8e353cb47dd9b4e5f686d0e76edd73f19"
+}

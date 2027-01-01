@@ -1,0 +1,43 @@
+{
+ "format": "receipt-1",
+ "suite": "regress/optical_physical_light.py",
+ "suite_digest": "7aeeecfe5bc63dbf2b123590689aabc2a192f0333b975c248c630b0fcff35ee1",
+ "checkers": {
+  "render/optical_physical_light.py": "7aeeecfe5bc63dbf2b123590689aabc2a192f0333b975c248c630b0fcff35ee1",
+  "render/optical_production.py": "7aeeecfe5bc63dbf2b123590689aabc2a192f0333b975c248c630b0fcff35ee1",
+  "render/optical_qualification.py": "7aeeecfe5bc63dbf2b123590689aabc2a192f0333b975c248c630b0fcff35ee1"
+ },
+ "python": "3.13.2",
+ "exit": 0,
+ "ran": [
+  {
+   "test": "test_actor_triangle_and_uncertainty",
+   "state": "ok"
+  },
+  {
+   "test": "test_exact_route_and_legacy_refusal",
+   "state": "ok"
+  },
+  {
+   "test": "test_missing_scope",
+   "state": "ok"
+  },
+  {
+   "test": "test_roles_and_instrument_hold",
+   "state": "ok"
+  },
+  {
+   "test": "test_two_layouts",
+   "state": "ok"
+  },
+  {
+   "test": "test_unknown_material",
+   "state": "ok"
+  },
+  {
+   "test": "test_wrong_measurements",
+   "state": "ok"
+  }
+ ],
+ "log_sha256": "0e425533a4dc87db7e1342a966fefec728a873e107bfbedebafdc0327f61ae40"
+}

@@ -1,0 +1,70 @@
+{
+ "format": "receipt-1",
+ "suite": "regress/provider_executor_preflight.py",
+ "suite_digest": "7aeeecfe5bc63dbf2b123590689aabc2a192f0333b975c248c630b0fcff35ee1",
+ "checkers": {
+  "finish/art_execution.py": "7aeeecfe5bc63dbf2b123590689aabc2a192f0333b975c248c630b0fcff35ee1",
+  "studio/provider_executor_preflight.py": "7aeeecfe5bc63dbf2b123590689aabc2a192f0333b975c248c630b0fcff35ee1"
+ },
+ "python": "3.13.2",
+ "exit": 0,
+ "ran": [
+  {
+   "test": "test_actual_bytes_fixed_command_no_launch",
+   "state": "ok"
+  },
+  {
+   "test": "test_changed_environment_refused",
+   "state": "ok"
+  },
+  {
+   "test": "test_environment_work_order_requires_exact_intent_tools",
+   "state": "ok"
+  },
+  {
+   "test": "test_even_current_approved_command_cannot_supply_argv",
+   "state": "ok"
+  },
+  {
+   "test": "test_exact_design_contract",
+   "state": "ok"
+  },
+  {
+   "test": "test_missing_painter_model_selected",
+   "state": "ok"
+  },
+  {
+   "test": "test_mixed_or_missing_selected_job_set",
+   "state": "ok"
+  },
+  {
+   "test": "test_not_executable",
+   "state": "ok"
+  },
+  {
+   "test": "test_replaced_disk_binary",
+   "state": "ok"
+  },
+  {
+   "test": "test_stale_source_record",
+   "state": "ok"
+  },
+  {
+   "test": "test_symlink",
+   "state": "ok"
+  },
+  {
+   "test": "test_typed_model_pin_and_adapter",
+   "state": "ok"
+  },
+  {
+   "test": "test_unknown_role_no_default",
+   "state": "ok"
+  },
+  {
+   "test": "test_wrong_job_schema_or_command_refused",
+   "state": "ok"
+  }
+ ],
+ "log_sha256": "621201643583d4ebfd1d573f5241b095157e5ae3c1f4432a3733e95a966e73b6"
+}
