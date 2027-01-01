@@ -18,6 +18,8 @@ def kinds(mode,n):
     return {
         'chapter-scene-asset-source-authority':['data','chapter-source-record','series-research','story-source','story-reading'],
         'chapter-scene-design-work-orders':['chapter-scene-asset-source-authority'],
+        'chapter-scene-design-dispatch-request':['chapter-scene-design-work-orders','provider-executable','provider-config','provider-command','provider-model'],
+        'chapter-scene-design-art-jobs':['chapter-scene-design-dispatch-request']+['panel']*n,
         R.REVIEW:[LM.RETURN],R.PLAN:[R.REVIEW],R.STAGE:[R.PLAN,LM.RETURN],
         R.MOTION:[R.PLAN,R.STAGE,'data']+['skeleton','articulation']*n,
         R.CAMERA:[R.PLAN,R.STAGE,R.MOTION]+['skeleton','articulation']*n,
@@ -49,7 +51,13 @@ class Case:
             q.enter_context(patch.object(self.u.MA,'active'));q.enter_context(patch.object(self.u.MA,'require'))
             q.enter_context(patch.object(self.u.TREE,'selected_tree',return_value=(self.m,self.c,self.rec)))
             q.enter_context(patch.object(self.u.CW,'attempt_folder',return_value=self.dir))
-            q.enter_context(patch.object(self.u,'derive',return_value=dict(format='inert-fixture-only',scene=story,count=n,diagnostic=True,release=False)))
+            fixture=dict(format='inert-fixture-only',scene=story,count=n,diagnostic=True,release=False)
+            if worker==R.CHAPTER_DESIGN:
+                q.enter_context(patch.object(self.u,'request' if mode==self.u.REQUEST else 'dispatch',return_value=fixture))
+                q.enter_context(patch.object(self.u.CW,'snapshot_same'))
+                self.m.path=self.root/'inert-manifest';self.m.trust=None
+                q.enter_context(patch.object(self.u,'Manifest',return_value=self.m))
+            else:q.enter_context(patch.object(self.u,'derive',return_value=fixture))
             kw={'mode':mode} if worker in R.MULTI_MODE_WORKERS else {}
             self.w=self.u.stage_metadata(self.m,ROOT,self.P,inputs,guards,self.dir,o,approved_media=True,**kw)
         self.files=L.files_in(self.dir)
@@ -83,7 +91,9 @@ class Tests(unittest.TestCase):
         for c in self.each():
             self.assertTrue(c.ok());self.assertEqual(c.w['selected'],c.S);self.assertEqual(c.w['guards'],c.G)
             self.assertEqual(RUN.coordinator_execution(c.mode),R.EXECUTION);self.assertIn(c.mode,RUN.PRIVATE_GATE_READ_MODES);self.assertIn(c.mode,RUN.MEDIA_MODES);self.assertIn(c.mode,RUN.CODE_GUARD_MODES)
-            route=next(iter(GS.ROUTES[c.mode].values()));self.assertIs(route[0],c.u.gate);self.assertIn('studio/scene_runtime_receipts.py',route[1])
+            route=next(iter(GS.ROUTES[c.o['kind']].values()));
+            if c.mode!='chapter-scene-design-art-jobs':self.assertIs(route[0],c.u.gate)
+            self.assertIn('studio/scene_runtime_receipts.py',route[1])
             i=c.registered(c.publish());self.assertEqual(L.broken(c.m,i,c.st)[0],'',L.broken(c.m,i,c.st))
             # An inert receipt cannot authorize the actual independent gate.
             ctx=NS(root=ROOT,project=c.P,m=c.m,id=i,file=c.dir/c.o['path'])
