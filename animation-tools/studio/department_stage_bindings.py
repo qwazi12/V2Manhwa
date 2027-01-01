@@ -189,7 +189,7 @@ def _local_inputs(graph, owners, scene, profile, plan, guide, current, panel_rol
 
 
 def preview(project, home, profile, scene, current_pins, *, plan, guide, request_roots,
-            backend, capability, panel_roles=()):
+            backend, capability, panel_roles=(), scope=None):
     """Batch closed DG proposals for one exact registered local scene.
 
     plan, guide and request_roots use SP.document envelopes. backend and
@@ -206,6 +206,8 @@ def preview(project, home, profile, scene, current_pins, *, plan, guide, request
     by,out,_,anc,_,_ = graph
     owners = {o['id']:(s,o) for s,outputs in out.items() for o in outputs}
     gp,g = _local_inputs(graph,owners,scene,profile,plan,guide,current_pins,panel_roles)
+    from studio import typed_plan_bindings as TP
+    TP.preview_binding(project,home,graph,profile,scene,current_pins,plan,g,scope=scope)
     frames = _frames(scene,g,roster['frame_counts'])
     roots = {'guides':gp}
     def source(k,p):

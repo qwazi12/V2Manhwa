@@ -119,7 +119,7 @@ def _params(row, scene):
     if name in TERMINAL:
         params['terminal_i'] = scene['clock']['native_samples']-1
     if name in ('shots','exposure','picture','actor-tracks','actor-visibility','air-tracks',
-                'prop-continuity-production','sound-plan'):
+                'prop-continuity-production','sound-plan','source-continuity-requirements'):
         params['scoped'] = True
     return params
 
@@ -463,15 +463,19 @@ def prepare(project, home, orders, expected_sha256, *, scope=None):
                           review=review,chapter_request=chapter)
     need(not (compared['disagreements'] or compared['ungrounded'] or compared['reading']['unresolved'])
          and X.sha(compared['reading'])==profile['reading_sha256'], 'foreign or unresolved department reading')
-    fixed, bound = {}, roots
+    from studio import typed_plan_bindings as TP
+    fixed, bound, local_rows = {}, roots, {}
     if scope is not None:
         scope_raw, pin = scope
         scope = PC.scope_data(scope_raw,pin,PC.canon(project),project)
         # Never collapse per-scene role IDs into a single-world binding.
-        need(len(scenes)==1 and sorted(scope['cast'])==sorted(scenes[0]['actors']) and
-             all(scope.get(k)==profile[k] for k in DO.CHOICES) and
-             scope['bindings'].get('source')==['src-story'],
-             'production bindings require a single matching scene and explicit profile')
+        if TP.FIELD in scope:
+            local_rows=TP.department_inputs(project,scope,home,graph,orders,text,compared)
+        else:
+            need(len(scenes)==1 and sorted(scope['cast'])==sorted(scenes[0]['actors']) and
+                 all(scope.get(k)==profile[k] for k in DO.CHOICES) and
+                 scope['bindings'].get('source')==['src-story'],
+                 'production bindings require a single matching scene and explicit profile')
         base = NM.propose(PC.canon(project),scope_raw,pin,home)
         fixed = {r['role']:r for r in base['roles']}
         bound = scope['bindings']
@@ -500,7 +504,10 @@ def prepare(project, home, orders, expected_sha256, *, scope=None):
         shared = {k:(RUN.DEPARTMENT_ROSTER_MODE if k==TYPED[-1] else k) for k in TYPED}
     reports, requests = [], list(diagnostic)
     for scene in scenes:
-        report, proposed = _scene(project,home,scene,profile,graph,bound,fixed,shared,local=scope is not None)
+        report, proposed = _scene(project,home,scene,profile,graph,bound,fixed,shared,local=scope is not None and not local_rows)
+        if local_rows:
+            proposed.extend(TP.department_scene(project,home,graph,profile,scene,
+                                                 local_rows[scene['scene']],bound,report))
         if profile['character_mode']!='supplied':
             from studio import department_stage_bindings as DB
             preview=DB.preview_roster(scene,profile)

@@ -771,7 +771,7 @@ def finishing_gate_versions():
 def scope_data(raw,pin,project_raw,project):
     need(isinstance(raw,bytes) and hash_ok(pin) and sha(raw)==pin,'independently pinned production scope required')
     s=strict(raw);required=set('format project project_sha256 source_mode source_sha256 audio_mode cast rates bindings auxiliary'.split())
-    need(type(s) is dict and required<=set(s)<=required|{'sound_mode','character_mode','render_mode','environment_mode'},'wrong production scope fields')
+    need(type(s) is dict and required<=set(s)<=required|{'sound_mode','character_mode','render_mode','environment_mode','local_plans'},'wrong production scope fields')
     need(s.get('render_mode','bloodshot') in OPT.MODES and s.get('render_mode','bloodshot')==project.get('render_mode','bloodshot'),'independent render profile differs from exact project')
     need(s.get('character_mode','supplied') in ('supplied','native-generated','native-reuse'),'unknown character mode')
     need(environment_profile(s.get('character_mode','supplied'),s.get('render_mode','bloodshot'),s.get('environment_mode'))==environment_profile(s.get('character_mode','supplied'),s.get('render_mode','bloodshot'),project.get('environment_mode')),'independent environment profile differs from exact project')
@@ -780,6 +780,9 @@ def scope_data(raw,pin,project_raw,project):
     need(s['rates']==rates_of(project),'independent scope rate differs from project rates')
     need(isinstance(s['bindings'],dict) and isinstance(s['auxiliary'],list),'role bindings and auxiliary roster required')
     need(len(set(s['auxiliary']))==len(s['auxiliary']) and all(ident(i) for i in s['auxiliary']),'bad auxiliary stage roster')
+    if 'local_plans' in s:
+        from studio import typed_plan_bindings as TP
+        TP.validate_shape(s,project)
     return s
 
 def source_outputs(st,home,policy,root):
@@ -1117,6 +1120,10 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
     by,outs,edges,anc,selected,guards=project_structure(p,policy,root,home)
     from studio import typed_audio_intent as TAI
     TAI.verify_scope(p,s,home,by,outs)
+    local_ids=set()
+    if 'local_plans' in s:
+        from studio import typed_plan_bindings as TP
+        local_ids=TP.verify_scope(p,s,home,(by,outs,edges,anc,selected,guards),manifest=current_manifest)
     faults=[];holds=[];rows=[];mapped={};bound={};versions=finishing_gate_versions();versions.update(OPT.GATES)
     def issue(code,role,detail,stage=None,hold=False):
         (holds if hold else faults).append(dict(code=code,role=role,stage=stage,detail=detail))
@@ -1169,7 +1176,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
         elif i in mapped:issue('STAGE_REUSED','auxiliary','required role cannot also be auxiliary',i)
         elif any(o['kind'] not in RAW for o in outs[i]):issue('AUXILIARY_BYPASS','auxiliary','typed production output cannot hide as auxiliary',i)
         elif not any(i in ancestors for j,ancestors in anc.items() if j in mapped):issue('ORPHAN_AUXILIARY','auxiliary','not an ancestor of any required stage',i)
-    for i in set(by)-set(mapped)-auxiliary:issue('UNBOUND_STAGE','project','executable stage unclassified',i)
+    for i in set(by)-set(mapped)-auxiliary-local_ids:issue('UNBOUND_STAGE','project','executable stage unclassified',i)
     role_anc=closure(req,{i:set(v.direct+v.ancestors+v.any_direct+v.any_ancestors+v.guard_direct+v.per_request) for i,v in req.items()})
     def ids(role):return set(bound.get(role,[]))
     def required_inputs(role):return {i for d in role for i in ids(d)}

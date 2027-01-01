@@ -19,7 +19,7 @@ READY = 'DECLARATION_READY_NOT_APPROVED'
 need = PC.need
 
 
-def _scene_required(project, scope, home, graph):
+def _scene_required(project, scope, home, graph, *, documents=False):
     """Reuse the factory comparison only to rule out a global physical plan.
 
     The diagnostic register is never selected for production. The registered
@@ -54,6 +54,7 @@ def _scene_required(project, scope, home, graph):
          and len(reading['readers']) == 2 and all(r['recorded_as']=='live' for r in reading['readers'])
          and sorted(e['id'] for e in reading['entities'] if e['kind']=='character') == sorted(scope['cast']),
          'unresolved original reading, offline reader or different cast')
+    if documents:return PF.STORY.text_source(text,'typed story'),reading
     return SA.requires_scene_assembly(reading)
 
 
@@ -241,6 +242,19 @@ def enrich(project, scope, home, rows, requirements, *, manifest=None):
         actual = [sid for sid, stage in by.items() if stage.get('run', [None])[-1] == mode]
         need(actual == bound.get(role, []) and len(actual) <= 1, 'hidden or duplicate typed '+role)
     local = READING in bound and _scene_required(project, scope, home, graph)
+    if local:
+        from studio import typed_plan_bindings as TP
+        rows=TP.enrich(project,scope,home,rows,graph,manifest=manifest)
+        # The existing whole-story performance producer requires one compiled
+        # plan. Local producers must never let that prerequisite disappear.
+        if performance in phases:
+            missing=[k for k in requirements[performance].direct if k not in bound]
+            need(missing and performance not in bound,'singleton performance cannot replace local scenes')
+            rows=[dict(row,status='WAIT_DEPENDENCIES',missing=missing,proposal=None,
+                       detail='Current local performance inputs required.',provider_authorized=False,
+                       production_release=False,execution_authorized=False,media_authorized=False)
+                  if row['role']==performance else row for row in rows]
+        return rows
     if base == 'original-plan' and 'plan' in bound:
         _retimed(requirements, bound, graph)
     for role, mode in phases.items():
@@ -252,12 +266,9 @@ def enrich(project, scope, home, rows, requirements, *, manifest=None):
         row = dict(role=role, department=rule.department, missing=missing, proposal=None,
                    execution_authorized=False, media_authorized=False, provider_authorized=False,
                    production_release=False)
-        if local or missing:
-            need(role not in bound, 'whole plan or source context cannot bypass local or missing inputs')
-            if local and role!=performance:
-                row.update(status='WAIT_LOCAL_PLAN', detail='Separate physical scenes require current local plans.')
-            else:
-                row.update(status='WAIT_DEPENDENCIES', detail='Exact typed source and reading inputs required.')
+        if missing:
+            need(role not in bound, 'whole plan or source context cannot bypass missing inputs')
+            row.update(status='WAIT_DEPENDENCIES', detail='Exact typed source and reading inputs required.')
             updates[role] = row
             continue
         request = _request(rule, mode, bound, graph)
@@ -280,7 +291,7 @@ def enrich(project, scope, home, rows, requirements, *, manifest=None):
         if role==performance:verify_performance(project,stage)
         row.update(status=READY, proposal=request, detail='Current source, reader and plan approvals remain required.')
         updates[role] = row
-    if base=='plan' and not local:
+    if base=='plan':
         request=metric_request(project,home,requirements,bound,graph)
         if request is not None:updates[request['role']]=request
     if CONTEXT in bound and not requirements['original-design-intent'].workers:

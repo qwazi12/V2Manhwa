@@ -241,6 +241,11 @@ def after_layout(m,project,home,project_path,base_sha,stages,graph,fields,inputs
         successor = SP.from_manifest(m,project,home,packet)
         need(successor.get('can_execute') is False and successor.get('production_release') is False
              and [r['scene'] for r in successor['ordinary_scenes']]==[r['scene'] for r in rows],phase)
+        local_plans = []
+        if len(rows)>1 and 'character_order_scope' in project:
+            from studio import typed_plan_bindings as TP
+            current = {i:CEL.pin(a) for i,a in m.d['artifacts'].items()}
+            local_plans = TP.from_result(project,home,packet,current,successor)
         phase = 'layout, audio or original source scope changed during continuation'
         replay()
         if sid:
@@ -254,7 +259,7 @@ def after_layout(m,project,home,project_path,base_sha,stages,graph,fields,inputs
         if timing is not None:
             holds.append(dict(scope='SNL-02',reason='Narrator timing is diagnostic. Local speech and native action review remain required.'))
         return dict(format=CA.FORMAT,status='NEXT_EXACT_GRAPH_PREPARED_NOT_EXECUTED',
-                    holds=holds,
+                    holds=holds,local_plans=local_plans,
                     request_count=len(successor['requests']),next_project=path,provider_authorized=False,
                     production_ready=False,release_authorized=False,executed_next_graph=False)
     except (ValueError,KeyError,TypeError,AttributeError,IndexError,OSError,Blocked,RUN.Invalid):
