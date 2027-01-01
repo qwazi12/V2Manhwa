@@ -495,7 +495,7 @@ def main(argv=None):
         elif ns.cmd=='claim':
             d=strict(Path(ns.snapshot).read_bytes());out=m.claim(ns.stage,ns.worker,D.Snapshot(tuple(D.Ref.from_dict(r) for r in d['refs']),d['policy_key']),ns.lease_ns,retry_stale=ns.retry_stale)
         elif ns.cmd=='renew':out=m.renew(ns.claim_id,ns.worker,ns.lease_ns)
-        else:out=dict(commands=['init','status','doctor','snapshot','claim','renew','commands'],note='metadata only; no executor. finish/recover require trusted runner callbacks; release is the existing runner.')
+        else:out=dict(commands=['init','status','doctor','rewitness','snapshot','claim','renew','commands'],note='metadata only; no executor. finish/recover require trusted runner callbacks; release is the existing runner.')
         print(json.dumps(out,indent=2,sort_keys=True));return 0
     except (ManagerError,D.ScheduleError,AC.AccountingError,ValueError,TypeError,KeyError,OSError) as e:print('REFUSED:',e,file=sys.stderr);return 2
 if __name__=='__main__':sys.exit(main())

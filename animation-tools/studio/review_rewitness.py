@@ -26,7 +26,8 @@ def topological(m,ids):
 def exact(m,q,sid,r,project_path,project_sha,policy):
     need(M.hash_ok(project_sha) and M.digest(policy)==M.digest(PL.POLICY)==q['plan']['policy_sha256'],'current exact shipped policy/project pin required')
     p=Path(project_path);need(p.is_absolute() and p.resolve()==p and p.is_file() and not p.is_symlink() and M.AC.sha(p.read_bytes())==project_sha,'changed or unsafe exact project file')
-    P,home,out=RUN.load(p,m.root,expected_project_sha=project_sha)
+    try:P,home,out=RUN.load(p,m.root,expected_project_sha=project_sha)
+    except RUN.Invalid as e:raise M.ManagerError('current project refused by ordinary runner: '+str(e)) from e
     need(P['name']==m.project==q['plan']['project'] and Path(out).resolve()==m.root.resolve(),'foreign project or output')
     hits=[z for z in P['stages'] if z['id']==sid];need(len(hits)==1,'exact original stage absent')
     z=hits[0];s,row=q['jobs'][sid]

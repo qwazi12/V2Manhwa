@@ -94,5 +94,5 @@ class Tests(unittest.TestCase):
         self.assertTrue(any(x[0]=='narration' and 'run_table.json' in x[2] for x in loose))
         st['run']=['{py}','studio/run.py','narration-set']
         self.project.write_bytes(MG.canonical(p))
-        with self.assertRaises((ValueError,SystemExit)):RUN.load(self.project,self.m.root)
+        with self.assertRaises(RUN.Invalid):RUN.load(self.project,self.m.root)
 if __name__=='__main__':unittest.main(verbosity=2)
