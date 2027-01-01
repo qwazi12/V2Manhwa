@@ -79,3 +79,33 @@ def extend(project,requests,home,*,root=ROOT,policy=None):
         doc['stages'].append(st)
         PC.project_structure(doc,policy,Path(root).resolve(),Path(home).resolve())
     return dict(format=RULES,status='UNEXECUTED_PRODUCTION_DECLARATIONS',project=doc,media_authorized=False,release_authorized=False,requests=len(requests))
+
+def write_project(project_file,project_sha,request_file,request_sha,output_file):
+    """Write only a newly named JSON project, bound to explicit input bytes."""
+    from motion import worker as W
+    a=Path(project_file).resolve(strict=True);b=Path(request_file).resolve(strict=True);c=Path(output_file).absolute()
+    need(a.parent==b.parent==c.parent and c.resolve()==c and c.suffix=='.json' and c not in (a,b) and not c.exists(),'new JSON project must be in the same exact project folder')
+    x=a.read_bytes();y=b.read_bytes()
+    need(W.sha(x)==project_sha and W.sha(y)==request_sha,'project/request bytes changed since approval of declaration scope')
+    q=W.exact_json(y,'department requests')
+    need(type(q) is dict and set(q)=={'format','requests'} and q['format']==RULES,'wrong exact request bundle')
+    r=extend(W.exact_json(x,'project graph'),q['requests'],a.parent)
+    payload=W.canon(r['project'])+b'\n'
+    created=False
+    try:
+        with c.open('xb') as f:f.write(payload);created=True
+        RUN.load(c,None)
+        need(a.read_bytes()==x and b.read_bytes()==y,'source graph or requests changed during declaration')
+    except BaseException:
+        if created and c.is_file() and not c.is_symlink() and c.read_bytes()==payload:c.unlink()
+        raise
+    return dict(format=RULES,status=r['status'],project_path=str(c),project_sha256=W.sha(payload),requests=r['requests'],media_authorized=False,release_authorized=False)
+def main(argv=None):
+    import argparse,json
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--project',required=True);p.add_argument('--project-sha256',required=True);p.add_argument('--requests',required=True);p.add_argument('--requests-sha256',required=True);p.add_argument('--output',required=True)
+    n=p.parse_args(argv)
+    try:
+        print(json.dumps(write_project(n.project,n.project_sha256,n.requests,n.requests_sha256,n.output),indent=1));return 0
+    except (ValueError,TypeError,KeyError,OSError,RUN.Invalid) as e:print('REFUSED:',str(e)[:500],file=sys.stderr);return 2
+if __name__=='__main__':raise SystemExit(main())

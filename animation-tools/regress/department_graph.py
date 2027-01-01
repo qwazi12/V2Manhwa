@@ -27,4 +27,13 @@ class Tests(unittest.TestCase):
         d=D.extend(self.project,[f],self.home)['project']['stages'][-1]
         self.assertEqual(R.coordinator_mode(d),'master')
         with self.assertRaises(ValueError):D.extend(dict(self.project,fps=24),[f],self.home)
+    def test_pinned_composition_writes_only_new_json(self):
+        from motion import worker as W
+        a=self.home/'project.json';b=self.home/'requests.json';c=self.home/'new.json'
+        a.write_bytes(W.canon(self.project));b.write_bytes(W.canon(dict(format=D.RULES,requests=[self.req])))
+        with self.assertRaises(ValueError):D.write_project(a,'wrong',b,W.sha(b.read_bytes()),c)
+        self.assertFalse(c.exists())
+        r=D.write_project(a,W.sha(a.read_bytes()),b,W.sha(b.read_bytes()),c)
+        self.assertFalse(r['media_authorized']);self.assertEqual(r['project_sha256'],W.sha(c.read_bytes()))
+        with self.assertRaises(ValueError):D.write_project(a,W.sha(a.read_bytes()),b,W.sha(b.read_bytes()),c)
 if __name__=='__main__':unittest.main()
