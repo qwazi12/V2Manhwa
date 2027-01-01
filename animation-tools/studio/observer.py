@@ -121,6 +121,12 @@ def dependency_fingerprints(paths,*,root=R):
     """
     from studio.code_closure import FrozenClosure
     exact={key:_dependency_path(key,root) for key in paths}
+    def identity(q):
+        try:
+            st=q.stat()
+            return (st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns,st.st_mode)
+        except OSError as e:raise Refused('checker dependency unavailable during batch') from e
+    stamps={key:identity(q) for key,q in exact.items()}
     static={key:dependency_fingerprint(q,root=root) for key,q in exact.items() if q.suffix=='.json'}
     missing=list(dict.fromkeys(str(q) for q in exact.values() if q.suffix=='.py' and str(q) not in _code))
     if missing:
@@ -134,6 +140,8 @@ def dependency_fingerprints(paths,*,root=R):
         if _dependency_path(key,root)!=q:raise Refused('checker dependency path changed during batch')
         if key in static and dependency_fingerprint(q,root=root)!=static[key]:
             raise Refused('static checker dependency changed during batch')
+        if identity(q)!=stamps[key]:
+            raise Refused('checker dependency identity changed during batch')
     _code.update(new)
     return {key:static[key] if key in static else _code[str(q)] for key,q in exact.items()}
 

@@ -47,6 +47,20 @@ class Tests(unittest.TestCase):
                 (root/'bad.py').symlink_to(root/'one.py')
                 with self.assertRaises(OB.Refused):OB.dependency_fingerprints(['one.py','bad.py'],root=root)
                 self.assertEqual(OB._code,cache)
+    def test_batch_refuses_same_byte_static_identity_replacement(self):
+        from studio.code_closure import FrozenClosure
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d).resolve();(root/'worker.py').write_text('value=2\n')
+            model=root/'model.json';model.write_text('{"format":"check-1","value":1}')
+            original=FrozenClosure.walk_many
+            def replaced(self,*args,**kwargs):
+                result=original(self,*args,**kwargs)
+                other=root/'replacement';other.write_bytes(model.read_bytes());other.replace(model)
+                return result
+            with patch.object(OB,'R',root),patch.object(OB,'_code',{}),patch.object(FrozenClosure,'walk_many',replaced):
+                with self.assertRaisesRegex(OB.Refused,'identity changed'):
+                    OB.dependency_fingerprints(['worker.py','model.json'],root=root)
+                self.assertEqual(OB._code,{})
     def test_same_size_static_data_edit_changes_actual_checks_receipt(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d).resolve();q=root/'model.json';q.write_text('{"format":"fixture-1","version":1,"x":1}')
