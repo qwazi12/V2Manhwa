@@ -56,8 +56,11 @@ def _holds(plan,intent):
 
 def _setup(project,home,graph,profile,bound,rows,scenes,reports):
     by,out = graph[:2]
-    need(not {'shots','exposure',*PRIOR}.intersection(bound) and
-         [s['scene'] for s in scenes]==list(rows) and len(reports)==len(scenes)>1,
+    shared = {'shots','exposure',*PRIOR}.intersection(bound)
+    if len(scenes)==1 and TP.design_continuity(graph,bound):
+        shared.remove('source-continuity-requirements')
+    need(not shared and
+         [s['scene'] for s in scenes]==list(rows) and len(reports)==len(scenes)>0,
          'singleton shot role or incomplete local scope')
     current = TAI.bindings(project,by,out,home,profile)
     need(current and all(bound.get(k)==v for k,v in current.items()),
@@ -66,6 +69,10 @@ def _setup(project,home,graph,profile,bound,rows,scenes,reports):
     raw = TAI._read(dict(path=original['path'],sha256=original['hash']),home,TAI.INTENT)
     intent = TAI._intent(raw,profile['audio_mode'])
     _,_,assembly = TP._original(project,home,graph)
+    if len(scenes)==1:
+        from studio import typed_single_design as SD
+        need(all(bound.get(k)==[s] for k,s in SD._stages(by).items()),
+             'missing or different original design plan before shot setup')
     need(PC.canon(TP._rows(graph,assembly,project))==PC.canon(list(rows.values())),
          'changed ordinary scene metadata or producer')
     return original,intent,assembly

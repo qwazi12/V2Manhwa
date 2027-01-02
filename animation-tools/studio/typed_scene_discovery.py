@@ -242,7 +242,7 @@ def after_layout(m,project,home,project_path,base_sha,stages,graph,fields,inputs
         need(successor.get('can_execute') is False and successor.get('production_release') is False
              and [r['scene'] for r in successor['ordinary_scenes']]==[r['scene'] for r in rows],phase)
         local_plans = []
-        if len(rows)>1 and 'character_order_scope' in project:
+        if rows and 'character_order_scope' in project:
             from studio import typed_plan_bindings as TP
             current = {i:CEL.pin(a) for i,a in m.d['artifacts'].items()}
             local_plans = TP.from_result(project,home,packet,current,successor)

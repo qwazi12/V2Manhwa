@@ -26,7 +26,7 @@ def fixture(test,story=F.A):
     _,prepared,_ = F.APP.prepared(*args)
     scope = F.load(report['outputs']['production-scope.json'])
     before = F.load(dict(path=old/'setup-project.json'))
-    commands = [s for s in prior['stages'][len(before['stages']):] if 'run' in s]
+    commands = I.relocate_pose_history(home,prior['stages'][len(before['stages']):])
     project = dict(prepared,stages=prepared['stages']+commands)
     layout = B.advance(project,home,packet,pins)
     test.assertEqual([q['mode'] for q in layout['requests']],list(SP.LM.MODES)*len(story))

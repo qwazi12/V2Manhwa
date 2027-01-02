@@ -132,7 +132,11 @@ def guide_ids(graph,rows):
     by,out,_,anc,selected,guards = graph
     candidates = {s for s,items in out.items() if any(
         o['kind'] in (DB.GW.NUMERICAL_KIND,DB.GW.KIND) for o in items)}
-    need(len(candidates)==len(rows)>1,'one numerical guide per original typed scene required')
+    need(len(candidates)==len(rows)>0,'one numerical guide per original typed scene required')
+    if len(rows)==1:
+        from studio import typed_single_design as SD
+        need(SD._stages(by)['plan']!=rows[0]['stages']['plan'],
+             'design plan cannot substitute for an ordinary guide')
     result = []
     for row in rows:
         camera = row['stages']['camera']

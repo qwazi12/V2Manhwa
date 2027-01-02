@@ -15,6 +15,8 @@ need = PC.need
 MULTI = 'ORIGINAL_TYPED_MULTISCENE_SOURCE_IDENTITY_AUTHORITY_ONLY'
 SINGLE = 'ORIGINAL_TYPED_SINGLE_SCENE_SOURCE_IDENTITY_AUTHORITY_ONLY'
 MODES = {'plan':'compile-plan', TS.CONTEXT:'original-source', OA.KIND:OI.MODE, DWI.WORK:'design-jobs'}
+CONTINUITY = 'source-continuity-requirements'
+FOLLOW = ('metric-source-work-order',CONTINUITY,'approved-source-continuity','source-performance-requirements')
 
 
 def _stages(by):
@@ -53,6 +55,15 @@ def _stages(by):
     need(not any(o.get('role','').startswith('design-provider-request@')
                  for s in by.values() for o in s.get('makes',()) if o['kind']==TD.PRQ.KIND),
          'a second design acquisition cannot replace the source dispatch')
+    # The factory can stop at any earlier declaration. When present, these
+    # successors belong to the original plan, never to its local projection.
+    for key in FOLLOW:
+        sid = 'auto-'+key
+        hits = [s['id'] for s in by.values() if s.get('run',[None])[-1]==key
+                and (key!=CONTINUITY or plan['id'] in s['needs'])]
+        need(hits==([sid] if sid in by else []),'duplicate or substituted original '+key)
+        if hits:
+            roles[key] = sid
     return roles
 
 
@@ -80,9 +91,15 @@ def ready(project,scope,graph,home):
         # A retimed narration plan has a different ancestry from compile-plan.
         return False
     need(scope['source_mode']=='typed-text' and scope['character_mode']=='native-generated'
-         and 'local_plans' not in scope and 'original-plan' not in b
+         and 'original-plan' not in b
          and not TS._scene_required(project,scope,Path(home).resolve(),graph),
          'one applicable original typed plan required')
+    if 'local_plans' in scope:
+        # The projected scene is independently checked, including disjoint
+        # ownership. A local plan can never supply the factory design job.
+        from studio import typed_plan_bindings as TP
+        need(len(scope[TP.FIELD])==1 and TP.verify_scope(project,scope,home,graph),
+             'unverified or ambiguous projected scene beside original design')
     ids = _stages(by)
     need(all(b.get(k)==[sid] and sid not in scope['auxiliary']
              and sum(sid in group for group in b.values())==1 for k,sid in ids.items())
@@ -95,6 +112,22 @@ def ready(project,scope,graph,home):
     req = PC.requirements('typed-text',cast=scope['cast'],rates=scope['rates'],**work['profile'])
     for k in ('plan',TS.CONTEXT):
         TS._check(by[ids[k]],req[k],TS._request(req[k],MODES[k],b,graph))
+    for k in FOLLOW:
+        if k not in ids:
+            continue
+        sid = ids[k]
+        rule = req[k]
+        need(all(len(b.get(key,()))==1 for key in rule.direct)
+             and not (rule.any_direct or rule.guard_direct or rule.ancestors or rule.any_ancestors),
+             'incomplete original source inputs for '+k)
+        deps = [b[key][0] for key in rule.direct]
+        q = dict(id=sid,mode=k,needs=deps,inputs=[o['id'] for s in deps for o in out[s]],
+                 params=dict(output_id=sid))
+        TS._check(by[sid],rule,q)
+        if k=='source-performance-requirements':
+            TS.verify_performance(project,by[sid])
+        if k=='metric-source-work-order':
+            TS.verify_metric(by,by[sid])
     DWI.verify(project,scope,home,by,out)
     for k in (OA.KIND,DWI.WORK):
         sid = ids[k]

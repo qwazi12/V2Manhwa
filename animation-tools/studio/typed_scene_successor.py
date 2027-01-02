@@ -26,10 +26,13 @@ def evidence(graph,local_plans):
     the production commit/reveal register. Both must be in current source scope.
     """
     by,out,_,anc,_,_ = graph
-    need(len(local_plans)>1,'ordered typed scene roster required')
+    need(local_plans,'ordered typed scene roster required')
     ids = {s for s,items in out.items() if any(o['kind'] in KINDS or
            (o.get('source') and o['kind']=='data') for o in items)}
     ids.add(TAI.KIND)
+    if len(local_plans)==1:
+        from studio import typed_single_design as SD
+        ids.update(SD._stages(by).values())
     for row in local_plans:
         for k in TP.LOCAL:
             s = row['stages'][k]
@@ -48,7 +51,7 @@ def rebuild(project,home,graph,packet,pins,successor,local_plans):
     need(not successor['requests'] and successor['project']==project and
          successor['can_execute'] is False and successor['media_authorized'] is False
          and successor['production_release'] is False and successor['actual_source_grant_verified'] is False
-         and len(local_plans)>1 and 'character_order_scope' in project,
+         and local_plans and 'character_order_scope' in project,
          'ordinary local continuation still pending or foreign')
     def source(key):
         sid = DS.ROOTS[key]
@@ -74,6 +77,9 @@ def rebuild(project,home,graph,packet,pins,successor,local_plans):
                    cast=sorted(binding['actors']),environment_mode=project['environment_mode'])
     work = CSR._current(context,binding)
     scope = NM.prepared_scope(PC.canon(project),work,home)
+    if len(local_plans)==1:
+        from studio import typed_single_design as SD
+        scope = SD.restore(project,scope,home)
     scope = TP.bind(scope,project,home,packet,pins,successor)
     need(PC.canon(scope[TP.FIELD])==PC.canon(local_plans)
          and [s['scene'] for s in orders['scenes']]==[r['scene'] for r in local_plans],
@@ -95,6 +101,10 @@ def batch(project,home,graph,scope,orders):
     modes.update(TPR.MODES)
     expected = {s for s,items in graph[1].items() if any(o['kind'] in KINDS for o in items)}
     present,ordinary,private,waiting = [],[],[],[]
+    original = TP.design_continuity(graph,scope['bindings'])
+    if original is not None:
+        need(len(scope[TP.FIELD])==1,'original continuity order outside a one-world source')
+        present.append(original)
     for scene in setup['scenes']:
         for k,mode in modes.items():
             rec = scene['roles'][k]

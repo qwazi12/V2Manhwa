@@ -18,6 +18,21 @@ from studio import typed_layout_inputs as T
 F, W, RUN, SP = L.F, L.W, L.RUN, L.SP
 
 
+def relocate_pose_history(home,later):
+    """Keep inert private packet declarations. Real setup replaces original data roots."""
+    result = []
+    for row in later:
+        if 'run' in row:
+            result.append(row)
+        elif row.get('kind')==RUN.AMODAL_PACKET:
+            old, = row['files']
+            path = home/Path(old).name
+            if path.exists() or path.is_symlink():
+                raise ValueError('fixture cannot substitute an actual packet')
+            result.append(dict(row,files=[str(path)],assets={str(path):row['assets'][old]}))
+    return result
+
+
 def entry(home,story,docs,*,pending=False):
     spec, _ = F.fixture(home,story)
     if story==F.B:
@@ -47,11 +62,11 @@ class Tests(unittest.TestCase):
                 self.assertTrue({r['stage'] for r in declared.values()}<=set(scope['auxiliary']))
                 self.assertTrue(any(h['stage']=='scene-metrics' for h in report['factory_holds']))
 
-                # Only retain the inert predecessor commands. Every source
-                # stage (including both readers) is the freshly prepared one.
+                # Keep declarations for absent proof inputs. Prepare supplies
+                # fresh original sources, readers and layout metadata.
                 before = F.load(dict(path=old/'setup-project.json'))
                 later = graph['stages'][len(before['stages']):]
-                commands = [s for s in later if 'run' in s]
+                commands = relocate_pose_history(home,later)
                 project = dict(prepared,stages=prepared['stages']+commands)
                 def encode(e):
                     return None if e is None else dict(pin=e['pin'],raw_utf8=e['raw'].decode())

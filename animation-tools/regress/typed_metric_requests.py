@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'studio')]
 from regress import design_work_inputs as D, stage_one_coverage as S
 from regress.source_fixture_helpers import pin
-from studio import typed_metric_requests as T
+from studio import typed_metric_requests as T, character_stage_requests as CSR
+from regress import typed_metric_integrity as MI
 
 F, W, A, SAS, SI, RUN = S.F, S.F.W, T.A, T.SAS, T.SI, T.RUN
 LAYER = 'articulation-pose-layer'
@@ -26,8 +27,9 @@ def fixture(test, home, scenes):
     if scenes == F.B:
         S.add_action(home, spec)
     spec, _ = D.entry(home, given=spec)
-    _, args = F.Tests.prepare(test, home, spec)
+    report, args = F.Tests.prepare(test, home, spec)
     _, project, _ = F.APP.prepared(*args)
+    character_work = CSR._current(F.load(report['outputs']['production-scope.json']),project['character_order_scope'])
     _, out, *_ = T.PC.project_structure(project,RUN.PL.POLICY,ROOT,home)
     owners, pins = {}, {}
     for sid, items in out.items():
@@ -85,8 +87,8 @@ def fixture(test, home, scenes):
         recipe = declare('recipe',A.DA.RECIPE_KIND,['scene-design-art-jobs',SAS.SOURCE,raw,SI.MODE])
         sheet = declare('sheet','c2-sheet-approved',[recipe])
         rig = declare('rig','canonical-skeleton',[sheet])
-        component = declare('component',A.CC.RECIPE_KIND,[sheet,rig])
-        views = declare('views',A.CC.MULTI_KIND,[component])
+        component,views,pose_declarations = MI.actor_fixture(
+            character_work,project,home,owners,pins,declarations,declare,s,recipe,sheet,rig)
         catalog = declare('catalog','canonical-asset-catalog',[sheet,rig,views])
         pack = declare('pack','canonical-asset-pack',[sheet,rig,catalog])
         link = declare('link',A.CC.LINK_KIND,[component,views,catalog,pack])
@@ -99,12 +101,7 @@ def fixture(test, home, scenes):
             provider_authorized=False,production_release=False)))
         orders = declare('orders','articulation-work-orders',[sheet,rig])
         assembly = declare('assembly',A.AP.JOBS,[sheet,rig,orders,pack,views,link],[adopt])
-        poses = []
-        for k,slot in enumerate(T.pose_slots()):
-            group = dict(job=T.PC.digest([prefix,slot]),actor=s['asset_actor'],side='C',part='body')
-            layer = declare('layer-'+str(k),LAYER,[assembly],**group)
-            mask = declare('mask-'+str(k),MASK,[assembly,layer],**group)
-            poses.append(declare('evidence-'+str(k),A.AP.EVIDENCE,[assembly,layer],[mask]))
+        poses = pose_declarations(assembly)
         declare('articulation',A.AP.FINAL_MODE,[sheet,rig,assembly,*poses])
     return T.DG.extend(project,declarations,home)['project'],packet,pins
 

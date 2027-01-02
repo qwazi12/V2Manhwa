@@ -25,7 +25,7 @@ def fixture(test,story):
     _,args = F.Tests.prepare(test,home,spec)
     _,prepared,_ = F.APP.prepared(*args)
     before = F.load(dict(path=old/'setup-project.json'))
-    commands = [s for s in original['stages'][len(before['stages']):] if 'run' in s]
+    commands = I.relocate_pose_history(home,original['stages'][len(before['stages']):])
     project = dict(prepared,stages=prepared['stages']+commands)
     graph = D.layout.PC.project_structure(project,RUN.PL.POLICY,ROOT,home)
     return home,project,graph,packet

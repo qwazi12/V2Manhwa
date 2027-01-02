@@ -29,8 +29,15 @@ def validate_shape(scope,project):
     rows = scope[FIELD]
     need(scope['source_mode']=='typed-text' and scope.get('character_mode')=='native-generated'
          and project.get('source',{}).get('origin')==SAS.OS.ORIGIN and 'character_order_scope' in project
-         and not set(GLOBAL).intersection(scope['bindings']) and type(rows) is list and len(rows)>1,
-         'original multi-scene scope cannot alias singleton production roles')
+         and type(rows) is list and rows, 'original typed scene scope required')
+    shared = set(GLOBAL).intersection(scope['bindings'])
+    if len(rows)==1:
+        from studio import typed_single_design as SD
+        need(scope['audio_mode']=='wordless' and shared=={'plan',TS.CONTEXT}
+             and all(len(scope['bindings'].get(k,()))==1 for k in SD.MODES),
+             'one separate design plan and its complete source branch required')
+    else:
+        need(not shared,'original multi-scene scope cannot alias singleton production roles')
     stages, outputs, scenes = set(), set(), set()
     cursor = 0
     for r in rows:
@@ -77,11 +84,29 @@ def _documents(project,home,graph,scope=None):
     return TS._scene_required(project,original,home,graph,documents=True)
 
 
+def design_plan(project,home,graph,scope=None):
+    """Recover the factory design branch independently of a projected scene plan."""
+    from studio import typed_actor_requests as TA, typed_single_design as SD
+    original = TA.runtime_scope(project,home)
+    need(SD.DWI.WORK in original['bindings'] and original['audio_mode']=='wordless'
+         and (scope is None or all(scope['bindings'].get(k)==original['bindings'].get(k)
+                                   for k in (*SD.MODES,*SD.FOLLOW))),
+         'missing or substituted original design branch')
+    sid, = original['bindings']['plan']
+    output, = graph[1][sid]
+    need(output['kind']=='plan-2' and RUN.coordinator_mode(graph[0][sid])=='compile-plan',
+         'one exact factory design plan required')
+    return output['id']
+
+
 def _original(project,home,graph,scope=None):
     source,reading = _documents(project,home,graph,scope)
-    need(SA.requires_scene_assembly(reading),'single-world story cannot use separate-scene bindings')
     assembly = SA.compile(source,reading)
-    need(len(assembly['scenes'])>1,'separate source scenes required')
+    if SA.requires_scene_assembly(reading):
+        need(len(assembly['scenes'])>1,'separate source scenes required')
+    else:
+        need(len(assembly['scenes'])==1,'single-world story requires exactly one projected scene')
+        design_plan(project,home,graph,scope)
     return source,reading,assembly
 
 
@@ -134,7 +159,12 @@ def _rows(graph,assembly,project):
     runtime = {m:series(m) for m in SP.RT.MODES}
     work, = series(SP.M.MODE,1)
     intrinsic, = series(SP.I.MODE,1)
-    need(outputs('plan-2')==roles['plan'] and outputs(SP.M.KIND)==[work]
+    plans = roles['plan']
+    if count==1:
+        from studio import typed_single_design as SD
+        original, = out[SD._stages(by)['plan']]
+        plans = [original['id'],*plans]
+    need(outputs('plan-2')==plans and outputs(SP.M.KIND)==[work]
          and outputs(SP.LM.RETURN)==metrics and outputs(SP.LM.REVIEW)==reviews
          and all(outputs(m)==ids for m,ids in runtime.items()), 'global, foreign or duplicate local producer')
     exact(work,[intrinsic,'story-source','story-reading'])
@@ -269,6 +299,9 @@ def _current(m,project,graph,rows,assembly):
     from manifest import Manifest
     from finish import production_cels as CEL
     need(type(m) is Manifest and m.project==project['name'],'current runner manifest required')
+    if len(rows)==1:
+        from studio import typed_single_design as SD
+        TS._current(m,project,graph,[graph[1][s][0]['id'] for s in SD._stages(graph[0]).values()])
     for r,s in zip(rows,assembly['scenes']):
         i = r['plan']
         st = graph[0][r['stages']['plan']]
@@ -384,6 +417,18 @@ def _geometry(row,graph,bound):
     return local
 
 
+def design_continuity(graph,bound):
+    """Account for the factory continuity order without using it as a scene input."""
+    key = 'source-continuity-requirements'
+    if key not in bound:
+        return None
+    from studio import typed_single_design as SD
+    ids = SD._stages(graph[0])
+    need(key in ids and all(bound.get(k)==[s] for k,s in ids.items()),
+         'unverified singleton continuity order')
+    return ids[key]
+
+
 def department_scene(project,home,graph,profile,scene,row,bound,report):
     """Scoped metadata proposals only. Never satisfy a global job from one scene.
 
@@ -409,7 +454,10 @@ def department_scene(project,home,graph,profile,scene,row,bound,report):
         k = order['role']
         if k not in ('source-continuity-requirements','actor-visibility'):
             continue
-        need(k not in bound and order['applicable'] and req[k].mode=='production',
+        if k in bound:
+            need(k=='source-continuity-requirements' and design_continuity(graph,bound)
+                 and bound['plan']!=local['plan'], 'a singleton cannot replace '+k)
+        need(order['applicable'] and req[k].mode=='production',
              'a singleton or inactive job cannot stand in for '+k)
         deps = DS._active(order,req,local)
         need(not any(deps[x] for x in ('ancestors','any_direct','any_ancestors'))
@@ -427,6 +475,7 @@ def department_scene(project,home,graph,profile,scene,row,bound,report):
              'unscoped or wrong local worker '+k)
         old = reuse(q,worker,makes[0],guarded)
         record = report['roles'][k]
+        record.pop('stages',None)
         record.update(missing=[],guards=deps['guards'],scene=row['scene'])
         record.pop('reason',None)
         if old is None:

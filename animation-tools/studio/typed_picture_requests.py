@@ -114,9 +114,11 @@ def _attach(project,home,graph,local,scene,order,req,report):
 def propose(project,home,graph,profile,scenes,local_rows,bound,reports):
     """Called after TSR.propose in DS.prepare. No assets or approvals are created."""
     home = Path(home).resolve()
-    need(not set(MODES).intersection(bound) and len(scenes)==len(reports)>1
+    need(not set(MODES).intersection(bound) and len(scenes)==len(reports)>0
          and [s['scene'] for s in scenes]==list(local_rows),
          'singleton pictures or incomplete local scene roster')
+    if len(scenes)==1:
+        TSR._setup(project,home,graph,profile,bound,local_rows,scenes,reports)
     inventory = {s for s,items in graph[1].items() if any(o['kind'] in KINDS or
                  o['kind']==GW.KIND for o in items)}
     used,requests = set(),[]

@@ -179,6 +179,14 @@ def continuation(project, home, inputs, current_pins, *, root=SP.ROOT):
     have = [o['id'] for st in doc['stages'] if not st.get('diagnostic')
             for o in st.get('makes', []) if o['kind'] == 'plan-2' or st['run'][-1] in MODES]
     want = {r[k] for r in scenes for k in ('plan','layout','stage','actor_binding','motion','camera')}
-    need(set(have) == want and len(want) == 6*len(scenes), 'global or foreign ordinary local stages')
+    need(len(want)==6*len(scenes),'duplicated local production role')
+    if len(scenes)==1 and any(st.get('run',[None])[-1]=='compile-plan' for st in by.values()):
+        # C2 for one world requires its own original-source plan. That plan
+        # cannot replace the independently projected ordinary scene plan.
+        from studio import typed_plan_bindings as TP
+        design = TP.design_plan(project,home,graph)
+        need(design not in want,'original design plan reused for a projected scene')
+        want.add(design)
+    need(set(have)==want and len(have)==len(want),'global or foreign ordinary local stages')
     return dict(base, project=doc, requests=[*base['requests'], *requests], ordinary_scenes=scenes,
                 actual_source_grant_verified=False, media_authorized=False)
