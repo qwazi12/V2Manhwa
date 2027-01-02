@@ -50,9 +50,11 @@ def _decisions(row, guards, auth, body, reserved_ns):
          'conflicting issued and reserved guard decisions')
 
 
-def _cut(doc, current, body, auth, guards, *, cel=False):
+def _cut(doc, current, body, auth, guards, *, cel=False, plate=False):
     """Exact unbroken suffix starting at the quoted head. No later work allowed."""
     from finish import art_authority_shape as AS, art_execution as AE
+    need(type(cel) is bool and type(plate) is bool and not (cel and plate),
+         'exactly one reservation profile required')
     AS.check(auth, expected_kind=I.CEL.JOB_KIND if cel else 'design-art-job-set')
     q, pos = body['request'], body['position']
     aid = q['attempt_id']
@@ -70,7 +72,7 @@ def _cut(doc, current, body, auth, guards, *, cel=False):
     row, r = event['body'], auth['reservation']
     need(event['prev'] == pos['store_head'] and G.canon(row['authorization']) == G.canon(auth)
          and set(guards) == set(AE.GUARD_KINDS) and all(G.hash_ok(v) for v in guards.values())
-         and row['guard_pins'] == guards and 'work_claims' not in auth
+         and row['guard_pins'] == guards and ('work_claims' in auth)==plate
          and guards['request'] == G.digest(q) == auth['provider_request_sha256']
          and guards['ledger'] == G.digest(pos['ledger'])
          and auth['scope_sha256'] == G.digest(q['scope'])
@@ -153,10 +155,12 @@ def pending(m, project, job_id, selected, body, request_id, current):
     actor = job_id != TD.JOB
     role = TD.ROLE
     from studio import typed_cel_settlement as TCS
+    from studio import typed_plate_settlement as TPS
+    plate = actor and TPS.is_request(project,request_id)
     cel = actor and TCS.is_request(project,request_id)
     if actor:
         from studio import typed_component_lineage as TCL
-        graph,pair,_ = (TCS if cel else TCL).scope(project,request_id,settled=False)
+        graph,pair,_ = (TCS if cel else TPS if plate else TCL).scope(project,request_id,settled=False)
         role = graph[0][request_id]['makes'][0]['role']
         need(pair['job_set']==job_id and graph[0][request_id]['inputs']==selected,
              'foreign actor job or parents')
@@ -185,7 +189,7 @@ def pending(m, project, job_id, selected, body, request_id, current):
     need(snapshot == current, 'reservation changed during readback')
     attempt = current['attempts'][body['request']['attempt_id']]
     auth = attempt['authorization']
-    prior, phase = _cut(doc,current,body,auth,guards,cel=cel)
+    prior, phase = _cut(doc,current,body,auth,guards,cel=cel,plate=plate)
     if phase in ('RESERVE','BEGIN'):
         need(time.time_ns() < auth['reservation']['deadline_ns'],
              'expired pending reservation requires independent reconciliation')
@@ -217,6 +221,8 @@ def pending(m, project, job_id, selected, body, request_id, current):
 
     need(G.canon(auth) == G.canon(read(aid)), 'authorization differs from durable record')
     AT.auth_current(m,auth,aid)
+    if plate:
+        TPS.claims(m,project,graph,request_id,pins,auth,prior)
     entry = AE.EXECUTOR_ENROLLED.get(auth['adapter'])
     need(auth['job_set'] == pins[job_id] and type(entry) is dict and set(entry) == {'identity','backend'}
          and entry['identity']['fixture'] is False and getattr(entry['backend'],'fixture',True) is False

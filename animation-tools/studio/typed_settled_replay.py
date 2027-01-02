@@ -59,6 +59,9 @@ def _scope(project,request_id,*,actor):
         from studio import typed_cel_settlement as TCS
         if TCS.is_request(project,request_id):
             return TCS.scope(project,request_id,settled=True)
+        from studio import typed_plate_settlement as TPS
+        if TPS.is_request(project,request_id):
+            return TPS.scope(project,request_id,settled=True)
         from studio import typed_component_lineage as TCL
         return TCL.scope(project,request_id)
     from studio import typed_return_requests as TR
@@ -97,6 +100,9 @@ def _receipts(project,rid,selected,pins,jobs,auth,content,charge,*,actor):
         from studio import typed_cel_settlement as TCS
         if TCS.is_request(project,rid):
             return TCS.receipts(project,rid,selected,pins,jobs,auth,content,charge)
+        from studio import typed_plate_settlement as TPS
+        if TPS.is_request(project,rid):
+            return TPS.receipts(project,rid,selected,pins,jobs,auth,content,charge)
         from studio import typed_component_lineage as TCL
         return TCL.receipts(project,rid,selected,pins,jobs,auth,content,charge)
     from studio import typed_return_requests as TR
@@ -109,10 +115,12 @@ def prefix(m,project,job_id,selected,body,request_id):
     from studio import typed_return_requests as TR, art_terminal_verifier as AT
     TD = TR.TD
     from studio import typed_cel_settlement as TCS
+    from studio import typed_plate_settlement as TPS
     actor = job_id!=TD.JOB
+    plate = actor and TPS.is_request(project,request_id)
     need(job_id==body['id'] and request_id in m.d['artifacts']
-         and (not actor or TD.SAS.SOURCE in selected or TCS.is_request(project,request_id)),
-         'published original design or drawing request required')
+         and (not actor or TD.SAS.SOURCE in selected or TCS.is_request(project,request_id) or plate),
+         'published original design, drawing or environment request required')
     current = I._journal(m,None)
     if body['position']['store_head']==current['head']:
         return current
@@ -158,6 +166,8 @@ def prefix(m,project,job_id,selected,body,request_id):
     need(head==current['head'],'journal changed during reconciliation')
     doc,_ = STORE.Store(m,'live')._load(head)
     prior = _cut(doc,current,body,auth,guards,settled)
+    if plate:
+        TPS.claims(m,project,graph,request_id,pins,auth,prior)
     reservation, = [e for e in doc['events'] if e['hash']==settled['reservation_event_sha256']]
     RR._decisions(reservation['body'],guards,auth,body,reservation['time_ns'])
     RR._issued(m,records,read,guard_ids,body,auth,role)

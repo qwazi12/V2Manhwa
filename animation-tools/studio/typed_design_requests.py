@@ -290,7 +290,9 @@ def context(project,scope,req,graph,home):
     mapped = TCT.context(project,scope,checks,graph,home,mapped)
     mapped = TCE.context(scope,checks,graph,mapped)
     from studio import typed_cel_provider as TCP
-    return checks,TCP.context(project,scope,checks,graph,home,mapped)
+    mapped = TCP.context(project,scope,checks,graph,home,mapped)
+    from studio import typed_plate_provider as TPP
+    return checks,TPP.context(project,scope,checks,graph,home,mapped)
 
 
 def offers(project,scope,req,bound,graph,home,*,manifest=None):

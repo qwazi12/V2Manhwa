@@ -82,6 +82,13 @@ class Tests(unittest.TestCase):
                     R.I._position(body,current)
         self.assertEqual((doc,body,auth,guards),original)
 
+    def test_environment_claims_cannot_be_inferred(self):
+        doc,body,auth,guards = journal()
+        current = fixture.scan(doc)
+        for flags in (dict(plate=True),dict(plate=True,cel=True),dict(plate=1),dict(cel=True)):
+            with self.subTest(flags=flags), self.assertRaises(ValueError):
+                R._cut(doc,current,body,auth,guards,**flags)
+
     def test_changed_reservation_or_stale_head(self):
         doc,body,auth,guards = journal()
         now = fixture.scan(doc)

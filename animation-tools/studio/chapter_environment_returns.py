@@ -290,7 +290,13 @@ def _consent(m,req,ref,wp,roster,tools):
             reviewer_event=review['event'],packet_sha256=W.sha(W.canon(packet)))
 
 
-def _registered_scene(batch,m,project,graph,z,scene,pins,envelope,unique_source):
+def _registered_scene(batch,m,project,graph,z,scene,pins,envelope,unique_source,*,defer_transport=False):
+    """Check every approved partition before typed provider procurement.
+
+    Procurement cannot create returns. A subsequent full replay must still
+    check every settlement, delivery and review before returning scene roles.
+    """
+    need(type(defer_transport) is bool,'invalid environment transport mode')
     by,owners,selected,guards = graph
     def packet(i,kind,mode):
         if i not in pins:
@@ -346,6 +352,9 @@ def _registered_scene(batch,m,project,graph,z,scene,pins,envelope,unique_source)
                  jobs==ED.recipe(work,pins[wi],intent['intent'],pins[ii],jobs['references']),
                  'foreign design candidate jobs or partition')
             EP.rows(work,jobs['jobs'])
+            if defer_transport:
+                batch.no_extras({DR.SOURCE_KIND,DD.RAW_KIND,DD.RETURN_KIND,DR.PACK_KIND},{ji})
+                continue
             attempts = _settled(m,project,graph,pins,ji,jobs,envelope)
             pi = _transport(batch,ji,attempts)
             pack = packet(pi,DR.PACK_KIND,PACK)
@@ -360,6 +369,9 @@ def _registered_scene(batch,m,project,graph,z,scene,pins,envelope,unique_source)
         except SP.Missing as error:
             missing.append(str(error))
     if missing:raise SP.Missing(', '.join(sorted(set(missing))))
+    if defer_transport:
+        need(parts and not deliveries and not batch.pending,'complete environment jobs required')
+        return None
     return _returns(batch,z,scope,deliveries)
 
 

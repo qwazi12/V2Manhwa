@@ -78,6 +78,11 @@ def context(scope,req,graph,mapped):
 
 
 def _validate(req,bound,graph,home,scope):
+    from studio import typed_provider_partitions as V
+    return V.validate(req,bound,graph,home,scope)
+
+
+def _validate_all(req,bound,graph,home,scope):
     """Replay the existing full graph checks, including declaration guards."""
     for check in (PS.request_faults,PS.attestation_faults,PP.faults,PF.faults):
         for _,why in check(req,bound,graph,home):

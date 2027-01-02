@@ -272,6 +272,59 @@ class EnvironmentReturns(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 self.propose(bad)
 
+    def test_procurement_checks_all_jobs_before_transport(self):
+        """Unsigned metadata with stand-ins for external consent and private read."""
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        docs = {}
+        def add(i,kind,data):
+            raw = W.canon(data)
+            self.pins[i] = pin(i,kind,W.sha(raw))
+            docs[i] = dict(pin=self.pins[i],raw=raw)
+        add('work',EJ.KIND,self.work)
+        wp = self.pins['work']
+        b,ri = self.request()
+        tools = {self.pins[i]['kind']:self.pins[i] for i in self.tools}
+        model = dict(provider='fixture',model='fixture',version='one',adapter='inert',
+                     tool='fixture',executable_sha256='c'*64)
+        add(ri,NEI.REQUEST,dict(model=model,source_grant='unsigned'))
+        groups = {NEI.partition_id(wp,[j['id']]):[j['id']] for j in self.work['jobs']}
+        parts = ER._parts(b,'work',ri,wp,self.work,groups)
+        self.assertEqual(len(parts),2)
+        consent = dict(owner_event='unsigned-example',reviewer_event='unsigned-example-review')
+        for part,items,ii,ji in parts:
+            plan = dict(format=ED.INTENT,model=model,work_jobs=items)
+            add(ii,NEI.INTENT,dict(format=NEI.INTENT+'-2',tools=tools,source_grant='unsigned',
+                provider_authorized=False,production_release=False,partition=part,work_order=wp,
+                request=self.pins[ri],intent=plan,**consent))
+            add(ji,DD.JOB_KIND,ED.recipe(self.work,wp,plan,self.pins[ii],
+                                        [self.pins['analysis'],self.pins['source']]))
+        project = b.finish()
+        graph = FR._graph(project,self.home)
+        m = SimpleNamespace(_upstream=lambda i:{'source','analysis'})
+        def envelope(i,kind,mode):
+            return docs[i],W.exact_json(docs[i]['raw'],'unsigned metadata')
+        def replay(hold,pins):
+            batch = ER._Batch(project,self.home)
+            result = ER._registered_scene(batch,m,project,graph,self.z,self.scene,pins,
+                envelope,tools.get,defer_transport=hold)
+            self.assertFalse(batch.pending)
+            self.assertIsNone(result)
+        with patch.object(FR,'_authorized',return_value=[]), \
+             patch.object(ER,'_consent',return_value=(groups,consent)), \
+             patch.object(ER,'_transport',side_effect=AssertionError('no transport during procurement')):
+            replay(True,self.pins)
+            with self.assertRaisesRegex(ER.SP.Missing,'settled design returns'):
+                replay(False,self.pins)
+            for _,_,ii,ji in parts:
+                for i in (ii,ji):
+                    stale = dict(self.pins)
+                    stale.pop(i)
+                    with self.assertRaises(ER.SP.Missing):
+                        replay(True,stale)
+                    with self.assertRaises(ValueError):
+                        replay(True,{**self.pins,i:dict(self.pins[i],version=2)})
+
     def test_no_current_work_or_live_settlement(self):
         plan = dict(can_execute=False,production_release=False,project=self.doc,requests=[],holds=[],
                     production_profile=dict(PROFILE,environment_mode='native-generated'),

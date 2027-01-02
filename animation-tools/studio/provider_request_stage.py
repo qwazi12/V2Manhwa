@@ -318,11 +318,13 @@ def _pre_request(live,project,job,selected,o,published):
     scope = _READBACK.get()
     actor = (o['role'].startswith('component-provider-request@') and TD.SAS.SOURCE in selected)
     from studio import typed_cel_settlement as TCS
-    if published and scope is not None and (o['role']==TD.ROLE or actor or TCS.applies(project,o)):
+    from studio import typed_plate_settlement as TPS
+    if published and scope is not None and (
+            o['role']==TD.ROLE or actor or TCS.applies(project,o) or TPS.applies(project,o)):
         need(scope[0]==live.path and scope[1] is project,'different published request scope')
-        if TCS.applies(project,o):
+        if TCS.applies(project,o) or TPS.applies(project,o):
             from studio import provider_quote_input as Q
-            need(Q.prior(live,job)['gate']==Q.GATE,'published drawing replay requires its independent quote')
+            need(Q.prior(live,job)['gate']==Q.GATE,'published drawing or environment replay requires its independent quote')
         return I._verified(live,project,job,selected,published_request=o['id'])
     return I.verified(live,project,job,selected)
 

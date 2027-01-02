@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `c7ace0a835d20cdb92041d15887b2f8179018154`
+One unsigned story stops at owner source approval. Exact drawing returns, job replay, original story and film declarations checked. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_single_composite typed_cel_returns typed_reserved_replay typed_settled_replay typed_painted_handoff typed_cel_settlement typed_cel_provider` 41/41, `python3 regress/ci_source.py --only typed_drawing_resume typed_scene_record_link` 2/2.
+No live approvals, payments or media tested. More than 128 painted jobs held. 1,759 open. Next check sequential environment declarations.
+
 ## Stage 1 · `d0a275b309b426d1835048973fca9f37da064bbb`
 One scene stops at owner source approval. Original drawing observer descriptor, input digests and unsigned preparation checked. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_source_inventory typed_single_candidate` passed 27/27.
 No live observer, signatures, provider or media tested. 1,759 open. Next verify exact blank and settled drawing handoffs through the scene record.

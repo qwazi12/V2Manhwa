@@ -139,6 +139,7 @@ def after_layout(m,project,home,base_sha,stages,graph,scope,orders):
         home = Path(home).resolve()
         need(type(m) is A.D.Manifest and m.trust==A.MA.SG.PINNED.resolve()
              and m.project==project['name'] and PC.hash_ok(base_sha),phase)
+        stamp = A.MA.SG.stamp(m.trust)
         z,scene = _layout(project,home,graph,scope,orders)
         phase = 'Original environment command and model, executable and configuration required.'
         tool_ids,proofs,pending = _tools(project,home,graph,scope)
@@ -154,9 +155,14 @@ def after_layout(m,project,home,base_sha,stages,graph,scope,orders):
             need(not any(ws in lineage for lineage in graph[3].values()),
                  'unverified tool behind existing environment stages')
             doc = E.DG.extend(project,pending,home)['project']
-            need(A._current(m,project,base_sha,stages,graph,ids)==pins,phase)
+            need(A._current(m,project,base_sha,stages,graph,ids)==pins
+                 and A.MA.SG.stamp(m.trust)==stamp,phase)
             return doc,pending,[dict(scope=scene['scene'],reason='Current independent checks '
                                     'of the original environment tools required.')]
+        from studio import typed_plate_provider as provider
+        phase = 'Current independent settlement evidence for every environment partition required.'
+        settled = provider.settled(m,project,home,graph,scope,pins)
+        documents = {}
         def envelope(i,kind,mode):
             sid,o = owners[i]
             p = pins[i]
@@ -167,17 +173,39 @@ def after_layout(m,project,home,base_sha,stages,graph,scope,orders):
                  'exact registered environment JSON required')
             digest,raw = E.W.regular(str(f),'environment metadata',capture=True)
             need(digest==p['sha256'],'changed registered environment metadata')
-            return dict(pin=p,raw=raw),E.W.exact_json(raw,'environment metadata')
+            doc = E.W.exact_json(raw,'environment metadata')
+            if mode==E.JOBS and kind==E.DD.JOB_KIND:
+                need(documents.setdefault(i,doc)==doc,'changed registered environment job')
+            return dict(pin=p,raw=raw),doc
         batch = E._Batch(project,home)
         phase = 'Approved layout, signed environment partition and current delivery evidence required.'
+        deferred = False
         try:
             roles = E._registered_scene(batch,m,project,local,z,scene,pins,envelope,
-                                        lambda kind:pins[tool_ids[kind]])
+                                        lambda kind:pins[tool_ids[kind]],defer_transport=not settled)
+            deferred = not settled
         except E.SP.Missing as error:
             roles = None
             phase = str(error)[:200]
+            # An envelope may have been opened before a later partition failed.
+            # Only the completed ordinary replay may expose a provider offer.
+            need(settled or not documents,phase)
+        proposals = []
+        if deferred:
+            phase = ('Each environment partition needs an exact signed job decision, original tools, '
+                     'current spending position and independent provider evidence.')
+            need(roles is None and documents and not batch.pending,
+                 'environment delivery without settlement replay')
+            if len(documents)>1:
+                _,_,done = provider.prefix(graph)
+                phase = (f'Background partition {done+1} of {len(documents)} requires confirmed prior '
+                         'settlements and its own independent quote at the current spending position.')
+            proposals,head = provider.pending(m,project,home,graph,scope,pins,batch,documents)
+            batch.pending.extend(proposals)
+            phase = 'Independent checks required for the current environment partition at '+proposals[0]['mode']+'.'
         ready = False
         if roles:
+            need(settled,'registered environment settlement required')
             phase = 'Owner-approved plates and all-rate independent background observation required.'
             obs = roles['background_observation']
             req = roles['background_requests']
@@ -193,7 +221,15 @@ def after_layout(m,project,home,base_sha,stages,graph,scope,orders):
                 ready = True
                 phase = 'Current performance, reaction and guarded render request required.'
         doc = batch.finish()
+        if proposals:
+            added = doc['stages'][len(project['stages']):]
+            need(len(added)==len(proposals) and all(st['id']==q['id'] and
+                 st['department']=='background' and RUN.coordinator_mode(st)==q['mode']
+                 and not RUN.media_stage(st) and not st.get('diagnostic')
+                 for st,q in zip(added,proposals)),'unexpected environment provider producer')
         need(A._current(m,project,base_sha,stages,graph,ids)==pins
+             and A.MA.SG.stamp(m.trust)==stamp
+             and (not proposals or provider.PRQ.I._journal(m,head)['head']==head)
              and doc['stages'][:len(project['stages'])]==project['stages'],
              'changed live environment evidence or existing declaration')
         A.MA.active(A.MODE)
