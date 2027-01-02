@@ -107,6 +107,9 @@ def after_record(m,project,home,base_sha,stages,graph,scope,orders,roles,z,ids,f
         if pending:
             q, = pending
             phase = 'Current independent '+q['mode']+' evidence required.'
+            if q['mode']==VR.MODE:
+                from studio import typed_review_handoff as H
+                phase = H.pending(doc,home,q)['reason']
         else:
             from studio import typed_final_requests as TF
             return TF.after_visual(m,project,home,base_sha,stages,graph,scope,orders,local,sound,visual)

@@ -209,6 +209,8 @@ SUITES = {
     'typed_global_visual':'regress/typed_global_visual.py',
     'typed_single_final':'regress/typed_single_final.py',
     'typed_source_asset_coverage':'regress/typed_source_asset_coverage.py',
+    'typed_single_review':'regress/typed_single_review.py',
+    'typed_advance_guards':'regress/typed_advance_guards.py',
     'typed_component_evidence':'regress/typed_component_evidence.py',
     'typed_pose_requests':'regress/typed_pose_requests.py',
     'typed_metric_integrity':'regress/typed_metric_integrity.py',

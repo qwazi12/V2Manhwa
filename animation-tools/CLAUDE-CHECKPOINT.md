@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `c8fc438ac7b4dc54725f3d4c2fa11287e40397f2`
+One-scene playback declarations remain held for live evidence. Unsigned original records retain their coverage obligations. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_source_asset_coverage` passed 25/25.
+Signed OSR-01 reconciliation, review and media untested. 1,759 open. Next verify independent review and bounded resume.
+
 ## Stage 1 · `7c8ecd5ead0882ba4a073de7952d40850a90eb6b`
 One-scene declarations reach the mixed playback and completion orders at all three rates. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_single_final chapter_final_requests` passed 26/26.
 Inert local picture and scene records only. Signed evidence, codecs and release untested. 1,759 open. Next check source obligations and reviewer handoff.

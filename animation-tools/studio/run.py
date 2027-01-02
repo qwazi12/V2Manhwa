@@ -3427,7 +3427,7 @@ class DagFixture:
     def __init__(self,backend,clock=time.monotonic,sleep=time.sleep,budget_seconds=60,workers=1):
         self.backend=backend;self.clock=clock;self.sleep=sleep;self.budget_seconds=budget_seconds;self.workers=workers
 
-def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,mux_tools=None,media_authorization=None,expected_project_sha=None,*,_blank_inventory_scope=None,chapter_continuation=False,_character_inventory_scope=None):
+def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,mux_tools=None,media_authorization=None,expected_project_sha=None,*,_blank_inventory_scope=None,chapter_continuation=False,_character_inventory_scope=None,review_request=None):
     """Scope ALL downstream witness/replay calls to the same exact codec policy.
     Default code-only runs never launch a codec through the soundtrack gate.
     An authorized media run with pins has one bounded 30-minute codec scope;
@@ -3439,6 +3439,10 @@ def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,
     from studio import signer as SG
     authctx=nullcontext();blank_frontier=None
     try:
+        if review_request is not None and (chapter_continuation is not True or type(review_request) is not dict
+                or set(review_request)!={'proof','reply'} or type(review_request['proof']) is not dict
+                or (review_request['reply'] is not None and type(review_request['reply']) is not dict)):
+            raise MA.Refused('review requires a pinned assignment and exclusive authorized continuation')
         if _character_inventory_scope is not None and (approved_media is not True or release is not None
                 or dag is not None or not expected_project_sha or chapter_continuation or _blank_inventory_scope is not None):
             raise MA.Refused('character proof requires a pinned signed graph and exclusive inventory replay')
@@ -3497,6 +3501,25 @@ def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,
             authctx=MA.scope(media_authorization,raw,mux_tools,coordinator_mode,MEDIA_MODES,Path(project).resolve())
         context=SW.ST.no_codec_scope() if approved_media is not True or mux_tools is None else SW.ST.codec_scope(mux_tools,time.monotonic()+1800)
         with authctx,context:
+            if review_request is not None:
+                from studio import typed_review_handoff as H
+                try:
+                    if H.R.QUALIFICATIONS:
+                        # Existing inventory replay rejects stale outputs instead
+                        # of launching the producer. Stored verdicts alone cannot
+                        # fill this process's technical witness table.
+                        prior=H.frontier(live,P,home,review_request['proof'])
+                        replay,_=_run(project,out,quiet,None,None,True,mux_tools,expected_project_sha,
+                                      blank_frontier=prior)
+                        if (not prior or replay.get('frontier_complete') is not True or
+                                replay.get('producer_invoked') is not False or replay.get('released') is not None):
+                            raise MA.Refused('review requires current technical witnesses')
+                        live=Manifest(mp,project=P['name'],trust=SG.PINNED)
+                    handoff=H.exchange(live,P,home,**review_request)
+                except (ValueError,TypeError,AttributeError,IndexError,KeyError,OSError,MA.Refused) as exc:
+                    raise MA.Refused('independent review lacks a current qualified assignment or exact stage evidence') from exc
+                return dict(project=P['name'],stages=[],released=None,chapter_continuation=handoff,
+                            release=dict(blocked=True,source_authorised=False,problems=[])),3
             return _run(project,out,quiet,release,dag,approved_media,mux_tools,expected_project_sha,**({'blank_frontier':blank_frontier} if blank_frontier is not None else {}),**({'chapter_continuation':True} if chapter_continuation else {}),**({'character_replay':True} if _character_inventory_scope is not None else {}))
     except (SW.ST.Bad,MA.Refused) as e:
         return dict(project=str(Path(project).name),stages=[],released=None,release=dict(blocked=True,source_authorised=False,problems=[dict(code='MEDIA_AUTHORITY_BLOCKED',artifact='project',gate=None,detail=str(e))])),3

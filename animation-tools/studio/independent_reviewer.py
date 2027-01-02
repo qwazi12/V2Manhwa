@@ -284,7 +284,8 @@ def _payload(req):
                 rate=rate, units=units)
 
 
-def _prepare(m, req, proof, ledger):
+def _assignment(m, proof, ledger):
+    """Authenticate the assignment before a private technical replay."""
     _exact(proof, 'qualification assignment')
     assignment = proof['assignment']
     body = assignment['body']
@@ -293,7 +294,7 @@ def _prepare(m, req, proof, ledger):
     examiner, passed = _qualification(m, reviewer, proof['qualification'], ledger)
     issued = _attested(m, 'assignment', assignment, examiner, ledger)
     require(passed < issued <= moment(now()) < moment(body['expires'])
-            and body['scope_id'] == m.d['scope_id'] and body['request_sha256'] == SG.digest(req)
+            and body['scope_id'] == m.d['scope_id']
             and body['qualification_sha256'] == SG.digest(proof['qualification']),
             'stale or foreign assignment')
     require(type(body['makers']) is list and body['makers'], 'missing attested maker roster')
@@ -302,7 +303,14 @@ def _prepare(m, req, proof, ledger):
         _separate(reviewer, maker)
         require(principal_identity(examiner[0]) != principal_identity(maker['principal'])
                 and examiner[1] != maker['key_id'], 'maker cannot certify its reviewer')
-    SEM.reviewer_allowed(m, req, *_identity(reviewer))
+    _digest(body['request_sha256'])
+    return body
+
+
+def _prepare(m, req, proof, ledger):
+    body = _assignment(m, proof, ledger)
+    require(body['request_sha256'] == SG.digest(req), 'stale or foreign assignment')
+    SEM.reviewer_allowed(m, req, *_identity(body['reviewer']))
     _current(m, req)
     return _payload(req)
 

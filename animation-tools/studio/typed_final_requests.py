@@ -209,6 +209,9 @@ def after_visual(m,project,home,base_sha,stages,graph,scope,orders,local,sound,v
             need(A.NRS.witness_default(m,i,gate) and not m.findings(i,gate,rule_version=version),phase)
         if pending:
             doc,pending = _next(project,doc,pending)
+            if pending[0]['mode']==F.REVIEW:
+                from studio import typed_review_handoff as H
+                phase = H.pending(doc,home,pending[0])['reason']
         else:
             import gateset
             target = F.declaration(F.COMPLETE,declared['complete'])

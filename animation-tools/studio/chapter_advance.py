@@ -27,7 +27,10 @@ def store_next(path,project,base_sha):
     # command, render profile, prior stage, authorization or output.
     if {k:v for k,v in project.items() if k!='stages'}!={k:v for k,v in base.items() if k!='stages'} or project['stages'][:len(base['stages'])]!=base['stages']:
         raise ValueError('automatic chapter continuation attempted to replace an existing declaration')
-    raw=W.canon(project)+b'\n';sha=digest(raw);target=path.with_name(path.stem+'.next-'+sha[:20]+'.json')
+    raw=W.canon(project)+b'\n';sha=digest(raw)
+    # Content-address each graph in the same project directory. Never
+    # concatenate an unbounded chain of previous filenames on resume.
+    target=path.with_name('project.next-'+sha+'.json')
     if target.is_symlink():raise ValueError('next project path is a symlink')
     if target.exists():
         if not target.is_file() or target.read_bytes()!=raw:raise ValueError('next project digest path already has different bytes')
