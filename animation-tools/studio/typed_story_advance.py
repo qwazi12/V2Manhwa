@@ -1,4 +1,4 @@
-"""Prepare or resume the ordinary one-scene typed story.
+"""Prepare or resume an ordinary typed story with separate scene plans.
 
 The entry, report and current continuation are independently pinned.
 Metadata planning does not launch a worker. Only an explicitly selected
@@ -57,9 +57,9 @@ def _entry(path,pin,report_pin):
 def _setup(home,row,base,*,resume=False):
     refs = row['outputs']
     orders = PC.strict(APP.ref(refs['department-orders.json'],home))
-    need(len(orders['scenes'])==1 and orders['production_blocking'] is True and
+    need(type(orders['scenes']) is list and orders['scenes'] and orders['production_blocking'] is True and
          orders['production_release'] is orders['execution_authorized'] is orders['provider_authorized'] is False,
-         'Exactly one original scene with nonauthorizing department orders required.')
+         'Original scenes with nonauthorizing department orders required.')
     raw = APP.ref(row['project'],home)
     ref = refs['production-scope.json']
     scope = APP.ref(ref,home)
@@ -76,8 +76,12 @@ def _setup(home,row,base,*,resume=False):
     APP.verify_data_graph(project)
     need(not any(RUN.media_stage(s) for s in project['stages'] if 'run' in s),
          'A private stage cannot be run as story setup.')
+    local = None
+    if len(orders['scenes'])>1:
+        from studio import typed_multi_setup as MS
+        local = MS.prepare(home,row,orders,result)
     path = CA.store_next(row['project']['path'],project,row['project']['sha256'],existing_only=resume)
-    return project,path,result['remaining'],dict(result['scope'],project_sha256=path['sha256'])
+    return project,path,result['remaining'],dict(result['scope'],project_sha256=path['sha256']),local
 
 
 def _append_only(base,project):
@@ -130,8 +134,7 @@ def _data(project,home,ref,target):
     result,code = RUN.run(ref['path'],target,quiet=True,release=None,dag=None,approved_media=False,
                           expected_project_sha=ref['sha256'])
     need(result.get('released') is None,'Unexpected release during story setup.')
-    blocked = [dict(stage=s['stage'],state=s['state']) for s in result.get('stages',[])
-               if s['state'] in ('FAILED','BLOCKED')]
+    blocked = AE.blocked_stages(project,result.get('stages',[]))
     if code not in (0,3) or blocked or not result.get('release',{}).get('source_authorised'):
         return code,CA.held('Current data-stage gates and owner source approval required.'),blocked
     live = _data_manifest(project,home,target)
@@ -217,7 +220,7 @@ def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha2
     if base is None or not {'department-orders.json','production-scope.json'}<=row['outputs'].keys():
         return _result('Original reader evidence, character choices or department setup required.',
                        holds=row['holds'],questions=row.get('character_setup',{}).get('questions',[]),**common)
-    initial,ref,remaining,setup_scope = _setup(home,row,base,resume=project is not None)
+    initial,ref,remaining,setup_scope,local = _setup(home,row,base,resume=project is not None)
     private = False
     if project is None:
         current = initial
@@ -228,6 +231,11 @@ def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha2
              'Select the exact composed setup, not another project.')
         ref = dict(path=str(path),sha256=project_sha256,requires_fresh_exact_scope=True)
     common['project'] = ref
+    if local is not None:
+        common['setup_local_plan'] = local
+    else:
+        from studio import typed_multi_setup as MS
+        common['setup_layout_missing'] = MS.layout_missing(home,row,initial)
     if not TR.applies(initial):
         missing = [{k:r[k] for k in ('role','status','blocker','detail','missing') if k in r}
                    for r in remaining if r['role'].startswith(('scene-design','reader-','design-tool-'))]
@@ -235,6 +243,21 @@ def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha2
     if not private:
         common['holds'] = [dict(scope=r['role'],code=r['blocker'],reason=r['detail'])
                            for r in remaining if r['role']==TR.SOURCE and 'blocker' in r]
+        if local is not None:
+            common['holds'].append(dict(scope='plan',code=local['status'],
+                                        reason=local['detail'],missing=local['missing']))
+        else:
+            # The original factory scope predates composition. Only expose
+            # the declaration map for the exact saved data graph. Its pin is
+            # over PC.canon bytes, distinct from the signed source inventory.
+            encoded = PC.canon(setup_scope)
+            digest = PC.sha(encoded)
+            saved = L.pinned(ref['path'],ref['sha256'],home)[1]
+            need(saved==APP.FACTORY.canon(initial) and 'local_plans' not in setup_scope
+                 and setup_scope['source_sha256']==row['source']['sha256'],
+                 'Expected the original composed data scope.')
+            common.update(setup_scope=PC.scope_data(encoded,digest,saved,initial),
+                          setup_scope_sha256=digest)
         need(authorization is None,'A media grant cannot substitute for original source approval.')
         from finish import art_execution
         if not art_execution.EXECUTOR_ENROLLED:
@@ -254,11 +277,12 @@ def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha2
                        source_inventory=typed_source_inventory.prepare(initial,home,ref,target),**common)
     if retake_request is not None:
         from studio import typed_story_retake as RT
-        need(not private,'Retake reporting requires the original data setup.')
+        need(not private and local is None,'Retake reporting requires the original one-scene data setup.')
         params = PC.strict(L.pinned(retake_request,retake_request_sha256,home)[1])
         keys = {'scope','scope_sha256','config','config_sha256','head'}
         need(type(params) is dict and keys<=params.keys()<=keys|{'artifact','stage','task_id'}
-             and PC.strict(L.pinned(params['scope'],params['scope_sha256'],home)[1])==setup_scope,
+             and params['scope_sha256']==common['setup_scope_sha256']
+             and L.pinned(params['scope'],params['scope_sha256'],home)[1]==PC.canon(setup_scope),
              'Current setup scope and exact retake selectors required.')
         return _result('Retake coordination only.',retake=RT.report(initial,home,ref,target,**params),**common)
     if not (target/'manifest.json').is_file():
@@ -268,24 +292,32 @@ def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha2
         # stage roster, source checks, approvals and independent witnesses.
         replay = AE.advance(ref['path'],ref['sha256'],target,authorization,authorization_sha256,
                             tool_pins,tool_pins_sha256,**({'review_ref':request} if request is not None else {}))
-        code,next_step = replay['runner_exit'],replay['continuation']
-        if next_step is None:
-            return _result('Private runner held before continuation.',runner_exit=code,
-                           problems=(replay.get('release') or {}).get('problems',[]),**common)
-        if request is not None:
-            need(next_step['status']=='HELD' and 'review' in next_step and not next_step.get('next_project')
-                 and next_step['production_ready'] is next_step['release_authorized']
-                 is next_step['execution_authorized'] is next_step['provider_authorized'] is False,
-                 'Unexpected authority or successor in review exchange.')
-            return _result('Review exchange only. Current independent gate replay still required.',
-                           runner_exit=code,continuation=next_step,**common)
-        blocked = []
-    else:
-        code,next_step,blocked = _data(current,home,ref,target)
+        return _private_result(home,initial,current,common,replay,request)
+    return _finish(home,initial,current,common,*_data(current,home,ref,target))
+
+
+def _private_result(home,initial,current,common,replay,request):
+    code,next_step,blocked = replay['runner_exit'],replay['continuation'],replay['blocked_stages']
+    common = dict(common,problems=replay['release']['problems'])
+    if next_step is None:
+        return _result('Private runner held before continuation.',runner_exit=code,
+                       blocked_stages=blocked,**common)
+    if request is not None:
+        need(next_step['status']=='HELD' and 'review' in next_step and next_step.get('next_project') is None
+             and next_step['production_ready'] is next_step['release_authorized']
+             is next_step['execution_authorized'] is next_step['provider_authorized'] is False,
+             'Unexpected authority or successor in review exchange.')
+        return _result('Review exchange only. Current independent gate replay still required.',
+                       runner_exit=code,blocked_stages=blocked,continuation=next_step,**common)
+    return _finish(home,initial,current,common,code,next_step,blocked)
+
+
+def _finish(home,initial,current,common,code,next_step,blocked):
     need(next_step['production_ready'] is next_step['release_authorized']
          is next_step['executed_next_graph'] is False,'Unsafe continuation flags.')
     successor = next_step['next_project']
-    if successor:
+    if successor is not None:
+        need(not blocked and code in (0,3),'A failed run cannot supply a successor.')
         common.pop('holds',None)
         child,raw = L.pinned(successor['path'],successor['sha256'],home)
         updated = PC.strict(raw)

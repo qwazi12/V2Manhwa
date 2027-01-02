@@ -4,11 +4,74 @@ No full inventory is required merely to advance setup. Actual source reads
 and workers retain the ordinary runner's exact signed scope. The resulting
 next project is a declaration, not an authorization or a production release.
 """
-import argparse,json,sys
+import argparse,json,re,sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT),str(ROOT/'studio')]
 from studio import production_launch as L,production_contract as PC,run as R
+
+_PLAIN=re.compile(r'[A-Za-z0-9][A-Za-z0-9._ -]{0,63}')
+_CODES=frozenset((
+    'MEDIA_AUTHORITY_BLOCKED','CHAPTER_ADVANCE_NOT_RELEASE','WHOLE SOURCE RELEASE HELD',
+    'NOT AUTHORISED','LINEAGE FAIL','LINEAGE NEEDS REVIEW','UNKNOWN KIND','NO REQUIREMENTS',
+    'UNREGISTERED','MISSING FILE','CHANGED','RECORD CHANGED','DRAFT','STALE INPUT',
+    'NOT BUILT','STALE VERDICT','NO VERDICT','UNSIGNED','BAD SIGNATURE','OWNER PLAYBACK SCOPE',
+    'FAIL','NO EVIDENCE','NOT APPLICABLE','NEEDS REVIEW','UNVERIFIED','RECORD DIFFERS','CYCLE'))
+
+def blocked_stages(project,rows):
+    """Only the pinned declarations supply stage identity and department."""
+    stages=project['stages']
+    by_id={s['id']:s for s in stages}
+    L.need(len(by_id)==len(stages),'ambiguous stage roster')
+    seen=set()
+    blocked=[]
+    for row in rows:
+        sid,state=row['stage'],row['state']
+        L.need(sid in by_id and sid not in seen and state in ('CURRENT','REGISTERED','RAN','FAILED','BLOCKED'),
+               'unknown, duplicate or incomplete runner stage')
+        seen.add(sid)
+        if state in ('FAILED','BLOCKED'):
+            dept=by_id[sid].get('department')
+            L.need(_PLAIN.fullmatch(sid) and (dept is None or _PLAIN.fullmatch(dept)),
+                   'invalid runner stage or department')
+            blocked.append(dict(stage=sid,department=dept,state=state))
+    return blocked
+
+def _report(raw,project_sha,rep,code):
+    """Exclude private paths, artifact names, evidence, diagnostics and worker messages."""
+    release=rep.get('release') or {}
+    L.need(rep.get('released') is None and release.get('blocked',True) is True,
+           'unexpected release from chapter advance')
+    rows=rep.get('stages',[])
+    blocked=blocked_stages(PC.strict(raw),rows) if rows else []
+    gates={g for names in R.PL.POLICY['gates'].values() if isinstance(names,dict) for g in names}
+    problems=[]
+    for row in release.get('problems',[]):
+        reason,gate=row.get('code'),row.get('gate')
+        if type(reason) is not str or reason not in _CODES:
+            reason='OTHER_GATE_PROBLEM'
+        if gate is not None and (type(gate) is not str or gate not in gates):
+            gate='OTHER_GATE'
+        problem=dict(code=reason,gate=gate)
+        source_hold='prepare and sign the exact current project source before requesting media'
+        if reason=='MEDIA_AUTHORITY_BLOCKED' and row.get('detail')==source_hold:
+            problem['detail']=source_hold
+        problems.append(problem)
+    step=rep.get('chapter_continuation')
+    if step is not None and 'review' in step:
+        L.need(step.get('next_project') is None and step.get('status')=='HELD'
+               and step.get('execution_authorized') is step.get('provider_authorized')
+               is step.get('production_ready') is step.get('release_authorized') is False,
+               'unexpected authority or project in review reply')
+    if step and step.get('next_project') is not None and (
+            blocked or code not in (0,3) or release.get('source_authorised') is not True or not rows
+            or [r['stage'] for r in rows]!=[s['id'] for s in PC.strict(raw)['stages']]):
+        # A failed run cannot supply a successor, even as a proposed graph.
+        step=None
+    return dict(format='chapter-advance-entry-1',project_sha256=project_sha,runner_exit=code,
+                continuation=step,blocked_stages=blocked,production_ready=False,release_authorized=False,
+                release=dict(blocked=True,source_authorised=release.get('source_authorised') is True,
+                             problems=problems))
 
 def advance(project,project_sha,out,authorization,authorization_sha,tool_pins=None,tool_pins_sha256=None,*,review_request=None,review_ref=None):
     p,raw=L.pinned(project,project_sha);home=p.parent
@@ -19,8 +82,7 @@ def advance(project,project_sha,out,authorization,authorization_sha,tool_pins=No
     target=Path(out).absolute()
     L.need(target.is_dir() and not target.is_symlink() and target.resolve(strict=True)==target and target.is_relative_to(home) and target!=home,'existing dedicated project output required')
     rep,code=R.run(p,target,quiet=True,release=None,dag=None,approved_media=True,mux_tools=tools,media_authorization=doc,expected_project_sha=project_sha,chapter_continuation=True,review_request=review_request,review_ref=review_ref)
-    L.need(rep.get('released') is None,'unexpected release from chapter advance')
-    return dict(format='chapter-advance-entry-1',project_sha256=project_sha,runner_exit=code,continuation=rep.get('chapter_continuation'),release=rep.get('release'),production_ready=False,release_authorized=False)
+    return _report(raw,project_sha,rep,code)
 
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)

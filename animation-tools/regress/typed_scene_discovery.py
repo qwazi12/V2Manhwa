@@ -17,7 +17,7 @@ from studio import typed_scene_discovery as T
 D, F, RUN, W = T.D, R.F, R.RUN, R.W
 
 
-def fixture(test,story):
+def fixture(test,story,*,with_inputs=False):
     old,home = F.Tests.home(test),F.Tests.home(test)
     prior,packet,pins = R.I.L.fixture(test,old,story)
     spec = R.I.entry(home,story,reversed(packet['metric_documents']))
@@ -35,7 +35,8 @@ def fixture(test,story):
     graph = D.layout.PC.project_structure(current,RUN.PL.POLICY,ROOT,home)
     fields,_ = D.selection(graph,D._target(current)[0])
     work = W.exact_json(packet['metric_work']['raw'],'fixture metric work')
-    return current,home,graph,fields,replay,work
+    result = current,home,graph,fields,replay,work
+    return (*result,packet,pins) if with_inputs else result
 
 
 class Tests(unittest.TestCase):

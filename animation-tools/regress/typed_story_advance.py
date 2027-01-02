@@ -45,6 +45,7 @@ class Tests(unittest.TestCase):
         entry = F.ref(home,'original-entry.json',spec)
         row = self.command(entry)
         self.assertIn('owner-signed',row['reason'],row)
+        self.assertEqual(row['setup_layout_missing'],['typed_layout_inputs','src-segment-model'])
         self.assertIn('CURRENT_SETTLED_DESIGN_REQUIRED',[h['code'] for h in row['holds']])
         self.assertIn('DESIGN_EXECUTOR_NOT_ENROLLED',[h['code'] for h in row['holds']])
         p,r = row['project'],row['report']

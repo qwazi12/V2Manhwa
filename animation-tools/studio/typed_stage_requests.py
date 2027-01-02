@@ -248,6 +248,8 @@ def enrich(project, scope, home, rows, requirements, *, manifest=None):
     if local:
         from studio import typed_plan_bindings as TP
         rows=TP.enrich(project,scope,home,rows,graph,manifest=manifest)
+        from studio import typed_multi_plan as MP
+        rows=MP.enrich(project,scope,home,rows,manifest=manifest)
         # The existing whole-story performance producer requires one compiled
         # plan. Local producers must never let that prerequisite disappear.
         if performance in phases:

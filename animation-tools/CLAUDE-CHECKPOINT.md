@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · Note 19 independent rejection · `eb3ea31d99ff6ac3502964f872f236a425518bf8`
+Unsigned story stops at source approval. A shared actor rejection is distinct from a positive review. An unsigned quote template has no authority. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_design_rejection typed_rejection_submission typed_retry_quote` passed 31/31.
+Live signatures, enrollment, execution, media and reservations untested. 1,759 open. Next verify advance-story setup, exact local plans and resume behavior.
+
 ## Stage 1 · Note 19 pose intake · `ea593c332c2fa21db4de3547ddadf6552a96db8a`
 Unsigned story stops at source approval. Private derived packet, actor slot, exact receipt, blind inputs and stale event refusals. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_pose_intake typed_pose_requests` passed 27/27.
 No live evaluator, media, signatures or production contract closure tested. 1,759 open. Next handle explicit C2 rejection, signed review terms and the public command.
