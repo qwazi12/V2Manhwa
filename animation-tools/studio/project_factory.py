@@ -134,8 +134,8 @@ def create(spec_bytes,spec_sha256,home):
     from studio import typed_component_requests as TCO
     from studio import typed_preview_requests as TPV, typed_wind_requests as TW
     from studio import typed_cel_requests as TCE, typed_state_requests as TST, typed_auxiliary_requests as TAX, typed_candidate_requests as TCA
-    from studio import typed_layout_inputs as TLI, typed_prop_requests as TPR
-    fields.update({'reader_prefix',PTI.FIELD,TLI.FIELD,TPR.FIELD,TPV.FIELD,TCO.FIELD,TW.FIELD,TCE.FIELD,TST.FIELD,TAX.FIELD,TCA.FIELD,'design_work_inputs','chapter_design_tools','typed_scene_design_profile','department_profile','preview_requests'})
+    from studio import typed_layout_inputs as TLI, typed_prop_requests as TPR, typed_world_inputs as TWI
+    fields.update({'reader_prefix',PTI.FIELD,TWI.FIELD,TLI.FIELD,TPR.FIELD,TPV.FIELD,TCO.FIELD,TW.FIELD,TCE.FIELD,TST.FIELD,TAX.FIELD,TCA.FIELD,'design_work_inputs','chapter_design_tools','typed_scene_design_profile','department_profile','preview_requests'})
     need('preview_requests' not in s or 'department_profile' in s,'preview requests require current department orders')
     need(type(s) is dict and set(s)<=fields and s.get('format')==FORMAT and isinstance(s.get('name'),str) and ID.fullmatch(s['name']),'invalid factory spec/name')
     PTI.validate_spec(s)
@@ -143,6 +143,7 @@ def create(spec_bytes,spec_sha256,home):
     TCE.validate_spec(s)
     TAX.validate_spec(s)
     TCA.validate_spec(s)
+    TWI.validate_spec(s)
     if TW.FIELD in s or TST.FIELD in s:
         need(s.get('typed_scene_source_authority') is True and s.get('typed_scene_pipeline') is True
              and s.get('source',{}).get('format')=='typed-text' and 'department_profile' in s
@@ -487,6 +488,8 @@ def create(spec_bytes,spec_sha256,home):
             from studio import design_work_inputs as DWI
             PTI.attach(s,project,setup,home,source_stage)
             TPV.attach(s,project,setup,home,source_stage)
+            if TWI.FIELD in s:
+                TWI.attach(s,prepared_orders,home,source_stage)
             if TW.FIELD in s:
                 TW.attach(s[TW.FIELD],source_stage)
             if TST.FIELD in s:

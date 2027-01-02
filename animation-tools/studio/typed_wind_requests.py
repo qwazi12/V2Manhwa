@@ -1,4 +1,4 @@
-"""One typed ordinary scene through the existing native world and wind recipe.
+"""Replay the existing native world and wind recipe for each typed scene.
 
 Only declarations are derived. Documentary authoring, independent reviews,
 current source grants and worker releases remain the ordinary runner's job.
@@ -94,11 +94,20 @@ def _roots(graph,home,roles):
 
 def _plan(graph,rows,inputs,*,prop_count=None):
     """Replay the chapter recipe with this projection and its selected actor geometry."""
-    by,out,_,_,selected,guards = graph
     row, = rows
+    original = SD._stages(graph[0])
+    need(row['stages']['plan']!=original['plan'] and row['native_range'][0]==0,
+         'one complete source clock and separate local plan required')
+    requests,waiting,winds,used = _scene(graph,row,inputs,prop_count=prop_count)
+    kinds = KINDS if prop_count is None else KINDS|STATE_KINDS
+    _inventory(graph,kinds,used|{s for k,s in original.items() if k in KINDS})
+    return requests,waiting,{row['scene']:winds}
+
+
+def _scene(graph,row,inputs,*,prop_count=None):
+    by,out,_,_,selected,guards = graph
     scene = row['scene']
-    original = SD._stages(by)
-    need(row['stages']['plan']!=original['plan'] and all(
+    need(all(
          RUN.coordinator_mode(by[row['stages'][k]])==TP.MODES[k]
          and out[row['stages'][k]][0]['id']==row[k] for k in TP.LOCAL),
          'missing ordinary local producers or original plan alias')
@@ -126,7 +135,7 @@ def _plan(graph,rows,inputs,*,prop_count=None):
     def add(loc,label,mode,ids,guard,params):
         expected = dict(scoped=True)
         if mode==state.PROP_PROOF:
-            expected['terminal_i'] = stop
+            expected['terminal_i'] = stop-start
         need(loc==scene and params==expected and len(ids)+len(guard)==len(set(ids+guard)),
              'aliased or unscoped world inputs')
         deps = [owners[i] for i in ids+guard]
@@ -158,11 +167,11 @@ def _plan(graph,rows,inputs,*,prop_count=None):
         return sid
 
     start,stop = row['native_range']
-    need(start==0 and stop>0,'one complete source clock required')
+    need(0<=start<stop,'positive local native duration required')
     holds = []
     result = state.continue_state(add,{k:row[k] for k in ('scene','plan','stage','motion','camera')},
         scene,out['source-normalization'][0]['id'],out['reading-normalization'][0]['id'],
-        actor('skeleton'),actor('articulation'),evidence,stop,
+        actor('skeleton'),actor('articulation'),evidence,stop-start,
         lambda scope,reason: holds.append(dict(scope=scope,reason=reason)),role,prop_count=prop_count)
     # Neither the world recipe's prop review nor its complete state admission
     # is a wind prerequisite. Never turn a wind result into a state approval.
@@ -174,16 +183,64 @@ def _plan(graph,rows,inputs,*,prop_count=None):
         waiting = [dict(scope=scene,reason='Current independent world inputs required: '+', '.join(missing))]
     else:
         waiting = []
-    kinds = KINDS
     if prop_count is not None:
-        kinds = kinds|STATE_KINDS
         need(not missing and ('state_join' in result)==(not holds),
              'incomplete wind or unsupported native admission')
         waiting = holds
-    inventory = {s for s,items in out.items() if any(o['kind'] in kinds for o in items)}
-    need(inventory==used|{s for k,s in original.items() if k in KINDS},
-         'unrelated, repeated or hidden local world producer')
-    return requests,waiting,{scene:winds}
+    return requests,waiting,winds,used
+
+
+def _inventory(graph,kinds,used):
+    inventory = {s for s,items in graph[1].items() if any(o['kind'] in kinds for o in items)}
+    need(inventory==used,'unrelated, repeated or hidden local world producer')
+
+
+def _separate(project,home,graph,scope,orders):
+    requests,wind,_,_ = _separate_batches(project,home,graph,scope,orders,include_state=False)
+    return requests,wind
+
+
+def _separate_batches(project,home,graph,scope,orders,*,include_state):
+    """Rebuild each scene against only its own original world documents."""
+    from studio import typed_world_inputs as TWI, department_work_roster as DW
+    rows = scope[TP.FIELD]
+    need(len(rows)==len(orders['scenes'])>1 and scope['audio_mode']==orders['profile']['audio_mode']=='wordless'
+         and not (set(TP.GLOBAL)|TWI.ROLES|KINDS|STATE_KINDS).intersection(scope['bindings']),
+         'separate wordless plans and world sources required')
+    TP.verify_scope(project,scope,home,graph)
+    _,_,assembly = TP._original(project,home,graph,scope)
+    roots_by_scene = TWI.roots(graph,home,orders)
+    requests,used,wind = [],set(),{}
+    states,waiting = [],[]
+    auxiliary = set(scope['auxiliary'])
+    for row,scene,source in zip(rows,orders['scenes'],assembly['scenes'],strict=True):
+        TP._match_scene(row,scene,orders['profile'])
+        plan = source['plan']
+        name = scene['scene']
+        need(source['id']==name and plan['plan_sha256']==scene['source_plan_sha256']
+             and scene['props']==[p['id'] for p in plan['props']]
+             and not DW.turn_owed(DW.turn_force_scope(plan)),
+             'current local world plan without an outstanding grounded turn required')
+        refs = roots_by_scene[name]
+        need(all(s in auxiliary for group in refs.values() for s in group),
+             'unbound local world source')
+        inputs = refs if include_state else {k:v for k,v in refs.items() if k in ROLES.values()}
+        batch,holds,wind[name],local = _scene(graph,row,inputs,
+                                             prop_count=len(plan['props']) if include_state else None)
+        need((include_state or not holds) and not used.intersection(local) and local<=auxiliary,
+             'incomplete, shared or incorrectly bound world declarations')
+        used.update(local)
+        state_batch = [q for q in batch if q['mode'] in STATE_KINDS]
+        need([q['mode'] for q in state_batch]==(
+            [state.PROP_PROOF,state.STATE_JOIN] if include_state and not holds else []),
+            'incomplete native state declarations for local plan')
+        requests.extend(q for q in batch if q['mode'] not in STATE_KINDS)
+        states.extend(state_batch)
+        waiting.extend(holds)
+    need(len({q['id'] for q in requests+states})==len(requests)+len(states),
+         'shared scene world or state producer')
+    _inventory(graph,KINDS|STATE_KINDS if include_state else KINDS,used)
+    return requests,wind,states,waiting
 
 
 def bindings(graph,rows):
@@ -198,8 +255,8 @@ def batch(project,home,graph,scope,orders):
     """Append the available world declarations, without running any worker."""
     home = Path(home).resolve()
     need(graph==PC.project_structure(project,RUN.PL.POLICY,PC.ROOT,home)
-         and len(scope[TP.FIELD])==len(orders['scenes'])==1,
-         'one exact typed scene graph required for wind')
+         and len(scope[TP.FIELD])==len(orders['scenes'])>=1,
+         'exact typed scene graph required for wind')
     setup = scenes.DS.prepare(project,home,orders,scenes.W.sha(scenes.PF.canon(orders)),
                               scope=(PC.canon(scope),PC.digest(scope)))
     return _world(project,home,graph,scope,orders,setup)
@@ -211,6 +268,9 @@ def _world(project,home,graph,scope,orders,setup):
     if pending or waiting:
         return project,[],waiting or [dict(scope=scope[TP.FIELD][0]['scene'],
                                           reason='Current ordinary scene declarations required.')]
+    if len(orders['scenes'])>1:
+        proposals,_ = _separate(project,home,graph,scope,orders)
+        return _replay(project,home,graph,proposals,[])
     scene, = orders['scenes']
     _,_,assembly = TP._original(project,home,graph,scope)
     source_scene, = assembly['scenes']

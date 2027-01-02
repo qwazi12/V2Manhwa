@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `97ab5e40ea24b7d96f24404b5935166e64f2341b`
+Unsigned one scene waits for owner source permission. C3 body calibration and independent rejection. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_component_calibration typed_rejection_submission` 27/27. `python3 regress/ci_source.py --only typed_actor_requests typed_component_catalog` 6/6.
+No live signatures, providers, recipient or media tested. 1,761 open. Next verify scene world inputs with the current reader setup.
+
 ## Stage 1 · `ad7b8b2f7a8028ffffbbed38b8857221c94617a8`
 One scene waits at source permission. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_metric_requests typed_metric_integrity typed_pose_projection` 28/28. Both lengths replay original and derived pose declarations through continue-scene and RUN.load. No live signatures or media tested.
 At c318dbd12fb69e71bc2df0735cf3e368c41c02f4 `python3 regress/ci_source.py --only typed_paint_projection` passed 1/1. Missing direct inputs still block. 1,761 open. Next check independent component calibration evidence.
