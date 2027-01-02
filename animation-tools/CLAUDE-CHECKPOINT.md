@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · Note 19 actor intent · `790b6d2b81d7f1e0d2c54896d846ad87475adb4a`
+One unsigned story stops at source approval. Per-actor audit view requires both owner records and one job and grants no dispatch. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_actor_intent typed_actor_views typed_actor_view_roles typed_cast_projection` passed 29/29.
+No live signatures, media or dispatch tested. 1,759 open. Next integrate retry quote replay and private pose intake.
+
 ## Stage 1 · `c879ca07b61f4d7c71ff8670c653a3d77e84fd2b`
 Preview receipt version, ordered plan and backend matched. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_preview_receipt` passed 21/21.
 No live preview, approval or media tested. 1,759 open. Next finish Note 19 actor intent, retry and pose intake.

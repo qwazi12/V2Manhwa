@@ -171,6 +171,8 @@ def after_actor_check(m,project,graph,project_path,base_sha,stages,grant,plan):
                      decision=m.verdict(row['artifact']['id'],R.GATE,R.RULE))
                      for who,row in approvals.items()})
         result = _proposal(project,shared,before,after,envelope,published,snapshot,time.time_ns())
+        from studio import typed_retry_quote as Q
+        result = Q.replay(m,project,shared,before,after,envelope,decision,published,journal,snapshot,result)
         need(state==PC.digest(m.d)==PC.digest(E.STORE.live_manifest(m).d) and m.source_ok()
              and E.SG.stamp(m.trust)==stamp and E.I._journal(m,head)==snapshot,
              'actor, source grant, budget or reviewer changed during retake check')

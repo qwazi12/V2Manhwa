@@ -108,6 +108,11 @@ def _value(v):
 
 def _binding(v,job,source,envelope,grant,art,local_ids,now_ns):
     value = _value(v)
+    return _bind_terms(v,value,job,source,envelope,grant,art,local_ids,now_ns)
+
+
+def _bind_terms(v,value,job,source,envelope,grant,art,local_ids,now_ns):
+    """Check terms inside an independently verified signed evidence schema."""
     p = _shape(value,job,source,now_ns)
     budget,flight = p['budget'],p['preflight']
     need(grant['event']==value['envelope_event'] and G.digest(envelope)==p['envelope_sha256']

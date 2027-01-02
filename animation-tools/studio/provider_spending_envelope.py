@@ -179,7 +179,8 @@ def _usage(snapshot,project,jobs):
     return total,per_job
 
 
-def _limits(envelope,body,snapshot,now_ns):
+def _ceiling(envelope,body,snapshot,now_ns):
+    """Shared cumulative limits only. A separate position check remains mandatory."""
     check_shape(envelope,now_ns)
     I.check_shape(body,now_ns)
     q = body['request']
@@ -195,6 +196,10 @@ def _limits(envelope,body,snapshot,now_ns):
          'project spending limit exhausted or exceeded')
     need(all(prior[j]<envelope['max_job_micro'] and prior[j]+amount<=envelope['max_job_micro']
              for j in body['jobs']),'job spending limit exhausted or exceeded')
+
+
+def _limits(envelope,body,snapshot,now_ns):
+    _ceiling(envelope,body,snapshot,now_ns)
     I._position(body,snapshot)
 
 

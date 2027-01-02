@@ -1017,7 +1017,7 @@ for _checks in ROUTES.values():
                 'studio/typed_component_evidence.py','studio/typed_design_requests.py',
                 'studio/typed_single_design.py','studio/typed_layout_discovery.py',
                 'studio/typed_actor_requests.py','studio/media_authority.py',
-                'studio/typed_cast_retake.py','studio/typed_cast_retake_inputs.py',
+                'studio/typed_cast_retake.py','studio/typed_cast_retake_inputs.py','studio/typed_retry_quote.py',
                 'studio/typed_component_projection.py','studio/typed_evidence_projection.py',
                 'studio/typed_actor_projection.py','studio/typed_cast_projection.py',
                 'studio/typed_actor_views.py','studio/typed_actor_intent.py','studio/character_batch_requests.py',
