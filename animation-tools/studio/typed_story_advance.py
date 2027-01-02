@@ -22,6 +22,11 @@ def _result(reason,**values):
                 production_release=False,**values)
 
 
+def _destination(path,pin,name):
+    from studio import typed_choice_resume as C
+    return C.output_name(name,pin) if Path(path).name=='choice-entry-'+pin+'.json' else name
+
+
 def _entry(path,pin,report_pin,*,reviewed=False):
     p,raw = L.pinned(path,pin)
     home = p.parent
@@ -32,11 +37,16 @@ def _entry(path,pin,report_pin,*,reviewed=False):
          'Natural typed story with an original scene source required.')
     need(('reader_prefix' in spec)==reviewed,'Resume staged reading from the pinned original entry.')
     suffix = '-reviewed-entry-report.json' if reviewed else '-entry-report.json'
-    report = home/(spec['name']+suffix)
+    destination = _destination(p,pin,spec['name'])
+    successor = destination!=spec['name']
+    if successor:
+        need('typed_scene_design_choices' in spec['factory'] and raw==APP.FACTORY.canon(spec),
+             'Expected a canonical choice entry.')
+    report = home/(destination+suffix)
     if report_pin is None:
         need(not report.exists() and not report.is_symlink(),
              'Resume with the saved entry report SHA-256. Existing metadata is never overwritten.')
-        fresh = APP.ENTRY.entry(raw,pin,home)
+        fresh = APP.ENTRY.entry(raw,pin,home,choice_outputs=successor)
         report_pin = PC.sha(APP.FACTORY.canon(fresh))
     _,data = L.pinned(report,report_pin,home)
     row = APP.ENTRY.parse(data,'entry report')
@@ -51,7 +61,7 @@ def _entry(path,pin,report_pin,*,reviewed=False):
     verified,base,current = APP.prepared(p,pin,report,report_pin)
     need(row==verified and current['production_blocking'] is True
          and row['project']==row['outputs']['project.json']
-         and row['project']['path']==str(home/(spec['name']+'-project.json')),
+         and row['project']['path']==str(home/(destination+'-project.json')),
          'Prepared factory graph differs from the entry.')
     return home,ref,row,base
 
@@ -310,12 +320,16 @@ def _setup_hold(project,remaining,common,entry):
     # exact questions independently recomputed by APP.prepared on both routes.
     questions = entry['character_setup']['questions']
     if questions:
+        from studio import typed_choice_resume as C
+        template = C.worksheet(project,entry)
+        if template is not None:
+            common = dict(common,design_choices_template=template)
         return _result('Character setup questions remain before design work can proceed.',
                        questions=questions,holds=missing,**common)
     return _result('The shared design and provider setup is incomplete.',holds=missing,**common)
 
 
-def _full_proposal(args,original,common,report_pin,proposal_pin,manifest_pin):
+def _full_proposal(args,original,common,report_pin,proposal_pin,manifest_pin,answers=None):
     """Use the completed native reading on the same project. Never grant rights."""
     from studio import typed_reader_entry as X, typed_reader_expansion as E
     project,home,ref,target = args[:4]
@@ -326,6 +340,9 @@ def _full_proposal(args,original,common,report_pin,proposal_pin,manifest_pin):
     need(not installing or (report_pin and manifest_pin==stamp[1]),
          'Registration needs the saved reviewed report and current manifest.')
     entry = X.prepare(*args,**original)
+    if answers is not None:
+        from studio import typed_choice_resume as C
+        entry = C.prepare(home,entry,*answers,reviewed=True,resume=report_pin is not None)
     folder,report,row,base = _entry(entry['path'],entry['sha256'],report_pin,reviewed=True)
     need(folder==home and checked==X.D.checked_prefix(*args),
          'Different original evidence after reader handoff.')
@@ -355,7 +372,7 @@ def _full_proposal(args,original,common,report_pin,proposal_pin,manifest_pin):
     return _result(inventory['reason'],source_inventory=inventory,**common)
 
 
-def _full_resume(current,home,ref,target,initial,prefix_ref,spec,report_pin,common,authority=None):
+def _full_resume(current,home,ref,target,initial,prefix_ref,spec,report_pin,common,authority=None,answers=None):
     """Derive the completed entry pin without opening the raw response files."""
     from studio import typed_reader_entry as X
     reviewed,_ = X.D._marker(current,initial,home)
@@ -367,14 +384,24 @@ def _full_resume(current,home,ref,target,initial,prefix_ref,spec,report_pin,comm
     derived = X.expected(reviewed,home,spec,register['assets'][path]['sha256'])
     need(path==derived['reader_pair']['register']['path'],'Expected the native register copy.')
     entry = X._pin(home,'reader-entry-',PC.sha(APP.FACTORY.canon(derived)))
+    original = entry
+    if answers is not None:
+        from studio import typed_choice_resume as C
+        entry = C.entry_ref(home,C.expected(home,derived,answers[1]))
     pins = dict(entry_spec=entry['path'],entry_sha256=entry['sha256'],report_sha256=report_pin)
     checked = X.D.checked_expanded(*args,**pins,before=True,authority=authority)
     need(checked['protocol_verified'] is True and checked['project_sha256']==ref['sha256']
          and checked['missing']=='current-setup-replay','Current normalized reader history required.')
+    if answers is not None:
+        need(C.prepare(home,original,*answers,reviewed=True,resume=True)==entry,
+             'Choice continuation differs from the completed reading.')
     folder,report,row,base = _entry(entry['path'],entry['sha256'],report_pin,reviewed=True)
     need(folder==home and base is not None,'Different reviewed project.')
     common.update(reviewed_entry=entry,reviewed_report=report,tool_holds=checked['tool_holds'])
     def recheck():
+        if answers is not None:
+            need(C.prepare(home,original,*answers,reviewed=True,resume=True)==entry,
+                 'Changed character choice continuation.')
         now = X.D.checked_expanded(*args,**pins,authority=authority)
         need(now['owner_event_pending'] is False and all(PC.canon(now[k])==PC.canon(checked[k])
              for k in ('work_order','commitment_set','pair_sha256','scope_identity_sha256',
@@ -531,9 +558,19 @@ def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha2
             prepare_source=False,reader_commitments=None,reader_commitments_sha256=None,
             register_reader_proposal_sha256=None,prior_manifest_sha256=None,
             reader_reveals=None,reader_reveals_sha256=None,
-            reader_evidence=None,reader_evidence_sha256=None,reviewed_report_sha256=None):
+            reader_evidence=None,reader_evidence_sha256=None,reviewed_report_sha256=None,
+            design_choices=None,design_choices_sha256=None,prior_setup_report_sha256=None):
     reviewed = reviewed_report_sha256 is not None
     private_reviewed = reviewed and authorization is not None
+    need(Path(entry_spec).name!='choice-entry-'+entry_sha256+'.json',
+         'Resume character choices through the pinned original entry.')
+    answers = None
+    if any(v is not None for v in (design_choices,design_choices_sha256,prior_setup_report_sha256)):
+        need(type(design_choices) is str and bool(design_choices) and PC.hash_ok(design_choices_sha256)
+             and PC.hash_ok(prior_setup_report_sha256) and reader_commitments is None
+             and reader_reveals is None and reader_evidence is None,
+             'Character choices require their path, SHA-256 and the prior unanswered setup report pin.')
+        answers = prior_setup_report_sha256,dict(path=design_choices,sha256=design_choices_sha256)
     authority = None
     if reviewed:
         need(PC.hash_ok(reviewed_report_sha256) and project is not None and out is not None
@@ -614,10 +651,28 @@ def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha2
                     H.preview_grant(current,grant)
     need(not private_reviewed or (authority and 'reader_prefix' in current),
          'A reviewed private continuation requires the exact signed original graph.')
+    # Resolve choices only after the private read fence. Staged readers
+    # retain their original intake until the comparison is checked.
+    direct = None
+    if answers is not None:
+        source = APP.ENTRY.parse(L.pinned(entry_spec,entry_sha256)[1],'entry spec')
+        if 'reader_pair' in source:
+            from studio import typed_choice_resume as C
+            need(not reviewed and 'reader_prefix' not in source,'Start with the original reading.')
+            path0 = Path(entry_spec).absolute()
+            direct = C.prepare(path0.parent,dict(path=str(path0),sha256=entry_sha256),*answers,
+                               resume=report_sha256 is not None)
+            entry_spec,entry_sha256 = direct['path'],direct['sha256']
+        else:
+            need('reader_roster' in source and project is not None and out is not None
+                 and len(current['stages'])>=15 and not prepare_source and retake_request is None,
+                 'Complete the original reading before answering character questions.')
     home,report,row,base = _entry(entry_spec,entry_sha256,report_sha256)
     need(not reviewed or (base is None and len(current['stages'])>=15),
          'A reviewed report requires the complete original reader project.')
     common = dict(entry_sha256=entry_sha256,report=report)
+    if direct is not None:
+        common['choice_entry'] = direct
     if base is None:
         spec = APP.ENTRY.parse(L.pinned(entry_spec,entry_sha256,home)[1],'entry spec')
         completed = {'reader_pair','reader_protocol','reading_review','reader_attestations','prior_chapter'}
@@ -638,7 +693,7 @@ def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha2
                          'Use the reviewed report with the registered full setup.')
                     full_ref = dict(path=str(path),sha256=project_sha256,requires_fresh_exact_scope=True)
                     row,base,recheck = _full_resume(current,home,full_ref,target,initial,ref,spec,
-                                                   reviewed_report_sha256,common,authority)
+                                                   reviewed_report_sha256,common,authority,answers)
                     return _resume_setup(home,row,base,common,project,project_sha256,path,raw,current,out,
                                          authorization,authorization_sha256,tool_pins,tool_pins_sha256,
                                          request,recheck=recheck)
@@ -662,7 +717,7 @@ def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha2
                         common['runner_exit'] = step['runner_exit']
                     original = dict(entry_spec=entry_spec,entry_sha256=entry_sha256,report_sha256=report_sha256)
                     return _full_proposal(_reader_chain(current,home,saved,target,initial,ref),original,
-                            common,reviewed_report_sha256,register_reader_proposal_sha256,prior_manifest_sha256)
+                            common,reviewed_report_sha256,register_reader_proposal_sha256,prior_manifest_sha256,answers)
                 if n==12:
                     need(reader_reveals is None,'No duplicate disclosure after registration.')
                     return _disclosure_step(current,home,saved,target,initial,ref,common)
@@ -835,6 +890,7 @@ def main(argv=None):
                  'reader-commitments','reader-commitments-sha256',
                  'reader-reveals','reader-reveals-sha256','reader-evidence','reader-evidence-sha256',
                  'register-reader-proposal-sha256','prior-manifest-sha256','reviewed-report-sha256',
+                 'design-choices','design-choices-sha256','prior-setup-report-sha256',
                  'review-request','review-request-sha256','retake-request','retake-request-sha256'):
         parser.add_argument('--'+name,required=name.startswith('entry-'))
     parser.add_argument('--prepare-source',action='store_true',

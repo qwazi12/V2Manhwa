@@ -130,7 +130,7 @@ def chapter_plan_checks(P,q,context):
         findings+=CAT.semantics(c,n,CAT.plan_events(P,mapping),at,**kw)
     return dict(format='chapter-plan-checks-1',coverage=coverage,findings=findings)
 
-def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
+def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None,choice_outputs=False):
     """Writes exclusively named local artifacts and a runner-loadable project.
     Tests may supply throwaway trust; CLI never accepts a caller trust path.
     """
@@ -169,9 +169,15 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
              ('reader_pair','reader_roster','reading_review','reader_attestations','reader_protocol')),
              'The saved reader project requires complete original accountability.')
         pin(F,spec['reader_prefix'],'saved reader project')
+    destination = name
+    if choice_outputs:
+        from studio import typed_choice_resume as C
+        need(choice_outputs is True and authority and 'typed_scene_design_choices' in f
+             and spec_raw==PF.canon(spec),'Expected a pinned character choice continuation.')
+        destination = C.output_name(name,spec_sha)
     def publish(label,b):
         suffix='reviewed-'+label if reviewed and label in ('reader-request.json','entry-report.json') else label
-        p=home/(name+'-'+suffix);need(not p.exists() and not p.is_symlink(),'entry output already exists: '+label)
+        p=home/(destination+'-'+suffix);need(not p.exists() and not p.is_symlink(),'entry output already exists: '+label)
         with p.open('xb') as w:w.write(b)
         created.append(p);out[label]=stable_ref(p,b);return out[label]
     def write(label,obj):return publish(label,PF.canon(obj))

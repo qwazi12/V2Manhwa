@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · choice continuation drafts
+`e239a5e4439a21bdeec5a58916bce655a15d935b` `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_choice_resume typed_reader_roundtrip typed_story_advance typed_reader_private` 31/33. A generated filename exceeded the 64-character runner limit.
+`787f4c6e9816f1df849c2c3c2b49a575c7cacb25` `python3 regress/ci_source.py --only typed_choice_resume` 4/4 after preserving all digest bits with a shorter encoding. No live authorization.
+
 ## Stage 1 · `9ad31ffdf3ea919f571b4597aedfe6083710a2e2`
 Unsigned one scene waits for owner source permission. Held paint proposals require the original paint job roster, prior receipts, guards, charges and matching journal. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_paint_route typed_reserved_replay typed_paint_sequence typed_paint_charges typed_cel_provider` 46/46.
 1,761 open. Live signatures, execution and media untested. No reservation or issue authority. Next recheck public actor audit.

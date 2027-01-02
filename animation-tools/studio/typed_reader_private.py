@@ -92,7 +92,7 @@ def rebuild(reviewed,home,record,target,*,project,ref,authority,entry_spec,entry
         from studio import typed_native_tail as native
         # E.rebuild verified this exact completed report and its original
         # department work orders. Reopen only the same pinned metadata.
-        report = home/(base['name']+'-reviewed-entry-report.json')
+        report = home/(T._destination(entry_spec,entry_sha256,base['name'])+'-reviewed-entry-report.json')
         row = PC.strict(T.L.pinned(report,report_sha256,home)[1])
         orders = PC.strict(T.APP.ref(row['outputs']['department-orders.json'],home))
         native.replay(project,home,len(base['stages']),orders)
