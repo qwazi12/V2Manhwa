@@ -1223,8 +1223,20 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
             req=BC.adjusted(req);blank=checked
         except (Exception,SystemExit) as e:
             issue('LIVE_BLANK_SCOPE_UNPROVEN','cel-jobs','No current exact witnessed blank-only scope: '+str(e)[:220],hold=True)
+    # Only the signed current manifest may resolve the read-only actor slices.
+    # They never enter bindings, producer ownership, or the executable graph.
+    actor_report=None
+    if current_manifest is not None and len(s.get('local_plans',()))==1:
+        from studio import typed_actor_view_roles as AVR
+        if bound.get(AVR.TR.PACK):
+            try:
+                actor_report=AVR.checked(current_manifest,p,home,s,req)
+            except (Exception,SystemExit):
+                issue('UNPROVEN_CAST_SETTLEMENT',AVR.TR.PACK,'Current signed actor evidence or complete cast settlement unavailable.')
+    resolved=actor_report['roles'] if actor_report else {}
     for role in req:
-        if not bound.get(role) and not req[role].optional:issue('MISSING_ROLE',role,'canonical required role has no actual stage')
+        if not bound.get(role) and role not in resolved and not req[role].optional:
+            issue('MISSING_ROLE',role,'canonical required role has no actual stage')
     if supplied_env:
         from world import supplied_background_projection as SBP
         chain=('supplied-background-donor-plate',*SBP.MODES)
@@ -1244,7 +1256,10 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
         elif not any(i in ancestors for j,ancestors in anc.items() if j in mapped):issue('ORPHAN_AUXILIARY','auxiliary','not an ancestor of any required stage',i)
     for i in set(by)-set(mapped)-auxiliary-local_ids:issue('UNBOUND_STAGE','project','executable stage unclassified',i)
     role_anc=closure(req,{i:set(v.direct+v.ancestors+v.any_direct+v.any_ancestors+v.guard_direct+v.per_request) for i,v in req.items()})
-    def ids(role):return set(bound.get(role,[]))
+    def ids(role):
+        if role in resolved:
+            return AVR.evidence_ids(actor_report,role)
+        return set(bound.get(role,[]))
     def required_inputs(role):return {i for d in role for i in ids(d)}
     # Independent reader stages must not be direct/transitive siblings of one
     # another. Their actual model/run identity checked by plan source gate.
@@ -1737,7 +1752,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
                       required_stages=[dict(id=i,department=by[i]['department'],outputs={o['id']:o['kind'] for o in outs[i]},needs=by[i].get('needs',[])) for i in by])
     return dict(format=REPORT,version=RULES,authority='STRUCTURAL_REQUIRED_INVENTORY_ONLY_NOT_GATE_PASS_OR_RELEASE',scope_sha256=scope_sha,project_sha256=sha(project_raw),
                 character_mode=character_mode,render_mode=render_mode,environment_mode=environment_mode,canonical_pose_slots=list(NC.pose_slots()) if character_mode in ('native-generated','native-reuse') else [],canonical_roles=[dict(id=v.id,department=v.department,kinds=dict(v.kinds),direct=list(v.direct),ancestors=list(v.ancestors),any_direct=list(v.any_direct),mode=v.mode,rate=v.rate,many=v.many,optional=v.optional,any_ancestors=list(v.any_ancestors),guard_direct=list(v.guard_direct),known_worker_entries=list(v.workers)) for v in req.values()],
-                bound_rows=rows,current_blank_cel_scope=blank,structural_faults=faults,holds=holds,shape_complete=not faults,executable_scope_complete=not(faults or holds),production_ready=False,status='HELD_COMPLETE_INVENTORY' if contract else 'INCOMPLETE_REQUIRED_SCOPE',contract=contract,contract_sha256=digest(contract) if contract else None,
+                bound_rows=rows,current_blank_cel_scope=blank,current_actor_design_scope=actor_report,structural_faults=faults,holds=holds,shape_complete=not faults,executable_scope_complete=not(faults or holds),production_ready=False,status='HELD_COMPLETE_INVENTORY' if contract else 'INCOMPLETE_REQUIRED_SCOPE',contract=contract,contract_sha256=digest(contract) if contract else None,
                 static_limitations=['Private preview diagnostic is side branch; never use it as released artwork.','Actor/source role scope is independently pinned; actual source/panel/character/job/audio coverage still checked by registered gates.','No live stage, renderer, observer, keeper, cost or owner approval tested by this structural contract.'],release_requirements=['distinct ordinary-prop internal master/decoded only; generic release unavailable'] if render_mode=='ordinary-prop' else ['current signed source permission','all exact current runner machine gate witnesses','independent actual semantic/visual/audio review','owner playback for exact film version','existing studio/run.py release only'])
 
 def main(argv=None):

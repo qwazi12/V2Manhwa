@@ -24,6 +24,8 @@ class Tests(unittest.TestCase):
             'sound_mode','audio_mode','source_mode')})
         before = deepcopy((s,req))
         rules,audit = actors.project(p,s,home,graph,req)
+        from regress import typed_role_declarations as declaration_checks
+        declaration_checks.check(self,p,home,audit,rules,graph)
         self.assertEqual((s,req),before)
         who, = s['cast']
         bound = audit['bindings']
@@ -61,6 +63,7 @@ class Tests(unittest.TestCase):
                             routes=ROUTES,root=ROOT,home=home)
         for key in cast.MODES:
             self.assertEqual([r['stage'] for r in report['bound_rows'] if r['role']==key],bound[key])
+        self.assertIsNone(report['current_actor_design_scope'])
         faults = report['structural_faults']
         self.assertFalse([f for f in faults if f['role'] in cast.MODES or f['stage'] in observed])
         self.assertFalse([f for f in report['holds'] if f['role'] in cast.MODES

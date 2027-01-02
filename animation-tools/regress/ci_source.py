@@ -114,6 +114,7 @@ DATA_ONLY_REVIEWED = frozenset({
     'typed_cast_projection.py',
     'typed_actor_views.py',
     'typed_cast_settlement.py',
+    'typed_actor_view_roles.py',
     'typed_component_evidence.py',
     'typed_pose_requests.py',
     'typed_metric_integrity.py',

@@ -235,6 +235,7 @@ SUITES = {
     'typed_cast_projection':'regress/typed_cast_projection.py',
     'typed_actor_views':'regress/typed_actor_views.py',
     'typed_cast_settlement':'regress/typed_cast_settlement.py',
+    'typed_actor_view_roles':'regress/typed_actor_view_roles.py',
     'typed_component_evidence':'regress/typed_component_evidence.py',
     'typed_pose_requests':'regress/typed_pose_requests.py',
     'typed_metric_integrity':'regress/typed_metric_integrity.py',

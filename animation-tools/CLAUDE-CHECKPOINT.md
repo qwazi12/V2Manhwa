@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `3d4a0c9b6e65aec76c7895efa8495eabf3cbc5e9`
+The one-scene plan retains the original performance checks. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_stage_requests` passed 26/26.
+Unsigned source and design settlement still block. No live approvals or media tested. Correction for c6d845ab and this commit, 1,759 open. Next resolve settled actor roles.
+
 ## BLOCKER FOR CLAUDE · Stage 1 · private pose evidence and Note 18 retries
 At `c6d845aba4247a9abed23a5ed096a6c93052710c` one scene prepares source and cast work. Independent source approval and settled returns still required.
 `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_actor_views typed_cast_settlement typed_return_requests typed_actor_requests typed_single_actor_setup character_batch_requests` passed 43/43 on unsigned declarations and invented data.
