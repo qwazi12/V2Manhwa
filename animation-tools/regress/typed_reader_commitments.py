@@ -79,6 +79,32 @@ class Tests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 C._refs(dict(commitments=[a,b],**{field:[]}))
 
+    def test_registration_and_replay_require_signed_original(self):
+        from studio import typed_story_advance as T
+        B.Tests.prepare(self)
+        _,_,pairs = documents(self.home)
+        refs = [r for r,d in pairs]
+        index = B.A.F.ref(self.home,'subjects.json',dict(commitments=refs))
+        candidate,_ = C._declarations(self.project,self.home,refs)
+        saved = T.CA.store_next(self.ref['path'],candidate,self.ref['sha256'])
+        manifest = self.out/C.SI.NAME
+        before = manifest.read_bytes()
+        def args(ref):
+            return ['--report-sha256',self.args[2]['sha256'],'--project',ref['path'],
+                    '--project-sha256',ref['sha256'],'--out',str(self.out)]
+        opts = ['--reader-commitments',index['path'],'--reader-commitments-sha256',index['sha256']]
+        pins = ['--register-reader-proposal-sha256',saved['sha256'],
+                '--prior-manifest-sha256',C.PC.sha(before)]
+        for extra in (pins,opts+pins[:2],opts+pins[2:]):
+            result = B.A.Tests.command(self,self.entry,*args(self.ref),*extra)
+            self.assertIn('Registration requires',result['reason'])
+        for selected,extra in ((self.ref,opts+pins),(saved,[])):
+            result = B.A.Tests.command(self,self.entry,*args(selected),*extra)
+            self.assertIn('owner source permission',result['reason'])
+            self.assertNotIn('reader_step',result)
+            self.assertNotIn('source_inventory',result)
+        self.assertEqual(manifest.read_bytes(),before)
+
     def test_unsigned_stop_before_opening_documents(self):
         B.Tests.prepare(self)
         p = self.out/C.SI.NAME

@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `164eb9c63dfc1d47e48fddcb39982af75f6455e8`
+Unsigned one-scene story waits for owner permission before reader orders. Commitment proposal rejects early access. Manager history preview preserves original definitions. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_reader_commitments typed_retake_history typed_retake_projection typed_review_retake typed_advance_guards typed_advance_problems` and `python3 regress/ci_source.py --only typed_story_advance` 53/53.
+Live reader signatures, authority, providers, media and retake execution untested. No Manager append enabled. 1,761 open. Next check exact root registration, commitment acceptance and simulated joined declarations.
+
 ## Stage 1 · `cf347d98e33554c8b986f617f1e4be606ed11987`
 One-scene advance-story assigns reader identity before replies and stops at owner source permission. Pre-pinned foreign commitments explicitly held. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_pose_approvals typed_pose_requests typed_reader_bootstrap typed_reader_resume typed_story_advance` and `python3 regress/ci_source.py --only typed_source_inventory typed_advance_guards typed_advance_problems` 46/46.
 No signed source, live reader work, accepted pair, actual pose approval, providers or media tested. 1,761 open. Next verify commitment proposals and read-only Manager history.

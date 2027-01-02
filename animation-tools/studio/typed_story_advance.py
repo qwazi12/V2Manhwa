@@ -179,10 +179,11 @@ def _review(path,pin,home):
     return request if diagnosis is None else dict(request,diagnosis=diagnosis)
 
 
-def _commitment_step(initial,home,ref,target,common,envelope):
+def _commitment_step(initial,home,ref,target,common,envelope,proposal_pin,manifest_pin):
     """Read commitment pins only after the live order and its receipts replay."""
     from studio import typed_reader_resume as RR, typed_reader_commitments as RC
     m = _data_manifest(initial,home,target)
+    manifest_before = RR._local(m.path)
     current = RR.checked(initial,home,ref,target,m)
     need(current['missing']==RC.ROLE,'Current signed reader work orders required first.')
     path,raw = L.pinned(*envelope,home)
@@ -196,10 +197,55 @@ def _commitment_step(initial,home,ref,target,common,envelope):
          and hold['roots_registered'] is hold['pair_accepted'] is hold['reveal_authorized'] is False
          and L.pinned(*envelope,home)[1]==raw and RR.checked(initial,home,ref,target,m)==current,
          'Changed commitment subjects or premature acceptance.')
-    saved = CA.store_next(ref['path'],candidate,ref['sha256'])
+    registering = proposal_pin is not None
+    need(RR._local(m.path)==manifest_before and (not registering or
+         (proposal_pin==hold['project_sha256'] and manifest_pin==manifest_before[1])),
+         'Select the current project proposal and its unchanged manifest.')
+    saved = CA.store_next(ref['path'],candidate,ref['sha256'],existing_only=registering)
     need(saved['sha256']==hold['project_sha256'] and saved['requires_fresh_exact_scope'] is True,
          'Different commitment proposal.')
-    return _result(hold['reason'],reader_step=hold,reader_proposal=saved,**common)
+    if registering:
+        from studio import typed_reader_registration as REG
+        need(RR._local(Path(saved['path']))[1]==proposal_pin and L.pinned(*envelope,home)[1]==raw,
+             'Changed commitment index or saved proposal.')
+        registered,inventory = REG.register(initial,home,ref,target,protocol,
+                                 prior_manifest_sha256=manifest_pin,proposal_sha256=proposal_pin)
+        need(PC.canon(registered)==PC.canon(candidate) and inventory['roots_registered'] is True
+             and inventory['expanded_source_authorized'] is False,'Changed reader inventory.')
+        return _result('Current owner source permission for the expanded reader inventory required.',
+                       source_inventory=inventory,reader_proposal=saved,**common)
+    return _result(hold['reason'],reader_step=hold,reader_proposal=saved,
+                   prior_manifest_sha256=manifest_before[1],**common)
+
+
+def _pair_step(current,home,ref,target,initial,prefix_ref,common):
+    """Resume only the exact saved commitment graph on its original manifest."""
+    from studio import typed_reader_pair as pair
+    pair._graph(current,home,target,initial)
+    m = _data_manifest(current,home,target)
+    args = current,home,ref,target,initial,prefix_ref
+    if pair.PAIR in m.d['artifacts']:
+        step = pair.checked(*args)
+        need(step['pair_accepted'] is True,'Invalid reader commitment replay.')
+        return _result(step['reason'],reader_step=step,**common)
+    first = pair.preflight(*args)
+    need(first['missing']==pair.PAIR and first['pair_accepted'] is False,
+         'Only initial acceptance of an exact reader commitment pair is eligible.')
+    result,code = RUN.run(ref['path'],target,quiet=True,release=None,dag=None,approved_media=False,
+                          expected_project_sha=ref['sha256'])
+    need(result.get('released') is None,'Unexpected release during reader acceptance.')
+    blocked = AE.blocked_stages(current,result.get('stages',[]))
+    if code not in (0,3) or blocked or not result.get('release',{}).get('source_authorised'):
+        return _result('Independent reader commitment acceptance held by current gates.',
+                       runner_exit=code,blocked_stages=blocked,**common)
+    step = pair.checked(*args)
+    live = _data_manifest(current,home,target)
+    need(step['pair_accepted'] is True and step['work_order']==first['work_order']
+         and step['scope_identity_sha256']==first['scope_identity_sha256']
+         and result['manifest_rev']==live.d['rev'] and result['project']==current['name']
+         and result['stages'] and PC.canon(m.d['source'])==PC.canon(live.d['source']),
+         'Changed reader source or missing accepted pair.')
+    return _result(step['reason'],reader_step=step,runner_exit=code,**common)
 
 
 def _reader_step(initial,home,ref,target,common):
@@ -241,7 +287,12 @@ def _reader_step(initial,home,ref,target,common):
 def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha256=None,
             out=None,authorization=None,authorization_sha256=None,tool_pins=None,tool_pins_sha256=None,
             review_request=None,review_request_sha256=None,retake_request=None,retake_request_sha256=None,
-            prepare_source=False,reader_commitments=None,reader_commitments_sha256=None):
+            prepare_source=False,reader_commitments=None,reader_commitments_sha256=None,
+            register_reader_proposal_sha256=None,prior_manifest_sha256=None):
+    need((register_reader_proposal_sha256 is None and prior_manifest_sha256 is None) or
+         (reader_commitments is not None and PC.hash_ok(register_reader_proposal_sha256)
+          and PC.hash_ok(prior_manifest_sha256)),
+         'Registration requires the commitment index and both proposal and prior manifest pins.')
     need((reader_commitments is None)==(reader_commitments_sha256 is None),
          'An independent commitment index and exact pin are required together.')
     if reader_commitments is not None:
@@ -309,6 +360,17 @@ def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha2
             need(authorization is None and review_request is None and retake_request is None,
                  'No private work or review is eligible before original reader setup.')
             initial,ref = SI.reader_project(entry_spec,entry_sha256,report,home,resume=project is not None)
+            if project is not None and project_sha256!=ref['sha256']:
+                need(not prepare_source and reader_commitments is None and out is not None,
+                     'Resume only the exact registered commitment proposal.')
+                target = Path(out).absolute()
+                need(target.is_dir() and target.resolve(strict=True)==target and target!=home
+                     and target.is_relative_to(home),'Expected the original reader output.')
+                saved = CA.store_next(ref['path'],current,ref['sha256'],existing_only=True)
+                need(saved['path']==str(path) and saved['sha256']==project_sha256
+                     and L.pinned(project,project_sha256,home)[1]==raw,'Changed reader proposal.')
+                common.update(project=saved)
+                return _pair_step(current,home,saved,target,initial,ref,common)
             if project is not None:
                 need((str(path),project_sha256)==(ref['path'],ref['sha256']) and
                      L.pinned(project,project_sha256,home)[1]==raw==APP.FACTORY.canon(initial),
@@ -328,7 +390,8 @@ def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha2
                 return _result(reason,**common)
             if reader_commitments is not None:
                 return _commitment_step(initial,home,ref,target,common,
-                                        (reader_commitments,reader_commitments_sha256))
+                                        (reader_commitments,reader_commitments_sha256),
+                                        register_reader_proposal_sha256,prior_manifest_sha256)
             return _reader_step(initial,home,ref,target,common)
     need(reader_commitments is None,'Original reader setup required before commitments.')
     if base is None or not {'department-orders.json','production-scope.json'}<=row['outputs'].keys():
@@ -453,6 +516,7 @@ def main(argv=None):
     for name in ('entry-spec','entry-sha256','report-sha256','project','project-sha256','out',
                  'authorization','authorization-sha256','tool-pins','tool-pins-sha256',
                  'reader-commitments','reader-commitments-sha256',
+                 'register-reader-proposal-sha256','prior-manifest-sha256',
                  'review-request','review-request-sha256','retake-request','retake-request-sha256'):
         parser.add_argument('--'+name,required=name.startswith('entry-'))
     parser.add_argument('--prepare-source',action='store_true',
