@@ -57,6 +57,46 @@ def fixture(home):
     return dict(name='local',fps=[24,48,60],stages=stages),row,z
 
 
+def private_fixture(home):
+    """Only the original packet topology changes. No response bytes or grants."""
+    from regress import typed_directive_intake as D
+    project,row,z = fixture(home)
+    project['source'] = dict(origin=SA.OS.ORIGIN)
+    roots,targets = D.fixture()
+    stages = project['stages']
+    slots = {s['id']:s for s in stages}
+    prefix = stages[:stages.index(slots['src-world-directive-source'])]
+    suffix = stages[stages.index(slots['world']):]
+    # Match real file ownership and distinct normalization artifact IDs.
+    rename = {'source-normalization':'story-source','reading-normalization':'story-reading'}
+    for sid,st in roots[0].items():
+        if 'files' not in st:
+            continue
+        path = str(home/st['files'][0])
+        prefix.append(dict(st,files=[path],assets={path:st['assets'][st['files'][0]]}))
+        rename[sid] = roots[1][sid][0]['id']
+    for sid in ('source-normalization','reading-normalization'):
+        slots[sid]['makes'][0]['id'] = rename[sid]
+    for s in prefix+suffix:
+        if 'inputs' in s:
+            s['inputs'] = [rename.get(i,i) for i in s['inputs']]
+    slots['stage']['needs'] = ['local']
+    slots['motion']['needs'] = ['stage']
+    project['stages'] = prefix
+    graph = PC.project_structure(project,RUN.PL.POLICY,ROOT,home)
+    for name,key in [('world',T.I.WORLD),('wind',T.I.WIND)]:
+        proof = slots[name]
+        ids,deps = targets[key]
+        parents = proof['inputs'][:6]+ids[6:]
+        producers = proof['needs'][:6]+deps[6:]
+        q = D.declare(graph,parents,producers,'unsigned-'+name)
+        prefix.append(graph[0][q['id']])
+        proof['inputs'] = [*parents[:6],q['id'],*parents[6:]]
+        proof['needs'] = [*producers[:6],q['id'],*producers[6:]]
+    prefix.extend(suffix)
+    return project,row,z
+
+
 class Tests(unittest.TestCase):
     def test_direct_layout_evidence_and_unsigned_hold(self):
         with tempfile.TemporaryDirectory() as root:
@@ -84,6 +124,52 @@ class Tests(unittest.TestCase):
                     propose(bad)
             same,pending,holds = T.after_request(None,doc,home,PC.digest(doc),[],None,None,None,{})
             self.assertEqual((same,pending),(doc,[]))
+            self.assertIn('signed',holds[0]['reason'])
+
+    def test_distinct_private_directives_before_lighting(self):
+        with tempfile.TemporaryDirectory() as root:
+            home = Path(root).resolve()
+            p,row,z = private_fixture(home)
+            def propose(doc):
+                b = T.B.E._Batch(doc,home)
+                local,work = T._orders(b,row,z)
+                return b.finish(),b.pending,local,work
+            doc,q,local,work = propose(p)
+            refs = sorted(['story-source','world'])
+            self.assertEqual([r['inputs'] for r in q],[['layout',*refs],['layout',q[0]['id'],*refs]])
+            self.assertEqual(local['light_world_evidence'],'world')
+            self.assertEqual(local['wind_evidence'],'wind')
+            self.assertEqual(propose(doc),(doc,[],local,work))
+            for fault in ('swap','repeat','omit','support','original','command','packet','origin'):
+                bad = deepcopy(doc)
+                by = {s['id']:s for s in bad['stages']}
+                world,wind = by['world'],by['wind']
+                intake = by[world['inputs'][6]]
+                if fault=='swap':
+                    for k in ('inputs','needs'):
+                        world[k][6],wind[k][6] = wind[k][6],world[k][6]
+                elif fault=='repeat':
+                    for k in ('inputs','needs'):
+                        wind[k][6] = world[k][6]
+                elif fault=='omit':
+                    for k in ('inputs','needs'):
+                        wind[k].pop(6)
+                elif fault=='support':
+                    for k in ('inputs','needs'):
+                        world[k][7:] = reversed(world[k][7:])
+                elif fault=='original':
+                    for k in ('inputs','needs'):
+                        world[k][2] = 'original'
+                elif fault=='command':
+                    intake['run'].append('unrelated')
+                elif fault=='packet':
+                    intake['makes'][0]['path'] = 'foreign.json'
+                else:
+                    bad['source']['origin'] = 'foreign'
+                with self.subTest(fault=fault),self.assertRaises(ValueError):
+                    propose(bad)
+            held,pending,holds = T.after_request(None,doc,home,PC.digest(doc),[],None,None,None,{})
+            self.assertEqual((held,pending),(doc,[]))
             self.assertIn('signed',holds[0]['reason'])
 
     def test_text_projection_only(self):

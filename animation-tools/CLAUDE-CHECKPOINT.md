@@ -1,5 +1,17 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · unmerged draft `8eaa34b9dd9852b2d894f1a4142e6c5ebb003117`
+`python3 regress/ci_source.py --only finish_list weather_rule_identity typed_single_light typed_light_guard chapter_light_requests typed_directive_intake typed_wind_intake` failed in typed_wind_intake. Its layout fixture omitted four fixed implementation inputs.
+Retain every source assertion and verify the exact declared files before supplying their inert pins.
+
+## Stage 1 · `eca10aceba3b8f7faab27ddbe3174b3a6807581b`
+Unsigned one scene waits for owner source permission. Public compose rebuilt 406 pose roles without packet ancestry, 226 dependent roles and 45 independent packet roles using inert labels. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_pose_declarations typed_metric_integrity` 22/22.
+1,761 open. Live signatures, execution and media untested. No live role credit. Next check private lighting evidence.
+
+## Stage 1 · `c1d0ac33af5a6bf9b26414f694c6d756d40084ea`
+Unsigned one scene waits for owner source permission. Rebuilt exact native stages and bound track scripts in the original source inventory. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_single_design typed_source_inventory typed_native_tail typed_reader_private typed_return_requests` 37/37.
+1,761 open. Live signatures, execution and media untested. Next validate implementation tables.
+
 ## Stage 1 · `e6131a68e92b5f006f3a8d10e2d7227f7d006b51`
 Unsigned one scene waits for owner source permission. Held drawing batches require exact tool proofs and prior charge identities. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_paint_batch_requests typed_paint_charges typed_paint_sequence typed_paint_route typed_cel_provider typed_cel_settlement typed_cel_returns` 49/49.
 1,761 open. Live signatures, execution and media untested. Unissued requests only. Next verify the inert pose sequence.

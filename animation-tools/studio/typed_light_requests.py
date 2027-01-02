@@ -9,13 +9,13 @@ from pathlib import Path
 from finish import cel_review_identity as RI
 from render import environment_light_calibration as calibration, request_production as RP
 from studio import chapter_light_requests as L, typed_plate_requests as B
-from studio import typed_plan_bindings as TP
+from studio import typed_plan_bindings as TP, typed_directive_intake as I
 
 A,PC,RUN,need = B.A,B.PC,B.RUN,B.need
 KINDS = {L.NL.REQUEST,L.E.LIGHT}
 
 
-def _orders(batch,row,z):
+def _orders(batch,row,z,*,graph=None):
     """Extend only the precise layout and world command chain already replayed."""
     by,owners,selected,guards = batch.by,batch.owners,batch.selected,batch.guards
     def one(kind):
@@ -28,21 +28,42 @@ def _orders(batch,row,z):
     work = dict(normalized=owners[source][1],reading=owners[reading][1],
                 source_authority=owners[authority][1])
     directive = one('world-directives')
+    private = {i for i,(sid,o) in owners.items() if o['kind']==I.KIND or sid.startswith('tdi-') or i.startswith('tdi-')
+               or I.WORKER in by[sid].get('run',()) or I.MODE in by[sid].get('run',())}
+    if private:
+        need(batch.project.get('source',{}).get('origin')==TP.SAS.OS.ORIGIN,'original typed source required')
+        if graph is None:
+            graph = PC.project_structure(batch.project,RUN.PL.POLICY,PC.ROOT,batch.home)
+        need(graph[0]==by and graph[4:]==(selected,guards),'changed typed lighting inputs')
     def proof(raw,review):
         roles = B.C.ST.TW.ROLES
-        expected = ['src-'+roles[k] for k in (raw,review)]
         i, = [i for i,(sid,o) in owners.items() if o['kind']==L.WSP.KIND
-              and [parent for parent,_ in selected[sid].values()][5:7]==expected]
+              and [parent for parent,_ in selected[sid].values()][5:6]==['src-'+roles[raw]]]
+        sid = owners[i][0]
+        ids = list(selected[sid])
+        need(len(ids)>=7 and ids[:5]==[source,reading,row['plan'],row['stage'],row['motion']]
+             and RUN.coordinator_mode(by[sid])==L.WSP.MODE and not by[sid].get('diagnostic'),
+             'wrong scene or producer for typed lighting evidence')
+        parent,packet = selected[sid][ids[6]]
+        if packet['kind']==I.KIND:
+            need(ids[6] in private,'missing or reused private directive review')
+            L._typed_packet(graph,ids,roles[raw])
+            private.remove(ids[6])
+        else:
+            need(packet['kind']=='data' and parent=='src-'+roles[review],
+                 'foreign original directive review')
         return i
     local = dict(z,plan=row['plan'],background_layout_request=one(L.NLA.REQUEST),
                  continuity_compile=one('approved-continuity-compile'),
                  world_evidence=proof('world_directive_source','world_directive_review'),
                  wind_evidence=proof('wind_authoring_source','wind_review'))
+    need(not private,'unselected private lighting review')
     env = {'world-directives':directive,'picture-plan':z['picture']}
     def add(scene,suffix,mode,ids,params):
         need(scene==row['scene'] and mode in KINDS,'foreign lighting scope')
         return batch.add(mode,ids,**params)
-    report = L.extend_local_requests(add,local,work,env,by,owners,selected,guards,batch.pending)
+    report = L.extend_local_requests(add,local,work,env,by,owners,selected,guards,batch.pending,
+                                     typed_graph=graph)
     roles = report['roles']
     need(report['can_execute'] is report['production_release'] is False
          and roles['light_world_evidence']==local['world_evidence']
@@ -133,7 +154,7 @@ def after_request(m,project,home,base_sha,stages,graph,scope,orders,roles):
         by,owners = batch.by,batch.owners
         rq,sid,obs = _render_guard(batch,row,z,roles,graph,scope)
         phase = 'Exact layout, current typed source authority and local world evidence required.'
-        z,work = _orders(batch,row,z)
+        z,work = _orders(batch,row,z,graph=graph)
         request,light = z['light_request'],z['light']
         existing = [i for i in (request,light) if owners[i][0] in by]
         positions = {s:n for n,s in enumerate(by)}
@@ -142,8 +163,21 @@ def after_request(m,project,home,base_sha,stages,graph,scope,orders,roles):
              and positions[sid]<positions.get(owners[request][0],len(by))
                  <=positions.get(owners[light][0],len(by)),phase)
         ids = [rq,obs,z['environment_art_work'],*existing[:1]]
+        # A reconstructed declaration cannot substitute for the registered
+        # signed response, source proof and current independent witnesses.
+        reviews = []
+        for role,key in (('world_evidence',I.WORLD),('wind_evidence',I.WIND)):
+            proof = z[role]
+            evidence = list(batch.selected[owners[proof][0]])
+            packet = evidence[6]
+            if owners[packet][1]['kind']==I.KIND:
+                parents = L._typed_packet(graph,evidence,key)
+                reviews.append((parents,packet))
+                ids.extend([proof,packet])
         phase = 'Signed render and layout evidence, owner light packet, independent review and calibration required.'
         pins = A._current(m,project,base_sha,stages,graph,ids)
+        for parents,packet in reviews:
+            need(I.verify_derived(m,project,parents,packet)==packet,phase)
         need(A.NRS.witness_default(m,rq,'request') and A.NRS.witness_default(m,obs,'production-visual')
              and all(work[k]['id'] in pins for k in work),phase)
         if existing:

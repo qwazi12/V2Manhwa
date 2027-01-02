@@ -12,7 +12,18 @@ from motion import worker as W
 need = SP.need
 
 
-def extend_local_requests(add, local, work, environment, by, owners, selected, guards, requests):
+def _typed_packet(graph,evidence,key):
+    """Only the source proof's own selected private response may occupy slot six."""
+    from studio import typed_directive_intake as I
+    parents = evidence[:6]+evidence[7:]
+    q = I.replay(graph,parents)
+    need(q and q['needs'][5]=='src-'+key and q['id']==evidence[6],
+         'foreign, stale or missing typed directive response')
+    return parents
+
+
+def extend_local_requests(add, local, work, environment, by, owners, selected, guards, requests,
+                          *,typed_graph=None):
     """Use the same continuation add/reuse function and exact local layout.
 
     Inspect resolved selections for registered stages, closed requests for
@@ -65,9 +76,17 @@ def extend_local_requests(add, local, work, environment, by, owners, selected, g
          and owners[proof][1]['kind']==WSP.KIND, 'wrong lighting world evidence')
     evidence,turn = parents(proof,WSP.MODE)
     need(len(evidence)>=7 and evidence[:6]==[source,reading,p,s,m,raw]
-         and owners[raw][1]['kind']==owners[evidence[6]][1]['kind']=='data'
+         and owners[raw][1]['kind']=='data'
          and len(turn)<=1 and all(owners[i][1]['kind']=='grounded-turn-force-authority' for i in turn),
          'lighting proof does not bind the original story, reading, local geometry and raw directive')
+    if owners[evidence[6]][1]['kind']!='data':
+        from studio import typed_directive_intake as I
+        from series import scene_asset_source as SAS
+        need(typed_graph is not None and owners[evidence[6]][1]['kind']==I.KIND
+             and typed_graph[0]==by and typed_graph[4:]==(selected,guards)
+             and work['source_authority']['kind']==SAS.SOURCE,
+             'non-original or unverified private lighting input')
+        _typed_packet(typed_graph,evidence,I.WORLD)
     refs = sorted([source,proof])
     need(owners[source][1]['kind']=='story-source' and len(set([layout,*refs]))==3,
          'lighting requires the exact normalized story and world evidence')

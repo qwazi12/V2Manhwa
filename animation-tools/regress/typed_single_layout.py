@@ -60,13 +60,22 @@ def fixture(test,fps=24):
         later.append(dict(st,files=[str(target)],assets={str(target):st['assets'][path]}))
     project = dict(prepared,stages=prepared['stages']+later)
     graph = TA.TR._graph(project,home)
-    # The second prepare adds the repository model only with metric documents.
+    # The second prepare adds all fixed layout tables with metric documents.
     from studio import typed_scene_discovery as scene
     model, = graph[1][scene.MODEL]
     test.assertEqual((model['path'],model['hash']), (str(scene.W.MODEL),scene.MODEL_SHA256))
     test.assertEqual(PC.sha(scene.W.MODEL.read_bytes()),scene.MODEL_SHA256)
     test.assertNotIn(model['id'],pins)
     pins[model['id']] = L.pin(model['id'],'data',scene.MODEL_SHA256)
+    for label,(path,digest) in scene.IT.TABLES.items():
+        if label=='segment-model':
+            continue
+        table, = graph[1]['src-'+label]
+        test.assertEqual((table['id'],table['path'],table['hash']),
+                         ('src:'+path,str(ROOT/path),digest))
+        test.assertEqual(PC.sha((ROOT/path).read_bytes()),digest)
+        test.assertNotIn(table['id'],pins)
+        pins[table['id']] = L.pin(table['id'],'data',digest)
     for outputs in graph[1].values():
         for o in outputs:
             if o.get('source'):
