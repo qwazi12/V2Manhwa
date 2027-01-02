@@ -53,6 +53,14 @@ class Tests(unittest.TestCase):
         self.assertFalse(st['diagnostic'] or F.APP.RUN.media_stage(st))
         self.assertEqual(st['run'][1:3],[A.WORKER,'adopt'])
         self.assertEqual(st['needs'],list(A.ROOTS))
+        roots = {s['id']:s['department'] for s in p['stages'] if s['id'] in A.ROOTS}
+        self.assertEqual([roots[i] for i in A.ROOTS],['sound','planning','intake'])
+        for sid in A.ROOTS:
+            wrong = deepcopy(p)
+            next(s for s in wrong['stages'] if s['id']==sid)['department'] = (
+                'planning' if roots[sid]=='intake' else 'intake')
+            with self.assertRaisesRegex(ValueError,'wrong original typed audio source'):
+                A.exact_stage(wrong,h)
         self.assertEqual({s['id'] for s in p['stages'] if s.get('kind')==A.INTENT},{A.ROOTS[0]})
         self.assertFalse(any(o['kind']==A.INTENT for s in p['stages'] for o in s.get('makes',())))
         roles = self.next_metadata(h,p,scope)['roles']

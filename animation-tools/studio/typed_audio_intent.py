@@ -156,12 +156,12 @@ def _roots(project,home=None):
          and set((*ROOTS,KIND))<=set(by),'missing or repeated typed audio source/check stage')
     if home is None:home = Path(by[ROOTS[1]]['files'][0]).parent
     result = []
-    for sid,kind in zip(ROOTS,(INTENT,'data','data')):
+    for sid,kind,department in zip(ROOTS,(INTENT,'data','data'),('sound','planning','intake'),strict=True):
         s = by[sid]
         path, = s['files']
         key, = RUN.stage_artifact_ids(s,home)
         digest = s['assets'][path]['sha256']
-        need(s==dict(id=sid,kind=kind,department='sound' if kind==INTENT else 'intake',
+        need(s==dict(id=sid,kind=kind,department=department,
                      files=[path],assets={path:{'sha256':digest,'is':'exact caller-pinned '+sid[4:]}})
              and Path(path).is_absolute() and '=' not in key and PC.hash_ok(digest),
              'wrong original typed audio source declaration '+sid)

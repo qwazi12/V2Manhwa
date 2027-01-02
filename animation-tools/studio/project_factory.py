@@ -351,7 +351,7 @@ def create(spec_bytes,spec_sha256,home):
     if 'department_profile' in s:
         from studio import chapter_department_orders as DO
         need(pair is not None and (scene_opt or chapter_authority),'department profile requires current source-local route')
-        department=source_stage('department-profile',s['department_profile'])
+        department=source_stage('department-profile',s['department_profile'],department='planning')
         prepared_profile=W.exact_json(raws[department['id']],'current department profile')
         prepared_orders=DO.prepare(text,comparison,prepared_profile,chapter=q)
         need(prepared_orders['profile']==prepared_profile and prepared_profile['rates']==sorted(fps),

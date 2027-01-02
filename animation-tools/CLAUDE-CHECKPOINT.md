@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `2b09b66d0222bad9717cbdf0f97a7e25d280d38b`
+One unsigned story stops at owner source approval. Native drawing, depth, visibility response and light declarations checked. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_single_layers typed_single_receiver typed_shadow_source typed_painted_layers typed_painted_layer_binding qualified_shadow_inputs typed_occlusion_requests typed_shadow_intent` passed 49/49.
+No real drawings, view delivery, calibrated instrument, signed observations or media tested. Two required signoffs added, 1,761 open. Next check planning profile ownership against the live setup contract.
+
 ## Stage 1 · `115777a5371fb0fc76a36182ae57e211fa5067b0`
 One unsigned scene stops at source approval. Simulated review replies route exact defects to read-only retake checks. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_preview_review typed_preview_acceptance typed_review_retake typed_review_desk typed_single_review typed_advance_guards typed_advance_problems` passed 41/41.
 No live qualification, signed Desk replay, automatic repairs or media tested. Appended Manager history unresolved. 1,759 open. Next check drawing, calibrated light and late signed visibility orders.

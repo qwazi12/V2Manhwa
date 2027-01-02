@@ -270,6 +270,7 @@ SUITES = {
     'qualified_shadow_inputs':'regress/qualified_shadow_inputs.py',
     'typed_occlusion_requests':'regress/typed_occlusion_requests.py',
     'typed_shadow_intent':'regress/typed_shadow_intent.py',
+    'typed_setup_census':'regress/typed_setup_census.py',
     'typed_component_evidence':'regress/typed_component_evidence.py',
     'typed_pose_requests':'regress/typed_pose_requests.py',
     'typed_metric_integrity':'regress/typed_metric_integrity.py',
