@@ -23,7 +23,7 @@ def digest(doc):
     return PC.sha(W.canon(doc)+b'\n')
 
 
-def fixture(n=1):
+def fixture(n=1,*,originals=None):
     """One source, one scene, a single shared batch, separate plan and scene jobs."""
     text,src,reading,*_ = one_source(*{1:('Ivo','conservatory','clock'),
                                       2:('Nia','greenhouse','terrarium','Sol')}[n])
@@ -102,6 +102,8 @@ def fixture(n=1):
                   dispatch_authorized=False,jobs=planned,status='NEEDS REVIEW')
     design['jobs_sha256'] = PC.digest(design)
     pins['planned-jobs'] = pin('planned-jobs',DJ.KIND,digest(design))
+    if originals is not None:
+        originals.update({SI.MODE:owner,op['id']:original})
     return work,design,orders,jobs,pack,pins,dispatch
 
 

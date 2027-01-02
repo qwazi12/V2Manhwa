@@ -2,8 +2,8 @@
 
 Only checked() resolves production evidence. Nothing enters scope.bindings.
 One table owns the shared receipts. Each actor references that table through
-its independently replayed slice. No actor dispatch intent or C2 approval
-is inferred from the cast request.
+its independently replayed slice. A read-only plan intent additionally
+requires both signed owner records. No C2 approval is inferred.
 """
 from copy import deepcopy
 from pathlib import Path
@@ -28,6 +28,10 @@ def _role(key,who):
 def evidence_ids(report,key):
     """Consumer edges only. Never register these as additional producers."""
     if report is None or key not in report['roles']:
+        return set()
+    from studio import typed_actor_intent as I
+    if key.startswith(I.PREFIX):
+        need(report['roles'][key]['evidence']==[], 'a derived intent cannot select a producer')
         return set()
     return set(report['roles'][key]['evidence'])
 
@@ -183,7 +187,7 @@ def checked(m,project,home,scope,rules):
          and out[TD.STORY][0]['hash']==scope['source_sha256'], 'different scene, source or actor roster')
     mapped,_ = PBS._groups(rules,scope['bindings'],graph,scope)
     views = {}
-    role,pending,_,pack = TR._live(m,project,graph,actor_views=views)
+    role,pending,jobs,pack = TR._live(m,project,graph,actor_views=views)
     need(not role and not pending and pack and views,'whole current cast settlement and pack required')
     declarations(project,home,scope,rules,graph,mapped)
     pins = {sid:TR.CEL.pin(m.d['artifacts'][sid]) for key in _lane() for sid in mapped[key]}
@@ -203,6 +207,28 @@ def checked(m,project,home,scope,rules):
     report['roles'].update(tools)
     report['shared_producers'] = producers
     TR.CEL.approved(None,m,list(pins))
+    # _live has already checked the complete settlement and signed actor
+    # views, including both independent original branches. Resolve the
+    # non-executable source views separately from graph-backed evidence.
+    from studio import typed_actor_intent as I
+    current = {i:TR.CEL.pin(a) for i,a in m.d['artifacts'].items() if a['kind']!='code'}
+    def read(i,kind):
+        return V.TA.RI.metadata(m,V.TA.RI.current(m,i,kind))
+    did, = [i for i,pin in current.items() if pin['kind']==V.SD.DJ.KIND]
+    design = read(did,V.SD.DJ.KIND)
+    pair = (TD.SI.MODE,design['roles']['original_intent'])
+    need(len(set(pair))==2 and all(TD.OA.authorized(m,i) for i in pair),
+         'both current signed original owner records required')
+    originals = {i:read(i,TD.OA.KIND) for i in pair}
+    intents = I.derive(views,TD._cast(project),read(TD.SAS.WORK,TD.SAS.WORK),design,
+                       read(jobs['intent']['id'],'data'),current,originals)
+    for key in intents:
+        rule = rules[key]
+        need(key not in report['roles'] and key not in scope['bindings'] and key not in mapped
+             and rule.id==key and rule.department==TD.DEPT and rule.mode=='source'
+             and rule.kinds==(('data',1),) and not rule.optional and not rule.many,
+             'substituted actor intent or duplicate source binding')
+    report['roles'].update(intents)
     need(Manifest(m.path,m.project,trust=SG.PINNED).d==m.d and m.source_ok(),
          'source or cast evidence changed during role replay')
     return report

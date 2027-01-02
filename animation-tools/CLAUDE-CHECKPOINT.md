@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `c879ca07b61f4d7c71ff8670c653a3d77e84fd2b`
+Preview receipt version, ordered plan and backend matched. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_preview_receipt` passed 21/21.
+No live preview, approval or media tested. 1,759 open. Next finish Note 19 actor intent, retry and pose intake.
+
 ## Stage 1 · `1f1fb1a7432457ba700abe67914cf5bb66485b05`
 One unsigned story stops at source approval. Test-only scene, film order and review records linked. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_light_guard typed_prop_handoff typed_resume_scope typed_scene_record_link typed_scene_link typed_single_record typed_single_clip typed_single_wind typed_single_state` passed 35/35.
 No real approvals, media or execution tested. 1,759 open. Next align receipt metadata and apply Note 19.
