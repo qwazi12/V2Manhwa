@@ -18,13 +18,14 @@ class Tests(unittest.TestCase):
         from gateset import ROUTES
         h,p,scope,orders,batches = F.fixture(self)
         graph = E.TR._graph(p,h)
+        before_job = p
         p,qs,_ = C.batch(p,h,graph,scope,orders,batches)
         jid = qs[-1]['id']
         profile = {k:scope[k] for k in E.TA.CSR.CO.PROFILE_FIELDS}
         req = PC.requirements('typed-text',cast=scope['cast'],rates=scope['rates'],**profile)
         groups = {key:kind for kind,((_,key),) in T._groups(req).items()}
 
-        def inspect(doc,*,saved=False):
+        def inspect(doc,*,saved=False,has_model=True):
             s = F.S.W.repin(doc,scope)
             raw = P.PF.canon(doc) if saved else PC.canon(doc)
             s['project_sha256'] = PC.sha(raw)
@@ -44,6 +45,14 @@ class Tests(unittest.TestCase):
                              'NATIVE_CHARACTER_TRANSPORT_UNPROVEN'}<={f['code'] for f in report['holds']})
             rows = {r['role']:r for r in report['bound_rows']}
             missing = {f['role'] for f in report['structural_faults'] if f['code']=='MISSING_ROLE'}
+            if has_model:
+                self.assertEqual(rows[C.ROLE]['stage'],C.ROOT)
+                self.assertNotIn(C.ROLE,missing)
+                self.assertFalse(any(f['role']==C.ROLE or f['stage']==C.ROOT
+                                     for f in report['structural_faults']))
+            else:
+                self.assertNotIn(C.ROLE,rows)
+                self.assertIn(C.ROLE,missing)
             # Local scene inputs never become singleton global equivalents.
             self.assertTrue({'motion','camera','design-pack@'+scope['cast'][0],
                              *req[C.JOBS].guard_direct}<=missing)
@@ -55,14 +64,66 @@ class Tests(unittest.TestCase):
                     self.assertTrue(any(f['code']=='MISSING_DIRECT_INPUT' and f['role']==role
                                         and f['stage']==rows[role]['stage']
                                         for f in report['structural_faults']))
-            self.assertTrue(({C.JOBS,T.ROLE}|groups.keys()).isdisjoint(s['bindings']))
+            self.assertTrue(({C.ROLE,C.JOBS,T.ROLE}|groups.keys()).isdisjoint(s['bindings']))
+            self.assertEqual(C.ROOT in s['auxiliary'],has_model)
             unused = {f['role'] for f in report['structural_faults']
                       if f['code']=='UNCONSUMED_PRODUCTION_EVIDENCE'}
             return rows,missing,set(T.TOOLS)&unused
 
-        rows,missing,unused = inspect(p)
+        absent = dict(before_job,stages=[s for s in before_job['stages'] if s['id']!=C.ROOT])
+        rows,missing,unused = inspect(absent,has_model=False)
+        self.assertTrue({C.ROLE,C.JOBS,T.ROLE,*groups}<=missing)
+        self.assertEqual(unused,set(T.TOOLS))
+        rows,missing,unused = inspect(before_job)
         self.assertTrue({C.JOBS,T.ROLE,*groups}<=missing)
         self.assertEqual(unused,set(T.TOOLS))
+        rows,missing,unused = inspect(p)
+        self.assertTrue({T.ROLE,*groups}<=missing)
+        self.assertNotIn(C.JOBS,missing)
+        self.assertEqual(rows[C.JOBS]['stage'],jid)
+        self.assertEqual(rows[C.JOBS]['selected_inputs'],qs[-1]['inputs'])
+        self.assertIn(C.model(graph,h),rows[C.JOBS]['selected_inputs'])
+        self.assertTrue(set(batches[0]['acceptance_guard_ids'])<=set(rows[C.JOBS]['guard_inputs']))
+        self.assertEqual(unused,set(T.TOOLS))
+
+        # The job is already exact before any provider is requested. A
+        # different data root, swapped inputs or hidden stage cannot earn it.
+        for fault in ('model-alias','model-hidden','model-copy','stale','job-hidden',
+                      'model-exchange','job-exchange','job-duplicate','job-retry'):
+            doc = deepcopy(p)
+            by = {st['id']:st for st in doc['stages']}
+            root,job = by[C.ROOT],by[jid]
+            path, = root['files']
+            if fault=='model-copy':
+                copy = str(h/'copy-model.json')
+                doc['stages'].append(dict(root,id='copy-model',files=[copy],
+                    assets={copy:dict(root['assets'][path],**{'is':'other input'})}))
+            if fault=='stale':
+                root['assets'][path]['sha256'] = 'a'*64
+            if fault=='model-exchange':
+                original = C.model(graph,h)
+                other = scope['bindings']['source'][0]
+                job['needs'][job['needs'].index(C.ROOT)] = other
+                job['inputs'][job['inputs'].index(original)] = graph[1][other][0]['id']
+            if fault=='job-exchange':
+                job['inputs'][:2] = job['inputs'][:2][::-1]
+            if fault=='job-duplicate':
+                other = deepcopy(job)
+                other['id'] = other['makes'][0]['id'] = 'another-job'
+                other['makes'][0]['path'] = 'another-job.json'
+                doc['stages'].append(other)
+            if fault=='job-retry':
+                job['retries'] = False
+            s = F.S.W.repin(doc,deepcopy(scope))
+            if fault=='model-alias':
+                s['bindings'][C.ROLE] = [C.ROOT]
+            if fault=='model-hidden':
+                s['auxiliary'].remove(C.ROOT)
+            if fault=='job-hidden':
+                s['auxiliary'].remove(jid)
+            with self.subTest(before_request=fault),self.assertRaises((ValueError,C.RUN.Invalid)):
+                P.I.project(doc,s,h,E.TR._graph(doc,h),req)
+
         g = E.TR._graph(p,h)
         current = F.S.W.repin(p,scope)
         checks,mapped = T.TD.context(p,current,req,g,h)

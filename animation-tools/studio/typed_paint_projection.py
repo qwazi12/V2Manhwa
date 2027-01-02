@@ -59,31 +59,64 @@ def _preview(project,scope,home,graph,rules,jid):
 
 
 def project(project,scope,home,graph,rules,audit,checks,mapped):
-    """Consume only an exact native request and the present evidence prefix."""
-    if T.ROLE not in mapped:
-        return audit
+    """Account for the exact model and job even before any provider request.
+
+    The saved scope must keep these local producers auxiliary. The audit
+    still owes all global predecessors, guards and actual approvals.
+    """
     by,out,edges,_,selected,guards = graph
-    jid, = mapped[C.JOBS]
-    rid, = mapped[T.ROLE]
     bound = dict(audit['bindings'])
-    need(T.TD.ROLE in bound and list(by.values())==project['stages']
-         and jid==T._job(graph,scope) and all(bound[k]==mapped[k]==scope['bindings'][k]
-             for tool in T.TOOLS for k in (tool,tool+'-input'))
-         and T.PRQ.validate_binding(T.ROLE,by[rid],rules,mapped,graph,home),
-         'different drawing job, original tool or guard')
+    need({C.ROLE,C.JOBS}.isdisjoint(bound) and {C.ROLE,C.JOBS}.isdisjoint(scope['bindings']),
+         'pre-bound typed drawing model or job')
+    sources = [sid for sid,st in by.items() if sid==C.ROOT or any(
+        a.get('is')=='exact caller-pinned '+C.ROLE for a in st.get('assets',{}).values())]
+    has_jobs = any(o['kind']==T.P.JOB_KIND for items in out.values() for o in items)
+    if not sources and not has_jobs and T.ROLE not in mapped:
+        return audit
     # PC.scope_data has pinned the saved bytes. The native declaration
     # planner uses a separate canonical graph digest, never a source grant.
     digest = PC.digest(project)
-    need(scope['project_sha256'] in (digest,PC.sha(PF.canon(project))),
+    need(scope['project_sha256'] in (digest,PC.sha(PF.canon(project)))
+         and list(by.values())==project['stages'],
          'changed drawing project')
+    used = TP.validate_shape(scope,project).union(*(set(ids) for ids in bound.values()))
+    need(sources==[C.ROOT] and C.ROOT not in used and scope['auxiliary'].count(C.ROOT)==1
+         and audit['auxiliary'].count(C.ROOT)==1 and not selected[C.ROOT] and not guards[C.ROOT]
+         and rules[C.ROLE]==checks[C.ROLE]==PC.Role(C.ROLE,'drawing',(('data',1),),mode='supplied'),
+         'missing, reused or changed painter descriptor')
+    model = C.model(graph,home)
+    need(model and [model]==C.RUN.stage_artifact_ids(by[C.ROOT],home)
+         and sum(o.get('hash')==out[C.ROOT][0]['hash']
+                 for rows in out.values() for o in rows if o.get('source'))==1,
+         'aliased painter descriptor')
+    DS._bound_role(C.ROLE,rules[C.ROLE],[C.ROOT],graph,scope)
+    bound[C.ROLE] = [C.ROOT]
+    added = {C.ROOT}
+
+    def projected():
+        return dict(audit,bindings=bound,auxiliary=[sid for sid in audit['auxiliary'] if sid not in added])
+    if not has_jobs and T.ROLE not in mapped:
+        return projected()
+
+    jid = T._job(graph,scope)
+    need(T.TD.ROLE in bound and selected[jid].get(model)==(C.ROOT,out[C.ROOT][0]),
+         'foreign drawing job or painter model')
+    groups = {key:kind for kind,((_,key),) in T._groups(checks).items()}
+    rid = None
+    if T.ROLE in mapped:
+        rid, = mapped[T.ROLE]
+        need(mapped[C.JOBS]==[jid] and all(bound[k]==mapped[k]==scope['bindings'][k]
+                 for tool in T.TOOLS for k in (tool,tool+'-input'))
+             and T.PRQ.validate_binding(T.ROLE,by[rid],rules,mapped,graph,home),
+             'different drawing job, original tool or guard')
+    else:
+        need(C.JOBS not in mapped and groups.keys().isdisjoint(mapped),'premature provider job binding')
+        mapped = {**mapped,C.JOBS:[jid]}
     orders = _orders(project,scope,home,graph)
     preview = _preview(project,scope,home,graph,rules,jid)
     doc,pending,_ = C.batch(project,home,graph,dict(scope,project_sha256=digest),orders,[preview])
     need(doc==project and not pending,'missing native drawing declaration')
 
-    used = TP.validate_shape(scope,project).union(*(set(ids) for ids in bound.values()))
-    added = set()
-    groups = {key:kind for kind,((_,key),) in T._groups(checks).items()}
     for key in (C.JOBS,T.ROLE,*groups):
         rule = rules[key]
         need(key not in bound and rule==checks[key] and not rule.optional
@@ -100,7 +133,8 @@ def project(project,scope,home,graph,rules,audit,checks,mapped):
              and edges[sid]==set(st['needs']),'hidden, reused or changed drawing producer')
         DS._bound_role(key,rule,[sid],graph,scope)
         if key in groups:
+            need(rid is not None,'drawing evidence without its own provider request')
             I._check_stage(graph,mapped,{rid},sid,T.ROLE,groups[key])
         bound[key] = [sid]
         added.add(sid)
-    return dict(audit,bindings=bound,auxiliary=[sid for sid in audit['auxiliary'] if sid not in added])
+    return projected()
