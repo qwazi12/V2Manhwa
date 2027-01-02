@@ -199,6 +199,8 @@ SUITES = {
     'typed_shadow_source':'regress/typed_shadow_source.py',
     'typed_single_frames':'regress/typed_single_frames.py',
     'typed_single_candidate':'regress/typed_single_candidate.py',
+    'typed_single_shadow':'regress/typed_single_shadow.py',
+    'typed_single_frame_proof':'regress/typed_single_frame_proof.py',
     'typed_component_evidence':'regress/typed_component_evidence.py',
     'typed_pose_requests':'regress/typed_pose_requests.py',
     'typed_metric_integrity':'regress/typed_metric_integrity.py',

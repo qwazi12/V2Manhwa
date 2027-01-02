@@ -315,6 +315,10 @@ def after_layers(m,project,home,base_sha,stages,graph,scope,orders,roles,z,q,F,s
             doc,pending,_ = TW._replay(project,home,graph,requests,[])
         need(A._current(m,project,base_sha,stages,graph,ids)==pins,phase)
         A.MA.active(A.MODE)
+        if not pending and holds:
+            from studio import typed_shadow_requests as TS
+            return TS.after_base(m,project,home,base_sha,stages,graph,scope,orders,roles,z,F,
+                                 specs,groups,designs,ids,pins,holds)
         if not pending and not holds:
             from studio import typed_ledger_requests as ledger
             return ledger.after_auxiliary(m,project,home,base_sha,stages,graph,scope,orders,

@@ -61,6 +61,10 @@ def after_complete(m,project,home,base_sha,stages,graph,scope,orders,roles,z):
         need(set(acquisitions)==set(outputs)-{q['id'] for q in pending},phase)
         need(A._current(m,project,base_sha,stages,graph,checked)==pins,phase)
         A.MA.active(A.MODE)
+        if not pending:
+            from studio import typed_frame_proof_requests as proofs
+            return proofs.after_acquisitions(m,project,home,base_sha,stages,graph,scope,
+                                             orders,roles,z,ids,frames,outputs)
         phase='Independent signed frame acquisitions and exact scene masks required.'
         return doc,pending,[dict(scope=scene['scene'],reason=phase)]
     except (ValueError,TypeError,KeyError,AttributeError,IndexError,OSError,A.D.Blocked,
