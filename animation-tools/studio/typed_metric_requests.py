@@ -18,7 +18,8 @@ MODES = (A.MODE, SP.I.MODE, SP.M.MODE)
 need = SP.need
 
 
-def _pose_roster(poses, actor, assembly, rig, component, views, owners, guards, pinned, child):
+def _pose_roster(poses, actor, assembly, rig, component, views, owners, guards, pinned, child,
+                 derived_packet):
     """Match native pose declarations only. Independent measurement is still required."""
     from studio.character_pose_requests import AP, PR, AO, ACQ, AMI, _unit
     def output(i):
@@ -122,7 +123,11 @@ def _pose_roster(poses, actor, assembly, rig, component, views, owners, guards, 
             need(layer in layers and layer not in covered and mask in amodal and mask not in independent
                  and parents==[observer,layer,src,mask],'wrong independent pose proof or exchanged mask')
             packet = child(inputs(src),AMI.PACKET)
-            need(not pinned(packet,AMI.PACKET) and packet not in seen,'repeated or unpinned independent packet')
+            if output(packet).get('source'):
+                need(not pinned(packet,AMI.PACKET) and packet not in seen,'repeated or unpinned independent packet')
+            else:
+                need(packet not in seen,'repeated independent packet')
+                derived_packet(packet,observer,layer,picture)
             seen.add(packet)
             exact(src,[observer,layer,packet])
             exact(mask,[observer,layer,packet,src])
@@ -176,6 +181,20 @@ def continuation(project, home, inputs, current_pins, *, root=SP.ROOT):
         hits = [i for i in ids if owners[i][1]['kind']==kind]
         need(len(hits)==1, 'one exact selected '+kind+' required')
         return hits[0]
+
+    def derived_packet(i, observer, layer, picture):
+        # Replay only the declaration. The signed route still requires
+        # typed_pose_requests.checked and its registered evaluator receipt.
+        from studio import typed_pose_intake as I
+        ids = [observer,layer,picture]
+        need(pinned(i,I.AMI.PACKET,I.MODE)==ids and owners[i][0]==i
+             and all(owners[j][0]==j for j in ids),'foreign independent packet or selected pose parents')
+        digest = I.scope_digest(project['name'],work['source_event'],*(current_pins[j] for j in ids))
+        request = I.proposal(digest,current_pins[i]['sha256'],ids)
+        worker,dept,makes = DG.declaration(I.MODE,request['id'],request['params'])
+        need(type(by[i].get('retries')) is int and by[i]==dict(id=request['id'],department=dept,run=['{py}',worker,I.MODE],
+                         inputs=ids,needs=ids,guard_inputs=[],makes=makes,retries=0),
+             'independent packet identity, current inputs or digest changed')
 
     def unique(kind, parents):
         hits = [i for i,(s,o) in owners.items() if o['kind']==kind and set(parents)<=set(selected[s])]
@@ -242,7 +261,8 @@ def continuation(project, home, inputs, current_pins, *, root=SP.ROOT):
              'foreign articulation job set')
         poses = set(roster) - {sheet,rig,assembly}
         need(len(poses)==len(pose_slots()), 'missing or repeated pose evidence')
-        _pose_roster(poses,doc['actor'],assembly,rig,component,views,owners,guards,pinned,child)
+        _pose_roster(poses,doc['actor'],assembly,rig,component,views,owners,guards,pinned,child,
+                     derived_packet)
         packages[who] = [sheet,rig,pack,adoption,art]
 
     flags = dict(can_execute=False, production_release=False, actual_source_grant_verified=False,

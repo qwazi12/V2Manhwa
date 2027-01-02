@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'studio')]
 from regress import design_work_inputs as D, stage_one_coverage as S
 from regress.source_fixture_helpers import pin
-from studio import typed_metric_requests as T, character_stage_requests as CSR
+from studio import typed_metric_requests as T, character_stage_requests as CSR, typed_pose_intake as I
 from regress import typed_metric_integrity as MI
 
 F, W, A, SAS, SI, RUN = S.F, S.F.W, T.A, T.SAS, T.SI, T.RUN
@@ -22,7 +22,7 @@ LAYER = 'articulation-pose-layer'
 MASK = 'articulation-renderer-mask'
 
 
-def fixture(test, home, scenes):
+def fixture(test, home, scenes, *, derived=False):
     spec, _ = F.fixture(home, scenes)
     if scenes == F.B:
         S.add_action(home, spec)
@@ -103,14 +103,77 @@ def fixture(test, home, scenes):
         assembly = declare('assembly',A.AP.JOBS,[sheet,rig,orders,pack,views,link],[adopt])
         poses = pose_declarations(assembly)
         declare('articulation',A.AP.FINAL_MODE,[sheet,rig,assembly,*poses])
+    if derived:
+        declarations = _derived(project,declarations,pins,owners,work['source_event'])
     return T.DG.extend(project,declarations,home)['project'],packet,pins
 
 
+def _derived(project,declarations,pins,owners,event):
+    """Replace only inert packet roots and edges. No live signatures or receipts."""
+    roots = {owners[i] for i,p in pins.items() if p['kind']==MI.AMI.PACKET}
+    project['stages'] = [st for st in project['stages'] if st['id'] not in roots]
+    by = {q['id']:q for q in declarations}
+    result, replacements = [], {}
+    for q in declarations:
+        if q['mode']==MI.AMI.SOURCE:
+            observer,layer,old = q['inputs']
+            picture, = [i for i in by[observer]['inputs'] if pins[i]['kind']==MI.AP.PICTURE]
+            ids = [observer,layer,picture]
+            digest = I.scope_digest(project['name'],event,*(pins[i] for i in ids))
+            sha = pins.pop(old)['sha256']
+            proposal = I.proposal(digest,sha,ids)
+            sid = proposal['id']
+            pins[sid] = pin(sid,MI.AMI.PACKET,sha)
+            replacements[old] = replacements[owners[old]] = sid
+            result.append(proposal)
+        for field in ('inputs','needs'):
+            q[field] = [replacements.get(i,i) for i in q[field]]
+        result.append(q)
+    return result
+
+
 class Tests(unittest.TestCase):
+    def _check_derived(self,home,project,packet,pins,scenes):
+        with self.subTest(scenes=len(scenes),derived=True):
+            self.assertFalse(any(st.get('kind')==MI.AMI.PACKET for st in project['stages']))
+            st = next(s for s in project['stages'] if s.get('run',[])[-1:]==[I.MODE])
+            sid = st['id']
+            observer,layer,picture = st['inputs']
+            for fault in ('digest','identity','observer','layer','picture','parent','path','retry','missing'):
+                with self.subTest(scenes=len(scenes),fault=fault):
+                    graph,live = deepcopy((project,pins))
+                    stages = {s['id']:s for s in graph['stages']}
+                    current = stages[sid]
+                    if fault=='missing':
+                        del live[sid]
+                        held = T.continuation(graph,home,packet,live)
+                        self.assertIsNone(held['project'])
+                        self.assertEqual(held['requests'],[])
+                        continue
+                    if fault=='digest':
+                        live[sid]['sha256'] = '0'*64
+                    elif fault=='identity':
+                        live[sid]['id'] = picture
+                    elif fault=='retry':
+                        current['retries'] = False
+                    elif fault=='path':
+                        current['makes'][0]['path'] = 'altered.json'
+                    elif fault=='parent':
+                        other, = [i for i in stages[observer]['inputs']
+                                  if i!=layer and live[i]['kind']==MI.AP.LAYER]
+                        current['inputs'] = current['needs'] = [observer,other,picture]
+                    else:
+                        i = dict(observer=observer,layer=layer,picture=picture)[fault]
+                        live[i]['version'] += 1
+                    with self.assertRaises(ValueError):
+                        T.continuation(graph,home,packet,live)
+
     def test_continue_scene_replays_complete_cast(self):
-        for scenes in (F.A,F.B):
+        for scenes,derived in ((F.A,False),(F.B,False),(F.B,True),(F.A,True)):
             home = F.Tests.home(self)
-            project, packet, pins = fixture(self,home,scenes)
+            project, packet, pins = fixture(self,home,scenes,derived=derived)
+            if derived:
+                self._check_derived(home,project,packet,pins,scenes)
             result = T.continuation(project,home,packet,pins)
             self.assertEqual([q['mode'] for q in result['requests']],list(T.MODES))
             self.assertFalse(any(result[k] for k in ('can_execute','production_release',

@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `c318dbd12fb69e71bc2df0735cf3e368c41c02f4`
+Unsigned one scene waits for current source permission. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_evidence_projection typed_cel_provider` 26/26.
+`python3 regress/ci_source.py --only typed_paint_projection` pending when prepared. No live drawings, authority or settlement tested. 1,761 open. Next verify derived evidence in metric setup.
+
 ## Stage 1 · `8974811bd48d7b4deb16f6444c0f695724f67098`
 One scene waits at source permission. Exact signed file digest and canonical pose graph compared separately. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_pose_projection` 24/24. No live signatures, independent evaluator or media tested.
 At 2fffb63c8ca1426d843af123c2faac8e4d66080d `python3 regress/ci_source.py --only typed_path_coverage typed_sound_record` passed 2/2. Six unapproved requests refused. 1,761 open. Next audit drawing orders and provider guards.
