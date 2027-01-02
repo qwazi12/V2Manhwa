@@ -191,6 +191,7 @@ DATA_ONLY_REVIEWED = frozenset({
     'typed_paint_batch_requests.py',
     'typed_paint_charges.py',
     'typed_pose_declarations.py',
+    'typed_actor_view_inputs.py',
     'typed_component_evidence.py',
     'typed_pose_requests.py',
     'typed_metric_integrity.py',

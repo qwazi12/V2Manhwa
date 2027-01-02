@@ -1195,6 +1195,23 @@ def _pose_audit(s,req,by,bound,mapped,local_ids,actors,packets):
     return view,{**bound,**extra},{**mapped,**owners},report
 
 
+def _missing_inputs(role,rule,req,scope,character_mode,edges,ids):
+    """Check direct edges after resolving any verified shared cast references."""
+    missing={i for name in rule.direct+rule.guard_direct for i in ids(name)}-edges
+    # A scene job and pack have the correct kinds but do not, by
+    # themselves, prove the individual plan's acquisition. A required
+    # predecessor with no binding cannot disappear from this check.
+    if ('local_plans' in scope and character_mode=='native-generated'
+            and role.partition('@')[0] in ('design-observation','design-recipe')):
+        missing.update(k for k in rule.direct if not req[k].optional and not ids(k))
+    # Projected drawing requests remain proposals. Incidental local
+    # edges cannot stand in for missing roles or reviewed previews.
+    if ('local_plans' in scope and character_mode=='native-generated'
+            and role in ('cel-jobs','art-provider-request')):
+        missing.update(k for k in rule.direct+rule.guard_direct if not req[k].optional and not ids(k))
+    return missing
+
+
 def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,current_manifest=None,current_stages=None):
     """Pure static assertion. Actual project loader should also validate path
     rules/command lineage before running. Returns candidate preflight contract
@@ -1418,18 +1435,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
                     elif not st.get('inputs') or st['inputs'][-1] not in selected[i] or selected[i][st['inputs'][-1]][1]['kind']!=OPT.SSR.KIND:
                         issue('SHADOW_REQUEST_SCOPE',role,'current native shadow request required',i)
             # Exact predecessor requirements and anti-cycle/dependency ancestry.
-            missing=required_inputs(v.direct+v.guard_direct)-edges[i]
-            # A scene job and pack have the correct kinds but do not, by
-            # themselves, prove the individual plan's acquisition. A required
-            # predecessor with no binding cannot disappear from this check.
-            if ('local_plans' in s and character_mode=='native-generated'
-                    and role.partition('@')[0] in ('design-observation','design-recipe')):
-                missing.update(k for k in v.direct if not req[k].optional and not ids(k))
-            # Projected drawing requests remain proposals. Incidental local
-            # edges cannot stand in for missing roles or reviewed previews.
-            if ('local_plans' in s and character_mode=='native-generated'
-                    and role in ('cel-jobs','art-provider-request')):
-                missing.update(k for k in v.direct+v.guard_direct if not req[k].optional and not ids(k))
+            missing=_missing_inputs(role,v,req,s,character_mode,edges[i],ids)
             if missing:issue('MISSING_DIRECT_INPUT',role,'missing direct required stages: '+', '.join(sorted(missing)),i)
             # Exact optional source ambient proof is a single role group.
             # If a current request is supplied to the project and a source
