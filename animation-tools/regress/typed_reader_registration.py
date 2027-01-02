@@ -118,5 +118,75 @@ class Tests(unittest.TestCase):
                 G._check_delta(prior,after,scope,rows,intake)
 
 
+class DisclosureTests(unittest.TestCase):
+    def setUp(self):
+        from regress import typed_reader_reveals as D
+        D.Tests.setUp(self)
+        self.verifier = D.V
+
+    def test_unsigned_stops_before_response_or_transaction(self):
+        ref = B.A.T.CA.store_next(self.ref['path'],self.expanded,self.ref['sha256'])
+        path = self.out/G.SI.NAME
+        unsigned = G.SI.Manifest(path,project=self.project['name'])
+        B.A.F.ref(self.out,G.SI.NAME,unsigned.d)
+        before = G.R._local(path)
+        args = self.expanded,self.home,ref,self.out,self.project,self.ref
+        def call(protocol,prior=before[1]):
+            return G.register_reveals(*args,protocol,prior_manifest_sha256=prior,
+                                      proposal_sha256='a'*64)
+        with patch.object(G.SI.Manifest,'_tx',side_effect=AssertionError('no transaction')), \
+             patch.object(self.verifier,'_read',side_effect=AssertionError('no document reads')), \
+             patch.object(G.SI,'collect',side_effect=AssertionError('no inventory expansion')):
+            with self.assertRaisesRegex(ValueError,'Missing original owner source permission'):
+                call(self.protocol)
+            with self.assertRaisesRegex(ValueError,'Prior reader manifest pin changed'):
+                call(self.protocol,prior='f'*64)
+            with self.assertRaises(ValueError):
+                call(dict(self.protocol,approved=True))
+            with self.assertRaises(ValueError):
+                call(dict(self.protocol,responses=self.protocol['reveals']))
+            with self.assertRaises(ValueError):
+                G._accepted(unsigned,{})
+        self.assertEqual(G.R._local(path),before)
+        self.assertEqual(list(self.out.iterdir()),[path])
+
+    def test_only_four_exact_roles(self):
+        V = self.verifier
+        pins = V._pins(self.protocol,self.home,self.out)
+        candidate,ids = V._declarations(self.expanded,self.home,*pins)
+        self.assertEqual(G._reveal_ids(candidate,self.home),ids)
+        for fault in ('omit','swap','repeat','kind','guard_only','wrong_pair','register','extra'):
+            bad = deepcopy(candidate)
+            s = bad['stages']
+            if fault=='omit':s[6]['files'].pop()
+            if fault=='swap':s[7],s[8] = s[8],s[7]
+            if fault=='repeat':s[8]['files'] = s[7]['files']
+            if fault=='kind':s[8]['kind'] = 'report'
+            if fault=='guard_only':s[9]['inputs'].pop()
+            if fault=='wrong_pair':s[9]['inputs'][0] = 'foreign'
+            if fault=='register':s[10]['inputs'] = [G.C.CR.COMMIT_SET]
+            if fault=='extra':s.append(s[-1])
+            with self.subTest(fault=fault),self.assertRaises(ValueError):
+                G._reveal_ids(bad,self.home)
+
+        # Inert rows only. No raw response paths are opened.
+        old = dict(id='src:source.txt',sha256=self.story['sha256'],filesystem={})
+        prior = dict(artifacts={old['id']:{}},source=dict(scope=dict(inputs=[old])))
+        refs = {old['id']:self.story,**{i:vars(r) for i,r in zip(ids,[*pins[0],*pins[1]])}}
+        intake = ({i:(Path(r['path']),'data',r['sha256']) for i,r in refs.items()},
+                  {i:(False,None) for i in refs},{i:r['sha256'] for i,r in refs.items()},
+                  {i:{} for i in refs})
+        rows = G._rows(prior,self.out,ids,intake,reveals=True)
+        self.assertEqual({i for i,kind,_ in rows if kind=='data'},set(ids))
+        with self.assertRaises(ValueError):
+            G._rows(prior,self.out,ids,intake)
+        for bad in (ids[:2],ids[:-1],ids[:3]+[ids[0]],ids+['other']):
+            with self.assertRaises(ValueError):
+                G._rows(prior,self.out,bad,intake,reveals=True)
+        prior['artifacts'][ids[-1]] = {}
+        with self.assertRaises(ValueError):
+            G._rows(prior,self.out,ids,intake,reveals=True)
+
+
 if __name__=='__main__':
     unittest.main()
