@@ -4,7 +4,7 @@ Reuses the prepared, unsigned graph. Never enters the live verification path.
 """
 from copy import deepcopy
 
-from studio import provider_settlement_stage as PBS, typed_actor_view_roles as R
+from studio import provider_attestation as PA, provider_settlement_stage as PBS, typed_actor_view_roles as R
 
 
 def check(test,project,home,scope,rules,graph):
@@ -14,6 +14,16 @@ def check(test,project,home,scope,rules,graph):
     bound = scope['bindings']
     mapped,_ = PBS._groups(rules,bound,graph,scope)
     before = deepcopy(mapped)
+    producers,tools = R.shared_producers(project,scope,rules,graph,mapped)
+    test.assertEqual(len(producers),11)
+    test.assertTrue(producers.keys()<=set(scope['auxiliary']))
+    test.assertEqual(set(tools),{'design-tool-'+k for k in PA.KINDS})
+    for key,item in tools.items():
+        test.assertEqual(item['evidence'],bound['scene-'+key])
+        test.assertEqual([item['request']],mapped[TD.ROLE])
+    for key in (*producers.values(),*('scene-'+k for k in tools)):
+        with test.subTest(reused=key),test.assertRaises(ValueError):
+            R.shared_producers(project,scope,rules,graph,{**mapped,key:mapped[TD.ROLE]})
     test.assertIsNone(R.declarations(project,home,scope,rules,graph,mapped))
     test.assertEqual(mapped,before)
 

@@ -125,6 +125,44 @@ def declarations(project,home,scope,rules,graph,mapped):
     need(set(owners)==set(mapped[TR.RAW]),'missing actor view for shared candidate')
 
 
+def shared_producers(project,scope,rules,graph,mapped):
+    """Separate typed provider producers from untyped auxiliary inputs.
+
+    Keep the original declarations in scope for all provider validators.
+    Only the live caller may use this index to account for verified evidence.
+    """
+    from studio import provider_attestation as PA, department_stage_requests as DS
+    by,out,_,anc,selected,guards = graph
+    bound = scope['bindings']
+    reserved = {sid for ids in bound.values() for sid in ids}
+    request, = mapped[TD.ROLE]
+    producers,tools = {},{}
+    expected = (*RD.roles(TD.ROLE),'scene-design-authorization','scene-design-started',
+                *PT.roles(TD.ROLE),*PBS.roles(TD.ROLE))
+    original,_ = PBS._groups(rules,bound,graph,scope)
+    for key in expected:
+        sid, = mapped[key]
+        o, = out[sid]
+        need(original[key]==[sid] and sid not in reserved and sid not in producers
+             and scope['auxiliary'].count(sid)==1 and sid in anc[TR.PACK]
+             and request in anc[sid] and o['id']==sid and not by[sid].get('diagnostic')
+             and by[sid]['makes'][0]['request_role']==TD.ROLE,
+             'foreign or repeated cast provider evidence')
+        producers[sid] = key
+    for kind in PA.KINDS:
+        key = TD.PREFIX+kind
+        role = 'design-tool-'+kind
+        sid, = mapped[key]
+        rule = rules[role]
+        need(role not in bound and rule.many and not rule.optional and rule.kinds==((kind,1),)
+             and bound[key]==[sid] and sid in anc[TR.PACK] and sid not in scope['auxiliary']
+             and list(selected[sid])==[request] and not guards[sid]
+             and TD.verify_declaration(project,by[sid]),'foreign cast tool observation')
+        DS._bound_role(role,rule,[sid],graph,scope)
+        tools[role] = dict(request=request,evidence=[sid])
+    return producers,tools
+
+
 def checked(m,project,home,scope,rules):
     """Call from the contract audit after typed_actor_projection.project.
 
@@ -152,6 +190,18 @@ def checked(m,project,home,scope,rules):
     report = _inventory(views,cast,rules,mapped,pins)
     for key,row in report['roles'].items():
         DS._bound_role(key,rules[key],row['evidence'],graph,scope)
+    producers,tools = shared_producers(project,scope,rules,graph,mapped)
+    need(producers.keys()<=pins.keys() and not tools.keys() & report['roles'].keys(),
+         'unverified producer or duplicate tool role')
+    for item in tools.values():
+        i, = item['evidence']
+        pin = TR.CEL.pin(m.d['artifacts'][i])
+        need(pin['id']==i and pin['kind']==out[i][0]['kind'] and i not in pins,
+             'wrong attestation pin')
+        pins[i] = pin
+        report['evidence'][i] = pin
+    report['roles'].update(tools)
+    report['shared_producers'] = producers
     TR.CEL.approved(None,m,list(pins))
     need(Manifest(m.path,m.project,trust=SG.PINNED).d==m.d and m.source_ok(),
          'source or cast evidence changed during role replay')

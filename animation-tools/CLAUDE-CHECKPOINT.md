@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `a5af5a15a11aa88367e8dc0222248489461cbe41`
+One scene refuses hidden actor failures and checks local retry scope. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_cast_retake typed_design_rejection typed_actor_requests typed_component_requests` passed 36/36.
+Unsigned source remains blocked. No live approval, retry dispatch or media tested. 1,759 open. Next classify the shared provider witnesses.
+
 ## Stage 1 · `b1f0b8663bf82205cbb70b2f98d776b0b6df0397`
 The one-scene audit requires signed shared evidence before resolving actor roles. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_actor_view_roles typed_actor_views typed_cast_projection` passed 26/26.
 The command stops before unsigned source use. Separate plan intent still open. Live approvals and media untested. 1,759 open. Next protect rejected observations.

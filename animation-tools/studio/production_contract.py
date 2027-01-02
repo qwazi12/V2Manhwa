@@ -1248,13 +1248,20 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
         for k in force:
             if not bound.get(k):issue('MISSING_TURN_FORCE_ROLE',k,'conditional measured turn authority chain is incomplete; native turn remains held',hold=True)
     for role in ordinary_prop_chain_missing(bound,render_mode):issue('MISSING_REQUIRED_PROP_EVIDENCE',role,'prop-aware production branch declared; full independent amodal/contact/force chain must exist')
-    auxiliary=set(s['auxiliary'])
+    # The provider validators require their typed cast stages in the
+    # original auxiliary roster. Classify those producers once for the
+    # inventory only, after the full signed replay. Never hide a typed
+    # output as untyped auxiliary data or bind it once per actor.
+    shared=actor_report['shared_producers'] if actor_report else {}
+    need(shared.keys()<=set(s['auxiliary']) and not shared.keys() & (mapped.keys()|local_ids),
+         'foreign or reused shared provider stage')
+    auxiliary=set(s['auxiliary'])-shared.keys()
     for i in auxiliary:
         if i not in by:issue('UNKNOWN_AUXILIARY','auxiliary','declared auxiliary stage missing',i)
         elif i in mapped:issue('STAGE_REUSED','auxiliary','required role cannot also be auxiliary',i)
         elif any(o['kind'] not in RAW for o in outs[i]):issue('AUXILIARY_BYPASS','auxiliary','typed production output cannot hide as auxiliary',i)
         elif not any(i in ancestors for j,ancestors in anc.items() if j in mapped):issue('ORPHAN_AUXILIARY','auxiliary','not an ancestor of any required stage',i)
-    for i in set(by)-set(mapped)-auxiliary-local_ids:issue('UNBOUND_STAGE','project','executable stage unclassified',i)
+    for i in set(by)-set(mapped)-auxiliary-local_ids-shared.keys():issue('UNBOUND_STAGE','project','executable stage unclassified',i)
     role_anc=closure(req,{i:set(v.direct+v.ancestors+v.any_direct+v.any_ancestors+v.guard_direct+v.per_request) for i,v in req.items()})
     def ids(role):
         if role in resolved:
