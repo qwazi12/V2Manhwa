@@ -14,11 +14,14 @@ from assets import design_jobs as DJ
 from regress import character_setup as F, reader_stage_requests as R, typed_story_advance as S
 from studio import design_work_inputs as D, studio_app as APP, typed_story_advance as T
 from studio import typed_reader_accountability as A, typed_reader_commitments as C
-from studio import typed_reader_reveals as V
+from studio import typed_reader_reveals as V, typed_reader_expansion as E
+from studio import typed_design_requests as TD
 
 class Tests(unittest.TestCase):
-    def test_original_intake_and_reviewed_declarations(self):
+    def _reviewed(self, *, tools=True):
         home, spec = S.fixture(self)
+        if not tools:
+            del spec['factory'][TD.PTI.FIELD]
         original = {k:v for k,v in spec.items() if k not in
                     ('reader_pair','reading_review','reader_attestations','reader_protocol')}
         entry = F.ref(home, 'original-entry.json', original)
@@ -54,7 +57,29 @@ class Tests(unittest.TestCase):
         self.assertIn('pinned original entry', bad['reason'], bad)
         self.assertNotIn('project', bad)
         self.assertFalse((home/(spec['name']+'-reviewed-entry-report.json')).exists())
+        return home,original,ready,ref,kept,second
 
+    def test_missing_provider_inputs_cannot_offer_registration(self):
+        home,_,ready,ref,_,second = self._reviewed(tools=False)
+        _,saved,row,base = T._entry(second['path'],second['sha256'],None,reviewed=True)
+        project,_,remaining,_,_ = T._setup(home,row,base)
+        E._extension(ready,ref,project)
+        self.assertFalse(T.TR.applies(project))
+        hold = T._setup_hold(project,remaining,dict(project=ref,reviewed_report=saved))
+        self.assertEqual(hold['status'],'HELD')
+        self.assertEqual(hold['project'],ref)
+        self.assertNotIn('reader_proposal',hold)
+        self.assertNotIn('source_inventory',hold)
+        request, = [r for r in hold['holds'] if r['role']==TD.ROLE]
+        for k in TD.TOOLS:
+            self.assertIn(k+'-input',request['missing'])
+            self.assertIn(k,request['missing'])
+        self.assertFalse(hold['executed_next_graph'] or hold['provider_authorized'])
+        self.assertFalse(list(home.rglob('manifest.json')))
+
+    def test_original_intake_and_reviewed_declarations(self):
+        home,original,ready,ref,kept,second = self._reviewed()
+        prefix = {k:ref[k] for k in ('path','sha256')}
         args = second['path'], second['sha256']
         with patch.object(APP.RUN, 'run', side_effect=AssertionError('no worker dispatch')), \
              patch.object(T.AE, 'advance', side_effect=AssertionError('no private execution')):
@@ -94,6 +119,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(project['stages'][:15], ready['stages'])
         self.assertEqual(project['stages'][:len(base['stages'])], base['stages'])
         self.assertTrue(T.TR.applies(project))
+        self.assertIsNone(T._setup_hold(project,result[2],{}))
         self.assertTrue(APP.verify_data_graph(project))
         self.assertEqual(R.RS.prepared_bindings(project, home)['reading-comparison'], [R.RS.READ])
         read = R.stage(project, R.RS.READ)
@@ -101,6 +127,20 @@ class Tests(unittest.TestCase):
         self.assertNotIn('src-reader-register', read['needs'])
         self.assertIs(path['requires_fresh_exact_scope'], True)
         self.assertEqual(F.load(path), project)
+        # Rebuild the exact inert declarations. No signed history is supplied.
+        target = home/'reader-output'
+        target.mkdir()
+        rebuilt,pin,_,holds = E.rebuild(ready,home,ref,target,entry_spec=args[0],
+                                        entry_sha256=args[1],report_sha256=saved['sha256'])
+        self.assertEqual((rebuilt,pin),(project,path))
+        self.assertEqual({h['stage'] for h in holds},
+                         {TD.PTI.ROOTS[k] for k in (S.P.EXE,'art-provider-executable')})
+        self.assertTrue(all((h['code'],h['rule'])==('INERT_EXECUTABLE_SOURCE','PDR-01')
+                            for h in holds))
+        self.assertNotIn(str(home),str(holds))
+        held = T._finish(home,project,project,dict(tool_holds=holds),3,T.CA.held('Required inputs.'),[])
+        self.assertEqual(held['tool_holds'],holds)
+        self.assertFalse(held['executed_next_graph'] or held['provider_authorized'])
         bad = S.Tests.command(self, second, '--report-sha256', saved['sha256'])
         self.assertIn('pinned original entry', bad['reason'], bad)
         self.assertNotIn('project', bad)

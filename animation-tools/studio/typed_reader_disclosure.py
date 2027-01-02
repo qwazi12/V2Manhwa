@@ -375,7 +375,7 @@ def _check(project,home,ref,target,initial,prefix_ref,pair_project,pair_ref,*,be
             from studio import typed_reader_private as private
             return private.rebuild(project,home,ref,target,project=expanded,ref=expansion[1],
                                    authority=authority,**expansion[2])
-        full,full_ref,intake,_ = rebuild()
+        full,full_ref,intake,tool_holds = rebuild()
         need(PC.canon(full)==PC.canon(expanded) and PC.canon(full_ref)==PC.canon(expansion[1]),
              'Different original factory, full setup or saved continuation.')
         saved[Path(full_ref['path'])] = R._local(Path(full_ref['path']))
@@ -416,7 +416,8 @@ def _check(project,home,ref,target,initial,prefix_ref,pair_project,pair_ref,*,be
     if expansion:
         again = rebuild()
         need(PC.canon(again[0])==PC.canon(full) and PC.canon(again[1])==PC.canon(full_ref)
-             and again[2]==intake,'Changed completed entry, report, setup or inventory.')
+             and again[2]==intake and PC.canon(again[3])==PC.canon(tool_holds),
+             'Changed completed entry, report, setup, inventory or tool status.')
     need(live.source_ok() and live.ledger()==m.ledger()
          and SI.PD.actual_paths(full,home)==inputs,'Reader ancestry changed.')
     fresh()
@@ -432,7 +433,7 @@ def _check(project,home,ref,target,initial,prefix_ref,pair_project,pair_ref,*,be
                 release_authorized=False,production_release=False)
     if expansion:
         result.update(missing='current-setup-replay',reason='Current setup runner checks required.',
-                      normalized_reading=CR.pin(live,R.SN.READING,R.SN.READING))
+                      normalized_reading=CR.pin(live,R.SN.READING,R.SN.READING),tool_holds=tool_holds)
         fresh()
     return result
 

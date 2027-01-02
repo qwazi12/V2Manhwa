@@ -126,7 +126,7 @@ def _data_manifest(project,home,target):
     return m
 
 
-def _data(project,home,ref,target):
+def _data(project,home,ref,target,*,single=False):
     """The initial metadata-only project has no eligible media authorization.
 
     Only the real in-process runner can populate witnesses for the first
@@ -137,13 +137,30 @@ def _data(project,home,ref,target):
                           expected_project_sha=ref['sha256'])
     need(result.get('released') is None,'Unexpected release during story setup.')
     blocked = AE.blocked_stages(project,result.get('stages',[]))
-    if code not in (0,3) or blocked or not result.get('release',{}).get('source_authorised'):
-        return code,CA.held('Current data-stage gates and owner source approval required.'),blocked
+    release = result.get('release',{})
+    hold = CA.held('Current data-stage gates and owner source approval required.')
+    if not release.get('source_authorised'):
+        return code,hold,blocked
+    decisions = False
+    if single and blocked:
+        from studio import typed_actor_owner_requests as owner
+        decisions = owner.held_run(project,code,result,blocked)
+    if (code not in (0,3) or blocked) and not decisions:
+        return code,hold,blocked
     live = _data_manifest(project,home,target)
     need(live.d['source']==before.d['source'] and result['manifest_rev']==live.d['rev']
          and result['project']==project['name'] and result['stages']
          and L.pinned(ref['path'],ref['sha256'],home)[1]==APP.FACTORY.canon(project),
          'Story setup changed during current runner replay.')
+    if decisions:
+        try:
+            summary = owner.pending(live,project,home,result['stages'])
+            if summary and L.pinned(ref['path'],ref['sha256'],home)[1]==APP.FACTORY.canon(project):
+                hold['owner_request'] = summary
+        except (Exception,SystemExit):
+            # Only the hold reason is public. No partial roster or private diagnostics.
+            hold['holds'].append(dict(scope='original-design',reason='Current original design evidence and the complete owner decision group are required.'))
+        return code,hold,blocked
     return code,TR.after_run(live,project,home,ref['path'],ref['sha256'],result['stages']),blocked
 
 
@@ -283,6 +300,15 @@ def _accountability_proposal(project,home,ref,target,initial,prefix_ref,common,d
     return _result(inventory['reason'],source_inventory=inventory,reader_proposal=saved,**common)
 
 
+def _setup_hold(project,remaining,common):
+    """Keep the registration offer and the resumed setup on the same boundary."""
+    if TR.applies(project):
+        return None
+    missing = [{k:r[k] for k in ('role','status','blocker','detail','missing') if k in r}
+               for r in remaining if r['role'].startswith(('scene-design','reader-','design-tool-'))]
+    return _result('The shared design and provider setup is incomplete.',holds=missing,**common)
+
+
 def _full_proposal(args,original,common,report_pin,proposal_pin,manifest_pin):
     """Use the completed native reading on the same project. Never grant rights."""
     from studio import typed_reader_entry as X, typed_reader_expansion as E
@@ -303,15 +329,19 @@ def _full_proposal(args,original,common,report_pin,proposal_pin,manifest_pin):
                        holds=row['holds'],questions=row.get('character_setup',{}).get('questions',[]),**common)
     orders = PC.strict(APP.ref(row['outputs']['department-orders.json'],home))
     need(len(orders['scenes'])==1,'Reviewed factory expansion requires one scene.')
-    full,saved,_,_,local = _setup(home,row,base,resume=installing)
+    full,saved,remaining,_,local = _setup(home,row,base,resume=installing)
     E._extension(project,ref,full)
     need(local is None and checked==X.D.checked_prefix(*args) and X.R._local(target/X.SI.NAME)==stamp,
          'Reading changed during factory preparation.')
+    if installing:
+        need(saved['sha256']==proposal_pin,'Wrong full setup proposal.')
+    hold = _setup_hold(full,remaining,common)
+    if hold is not None:
+        return hold
     common['reader_proposal'] = saved
     if not installing:
         return _result('Register the full setup before renewing source permission.',
                        prior_manifest_sha256=stamp[1],**common)
-    need(saved['sha256']==proposal_pin,'Wrong full setup proposal.')
     registered,inventory = E.register(*args,entry_spec=entry['path'],entry_sha256=entry['sha256'],
                     report_sha256=report_pin,proposal_sha256=proposal_pin,prior_manifest_sha256=manifest_pin)
     need(PC.canon(registered)==PC.canon(full) and inventory['roots_registered'] is True
@@ -337,12 +367,12 @@ def _full_resume(current,home,ref,target,initial,prefix_ref,spec,report_pin,comm
          and checked['missing']=='current-setup-replay','Current normalized reader history required.')
     folder,report,row,base = _entry(entry['path'],entry['sha256'],report_pin,reviewed=True)
     need(folder==home and base is not None,'Different reviewed project.')
-    common.update(reviewed_entry=entry,reviewed_report=report)
+    common.update(reviewed_entry=entry,reviewed_report=report,tool_holds=checked['tool_holds'])
     def recheck():
         now = X.D.checked_expanded(*args,**pins,authority=authority)
         need(now['owner_event_pending'] is False and all(PC.canon(now[k])==PC.canon(checked[k])
              for k in ('work_order','commitment_set','pair_sha256','scope_identity_sha256',
-                       'source_scope_sha256','project_sha256','normalized_reading')),
+                       'source_scope_sha256','project_sha256','normalized_reading','tool_holds')),
              'Changed reader evidence after full setup.')
     return row,base,recheck
 
@@ -690,10 +720,9 @@ def _resume_setup(home,row,base,common,project,project_sha256,path,raw,current,o
     else:
         from studio import typed_multi_setup as MS
         common['setup_layout_missing'] = MS.layout_missing(home,row,initial)
-    if not TR.applies(initial):
-        missing = [{k:r[k] for k in ('role','status','blocker','detail','missing') if k in r}
-                   for r in remaining if r['role'].startswith(('scene-design','reader-','design-tool-'))]
-        return _result('The shared design and provider setup is incomplete.',holds=missing,**common)
+    hold = _setup_hold(initial,remaining,common)
+    if hold is not None:
+        return hold
     if not private:
         common['holds'] = [dict(scope=r['role'],code=r['blocker'],reason=r['detail'])
                            for r in remaining if r['role']==TR.SOURCE and 'blocker' in r]
@@ -754,7 +783,7 @@ def _resume_setup(home,row,base,common,project,project_sha256,path,raw,current,o
         if recheck is not None:
             recheck()
         return _private_result(home,initial,current,common,replay,request)
-    data = _data(current,home,ref,target)
+    data = _data(current,home,ref,target,single=local is None)
     if recheck is not None:
         recheck()
     return _finish(home,initial,current,common,*data)

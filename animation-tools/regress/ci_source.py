@@ -187,6 +187,7 @@ DATA_ONLY_REVIEWED = frozenset({
     'typed_native_segment.py',
     'typed_native_tail.py',
     'typed_table_lineage.py',
+    'typed_actor_owner_requests.py',
     'typed_component_evidence.py',
     'typed_pose_requests.py',
     'typed_metric_integrity.py',
