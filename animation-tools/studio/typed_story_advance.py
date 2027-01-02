@@ -239,12 +239,95 @@ def _reader_proposal(initial,home,ref,target,common,envelope,proposal_pin,manife
                    prior_manifest_sha256=manifest_before[1],**common)
 
 
+def _reader_chain(current,home,ref,target,initial,prefix_ref):
+    pair_project = dict(current,stages=current['stages'][:6])
+    pair_ref = CA.store_next(prefix_ref['path'],pair_project,prefix_ref['sha256'],existing_only=True)
+    return current,home,ref,target,initial,prefix_ref,pair_project,pair_ref
+
+
+def _accountability_proposal(project,home,ref,target,initial,prefix_ref,common,document,proposal_pin,manifest_pin):
+    """A review or attestation cannot be substituted for a reader's response."""
+    from studio import typed_reader_disclosure as D, typed_reader_accountability as A
+    from studio import typed_reader_registration as REG, typed_reader_resume as RR
+    args = _reader_chain(project,home,ref,target,initial,prefix_ref)
+    reviewing = len(project['stages'])==12
+    check = D.checked if reviewing else D.checked_prefix
+    register = REG.register_review if reviewing else REG.register_attestations
+    code = ('READER_REVIEW_SOURCE_CONSENT_REQUIRED' if reviewing
+            else 'READER_ATTESTATION_SOURCE_CONSENT_REQUIRED')
+    stamp = RR._local(target/RR.SI.NAME)
+    current = check(*args)
+    need(current['status']=='HELD' and current['protocol_verified'] is True,
+         'Complete current independent comparison required.')
+    candidate,hold = A.propose(*args,document)
+    need(hold['code']==code and all(PC.canon(hold[k])==PC.canon(current[k])
+         for k in ('scope_identity_sha256','work_order','commitment_set','pair_sha256'))
+         and hold['execution_authorized'] is hold['release_authorized'] is False
+         and check(*args)==current and RR._local(target/RR.SI.NAME)==stamp,
+         'Changed reader comparison or unauthorized successor.')
+    installing = proposal_pin is not None
+    need(not installing or (proposal_pin==hold['project_sha256'] and manifest_pin==stamp[1]),
+         'Different reader proposal or prior manifest.')
+    saved = CA.store_next(ref['path'],candidate,ref['sha256'],existing_only=installing)
+    need(saved['sha256']==hold['project_sha256'] and saved['requires_fresh_exact_scope'] is True
+         and RR._local(Path(saved['path']))[1]==saved['sha256'],'Changed accountability proposal.')
+    if not installing:
+        return _result(hold['reason'],reader_step=hold,reader_proposal=saved,
+                       prior_manifest_sha256=stamp[1],**common)
+    registered,inventory = register(*args,document,prior_manifest_sha256=manifest_pin,
+                                    proposal_sha256=proposal_pin)
+    need(PC.canon(registered)==PC.canon(candidate) and inventory['roots_registered'] is True
+         and inventory['expanded_source_authorized'] is False,'Changed reader inventory.')
+    return _result(inventory['reason'],source_inventory=inventory,reader_proposal=saved,**common)
+
+
+def _accountability_step(project,home,ref,target,initial,prefix_ref,common):
+    from studio import typed_reader_disclosure as D, typed_reader_registration as REG
+    args = _reader_chain(project,home,ref,target,initial,prefix_ref)
+    prior = D.checked_prefix(*args,before=True)
+    need(prior['protocol_verified'] is True and prior['status']=='HELD',
+         'Independent disclosures must replay before reading review.')
+    m = _data_manifest(project,home,target)
+    result = {}
+    if len(project['stages'])==13:
+        # The signed review is a new input only. There is no new worker.
+        # Persist just the already verified owner renewal on first resume.
+        if prior['owner_event_pending']:
+            saved = PC.canon(m.d)
+            event = m.d['source']['event']
+            disk = m.d.get('events',{})
+            need(event not in disk and m.ledger().keys()==disk.keys()|{event}
+                 and D.checked_prefix(*args,before=True)==prior,
+                 'Only the verified owner renewal may be pending.')
+            REG._scratch(m.path)
+            with m._tx():
+                REG._scratch(m.path)
+                need(saved==PC.canon(m.d) and m.source_ok() and
+                     m.ledger().keys()==disk.keys()|{event},'Reader scope changed before renewal.')
+    else:
+        need(len(project['stages'])==15,'Unexpected accountability continuation.')
+        run,code = RUN.run(ref['path'],target,quiet=True,release=None,dag=None,approved_media=False,
+                           expected_project_sha=ref['sha256'])
+        need(run.get('released') is None,'Unexpected release during reading normalization.')
+        blocked = AE.blocked_stages(project,run.get('stages',[]))
+        if code not in (0,3) or blocked or not run.get('release',{}).get('source_authorised'):
+            return _result('Independent accountability or normalization gates still open.',
+                           blocked_stages=blocked,runner_exit=code,**common)
+        result.update(runner_exit=code)
+    now = D.checked_prefix(*args)
+    live = _data_manifest(project,home,target)
+    need(now['owner_event_pending'] is False and PC.canon(live.d['source'])==PC.canon(m.d['source'])
+         and all(PC.canon(now[k])==PC.canon(prior[k]) for k in
+                 ('work_order','commitment_set','pair_sha256','scope_identity_sha256','source_scope_sha256'))
+         and (not result or (run['manifest_rev']==live.d['rev'] and run['project']==project['name']
+                             and run['stages'])),'Changed accountability replay.')
+    return _result(now['reason'],reader_step=now,**result,**common)
+
+
 def _disclosure_step(current,home,ref,target,initial,prefix_ref,common):
     """Verify independent seals before any scan of the expanded inventory."""
     from studio import typed_reader_disclosure as disclosure
-    pair_project = dict(current,stages=current['stages'][:6])
-    pair_ref = CA.store_next(prefix_ref['path'],pair_project,prefix_ref['sha256'],existing_only=True)
-    args = current,home,ref,target,initial,prefix_ref,pair_project,pair_ref
+    args = _reader_chain(current,home,ref,target,initial,prefix_ref)
     # _data_manifest and RUN.load may hash responses. The disclosure
     # preflight must replay both signatures before either of those calls.
     first = disclosure.preflight(*args)
@@ -345,22 +428,27 @@ def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha2
             review_request=None,review_request_sha256=None,retake_request=None,retake_request_sha256=None,
             prepare_source=False,reader_commitments=None,reader_commitments_sha256=None,
             register_reader_proposal_sha256=None,prior_manifest_sha256=None,
-            reader_reveals=None,reader_reveals_sha256=None):
+            reader_reveals=None,reader_reveals_sha256=None,
+            reader_evidence=None,reader_evidence_sha256=None):
+    need((reader_evidence is None)==(reader_evidence_sha256 is None)
+         and (reader_evidence is None or (reader_commitments is None and reader_reveals is None
+              and PC.hash_ok(reader_evidence_sha256))),
+         'Supply one pinned reading review or attestation bundle in its own phase.')
     need((reader_reveals is None)==(reader_reveals_sha256 is None)
          and (reader_reveals is None or reader_commitments is None),
          'Supply a pinned reveal index only in the separate disclosure phase.')
-    reader_index = reader_commitments is not None or reader_reveals is not None
+    reader_index = any(v is not None for v in (reader_commitments,reader_reveals,reader_evidence))
     need((register_reader_proposal_sha256 is None and prior_manifest_sha256 is None) or
          (reader_index and PC.hash_ok(register_reader_proposal_sha256)
           and PC.hash_ok(prior_manifest_sha256)),
-         'Registration requires the commitment index and both proposal and prior manifest pins.')
+         'Registration requires the reader input and both proposal and prior manifest pins.')
     need((reader_commitments is None)==(reader_commitments_sha256 is None),
          'An independent commitment index and exact pin are required together.')
     if reader_index:
         need(not prepare_source and project is not None and report_sha256 is not None
              and out is not None and authorization is None and review_request is None
              and tool_pins is None and retake_request is None,
-             'Commitments require only the saved reader setup and original registered output.')
+             'Reader inputs require only the saved reader setup and original registered output.')
         start = APP.ENTRY.parse(L.pinned(entry_spec,entry_sha256)[1],'entry spec')
         need('reader_roster' in start and not {'reader_pair','reader_protocol','reading_review',
              'reader_attestations','prior_chapter'}.intersection(start),
@@ -431,7 +519,16 @@ def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha2
                 need(saved['path']==str(path) and saved['sha256']==project_sha256
                      and L.pinned(project,project_sha256,home)[1]==raw,'Changed reader proposal.')
                 common.update(project=saved)
-                if len(current['stages'])==12:
+                n = len(current['stages'])
+                if reader_evidence is not None:
+                    need(n in (12,13),'Complete signed reader comparison required before accountability.')
+                    return _accountability_proposal(current,home,saved,target,initial,ref,common,
+                               dict(path=reader_evidence,sha256=reader_evidence_sha256),
+                               register_reader_proposal_sha256,prior_manifest_sha256)
+                if n in (13,15):
+                    need(reader_reveals is None,'Disclosure phase already complete.')
+                    return _accountability_step(current,home,saved,target,initial,ref,common)
+                if n==12:
                     need(reader_reveals is None,'No duplicate disclosure after registration.')
                     return _disclosure_step(current,home,saved,target,initial,ref,common)
                 if reader_reveals is not None:
@@ -441,7 +538,7 @@ def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha2
                             (reader_reveals,reader_reveals_sha256),
                             register_reader_proposal_sha256,prior_manifest_sha256,prefix=(initial,ref))
                 return _pair_step(current,home,saved,target,initial,ref,common)
-            need(reader_reveals is None,'Current accepted reader commitment project required.')
+            need(reader_reveals is None and reader_evidence is None,'Current accepted reader commitment project required.')
             if project is not None:
                 need((str(path),project_sha256)==(ref['path'],ref['sha256']) and
                      L.pinned(project,project_sha256,home)[1]==raw==APP.FACTORY.canon(initial),
@@ -587,7 +684,7 @@ def main(argv=None):
     for name in ('entry-spec','entry-sha256','report-sha256','project','project-sha256','out',
                  'authorization','authorization-sha256','tool-pins','tool-pins-sha256',
                  'reader-commitments','reader-commitments-sha256',
-                 'reader-reveals','reader-reveals-sha256',
+                 'reader-reveals','reader-reveals-sha256','reader-evidence','reader-evidence-sha256',
                  'register-reader-proposal-sha256','prior-manifest-sha256',
                  'review-request','review-request-sha256','retake-request','retake-request-sha256'):
         parser.add_argument('--'+name,required=name.startswith('entry-'))

@@ -6,6 +6,9 @@ from pathlib import Path
 from studio import typed_reader_commitments as C, typed_reader_resume as R
 
 SI,PC,SG,need = C.SI,C.PC,C.SG,C.need
+COMMITMENTS,REVEALS = C.ROLE,C.RS.GROUPS['reveals']
+REVIEW,ATTESTATIONS = C.RS.ROOTS[-2:]
+COUNTS = {COMMITMENTS:2,REVEALS:4,REVIEW:1,ATTESTATIONS:1}
 
 
 def _proposal(candidate,step,pin):
@@ -30,25 +33,56 @@ def _reveal_ids(candidate,home):
     return ids
 
 
-def _accepted(m,step):
+def _accountability_ids(project,candidate,home,target,role,document):
+    """Use the same extension check as the subsequent source renewal."""
+    from studio import typed_reader_disclosure as D
+    offset = 12 if role==REVIEW else 13
+    stages = candidate['stages']
+    need(role in (REVIEW,ATTESTATIONS) and len(project['stages'])==offset
+         and len(stages)==(13 if role==REVIEW else 15)
+         and PC.canon(dict(candidate,stages=stages[:offset]))==PC.canon(project)
+         and D._extensions(candidate,home,target)[-1]==document,
+         'Expected unchanged reader declarations and the exact next accountability input.')
+    ids = C.RUN.stage_artifact_ids(stages[offset],home)
+    if role==ATTESTATIONS:
+        need(stages[-1]['inputs'].count(ids[0])==1,
+             'Missing direct accountability input to native normalization.')
+    return ids
+
+
+def _accepted(m,step,*,disclosed=False):
     """Keep the exact previously accepted commitment pair, with no new events."""
     from studio import typed_reader_pair as P
     events = m.d.get('events',{})
     P._ledger(events,m.ledger(),m.d['source'].get('event'),allow_pending=False)
     pair = PC.strict(m.file(P.PAIR).read_bytes())
     docs = [r['commitment'] for r in pair['commitments']]
-    need(P._durable(events,pair,docs,True)==pair['accepted_at']
-         and step['commitment_set']==C.CR.pin(m,P.PAIR,P.PAIR)
+    if disclosed:
+        from studio import typed_reader_disclosure as D
+        rid = C.CR.REVEAL_SET
+        _,receipt = D._published(m,rid,C.CR.PATHS[rid],{})
+        seals = [r['reveal'] for r in receipt['reveals']]
+        at = D._slots(events,pair,docs,seals,True)
+        need(receipt['accepted_at']==at and receipt['commitment_set']==step['commitment_set']
+             and receipt['pair_sha256']==step['pair_sha256']
+             and events[C.CR.protocol_slot(pair,'reveal-pair')]==SG.digest(receipt)
+             and all(d['signed']['event'] in events for d in docs),
+             'Previously accepted disclosure or durable ledger changed.')
+        accepted = C.CR.recover_time(events,pair,'pair')
+    else:
+        accepted = P._durable(events,pair,docs,True)
+    need(accepted==pair['accepted_at'] and step['commitment_set']==C.CR.pin(m,P.PAIR,P.PAIR)
          and step['pair_sha256']==pair['pair_sha256']==events[C.CR.protocol_slot(pair,'pair')],
          'Previously accepted reader pair changed.')
 
 
-def _rows(prior,target,ids,intake,*,reveals=False):
+def _rows(prior,target,ids,intake,*,role=COMMITMENTS):
     """Never pass a previous source to a batch that could re-version it."""
     paths,meta,hashes,physical = intake
     old = {r['id']:r for r in prior['source']['scope']['inputs']}
     extra = set(paths)-set(old)
-    need(len(ids)==len(set(ids))==(4 if reveals else 2) and set(ids)<=extra and set(old)<=set(paths)
+    need(role in COUNTS and len(ids)==len(set(ids))==COUNTS[role]
+         and set(ids)<=extra and set(old)<=set(paths) and (role!=REVIEW or extra==set(ids))
          and extra.isdisjoint(prior['artifacts'])
          and all(old[i]['sha256']==hashes[i] and old[i]['filesystem']==physical[i] for i in old),
          'Expected the exact fresh reader roots and the complete unchanged prior inventory.')
@@ -98,18 +132,33 @@ def _scratch(path):
 
 def register(project,home,ref,target,protocol,*,prior_manifest_sha256,proposal_sha256):
     """Register only the signed commitments. Do not accept a pair."""
-    return _register(project,home,ref,target,protocol,None,prior_manifest_sha256,proposal_sha256)
+    return _register(project,home,ref,target,protocol,COMMITMENTS,(),
+                     prior_manifest_sha256,proposal_sha256)
 
 
 def register_reveals(project,home,ref,target,initial,prefix_ref,protocol,*,
                      prior_manifest_sha256,proposal_sha256):
     """Register both disclosures and both responses without accepting a reveal."""
-    return _register(project,home,ref,target,protocol,(initial,prefix_ref),
+    return _register(project,home,ref,target,protocol,REVEALS,(initial,prefix_ref),
                      prior_manifest_sha256,proposal_sha256)
 
 
-def _register(project,home,ref,target,protocol,prefix,prior_manifest_sha256,proposal_sha256):
-    """Both branches require their own signed preflight. Never accept supplied
+def register_review(project,home,ref,target,initial,prefix_ref,pair_project,pair_ref,document,*,
+                    prior_manifest_sha256,proposal_sha256):
+    """Add the verified review only. Owner consent must be renewed before attestations."""
+    return _register(project,home,ref,target,document,REVIEW,(initial,prefix_ref,pair_project,pair_ref),
+                     prior_manifest_sha256,proposal_sha256)
+
+
+def register_attestations(project,home,ref,target,initial,prefix_ref,pair_project,pair_ref,document,*,
+                          prior_manifest_sha256,proposal_sha256):
+    """Add verified attestations and exact new normalization code, never a reading."""
+    return _register(project,home,ref,target,document,ATTESTATIONS,
+                     (initial,prefix_ref,pair_project,pair_ref),prior_manifest_sha256,proposal_sha256)
+
+
+def _register(project,home,ref,target,protocol,role,prefix,prior_manifest_sha256,proposal_sha256):
+    """Every branch requires its own preflight. Never accept supplied
     rows, a verifier callback, or a graph as proof of authorization.
     """
     need(PC.hash_ok(prior_manifest_sha256) and PC.hash_ok(proposal_sha256),
@@ -121,34 +170,62 @@ def _register(project,home,ref,target,protocol,prefix,prior_manifest_sha256,prop
     path = target/SI.NAME
     stamp = R._local(path)
     need(stamp[1]==prior_manifest_sha256,'Prior reader manifest pin changed.')
-    reveals = prefix is not None
+    disclosed = role in (REVIEW,ATTESTATIONS)
+    if disclosed:
+        need(len(project['stages'])==(12 if role==REVIEW else 13),
+             'Current disclosure or registered review required for this step.')
+
     def preflight():
-        if not reveals:
+        if role==COMMITMENTS:
             return C.propose(project,home,ref,target,protocol)
-        from studio import typed_reader_reveals as V
-        return V.propose(project,home,ref,target,*prefix,protocol)
+        if role==REVEALS:
+            from studio import typed_reader_reveals as V
+            return V.propose(project,home,ref,target,*prefix,protocol)
+        from studio import typed_reader_accountability as A
+        return A.propose(project,home,ref,target,*prefix,protocol)
 
     # Only the disclosure verifier may open the raw responses first, after
     # replaying both signed disclosures against a durable commitment pair.
     candidate,step = preflight()
     _proposal(candidate,step,proposal_sha256)
+    if disclosed:
+        code = ('READER_REVIEW_SOURCE_CONSENT_REQUIRED' if role==REVIEW
+                else 'READER_ATTESTATION_SOURCE_CONSENT_REQUIRED')
+        need(step['status']=='HELD' and step['code']==code and step['roots_registered'] is False
+             and step['source_authorization_required'] is True and step['semantic_approved'] is False
+             and step['reading_approved'] is False,'Expected an unapproved accountability proposal.')
     m = SI.Manifest(path,project=project['name'],trust=SG.PINNED)
     prior = PC.strict(path.read_bytes())
     need(R._local(path)==stamp and PC.canon(m.d)==PC.canon(prior)
          and type(prior['rev']) is int and prior['rev']>0,'Stale reader manifest.')
     trust = SG.stamp(m.trust)
-    saved = Path(ref['path'])
-    files = {saved:R._local(saved)}
+    files = {}
+    def save(pin):
+        p = Path(pin['path'])
+        files[p] = R._local(p)
+        need(files[p][1]==pin['sha256'],'Saved reader project or signed document changed.')
+
+    save(ref)
+    for pin in prefix[1::2]:save(pin)
     outputs = [R.SN.SOURCE,R.RO.KIND]
-    if reveals:
-        prefix_path = Path(prefix[1]['path'])
-        files[prefix_path] = R._local(prefix_path)
-        outputs.append(C.CR.COMMIT_SET)
+    if role!=COMMITMENTS:outputs.append(C.CR.COMMIT_SET)
+    if disclosed:
+        from studio import typed_reader_disclosure as D
+        outputs.extend(D.PRODUCTS)
+        ids = _accountability_ids(project,candidate,home,target,role,protocol)
+        save(protocol)
+        if role==ATTESTATIONS:
+            from studio import chapter_advance as CA
+            pair_ref = prefix[3]
+            disclosure = dict(project,stages=project['stages'][:12])
+            save(CA.store_next(pair_ref['path'],disclosure,pair_ref['sha256'],existing_only=True))
+        # Pin the signed disclosures and any prior review independently of
+        # the inventory scans that also hash the raw response files.
+        for stage in project['stages'][6:7]+project['stages'][12:]:
+            for p in stage['files']:save(dict(path=p,sha256=stage['assets'][p]['sha256']))
+    elif role==REVEALS:
         ids = _reveal_ids(candidate,home)
-        for doc in protocol['reveals']:
-            p = Path(doc['path'])
-            files[p] = R._local(p)
-            need(files[p][1]==doc['sha256'],'Signed disclosure changed.')
+        for doc in protocol['reveals']:save(doc)
     else:
         ids = C.RUN.stage_artifact_ids(candidate['stages'][-2],home)
     for i in outputs:
@@ -157,15 +234,20 @@ def _register(project,home,ref,target,protocol,prefix,prior_manifest_sha256,prop
         receipt = p.parent/R.LN.RECEIPT
         files[receipt] = R._local(receipt)
     intake = SI.collect(candidate,home,current=m,typed=True)
-    rows = _rows(prior,target,ids,intake,reveals=reveals)
+    rows = _rows(prior,target,ids,intake,role=role)
+    if role==ATTESTATIONS:
+        _,codes,paths,issues = SI.PD.actual_paths(candidate,home)
+        need(not issues and paths==intake[0]
+             and set(codes[C.RS.READ])-set(prior['artifacts'])=={i for i,k,_ in rows if k=='code'},
+             'New code must be an exact dependency of reading normalization.')
 
     # Replay signatures, assignment, receipts and every proposal input between
     # snapshots. No secondary manifest is opened while holding the write lock.
     replay = preflight()
     need(PC.canon(replay)==PC.canon((candidate,step)),'Reader preflight changed.')
     def ledger():
-        if reveals:_accepted(m,step)
-        else:R._ledger(m)
+        if role==COMMITMENTS:R._ledger(m)
+        else:_accepted(m,step,disclosed=disclosed)
 
     def unchanged():
         return (all(R._local(p)==v for p,v in files.items())
@@ -177,7 +259,8 @@ def _register(project,home,ref,target,protocol,prefix,prior_manifest_sha256,prop
         _scratch(path)
     fresh()
     with m._tx():
-        need(PC.canon(m.d)==PC.canon(prior) and m.source_ok(),
+        need(PC.canon(m.d)==PC.canon(prior) and unchanged()
+             and SG.digest(C.RA.scope(m))==step['scope_identity_sha256'] and m.source_ok(),
              'Prior signed source is no longer current.')
         ledger()
         fresh()
@@ -193,10 +276,11 @@ def _register(project,home,ref,target,protocol,prefix,prior_manifest_sha256,prop
     written = R._local(path)
     need(PC.canon(PC.strict(path.read_bytes()))==PC.canon(m.d) and R._local(path)==written,
          'Reader manifest advanced after registration. Reload current inventory.')
-    reason = ('Disclosures and responses registered. Renew owner source permission for '
-              'the exact expanded inventory before disclosure acceptance.' if reveals else
-              'Commitment roots registered. Renew owner source permission for '
-              'the exact expanded inventory before pair acceptance.')
+    subject,action = {COMMITMENTS:('Commitment roots','pair acceptance'),
+                      REVEALS:('Disclosures and responses','disclosure acceptance'),
+                      REVIEW:('Semantic review','attestation intake'),
+                      ATTESTATIONS:('Reader attestations','reading normalization')}[role]
+    reason = f'{subject} registered. Renew owner source permission for the exact expanded inventory before {action}.'
     return candidate,dict(step,roots_registered=True,expanded_source_authorized=False,
                           manifest_sha256=written[1],source_scope_sha256=SG.digest(scope),
                           reason=reason)

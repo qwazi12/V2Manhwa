@@ -10,6 +10,52 @@ from studio import typed_reader_disclosure as D
 
 
 class Tests(unittest.TestCase):
+    def test_expansion_cannot_replace_a_disclosure_or_reading(self):
+        roots = {'input','review','bundle'}
+        sid = D.R.SN.READING
+        base = roots|{D.R.SN.SOURCE,D.ORDER,D.PAIR,*D.PRODUCTS}
+        for missing in (D.PAIR,*D.PRODUCTS):
+            with self.assertRaises(ValueError):
+                D._progress_after(base-{missing},roots,2,True)
+        for extra,before,found in ((1,True,base|{sid}),(2,False,base),
+                                   (2,True,base|{'extra'}),(3,True,base)):
+            with self.assertRaises(ValueError):
+                D._progress_after(found,roots,extra,before)
+        with self.assertRaises(ValueError):
+            D._progress_after(base,roots|{D.PAIR},2,True)
+
+    def test_original_entry_rejects_an_extension_before_file_access(self):
+        home = Path('/inert')
+        for length in (13,15):
+            with self.assertRaises(ValueError):
+                D._pins(dict(stages=[{}]*length),{},{},home,home/'out')
+        for length in (12,14,16):
+            with self.assertRaises(ValueError):
+                D._extensions(dict(stages=[{}]*length),home,home/'out')
+
+    def test_aliased_or_non_native_extension_stops_before_resolution(self):
+        home = Path('/inert')
+        def root(role,file):
+            path = str(home/file)
+            return dict(id='src-'+role,department='intake',kind='data',files=[path],
+                        assets={path:{'is':'exact caller-pinned '+role,'sha256':D.PC.sha(path.encode())}})
+        review = root('reading-review','review.json')
+        attest = root('reader-attestations','accountability.json')
+        deps = ['src-story','source-normalization','src-reader-first','src-reader-second',
+                review['id'],attest['id'],D.ORDER,*D.CR.BIND_KINDS]
+        worker = dict(id='reading-normalization',needs=deps,
+                      run=['{py}',D.RUN.NORMALIZATION_WORKER,'normalize-reading'])
+        malformed = [[attest],[root('reading-review','out/overlap.json')],
+                     [dict(review,department='other')],
+                     [review,root('reader-attestations','REVIEW.json'),worker]]
+        for change in (dict(needs=deps[:-1]),dict(guard_inputs=['extra']),dict(diagnostic=True),
+                       dict(needs=deps[::-1]),dict(run=['{py}','arbitrary','normalize-reading'])):
+            malformed.append([review,attest,dict(worker,**change)])
+        with patch.object(Path,'resolve',side_effect=AssertionError('premature path resolution')):
+            for tail in malformed:
+                with self.assertRaises(ValueError):
+                    D._extensions(dict(stages=[{}]*12+tail),home,home/'out')
+
     def test_gap_and_premature_completion(self):
         roots = {'a','b'}
         base = roots|{D.R.SN.SOURCE,D.ORDER,D.PAIR}

@@ -138,6 +138,40 @@ class Tests(unittest.TestCase):
         self.assertEqual(p.read_bytes(),before)
         self.assertEqual(list(self.out.iterdir()),[p])
 
+    def test_public_accountability_cannot_skip_pair_or_disclosure(self):
+        from studio import typed_reader_accountability as A
+        T = F.B.A.T
+        pair = T.CA.store_next(self.ref['path'],self.expanded,self.ref['sha256'])
+        items = V._pins(self.protocol,self.home,self.out)
+        graph,_ = V._declarations(self.expanded,self.home,*items)
+        child = T.CA.store_next(pair['path'],graph,pair['sha256'])
+        p = self.out/V.SI.NAME
+        F.B.A.F.ref(self.out,V.SI.NAME,V.SI.Manifest(p,project=self.project['name']).d)
+        before = p.read_bytes()
+        def command(ref,*extra):
+            return F.B.A.Tests.command(self,self.entry,'--report-sha256',self.args[2]['sha256'],
+                      '--project',ref['path'],'--project-sha256',ref['sha256'],'--out',str(self.out),*extra)
+        def opts(doc):
+            return ['--reader-evidence',doc['path'],'--reader-evidence-sha256',doc['sha256']]
+        review = dict(path=str(self.home/'review.json'),sha256='7'*64)
+        bundle = dict(path=str(self.home/'accountability.json'),sha256='8'*64)
+        reviewed,_ = A._declarations(graph,self.home,review)
+        reviewed_ref = T.CA.store_next(child['path'],reviewed,child['sha256'])
+        final,_ = A._declarations(reviewed,self.home,bundle)
+        final_ref = T.CA.store_next(reviewed_ref['path'],final,reviewed_ref['sha256'])
+        with patch.object(T,'_data_manifest',side_effect=AssertionError('no unsigned inventory scan')), \
+             patch.object(A,'propose',side_effect=AssertionError('no review before signed comparison')):
+            self.assertIn('own phase',command(child,*opts(review)[:2])['reason'])
+            self.assertIn('own phase',command(child,*opts(review),'--reader-commitments',review['path'])['reason'])
+            self.assertIn('comparison required',command(pair,*opts(review))['reason'])
+            for ref,extra in ((child,opts(review)),(reviewed_ref,opts(bundle)),(reviewed_ref,[]),(final_ref,[])):
+                held = command(ref,*extra)
+                self.assertNotIn('reader_step',held)
+                self.assertNotIn('reader_proposal',held)
+                self.assertNotIn('source_inventory',held)
+        self.assertEqual(p.read_bytes(),before)
+        self.assertEqual(list(self.out.iterdir()),[p])
+
     def test_no_signed_pair_or_changed_response(self):
         saved = F.B.A.T.CA.store_next(self.ref['path'],self.expanded,self.ref['sha256'])
         p = self.out/V.SI.NAME

@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `6f8acec7196aca1bb35d2d586a0d4a11484b44cf`
+One-scene unsigned entry waits for source permission. Checked disclosure timing, response access order and refusals. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_reader_registration typed_reader_reveals typed_reader_disclosure typed_reader_commitments typed_reader_pair typed_reader_resume` and `python3 regress/ci_source.py --only typed_story_advance typed_advance_guards typed_advance_problems` 62/62.
+No live signed disclosures, registration, providers or media tested. 1,761 open. Next check reading review, accountability and native normalization.
+
 ## Stage 1 · `bd9af4a10a66ea578a685730113094c0c963aa19`
 One unsigned scene holds before dispatch for owner source permission. Checked registration refusals and pair acceptance rules. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_reader_commitments typed_reader_pair typed_reader_registration typed_reader_resume typed_advance_guards typed_advance_problems typed_story_advance` and `python3 regress/ci_source.py --only typed_path_coverage` 50/50.
 Simulation only at 24, 48, 60 fps. 57 join roles, 6 review holds, inert plates, transparent jobs, simulated pins. No real registrations, signatures, approvals, providers or media tested. 1,761 open. Next check disclosures and native comparison.

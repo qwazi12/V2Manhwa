@@ -37,7 +37,19 @@ def _progress(artifacts,roots,before):
     return count
 
 
-def _owner(m,project,before):
+def _progress_after(artifacts,roots,extra,before):
+    """An added root never substitutes for a missing native disclosure."""
+    reading = R.SN.READING
+    need(extra in (1,2) and reading not in roots and not set(roots)&{
+         ORDER,PAIR,R.SN.SOURCE,*PRODUCTS},'Invalid post-disclosure roots.')
+    if extra==1:
+        need(reading not in artifacts,'Premature reading before accountability.')
+    elif not before:
+        need(reading in artifacts,'Current registered reading required.')
+    return _progress(set(artifacts)-{reading},roots,False)
+
+
+def _owner(m,project,before,extra=0):
     # Verify only the existing signed declaration. No source_scope, source_ok
     # or path resolution for inputs until the independent seals replay.
     src,events = m.d['source'],m.d.get('events',{})
@@ -56,8 +68,13 @@ def _owner(m,project,before):
     need(len(by)==len(roots)==len({V._name(r['path']) for r in roots})
          and all(os.path.abspath(m.file(i))==r['path'] for i,r in by.items()),
          'Duplicate signed sources.')
-    count = _progress(m.d['artifacts'],by,before)
-    pending = P._ledger(events,dict(m.ledger()),src['event'],allow_pending=before and not count)
+    if extra:
+        count = _progress_after(m.d['artifacts'],by,extra,before)
+        allow = before and R.SN.READING not in m.d['artifacts']
+    else:
+        count = _progress(m.d['artifacts'],by,before)
+        allow = before and not count
+    pending = P._ledger(events,dict(m.ledger()),src['event'],allow_pending=allow)
     return by,pending,count
 
 
@@ -134,7 +151,7 @@ def _subjects(roots,reveals,responses,commits):
     return [paths[p.path]['id'] for p in (*reveals,*responses)]
 
 
-def _seals(m,roots,home,reveals,responses,saved,count):
+def _seals(m,roots,home,reveals,responses,saved,count,extra=0):
     now = CR.moment(CR.now())
     pin,pair,commits = _accepted(m,roots,saved,now)
     V._partition(pair,reveals,responses)
@@ -153,8 +170,16 @@ def _seals(m,roots,home,reveals,responses,saved,count):
     at = _slots(events,pair,commits,docs,count>0)
     when = CR.moment(at) if at else now
     grant = CR.moment(src['time'])
-    need(after.replace(microsecond=0)<=grant<=when<=now
-         and all(CR.moment(A[i]['registered'])<=grant for i in ids),
+    # A later owner renewal covers additional roots. It cannot be used as
+    # the original cutoff for registering the already disclosed inputs.
+    cutoff = grant
+    if extra:
+        need(count==len(PRODUCTS) and at and when.replace(microsecond=0)<=
+             CR.moment(A[CR.COMPARISON_KIND]['registered'])<=grant<=now,
+             'New permission must follow the completed original disclosure.')
+        cutoff = when
+    need(after.replace(microsecond=0)<=cutoff<=when<=now
+         and all(CR.moment(A[i]['registered'])<=cutoff for i in ids),
          'Wrong disclosure renewal clock.')
     used = {c['signed']['event'] for c in commits}
     seen = dict(m.ledger())
@@ -162,7 +187,7 @@ def _seals(m,roots,home,reveals,responses,saved,count):
         CR.verify_doc(doc,body,m,'reveal',seen,used,when,after)
         CR.freeze_slot(seen,pair,'reveal',SG.digest(doc),body['job_id'])
         need(CR.moment(doc['signed']['time']).replace(microsecond=0)<=
-             CR.moment(A[i]['registered'])<=grant,'Disclosure registration or grant is stale.')
+             CR.moment(A[i]['registered'])<=cutoff,'Disclosure registration or grant is stale.')
     need(not count or seen==events,'Missing durable signed disclosure event.')
     if count:
         _,receipt = _published(m,CR.REVEAL_SET,CR.PATHS[CR.REVEAL_SET],saved)
@@ -172,7 +197,7 @@ def _seals(m,roots,home,reveals,responses,saved,count):
              and [r['reveal'] for r in receipt['reveals']]==sorted(docs,key=lambda d:d['job_id']),
              'Changed registered disclosure or durable pair receipt.')
     previous = set(events)-used-{src['event']}
-    need(sum(bool(CR.RA.HEX.fullmatch(k)) for k in previous)>=2,
+    need(sum(bool(CR.RA.HEX.fullmatch(k)) for k in previous)>=2+extra,
          'Original and commitment renewal history required.')
     return ids,pin,pair,at,docs
 
@@ -209,17 +234,49 @@ def _native(m,project,ids,pin,pair,at,docs,count):
         previous = registered
 
 
-def _check(project,home,ref,target,initial,prefix_ref,pair_project,pair_ref,*,before):
+def _extensions(project,home,target):
+    """Lexical only. No path resolution or candidate commands before seals."""
+    stages = project['stages']
+    need(len(stages) in (13,15),'Only a review or the complete accountability request is allowed.')
+    docs = []
+    for stage,role in zip(stages[12:],('reading-review','reader-attestations')):
+        files = stage.get('files')
+        need(type(files) is list and len(files)==1 and type(files[0]) is str,
+             'One independently pinned review or accountability root required.')
+        f = files[0]
+        path = Path(f)
+        pin = stage.get('assets',{}).get(f,{}).get('sha256')
+        need(path.is_absolute() and str(path)==f and path.suffix.lower()=='.json'
+             and '..' not in path.parts and path.is_relative_to(home)
+             and not Path(V._name(path)).is_relative_to(V._name(target)) and PC.hash_ok(pin)
+             and stage==dict(id='src-'+role,department='intake',kind='data',files=[f],
+                             assets={f:{'sha256':pin,'is':'exact caller-pinned '+role}})
+             and not any(V._name(f)==V._name(d['path']) or pin==d['sha256'] for d in docs),
+             'Foreign review or accountability root.')
+        docs.append(dict(path=f,sha256=pin))
+    if len(docs)==2:
+        st = stages[-1]
+        expected = ['src-story','source-normalization',*('src-'+k for k in V.RS.PAIR),
+                    'src-reading-review','src-reader-attestations',ORDER,*CR.BIND_KINDS]
+        need(st.get('id')==V.RS.READ and st.get('needs')==expected
+             and not st.get('guard_inputs') and not st.get('diagnostic')
+             and st.get('run')==['{py}',RUN.NORMALIZATION_WORKER,'normalize-reading'],
+             'Wrong normalization worker, direct dependencies or guards.')
+    return docs
+
+
+def _check(project,home,ref,target,initial,prefix_ref,pair_project,pair_ref,*,before,extensions=()):
     from studio import typed_story_advance as T
     need(home.resolve(strict=True)==home and target.resolve(strict=True)==target
          and target.is_relative_to(home) and home!=target and target.is_dir(),
          'Expected the same private reader output.')
-    reveals,responses = _pins(project,initial,pair_project,home,target)
+    disclosure = dict(project,stages=project['stages'][:12]) if extensions else project
+    reveals,responses = _pins(disclosure,initial,pair_project,home,target)
     path = target/SI.NAME
     saved,trust = {path:R._local(path)},SG.stamp(SG.PINNED)
     m = Manifest(path,project=project['name'],trust=SG.PINNED)
-    roots,pending,count = _owner(m,project,before)
-    ids,pin,pair,at,docs = _seals(m,roots,home,reveals,responses,saved,count)
+    roots,pending,count = _owner(m,project,before,len(extensions))
+    ids,pin,pair,at,docs = _seals(m,roots,home,reveals,responses,saved,count,len(extensions))
     def fresh():
         need(SG.stamp(SG.PINNED)==trust and all(R._local(p)==v for p,v in saved.items()),
              'Disclosure metadata or trust changed.')
@@ -232,28 +289,54 @@ def _check(project,home,ref,target,initial,prefix_ref,pair_project,pair_ref,*,be
     ordered = sorted(pair['commitments'],key=lambda row:row['commitment']['reader'])
     need(commit_ids==[r['document']['id'] for r in ordered],'Different prior commitment order.')
     candidate,expected = V._declarations(pair_project,home,reveals,responses)
-    need(ids==expected and PC.canon(candidate)==PC.canon(project)
-         and T.APP.verify_data_graph(project),'Different native disclosure graph.')
-    for start,end,graph in ((prefix_ref,pair_ref,pair_project),(pair_ref,ref,project)):
-        exact = T.CA.store_next(start['path'],graph,start['sha256'],existing_only=True)
-        need(PC.canon(end)==PC.canon(exact),'Different saved disclosure project.')
+    need(ids==expected and PC.canon(candidate)==PC.canon(disclosure),'Different native disclosure graph.')
+    chain,added = [pair_project,disclosure],[]
+    if extensions:
+        from studio import typed_reader_accountability as A
+        for document in extensions:
+            candidate,i = A._declarations(candidate,home,document)
+            chain.append(candidate)
+            added.append(i)
+    need(PC.canon(candidate)==PC.canon(project) and T.APP.verify_data_graph(project),
+         'Different native disclosure extension.')
+    start = prefix_ref
+    for graph in chain:
+        end = T.CA.store_next(start['path'],graph,start['sha256'],existing_only=True)
+        if graph is pair_project:
+            need(PC.canon(end)==PC.canon(pair_ref),'Different saved commitment project.')
         saved[Path(end['path'])] = R._local(Path(end['path']))
         need(saved[Path(end['path'])][1]==end['sha256'],'Changed saved disclosure project.')
+        start = end
+    need(PC.canon(start)==PC.canon(ref),'Different saved disclosure project.')
     live = T._data_manifest(project,home,target)
     need(PC.canon(live.d)==PC.canon(m.d) and live.ledger()==m.ledger(),
          'Changed or unsigned disclosure scope.')
     inputs = SI.PD.actual_paths(project,home)
     _,codes,paths,issues = inputs
-    need(not issues and not live.problems(ids,RUN.PL.POLICY),'Unverified reader inputs.')
+    need(not issues and not live.problems([*ids,*added],RUN.PL.POLICY),'Unverified reader inputs.')
+    if extensions:
+        _,_,original,faults = SI.PD.actual_paths(disclosure,home)
+        need(not faults and set(added).isdisjoint(original) and len(set(added))==len(extensions)
+             and paths=={**original,**{i:(Path(d['path']),'data',d['sha256'])
+                                       for i,d in zip(added,extensions)}},
+             'Only the exact independent review and accountability roots may be added.')
     R._inventory(live,paths,target)
     found = set(live.d['artifacts'])-set(paths)
     saved.update(R._records(live,project,found,codes))
     _native(live,project,ids,pin,pair,at,docs,count)
+    if extensions:
+        next_hold,decisions = _review(live,project,disclosure,home,added,ids[2:])
+        # A newly persisted reading event cannot replace an older consent.
+        excluded = {live.d['source']['event'],*decisions,*(d['signed']['event'] for d in docs),
+                    *(r['commitment']['signed']['event'] for r in pair['commitments'])}
+        previous = set(live.d['events'])-excluded
+        need(sum(bool(CR.RA.HEX.fullmatch(k)) for k in previous)>=2+len(extensions),
+             'Earlier reader grant history is incomplete.')
     need(live.source_ok() and live.ledger()==m.ledger()
          and SI.PD.actual_paths(project,home)==inputs,'Reader ancestry changed.')
     fresh()
     complete = count==len(PRODUCTS)
-    missing = 'reading-review' if complete else PRODUCTS[count]
+    missing = next_hold if extensions else ('reading-review' if complete else PRODUCTS[count])
     return dict(status='HELD',missing=missing,reason='Current '+missing+' required.',
                 project_sha256=ref['sha256'],owner_event_pending=pending,
                 scope_identity_sha256=SG.digest(CR.RA.scope(live)),
@@ -270,3 +353,58 @@ def preflight(project,home,ref,target,initial,prefix_ref,pair_project,pair_ref):
 
 def checked(project,home,ref,target,initial,prefix_ref,pair_project,pair_ref):
     return _check(project,home,ref,target,initial,prefix_ref,pair_project,pair_ref,before=False)
+
+
+def checked_prefix(project,home,ref,target,initial,prefix_ref,pair_project,pair_ref,*,before=False):
+    """Replay the complete disclosure under renewed consent for the review
+    or accountability request. Before the runner an owner event may be pending.
+    Afterwards the owner event and any reading output must be durable.
+    """
+    need(type(before) is bool,'Expected an explicit preflight or completed replay.')
+    extensions = _extensions(project,home,target)
+    return _check(project,home,ref,target,initial,prefix_ref,pair_project,pair_ref,
+                  before=before,extensions=extensions)
+
+
+def _review(m,project,disclosure,home,added,readers):
+    from studio import typed_reader_accountability as A
+    records = m.d['artifacts']
+    approved = CR.moment(m.d['source']['time'])
+    def registered(i):
+        return CR.moment(records[i]['registered'])
+    def document(i):
+        CR.RA.pin(m,i)
+        return PC.strict(m.file(i).read_bytes())
+    review = document(added[0])
+    protocol,source,pair = A.verify_review(disclosure,home,m,review)
+    need(pair==readers and registered(CR.COMPARISON_KIND)<=registered(added[0])<=approved
+         and A._time(review['signed']).replace(microsecond=0)<=registered(added[0]),
+         'Review or source renewal does not follow its registered comparison.')
+    if len(added)==1:
+        return 'reader-attestations',{review['signed']['event']}
+
+    bundle = document(added[1])
+    stage = project['stages'][-1]
+    selected = [source,R.SN.SOURCE,*readers,*added,ORDER,*CR.BIND_KINDS]
+    need(stage['inputs']==selected and RUN.coordinator_mode(stage)=='normalize-reading'
+         and registered(added[0])<=registered(added[1])<=approved
+         and PC.canon(bundle['protocol'])==PC.canon(protocol),
+         'Wrong normalization parents, registration order or protocol pins.')
+    stamps = [r['signed'] for r in bundle['readers']]+[bundle['reviewer']['signed']]
+    events = {s['event'] for s in [review['signed'],*stamps]}
+    need(len(stamps)==3 and len(events)==4 and all(
+         A._time(s).replace(microsecond=0)<=registered(added[1]) for s in stamps),
+         'Missing, repeated or future accountability stamp.')
+    # Independently verify both reader and reviewer signatures before any
+    # request can reach normalization. The proposal verifier does not write.
+    A.verify_accountability(dict(project,stages=project['stages'][:13]),home,m,bundle)
+    sid = R.SN.READING
+    if sid not in records:
+        return V.RS.READ,events
+    c = Ctx(RUN.R,project,m.file(sid),m=m,id=sid)
+    rows = R.SN.reading_gate(c)
+    need([(r['rule'],r['verdict']) for r in rows]==[('SN-02','PASS'),('SN-03','PASS')]
+         and approved<=registered(sid)<=CR.moment(CR.now())
+         and events<=set(m.d['events']) and m.ledger()==m.d['events'],
+         'Missing durable normalized reading or current checks.')
+    return 'compile-plan',events
