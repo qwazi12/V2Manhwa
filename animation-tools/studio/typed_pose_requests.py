@@ -7,12 +7,13 @@ from pathlib import Path
 
 from studio import typed_actor_requests as TA, character_raster_scope as CRS
 from studio import typed_layout_discovery as D
+from studio import typed_pose_intake as I
 
 P, PC, RUN, need = TA.poses, TA.PC, TA.RUN, TA.need
 
 
 def _index(work,graph):
-    """Group only actual native pose products and independent given roots."""
+    """Group native pose products, private intakes and independent given roots."""
     by,out = graph[:2]
     # Registry order is topological. Serialized role keys are alphabetical.
     contract = PC.requirements(source_mode=work['source_mode'],cast=sorted(work['actors']),
@@ -30,7 +31,13 @@ def _index(work,graph):
             o, = items
             st = by[sid]
             need(not st.get('diagnostic') and st['department']==TA.TD.DEPT,'draft or foreign pose stage')
-            if o['kind']==P.AMI.PACKET:
+            if o['kind']==P.AMI.PACKET and 'run' in st:
+                I.validate_declaration(st['makes'][0])
+                need(not o.get('source') and o['id']==sid and 'files' not in st
+                     and st['run']==['{py}',I.WORKER,I.MODE] and RUN.coordinator_mode(st)==I.MODE
+                     and st['needs']==st['inputs'] and not st.get('guard_inputs'),
+                     'foreign or aliased derived intake')
+            elif o['kind']==P.AMI.PACKET:
                 need(o.get('source') and 'files' in st and PC.hash_ok(o['hash']),
                      'independently supplied, pinned amodal packet required')
             else:
@@ -75,6 +82,13 @@ def _bindings(work,graph,actors,index,suites,packets):
          'unassigned external packet')
     for sid,observer in packets.items():
         need(index.get(observer)=='pose-observer-job','packet does not name a current observer')
+        if 'run' in by[sid]:
+            ids = by[sid]['inputs']
+            need(list(selected[sid])==ids and not guards[sid] and len(ids)==3 and ids[0]==observer
+                 and tuple(o['kind'] for _,o in selected[sid].values())==I.KINDS
+                 and all(i==s==o['id'] and slots[s]==slots[observer]
+                         for i,(s,o) in selected[sid].items())
+                 and set(ids[1:])<=set(selected[observer]),'substituted pose intake inputs')
         bound.setdefault('pose-amodal-packet@'+slots[observer],[]).append(sid)
 
     owners = {s:k for k,ids in bound.items() for s in ids}
@@ -98,6 +112,44 @@ def _bindings(work,graph,actors,index,suites,packets):
 
 
 class _Replay(P._Actor):
+    def packets(self,rule):
+        super().packets(rule)
+        for sid,o in self.rows[rule['id']]:
+            if not o.get('source'):
+                I.verify_derived(self.live,self.c,self.rec,sid)
+                st = self.by[sid]
+                self.replayed.append(I.proposal(*I.validate_declaration(st['makes'][0]),st['inputs']))
+
+    def intake(self,rule):
+        """Offer a complete pose group only after its actual observer is current."""
+        pose = rule['pose']
+        keys = self.by_pose[pose]
+        observer = keys['pose-observer-job']
+        if observer not in self.rows:
+            return []
+        (_,o), = self.rows[observer]
+        (_,p), = self.rows[keys['pose-picture']]
+        jid,pid = o['id'],p['id']
+        job = self.doc(jid)
+        item,groups = self.suite[pose]
+        layers = self.units[keys['pose-layer']]
+        need(job['format']==I.AO.JOB_RULE and job['job']==item['job']
+             and job['job_set']==self.pin(self.ji) and job['picture']==self.pin(pid)
+             and layers.keys()==groups.keys() and job['units']==sorted(groups)
+             and job['layers']==[self.pin(i) for i in sorted(layers.values())],
+             'wrong independent intake pose, picture or layer roster')
+        rows = []
+        co = self.owner[self.one('component-observation')]
+        with D.MA.stage_scope(self.live,self.project,TA.GO.C3,self.by[co]['makes']):
+            for unit in groups:
+                ids = [jid,layers[unit],pid]
+                scope = I.scope_digest(self.live.project,self.live.d['source']['event'],
+                                       *(self.pin(i) for i in ids))
+                digest = I.discover(self.live,scope)
+                if digest is not None:
+                    rows.append(I.proposal(scope,digest,ids))
+        return rows if len(rows)==len(groups) else []
+
     def existing(self,rule,requests):
         super().existing(rule,requests)
         # The shared planner can replay renamed manual declarations. Here
@@ -138,6 +190,21 @@ def checked(m,project,home,scope,stages,grant):
     current()
     pins,_,_ = D._records_for(graph,ancestry,ids,m.d['artifacts'],m.d['source'])
     TA.CEL.approved(None,m,ids)
+    # Register newly verified evaluator events on the runner's manifest before
+    # freezing per-actor snapshots. A child snapshot must never silently move
+    # the ledger head or excuse any difference in approvals or ancestry.
+    derived = sorted(s for s,k in index.items() if k=='pose-amodal-packet' and 'run' in by[s])
+    if derived:
+        need(P.AMI.EVALUATORS, 'enrolled independent evaluator required')
+        for sid in derived:
+            I.registered(m,project,sid)
+        frozen,c,rec = I.CW.selected_tree(m,PC.ROOT,project,derived,[])
+        need(frozen.d==m.d,'pose intake ledger or approvals changed')
+        for sid in derived:
+            I.verify_derived(m,c,rec,sid)
+        current()
+        need(I.CW.snapshot_same(m,c,rec,derived,[]).d==m.d,
+             'pose intake ancestry or signatures changed')
     records = m.d['artifacts']
     suites,packets = {},{}
     for target in plan['measurements']:
@@ -155,6 +222,11 @@ def checked(m,project,home,scope,stages,grant):
         if stem!='pose-amodal-packet':
             continue
         i = out[sid][0]['id']
+        if 'run' in by[sid]:
+            need(P.AMI.EVALUATORS and I.registered(m,project,i)==i,
+                 'enrolled independent evaluator and registered intake required')
+            packets[sid] = by[sid]['inputs'][0]
+            continue
         need(P.AMI.EVALUATORS and P.AMI.registered_packet(m,m.file(i))==i,
              'enrolled independent evaluator and registered private packet required')
         signed(m,records[i],P.AMI.PACKET_REVIEW,P.AMI.PACKET_REVIEW_RULE,'reviewer')
@@ -175,6 +247,12 @@ def checked(m,project,home,scope,stages,grant):
              'incomplete native pose order')
         blocked,offers = P._propose(who,ordered,bound,live,'Current approved assembly required.')
         need(not blocked.keys() & bound.keys(),'unverified or foreign bound pose evidence')
+        for rule in ordered:
+            key = rule['id']
+            if key.startswith('pose-amodal-packet@') and key not in bound:
+                rows = live.intake(rule)
+                if rows:
+                    offers[key] = rows
         snapshots.append(live)
         declarations.extend(live.replayed)
         for key,rows in offers.items():

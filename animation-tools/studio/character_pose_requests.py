@@ -139,6 +139,7 @@ class _Actor:
         need(raw['kind'] == 'data' and raw.get('source') and raw['hash'] == scope['source_sha256']
              and m.d['artifacts'][raw['id']]['sha256'] == raw['hash'], 'wrong current source registration')
         self.rows, self.owner = {}, {}
+        derived = set()
         names = {'assembly-jobs', 'character-sheet', 'skeleton', 'component-materialized',
                  'component-observation', 'articulation-orders', 'design-adoption', 'asset-pack',
                  'multiview', 'multiview-link', 'articulation'}
@@ -154,8 +155,14 @@ class _Actor:
                 need(not st.get('diagnostic') and i not in self.owner and dict(rule['kinds']) == {o['kind']:1},
                      'wrong bound character pose input')
                 if rule['mode'] == 'source':
-                    need(o.get('source') and o['kind'] == AMI.PACKET and 'files' in st,
-                         'independent packet must be a supplied root')
+                    if o.get('source'):
+                        need(o['kind'] == AMI.PACKET and 'files' in st, 'independent supplied packet required')
+                    else:
+                        from studio import typed_pose_intake as I
+                        need(work['source_mode']=='typed-text' and o['kind']==AMI.PACKET and sid==i
+                             and RUN.coordinator_mode(st)==I.MODE, 'foreign derived packet producer')
+                        I.validate_declaration(st['makes'][0])
+                        derived.add(i)
                 else:
                     need(st['run'][1] in rule['workers'] and RUN.coordinator_mode(st) == rule['coordinator'],
                          'foreign character pose coordinator')
@@ -173,7 +180,10 @@ class _Actor:
             if a['kind'] == ACQ.ACQUIRE:
                 MA.require(m, project, ACQ.ACQUIRE, by[self.owner[i]]['makes'][0])
             if a['kind'] == AMI.PACKET:
-                need(AMI.registered_packet(m, m.file(i)) == i, 'unregistered independent packet')
+                if i in derived:
+                    need(I.registered(m,project,i)==i, 'unregistered derived packet')
+                else:
+                    need(AMI.registered_packet(m, m.file(i)) == i, 'unregistered independent packet')
                 signed(m, a, AMI.PACKET_REVIEW, AMI.PACKET_REVIEW_RULE)
         from studio import character_code_guards as CG
         self.impl = CG.verify(m,self.ids,by,out,selected,guards)

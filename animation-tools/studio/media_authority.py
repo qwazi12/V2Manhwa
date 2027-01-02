@@ -96,6 +96,7 @@ _DESIGN_RETURN_WORKER='assets/design_returns.py'
 _DESIGN_METADATA={'design-candidate-batch':'design-art-candidate-set',
                   'design-candidate-pack':'design-art-candidate-pack'}
 ORDINARY_SCENE_PRIVATE={
+    'typed-pose-amodal-intake':('studio/typed_pose_intake.py','articulation-amodal-review-packet'),
     'design-art-return-bytes':(_DESIGN_RETURN_WORKER,'design-art-return-bytes'),
     'design-art-raw':(_DESIGN_RETURN_WORKER,'design-art-raw'),
     'approved-chapter-scene-completion':('studio/chapter_scene_completion.py','approved-chapter-scene-completion'),
@@ -123,7 +124,7 @@ ORDINARY_SCENE_PRIVATE={
 }
 def ordinary_scene_stages(project):
     if not isinstance(project,dict) or not isinstance(project.get('stages'),list):return []
-    workers={v[0] for v in ORDINARY_SCENE_PRIVATE.values()};unique_kinds={k for k,v in ORDINARY_SCENE_PRIVATE.items() if v[1]==k}
+    workers={v[0] for v in ORDINARY_SCENE_PRIVATE.values()};unique_kinds={k for k,v in ORDINARY_SCENE_PRIVATE.items() if v[1]==k} | {'articulation-amodal-review-packet'}
     out=[]
     for st in project['stages']:
         if not isinstance(st,dict):continue

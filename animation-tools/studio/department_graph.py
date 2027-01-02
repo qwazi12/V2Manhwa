@@ -895,6 +895,10 @@ def declaration(mode,sid,params):
         from assets import historical_character_archive as HCA
         need(set(params)==({'output_id','item'} if mode==HCA.CANDIDATE else {'output_id'}),'exact historical archive or candidate item declaration required')
         return RUN.HISTORICAL_CHAR_WORKER,'character-design',[HCA.declaration(mode,params['output_id'],params.get('item'))]
+    if mode==RUN.TYPED_POSE_INTAKE_MODE:
+        from studio import typed_pose_intake as I
+        need(set(params)=={'output_id','scope_sha256','packet_sha256'},'exact independent packet scope and digest required')
+        return I.WORKER,'character-design',[I.declaration(params['output_id'],params['scope_sha256'],params['packet_sha256'])]
     if mode in RUN.AMODAL_INTAKE_MODES:
         from assets import articulation_amodal_intake as AMI
         need(set(params)=={'output_id','job'},'exact independent amodal group job required')
@@ -1843,6 +1847,11 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             roles=[kinds[i] for i in selected]
             if mode=='environment-frame-plan':need(roles in (['renderrequest','environment-surface-package'],['renderrequest','environment-surface-package','environment-light-design']),'exact ordered environment request, source package and optional light design required')
             else:need(roles[:2] in (['background-layout','environment-light-intent'],['background-layout','environment-light-authoring-request']) and len(roles)>2 and all(k in (('panel','data','world-source-evidence','story-source') if roles[1]=='environment-light-authoring-request' else ('panel','data','world-source-evidence')) for k in roles[2:]) and selected[2:]==sorted(selected[2:]),'light design needs selected layout, signed given intent and exact ordered source refs')
+        if mode==RUN.TYPED_POSE_INTAKE_MODE:
+            from studio import typed_pose_intake as I
+            need(list(q['needs'])==list(selected) and len(selected)==3
+                 and all(len(out[n])==1 and out[n][0]['id']==n and out[n][0]['kind']==k
+                         for n,k in zip(selected,I.KINDS)), 'exact observer, layer and picture producers required')
         if mode==RUN.RANK_PROVIDER_MODE:
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}
             need([kinds[i] for i in selected]==['renderrequest','depth-ranked-layer-ledger','bloodshot-executable'],'rank provider exact selected request, ranked ledger, executable order required')

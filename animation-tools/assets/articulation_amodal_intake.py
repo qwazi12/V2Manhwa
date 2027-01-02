@@ -100,13 +100,20 @@ def roles(m,c,rec,selected,guards,mode):
     ids=[i for i in selected if rec[i][1]['kind']!='code'];ji=DA._role(rec,ids,AO.JOB);li=DA._role(rec,ids,AO.AP.LAYER);pi=DA._role(rec,ids,PACKET)
     need(DA.approved_live(m,ji,'observer-job') and DA.approved_live(m,li,'pose-layer'),'current exact pose group/join not accepted')
     PC.approved(c,m,[*selected,*guards])
-    a=rec[pi][1];need(not a.get('draft') and not a['parents'] and not a.get('guard_parents') and m.source_ok(),'external packet must be exact independent owner-authorized source root')
+    a=rec[pi][1];need(not a.get('draft') and m.source_ok(),'current owner-authorized independent packet required')
     need(not any(rec[i][1]['kind']=='articulation-renderer-mask' for i in ids+[x for j in [*selected,*guards] for x in m._all_upstream(j)] if i in rec),'renderer mask cannot substitute independent amodal packet')
     J=DA._read(rec,ji);pin=PC.pin(rec[ji][1]);la=rec[li][1]
     need(J['picture']['id'] in m._upstream(ji) and li in m._upstream(ji),'observer job missing exact selected layer/picture ancestry')
     sv=signed(m,a,PACKET_REVIEW,PACKET_REVIEW_RULE,'reviewer')
-    p=private_packet_path(m,rec[pi][0]);need(registered_packet(m,p)==pi,'wrong current private packet root')
-    P=DA._read(rec,pi);packet_scope(J,pin,la,P);verify_evaluator(m,J,pin,la,P,sv);D=source_doc(J,pin,la,PC.pin(a),P,sv)
+    if a['parents']:
+        from studio import typed_pose_intake as I
+        need(PC.selected(a)==[ji,li,J['picture']['id']],'different derived observer, layer or picture')
+        P=I.verify_derived(m,c,rec,pi)
+    else:
+        need(not a.get('guard_parents'),'independent source packet cannot have guards')
+        p=private_packet_path(m,rec[pi][0]);need(registered_packet(m,p)==pi,'wrong current private packet root')
+        P=DA._read(rec,pi)
+    packet_scope(J,pin,la,P);verify_evaluator(m,J,pin,la,P,sv);D=source_doc(J,pin,la,PC.pin(a),P,sv)
     if mode==SOURCE:need(set(ids)=={ji,li,pi},'wrong exact amodal source selected roles')
     else:
         si=DA._role(rec,ids,SOURCE);need(set(ids)=={ji,li,pi,si} and {ji,li,pi}<=m._upstream(si) and DA.approved_live(m,si,'amodal-intake-source') and DA._read(rec,si)==D,'wrong exact independently verified source predecessor')

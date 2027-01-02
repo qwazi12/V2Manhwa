@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · Note 19 retry quotes · `d1a0b6c3321a68ae3da292cb85d3b3cc7d7e18d3`
+One unsigned story stops at source approval. Retry quote replay checks one rejection, original settlement and cumulative limits. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_retry_quote typed_cast_retake typed_design_rejection provider_quote_input provider_spending_envelope` passed 49/49.
+Held only. No live signing, reservations, provider or media tested. 1,759 open. Next integrate private pose packet declarations and explicit rejection handling.
+
 ## Stage 1 · Note 19 actor intent · `790b6d2b81d7f1e0d2c54896d846ad87475adb4a`
 One unsigned story stops at source approval. Per-actor audit view requires both owner records and one job and grants no dispatch. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_actor_intent typed_actor_views typed_actor_view_roles typed_cast_projection` passed 29/29.
 No live signatures, media or dispatch tested. 1,759 open. Next integrate retry quote replay and private pose intake.

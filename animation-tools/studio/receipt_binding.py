@@ -37,6 +37,7 @@ WORKERS={
  'assets/historical_character_observation.py':(None,False,False,NO_ART),
  'assets/historical_character_readoption.py':(None,False,False,NO_ART),
  'assets/articulation_acquisition.py':(None,True,False,NO_PROVIDER),
+ 'studio/typed_pose_intake.py':(None,True,False,NO_PROVIDER),
  'assets/articulation_amodal_intake.py':(None,True,False,NO_PROVIDER),
  'render/ordinary_prop_amodal.py':PROP,'render/ordinary_prop_actor_semantics.py':PROP,'render/ordinary_prop_scene_bridge.py':PROP,
  'render/ordinary_prop_scene_media.py':PROP,'world/native_prop_contact_force.py':PROP,
@@ -91,6 +92,12 @@ def matches(st,w,files,inputs,guards):
         if set(files)!={o['path']} or not same(w['output'],output_of(worker,mode,o,w['output'],files[o['path']])):return False
         S,G=roster(inputs),roster(guards)
         if set(S)&set(G) or {i for i,q in S.items() if q['kind']!='code'}!=set(st['inputs']):return False
+        if mode==RUN.TYPED_POSE_INTAKE_MODE:
+            from studio import typed_pose_intake as I
+            _,digest=I.validate_declaration(o)
+            if (not G or any(p['kind']!='code' for p in G.values())
+                    or tuple(S[i]['kind'] for i in st['inputs'])!=I.KINDS or len(S)!=3
+                    or w['output']['sha256']!=digest):return False
         if rosters and (roster(w['selected'])!=S or roster(w['guards'])!=G):return False
         if mode in FINISH:                                                                # the worker's own statement of which roles it may be made from
             module(worker).direct(SimpleNamespace(d=dict(artifacts={i:dict(q,draft=False) for i,q in S.items()})),list(st['inputs']))
