@@ -216,6 +216,7 @@ SUITES = {
     'typed_inventory_projection':'regress/typed_inventory_projection.py',
     'typed_design_projection':'regress/typed_design_projection.py',
     'typed_story_retake':'regress/typed_story_retake.py',
+    'typed_edit_coverage':'regress/typed_edit_coverage.py',
     'typed_component_evidence':'regress/typed_component_evidence.py',
     'typed_pose_requests':'regress/typed_pose_requests.py',
     'typed_metric_integrity':'regress/typed_metric_integrity.py',

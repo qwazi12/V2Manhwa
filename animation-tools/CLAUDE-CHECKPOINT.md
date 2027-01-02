@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `1703e65262d0df5f42f14635afb4df0f791c9cd8`
+One-scene setup reports current targeted retake eligibility only. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_story_advance typed_story_retake` passed 28/28.
+Unsigned source still stops. No automatic retake, live approvals or media tested. 1,759 open. Next check exact local editorial timing.
+
 ## Stage 1 · `05b617f728099f008242ec87e65ce5a8fc620d48`
 One-scene audit recognizes the exact design request and rejects unbound component work. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_inventory_projection typed_design_projection` passed 22/22.
 Still held at owner source permission, executor and design settlement. No live designs or media tested. 1,759 open. Next check scoped retakes.
