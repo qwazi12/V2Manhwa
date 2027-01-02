@@ -143,6 +143,114 @@ def projection(plan,registry,scope,mid,rows):
         if fs and len(fs)==len(ids) and {f.get('native_contact_id') for f in fs}==ids and all(('SUP-03','native-contact/'+i) in answers for i in ids):remove('SUP-03',group,'contact')
     return plan,answers,consumed,notes
 
+def _typed_roster(project,mid,roles,selected,guards,kinds):
+    """Check the exact local factory producer. This is not a witness."""
+    from studio import scene_production_roles as SR
+    from motion import scene_ordinary_motion as SOM
+    D=SR.NRS.declarations(project)
+    st,_=SR.scoped_declaration(D,mid,SOM.MOTION,SOM.WORKER,'motion',SOM.declaration(SOM.MOTION,mid))
+    direct=[roles[k] for k in ('plan','layout','stage','actor-binding')]
+    need(SR.mode(st)==SOM.MOTION and mid==roles['movement'] and st['inputs']==selected
+         and selected[:4]==direct and len(selected+guards)==len(set(selected+guards))
+         and sorted(st.get('guard_inputs',[]))==sorted(guards),'foreign or aliased ordinary motion inputs')
+    need(SOM.roles(SOM.MOTION,(kinds[j] for j in selected))
+         and SOM.guard_roles(SOM.MOTION,(kinds[j] for j in guards))
+         and [kinds[j] for j in direct]==['plan-2','metric-layout','stage',SOM.ACTOR],
+         'wrong original actor, geometry, rigs or calibration guards')
+    for role in ('plan','layout','stage','actor-binding'):
+        kind,_,worker,mode=SR.role_types('typed-original')[role]
+        SR.scoped_declaration(D,roles[role],mode,worker,kind)
+    return D
+
+def _typed_bound(rows,mid,physical):
+    """The bound gate independently re-solved this exact local motion."""
+    need(all(f['verdict']=='PASS' for f in rows),'unresolved ordinary motion binding')
+    required=[('ANM-01',mid,'artifact',{mid}),('BND-04',mid,'item',{mid}),
+              *((r,who,'sample',physical['ticks']) for who in physical['actors'] for r in ('BND-02','BND-03'))]
+    need(Counter((f['rule'],f['entity']) for f in rows if f['rule'] in ('ANM-01','BND-04','BND-02','BND-03'))
+         ==Counter((r,i) for r,i,_,_ in required),'mixed or incomplete local motion binding')
+    for rule,who,unit,units in required:
+        fs=[f for f in rows if f['rule']==rule and f['entity']==who]
+        need(len(fs)==1 and measured(fs[0],unit,units),'missing exact local motion binding '+rule)
+        if rule=='ANM-01':
+            e=fs[0]['evidence']
+            need(e['checker']==AN.WORKER and e['checker_version']==AN.RULES,'foreign ordinary motion replay')
+
+def _typed_findings(m,mid,policy,findings,physical):
+    """Select only witnessed numerical rows. All other gates remain owed."""
+    import gateset as GS
+    from gates import temporal as T,support as SUP,grasp as GRP
+    from motion import scene_ordinary_motion as SOM
+    a=m.d['artifacts'][mid];gates=GS.CK.POLICY['gates']['motion']
+    expected={'temporal':(T.RULES,GS.bodies.g_temporal),'support':(SUP.RULES,GS.bodies.g_support),
+              'grasp':(GRP.RULES,GS.bodies.g_grasp),'bound':(GS.bodies.RULES+'+'+SOM.rules(SOM.MOTION),GS.bodies.bound)}
+    required=set(expected)|{'swept-body','swept-world-support','swept-world-solids','export'}
+    need(policy['gates']['motion']==gates and required<=gates.keys()
+         and not (gates.keys()&policy.get('human',{}).keys()),'ordinary motion policy changed')
+    raw=[f for f in findings if f.get('evidence',{}).get('artifact')==mid]
+    keys=Counter(f.get('key') for f in findings)
+    need(all(f['gate'] in gates and not f.get('not_run') and not f.get('legacy')
+             and f.get('key') and keys[f['key']]==1 for f in raw),'unknown or stale motion finding')
+    rows=[]
+    for gate,rv in gates.items():
+        route=GS.routed('motion',gate)
+        need(route and (gate not in expected or (rv,route[0])==expected[gate]),'foreign motion gate')
+        found=GS.witness_rows(m,mid,a['version'],a['fp'],gate,rv)
+        live=[{k:v for k,v in f.items() if k not in ('gate','not_run')} for f in raw if f['gate']==gate]
+        need(found and W.canon(found)==W.canon(live),'missing or changed ordinary motion witness '+gate)
+        if gate=='bound':_typed_bound(found,mid,physical)
+        elif gate in ('temporal','support','grasp'):rows+=found
+    return rows
+
+def _typed_current(m,project,pack,plan,registry,policy,findings,mid,pid):
+    from studio import scene_production_roles as SR,media_authority as MA
+    from motion import scene_ordinary_motion as SOM
+    from series import original_source_record as OS
+    from manifest import Manifest
+    import gateset as GS
+    scene=pack['native_role_selection'];roles=scene['source_roles'];A=m.d['artifacts'];F=pack['files']
+    need(scene['format']==SR.RULES and scene['scope']=='local-construction' and scene['origin']=='typed-original'
+         and scene['roles']['movement']==mid and roles['plan']==scene['roles']['plan']==pid
+         and m.project==project['name'] and m.d['source']['origin']==project['source']['origin']==OS.ORIGIN
+         and scene['source_event']==m.d['source']['event'],'wrong local motion source, grant or plan')
+    a=A[mid];s=AN.PC.selected(a);g=AN.PC.guarded(a)
+    guards=[j for j in g if A[j]['kind']!='code']
+    D=_typed_roster(project,mid,roles,s,guards,{j:A[j]['kind'] for j in s+guards})
+    with MA.stage_scope(m,project,SOM.MOTION,D[mid][1]):
+        ctx=GS.Ctx(SR.RUN.R,project,m.file(mid),m=m,id=mid)
+        rec=AN.PC.exact(m,ctx,mid)
+        SOM.declared_scope(project,D[mid][1],s,g,rec,SOM.MOTION)
+        AN.AAG.approved_inputs(m,ctx,rec,s,g)
+        wit=lambda i,gate:SR.NRS.witness_default(m,i,gate)
+        lane=SR.one_exact([r for r in scene['lanes'] if r['scene']==scene['scene']],'current scene motion lane')
+        for role in ('plan','layout','stage','actor-binding','movement'):
+            gate=SR.role_types('typed-original')[role][1]
+            pin=SR.exact_current(m,F,D,roles[role],wit,gate)
+            need(lane['roles'][role]==pin,'different current scene '+role)
+        ri=SR.one_exact(SR.semantic(m,pid),'selected runtime plan')
+        need(A[ri]['kind']==SR.RT.PLAN and not SR.semantic(m,pid,True),'foreign runtime plan')
+        with MA.stage_scope(m,project,SR.RT.PLAN,D[ri][1]):
+            runtime=SR.runtime_lane(m,F,D,ri,wit,True,project)
+        need(all(lane[k]==v for k,v in runtime.items()) and runtime['plan_raw_sha256']==A[pid]['sha256']
+             and scene['local_global_native_range']==runtime['global_native_range']
+             and scene['local_global_frames']==runtime['global_frames'],'stale runtime motion scene or clock')
+        SR.exact_lane_ancestry(m,[mid],runtime)
+        P,S,M=[SR.read(m,j) for j in (pid,roles['stage'],mid)]
+        need(AN.PC.same(P,pack['plan']) and AN.PC.same(M,pack['movement']),'foreign local motion or plan bytes')
+        rigs=[A[i]['sha256'] for i in s if A[i]['kind']=='skeleton']
+        need(len(set(rigs))==len(rigs) and Counter(rigs)==Counter(v['sha256'] for v in M['skeletons'].values()),
+             'foreign or aliased selected local motion rigs')
+        from grey3d.motion3_clock import rational
+        physical=scope(P,S,M);lo,hi=runtime['global_native_range']
+        need(len(physical['ticks'])==hi-lo+1 and MotionClock.from_motion(M).hz==rational(runtime['clock']['native_hz']),
+             'incomplete source-local native interval or wrong rate')
+        rows=_typed_findings(m,mid,policy,findings,physical)
+        ans=projection(plan,registry,physical,mid,rows)
+        MA.active(SOM.MOTION)
+        fresh=Manifest(m.path,project=m.project,trust=m.trust)
+        need(fresh.d==m.d and fresh.source_ok() and AN.PC.exact(fresh,ctx,mid)==rec,'changed local motion after replay')
+        return ans
+
 def current(m,project,pack,plan,registry,policy,findings):
     """Actual ordinary selected record, source grant, exact current fresh GS
     witnesses. Numeric classification is not authority to animate or render.
@@ -151,7 +259,15 @@ def current(m,project,pack,plan,registry,policy,findings):
     from manifest import Manifest
     from finish import production_cels as PC
     try:
-        held=pack['artifacts'];F=pack['files'];A=m.d['artifacts'];mid=held['movement'];pid=held['plan'];need(m.source_ok(),'current source grant missing')
+        held=pack['artifacts'];F=pack['files'];A=m.d['artifacts'];mid=held['movement'];pid=held['plan']
+        scene=pack.get('native_role_selection',{})
+        if scene.get('origin')=='typed-original' and scene.get('scope')=='local-construction':
+            from studio import obligations as OB
+            try:return _typed_current(m,project,pack,plan,registry,policy,findings,mid,pid)
+            except (Exception,SystemExit) as e:
+                hold=OB.problem('LOCAL MOTION HOLD',mid,str(e)[:240],'movement')
+                return dict(plan,problems=[*plan['problems'],hold]),{},{},[]
+        need(m.source_ok(),'current source grant missing')
         ma=A[mid];pa=A[pid];need(ma['kind']=='motion' and pa['kind']=='plan-2' and not ma['draft'] and not pa['draft'] and not F[mid]['stale'] and not F[pid]['stale'],'wrong current native motion or plan')
         inputs={r['id'] for r in ma['parents']};stages=[i for i in inputs if A[i]['kind']=='stage'];rigs=[i for i in inputs if A[i]['kind']=='skeleton'];need(len(stages)==1 and rigs and pid in inputs,'exact selected native stage/plan/rig required');sid=stages[0];need(all(not A[i]['draft'] and not F[i]['stale'] for i in [sid,*rigs]) and pid in {r['id'] for r in A[sid]['parents']},'foreign current native stage or rig')
         # Closed native worker stage declaration and declared output identity.

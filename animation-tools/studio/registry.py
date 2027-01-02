@@ -212,6 +212,7 @@ SUITES = {
     'typed_single_review':'regress/typed_single_review.py',
     'typed_advance_guards':'regress/typed_advance_guards.py',
     'typed_story_advance':'regress/typed_story_advance.py',
+    'typed_motion_coverage':'regress/typed_motion_coverage.py',
     'typed_component_evidence':'regress/typed_component_evidence.py',
     'typed_pose_requests':'regress/typed_pose_requests.py',
     'typed_metric_integrity':'regress/typed_metric_integrity.py',

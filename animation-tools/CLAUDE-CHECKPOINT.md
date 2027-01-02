@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `ea97c66560c47eaba94a2fa9b484d705a61063b4`
+The one-scene advance-story command prepares and resumes setup, then waits for signed rights and design execution and settlement. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_story_advance typed_advance_guards` passed 24/24.
+No enrolled executor, live approvals or media tested. 1,759 open. Next check local motion coverage and static design bindings.
+
 ## Stage 1 · `fa9ca47716f3eac802ef546eb37d9c7371ba8dad`
 One-scene mock review reaches a required gate replay or retake at 24/48/60 fps. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_advance_guards independent_reviewer typed_single_review` passed 34/34.
 No real qualification, signed exchange, media or approval tested. Legacy chapter_advance deferred. 1,759 open. Next verify the one-scene entry and unsigned stop.
