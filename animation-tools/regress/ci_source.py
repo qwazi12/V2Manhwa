@@ -85,6 +85,7 @@ DATA_ONLY_REVIEWED = frozenset({
     'scene_global_visual_admission.py',
     'typed_story_scene_assembly.py',
     'scene_actor_global_work.py',
+    'typed_single_final.py',
     'typed_component_evidence.py',
     'typed_pose_requests.py',
     'typed_metric_integrity.py',

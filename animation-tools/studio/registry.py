@@ -207,6 +207,7 @@ SUITES = {
     'typed_prop_visual_admission':'regress/typed_prop_visual_admission.py',
     'typed_prop_visual_master':'regress/typed_prop_visual_master.py',
     'typed_global_visual':'regress/typed_global_visual.py',
+    'typed_single_final':'regress/typed_single_final.py',
     'typed_component_evidence':'regress/typed_component_evidence.py',
     'typed_pose_requests':'regress/typed_pose_requests.py',
     'typed_metric_integrity':'regress/typed_metric_integrity.py',

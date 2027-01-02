@@ -108,7 +108,8 @@ def after_record(m,project,home,base_sha,stages,graph,scope,orders,roles,z,ids,f
             q, = pending
             phase = 'Current independent '+q['mode']+' evidence required.'
         else:
-            phase = 'Reviewed whole-source picture requires matching continuity, sound and playback.'
+            from studio import typed_final_requests as TF
+            return TF.after_visual(m,project,home,base_sha,stages,graph,scope,orders,local,sound,visual)
         return doc,pending,[dict(scope=scene['scene'],reason=phase)]
     except (ValueError,TypeError,AttributeError,KeyError,IndexError,OSError,A.D.Blocked,
             RUN.Invalid,A.D.CEL.Hold,A.MA.Refused):

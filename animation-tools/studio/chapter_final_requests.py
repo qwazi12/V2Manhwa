@@ -83,10 +83,17 @@ def extend_global_requests(add, global_roles, by, owners, requests):
     """Fill an incomplete continuation or replay the same exact jobs in order."""
     need(callable(add), 'ordinary chapter request callback required')
     ordered, holds = inputs(global_roles, by, owners, requests)
+    return _extend(add,ordered,holds,[] if holds else [global_roles['source_scope']])
+
+
+def _extend(add,ordered,holds,reserved):
+    """Use one exact three-rate continuation after origin-specific validation."""
     result = dict(roles={}, holds=holds, can_execute=False, owner_release_required=True, production_release=False)
     if holds:
         return result
-    used = {global_roles['source_scope'], *(i for row in ordered.values() for i in row)}
+    need(list(ordered)==list(RATES) and all(len(ids)==len(M.BASE)==len(set(ids))
+         for ids in ordered.values()), 'complete distinct final inputs required in rate order')
+    used = {*reserved, *(i for row in ordered.values() for i in row)}
     def stage(role, mode, ids, rate=None):
         suffix = role if rate is None else role + '-' + str(rate)
         i = add('global', suffix, mode, ids, params={} if rate is None else {'fps': rate})
