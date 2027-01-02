@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `6b282f8f7696c9e58f39a8fc3b665d712a7f1386`
+Unsigned one scene waits for owner source permission. Numeric pose fit and missing directional source checks. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_pose_requirements typed_pending_amodal typed_actor_requests` 30/30.
+Live measurement, enrollment, provider, signatures and media untested. 1,761 open. Next verify the original motion model through preparation and audit.
+
 ## Stage 1 · `4da942a66fecd01ed62c4bda09a3d12fe935bc2b`
 Unsigned one scene waits for owner source permission. Pending amodal units and unresolved continuity choices. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_pending_amodal typed_continuity_proposals typed_actor_requests` 31/31.
 Live review, grant, media and observer untested. 1,761 open. Next verify directional source requirements.

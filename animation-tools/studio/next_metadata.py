@@ -70,6 +70,8 @@ def prepared_scope(project_raw, work, home):
     bindings.update(PTI.bindings(project,by,out,home,roles))
     from studio import typed_preview_requests as TPV
     bindings.update(TPV.bindings(project,by,out,home,roles))
+    from studio import typed_scene_discovery as TSD
+    bindings.update(TSD.model_bindings(project,home,by,out,roles))
     # A signed continuation can already contain automatically issued tool
     # validations. Restore their exact bindings without inferring any approval.
     from studio import provider_stage_requests as PS
@@ -102,6 +104,8 @@ def propose(project_raw,scope_raw,scope_sha,home,*,manifest=None):
     TAI.verify_scope(p,s,home,by,out)
     ctx=(s['source_mode'],s['audio_mode'],s['cast'],s['rates'],s.get('sound_mode','procedural'),s.get('character_mode','supplied'),s.get('render_mode','bloodshot'))
     req=PC.requirements(*ctx,environment_mode=s.get('environment_mode'));bound=s['bindings'];seen=set()
+    from studio import typed_scene_discovery as TSD
+    TSD.verify_model(p,s,home,by,out,req)
     if 'local_plans' in s:
         from studio import typed_plan_bindings as TP
         seen.update(TP.verify_scope(p,s,home,graph,manifest=manifest))

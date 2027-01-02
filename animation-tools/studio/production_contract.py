@@ -1201,6 +1201,8 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
     by,outs,edges,anc,selected,guards=project_structure(p,policy,root,home)
     from studio import typed_audio_intent as TAI
     TAI.verify_scope(p,s,home,by,outs)
+    from studio import typed_scene_discovery as TSD
+    TSD.verify_model(p,s,home,by,outs,req)
     local_ids=set()
     if 'local_plans' in s:
         from studio import typed_plan_bindings as TP

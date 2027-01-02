@@ -305,6 +305,7 @@ SUITES = {
     'typed_pending_amodal':'regress/typed_pending_amodal.py',
     'typed_continuity_proposals':'regress/typed_continuity_proposals.py',
     'typed_pose_requirements':'regress/typed_pose_requirements.py',
+    'typed_native_segment':'regress/typed_native_segment.py',
     'typed_component_evidence':'regress/typed_component_evidence.py',
     'typed_pose_requests':'regress/typed_pose_requests.py',
     'typed_metric_integrity':'regress/typed_metric_integrity.py',

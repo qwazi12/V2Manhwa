@@ -14,6 +14,7 @@ from studio import typed_audio_intent as audio, typed_layout_discovery as D
 SP, W, RUN, CA, MA, CEL, LN = D.SP, D.W, D.RUN, D.CA, D.MA, D.CEL, D.LN
 LM, L, need = SP.LM, SP.L, SP.need
 MODEL = 'src-segment-model'
+MODEL_ROLE = 'native-segment-model'
 # The repository's anatomical_segment_model_v1.json engineering envelope.
 MODEL_SHA256 = '2f7ae4124965ddb5714e786b7e392b8a562873c6e94ec30cb13ca0a2a4645bf1'
 
@@ -24,6 +25,54 @@ def attach_model(spec,source_stage):
         D.intake.check_spec(spec)
         need(W.MODEL.resolve(strict=True)==W.MODEL,'expected the original shipped segment model')
         source_stage('segment-model',dict(path=str(W.MODEL),sha256=MODEL_SHA256),department='motion')
+
+
+def _model_id(home,by,out):
+    """Match the sole shipped source to the factory stage and runner artifact."""
+    path = str(W.MODEL)
+    expected = dict(id=MODEL,department='motion',kind='data',files=[path],
+                    assets={path:{'sha256':MODEL_SHA256,'is':'exact caller-pinned segment-model'}})
+    models = [(sid,o) for sid,items in out.items() for o in items if o.get('source')
+              and (o['path']==path or o.get('hash')==MODEL_SHA256)]
+    need(len(models)==1 and models[0][0]==MODEL and len(out[MODEL])==1
+         and by[MODEL]==expected and models[0][1]['kind']=='data'
+         and models[0][1]['path']==path and models[0][1]['hash']==MODEL_SHA256
+         and [models[0][1]['id']]==RUN.stage_artifact_ids(expected,home),
+         'one exact locked segment model required')
+    return models[0][1]['id']
+
+
+def model_bindings(project,home,by,out,rules):
+    """Only the typed factory's existing layout roots can claim this model."""
+    from studio import production_contract as PC
+    layout = [s for s in by if s.startswith('src-'+D.intake.PREFIX)]
+    if not layout and MODEL not in by:
+        return {}
+    need(layout and project.get('source',{}).get('origin')==D.layout.SAS.OS.ORIGIN
+         and rules.get(MODEL_ROLE)==PC.Role(MODEL_ROLE,'motion',(('data',1),),mode='supplied'),
+         'original typed layout and supplied segment model role required')
+    for sid in layout:
+        item, = out[sid]
+        need(item.get('source') and item['kind']=='data' and PC.hash_ok(item['hash'])
+             and by[sid]['department']=='layout' and not by[sid].get('diagnostic')
+             and sid=='src-'+D.intake._label(item['id']),
+             'foreign typed layout root')
+    _model_id(home,by,out)
+    need(W.MODEL.resolve(strict=True)==W.MODEL and W.MODEL.stat().st_nlink==1
+         and W.regular(str(W.MODEL),'shipped segment model')[0]==MODEL_SHA256,
+         'changed or aliased shipped segment model')
+    return {MODEL_ROLE:[MODEL]}
+
+
+def verify_model(project,scope,home,by,out,rules):
+    if 'character_order_scope' not in project or scope['source_mode']!='typed-text':
+        return
+    expected = model_bindings(project,home,by,out,rules)
+    bound = scope['bindings']
+    need({k:v for k,v in bound.items() if k==MODEL_ROLE}==expected
+         and MODEL not in scope['auxiliary']
+         and not any(MODEL in ids for k,ids in bound.items() if k!=MODEL_ROLE),
+         'changed, missing or reused typed segment model binding')
 
 
 def selection(project,home,graph,fields,plan,work):
@@ -53,14 +102,7 @@ def selection(project,home,graph,fields,plan,work):
     need(out[audio.ROOTS[2]][0]['id']==work['raw_source']['id']
          and out[audio.ROOTS[2]][0]['hash']==work['raw_source']['sha256'],
          'audio check does not select the original story')
-    models = [(sid,o) for sid,items in out.items() for o in items if o.get('source')
-              and (o['path']==str(W.MODEL) or o.get('hash')==MODEL_SHA256)]
-    need(len(models)==1 and models[0][0]==MODEL and len(out[MODEL])==1
-         and by[MODEL]['files']==[str(W.MODEL)] and by[MODEL]['department']=='motion'
-         and by[MODEL]['assets'][str(W.MODEL)]['is']=='exact caller-pinned segment-model'
-         and models[0][1]['kind']=='data' and models[0][1]['path']==str(W.MODEL)
-         and models[0][1]['hash']==MODEL_SHA256,'one exact locked segment model required')
-    model = models[0][1]['id']
+    model = _model_id(home,by,out)
     extra = [audio.KIND,model,*[r['metric_return'] for r in rows]]
     sids = {owners[i] for i in extra}
     sids.update(set().union(*(anc[s] for s in sids)))
