@@ -19,7 +19,7 @@ from studio import typed_component_requests as TC
 AP, AO, PR, AMI = P.AP, P.AO, P.PR, P.AMI
 
 
-def declaration_fixture(work, project, home, owners, pins, declarations, subject):
+def declaration_fixture(work, project, home, owners, pins, declarations, subject, *, intake_event=None):
     """Bind either the projected catalog or the legacy inert component rows."""
     who, actor = subject['source_entity'], subject['asset_actor']
     order = work['actors'][who]['order_sha256']
@@ -61,6 +61,28 @@ def declaration_fixture(work, project, home, owners, pins, declarations, subject
         pins[i] = pin(i, AMI.PACKET, digest)
         record(key, i)
 
+    def intake_declarations(scope, assembly, groups):
+        """Inert selectors only. No packet files, evaluator, decisions or receipts."""
+        from studio import typed_pose_requests as TP
+        def inputs(role):
+            return [pins[o['id']] for _,o in rows[role+scope]]
+        observer, = inputs('pose-observer-job')
+        picture, = inputs('pose-picture')
+        orders, markers = [], {}
+        for layer, group in zip(inputs('pose-layer'),groups,strict=True):
+            digest = TP.I.scope_digest(project['name'],intake_event,observer,layer,picture)
+            orders.append(dict(scope_sha256=digest,job=observer,layer=layer,
+                               evaluator_inputs=[picture,pins[assembly]]))
+            markers[digest] = T.PC.digest(['absent-packet',group['job']])
+        requests, waiting = TP._intake_rows(orders,markers)
+        T.PC.need(not waiting and len(requests)==len(groups),'partial test intake')
+        for request in requests:
+            sid = request['id']
+            declarations.append(request)
+            owners[sid] = sid
+            pins[sid] = pin(sid,AMI.PACKET,request['params']['packet_sha256'])
+            record('pose-amodal-packet'+scope,sid)
+
     def pose_declarations(assembly, component_jobs, units):
         # Front and side returns of the same part are separate calibrations
         # and belong to one layer in this inert assembly.
@@ -87,8 +109,11 @@ def declaration_fixture(work, project, home, owners, pins, declarations, subject
             emit('pose-visible-mask' + scope, job=job, unit=P._unit(groups[0]))
             emit('pose-observer-response' + scope, job=job)
             emit('pose-observer-return' + scope, job=job)
+            if intake_event is not None:
+                intake_declarations(scope,assembly,groups)
             for n, group in enumerate(groups):
-                independent_packet('pose-amodal-packet' + scope, group['job'])
+                if intake_event is None:
+                    independent_packet('pose-amodal-packet' + scope, group['job'])
                 for role in ('pose-amodal-source', 'pose-amodal-mask', 'pose-amodal-proof'):
                     emit(role + scope, n, job=group['job'])
             emit('pose-observation' + scope, job=job)

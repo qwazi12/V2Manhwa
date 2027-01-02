@@ -311,6 +311,7 @@ SUITES = {
     'typed_actor_owner_requests':'regress/typed_actor_owner_requests.py',
     'typed_paint_batch_requests':'regress/typed_paint_batch_requests.py',
     'typed_paint_charges':'regress/typed_paint_charges.py',
+    'typed_pose_declarations':'regress/typed_pose_declarations.py',
     'typed_component_evidence':'regress/typed_component_evidence.py',
     'typed_pose_requests':'regress/typed_pose_requests.py',
     'typed_metric_integrity':'regress/typed_metric_integrity.py',

@@ -1,5 +1,17 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `e6131a68e92b5f006f3a8d10e2d7227f7d006b51`
+Unsigned one scene waits for owner source permission. Held drawing batches require exact tool proofs and prior charge identities. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_paint_batch_requests typed_paint_charges typed_paint_sequence typed_paint_route typed_cel_provider typed_cel_settlement typed_cel_returns` 49/49.
+1,761 open. Live signatures, execution and media untested. Unissued requests only. Next verify the inert pose sequence.
+
+## Stage 1 · `65f7eea21ae80d3f4719b3be0155f94d102b7372`
+Unsigned one scene waits for owner source permission. Incomplete reviewed setup stays held. Current cast decision summaries convey no approval. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_actor_owner_requests typed_story_advance typed_reader_roundtrip` 29/29.
+1,761 open. Live signatures, execution and media untested. Next check prior charge rosters for serial paint.
+
+## Stage 1 · `09aef4c18127d5b5873a362cad455326669fde6f`
+Unsigned one scene waits for owner source permission. Original table dependencies bind exact content and receipt versions. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_native_segment typed_table_lineage typed_story_advance` 27/27.
+1,761 open. Live signatures, execution and media untested. Next check owner decision summaries.
+
 ## Stage 1 · implementation table drafts
 Unsigned one scene waits for source permission. `python3 regress/ci_source.py --only typed_table_lineage` 1/2 at `031f825a` (model before layout), 1/2 at `52707f03` (movement evidence reader), 2/2 at `ae22b553` after binding the exact reader and file.
 1,761 open. Live receipt publication, signing and media untested. Next check table pins on the combined setup.
