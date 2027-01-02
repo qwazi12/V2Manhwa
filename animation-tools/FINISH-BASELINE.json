@@ -1780,6 +1780,11 @@
       "commit": "b425e447acb431f21e312c9beccc043454a028d7",
       "reason": "Suite registered",
       "registration": "chapter_state_requests"
+    },
+    "unregistered/regress/media_preflight.py": {
+      "commit": "78bf8fff4a98b180569920be1d5abd077d5743b5",
+      "reason": "Suite registered",
+      "registration": "media_preflight"
     }
   }
 }

@@ -29408,11 +29408,6 @@
       "stage": 7,
       "state": "open"
     },
-    "unregistered/regress/media_preflight.py": {
-      "owner": "Tester",
-      "stage": 7,
-      "state": "open"
-    },
     "unregistered/regress/mux_coordinator.py": {
       "owner": "Tester",
       "stage": 7,
