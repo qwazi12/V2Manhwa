@@ -1,5 +1,20 @@
 # Integration and finishing workstream handoff
 
+## BLOCKER FOR CLAUDE · Stage 1 · private pose evidence and Note 18 retries
+At `c6d845aba4247a9abed23a5ed096a6c93052710c` one scene prepares source and cast work. Independent source approval and settled returns still required.
+`python3 regress/ci_source.py --only finish_list weather_rule_identity typed_actor_views typed_cast_settlement typed_return_requests typed_actor_requests typed_single_actor_setup character_batch_requests` passed 43/43 on unsigned declarations and invented data.
+Rejected swapped actors, gaps, overlapping returns, stale plan and owner records and claims of execution authority. Signed replay, paid work and media untested. 1,758 open.
+1. Tried carrying a registered amodal packet as an existing manifest root. typed_pose_requests._index needs a files stage. studio_app.verify_data_graph and typed_story_advance._append_only bar private setup roots and added files.
+Tried registering after the observer job. articulation_amodal_intake.register_packet_root changes manifest.source_scope. Signing the expanded roster changes the source event used by that very job, invalidating the packet.
+May a typed independent packet enter as derived evidence on an exact private run stage selecting the current observer job and layer under the original event?
+Keep the existing source route, signed grant binding packet digest, independent enrolled evaluator and reviewer, AMI packet_scope and verify_evaluator, full roster and all current holds. No renderer-mask substitution.
+2. A failed actor observation follows a completed original settlement. Replacing the quote would invalidate provider_quote_input.prior and original receipt replay. Reusing its work identity is refused by provider_request_input._position, and typed_design_requests.subject requires the original complete cast.
+May a separate signed quote on the rejected observation bind a new scoped retry to the failure event, original settlement, exact actor slice and existing envelope and journal?
+Keep original request immutable, require independent rejection and a fresh attempt, unchanged other actors, cumulative budget and three-retry ceiling. No dispatch on a held proposal.
+3. Note 18 keeps the role range from design-art-jobs through design-pack. The separate design-dispatch-intent source role cannot use the whole-cast input where a single reviewed plan job is required.
+May it use a read-only per-actor intent derived from both signed records, checked by the same exact actor-intent condition, with no additional source, stage or dispatch? Otherwise it remains open.
+No retirements or stage closure requested. Continuing independent work.
+
 ## Stage 1 · `5180f6dd9280d854581b378190c3bbc8eb1348ed`
 One scene checks actor membership and shared return declarations. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_actor_inputs typed_actor_requests typed_actor_membership typed_single_actor_setup typed_actor_projection typed_catalog_projection typed_cast_projection typed_evidence_projection` passed 34/34.
 Unsigned source and unsettled design work still block. Live approvals and media untested. 1,758 open. Next bind settled views under Note 18.
