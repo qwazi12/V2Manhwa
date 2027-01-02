@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `9ad31ffdf3ea919f571b4597aedfe6083710a2e2`
+Unsigned one scene waits for owner source permission. Held paint proposals require the original paint job roster, prior receipts, guards, charges and matching journal. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_paint_route typed_reserved_replay typed_paint_sequence typed_paint_charges typed_cel_provider` 46/46.
+1,761 open. Live signatures, execution and media untested. No reservation or issue authority. Next recheck public actor audit.
+
 ## Stage 1 · `0f2d337c378f2036d37c2fc075d43e59ec024b7b`
 Unsigned one scene waits for owner source permission. Inert receiver and actor declarations reached independent shadow visibility requests at 24, 48 and 60 fps. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_calibrated_path` 21/21.
 1,761 open. Live signatures, execution and media untested. Visible shadow measurements and paint remain held. Next compare paint proposals.

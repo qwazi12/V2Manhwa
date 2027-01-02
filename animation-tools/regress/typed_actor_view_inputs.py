@@ -3,16 +3,20 @@
 These symbolic pins describe declared outputs only. They are never submitted
 to a manifest, used as signed evidence or passed into the production audit.
 """
+import contextlib
 from copy import deepcopy
+import io
+import json
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT),str(ROOT/'studio'),str(ROOT/'character'),str(ROOT/'regress')]
-from regress import typed_full_scene_scope as F
+from regress import character_setup as entry, typed_full_scene_scope as F
 from regress.source_fixture_helpers import pin
-from studio import typed_actor_inputs as AI, typed_actor_projection as actors
+from studio import design_work_inputs as DWI, typed_actor_inputs as AI, typed_actor_projection as actors
 from studio import typed_actor_view_roles as R, typed_component_returns as C3
 
 PC,TD,TR = R.PC,R.TD,R.TR
@@ -40,6 +44,65 @@ def references(project,home,scope,rules,graph):
 
 
 class Tests(unittest.TestCase):
+    def _public_audit(self,home,project,scope,who,refs):
+        """Run the unsigned public closure and audit. Observe both decisions unchanged."""
+        from gateset import ROUTES
+        p = entry.ref(home,'unsigned-actor-project.json',PC.canon(project))
+        s = entry.ref(home,'unsigned-actor-scope.json',PC.canon(scope))
+        self.assertEqual(p['sha256'],scope['project_sha256'])
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            code = entry.APP.main(['next-metadata','--project',p['path'],'--project-sha256',p['sha256'],
+                                   '--scope',s['path'],'--scope-sha256',s['sha256'],'--compose-ready'])
+        self.assertEqual(code,0,err.getvalue())
+        result = json.loads(out.getvalue())
+        current,updated = result['project'],result['scope']
+        self.assertEqual((result['prior_project_sha256'],result['prior_scope_sha256']),
+                         (p['sha256'],s['sha256']))
+        self.assertEqual((result['project_sha256'],result['scope_sha256']),
+                         (PC.digest(current),PC.digest(updated)))
+        self.assertFalse(result['execution_authorized'] or result['media_authorized']
+                         or result['release_authorized'] or result['limit_reached'])
+        self.assertEqual(PC.digest(current['stages'][:len(project['stages'])]),PC.digest(project['stages']))
+        DWI._one_dispatch({st['id']:st for st in current['stages']})
+        targets = {'design-observation@'+who,'design-recipe@'+who}
+        self.assertFalse((targets|refs.keys()) & updated['bindings'].keys())
+        for role in targets:
+            row, = [item for item in result['remaining'] if item['role']==role]
+            self.assertEqual(row['status'],'WAIT_DEPENDENCIES')
+            self.assertTrue(refs.keys()<=set(row['missing']))
+            self.assertIsNone(row['proposal'])
+
+        # Capture the real checker inputs. Never replace an approval, change
+        # the verdict or submit the symbolic comparison to the live audit.
+        check = PC._missing_inputs
+        calls = {}
+        def observe(role,rule,req,scope,character_mode,edges,ids):
+            missing = check(role,rule,req,scope,character_mode,edges,ids)
+            if role in targets:
+                self.assertNotIn(role,calls)
+                parents = {k:ids(k) for k in rule.direct+rule.guard_direct}
+                calls[role] = (rule,req,scope,character_mode,edges,parents,missing.copy())
+            return missing
+
+        with patch.object(PC,'_missing_inputs',new=observe):
+            audit = PC.examine(PC.canon(current),PC.canon(updated),result['scope_sha256'],
+                               policy=F.R.RUN.PL.POLICY,routes=ROUTES,root=ROOT,home=home)
+        self.assertEqual(calls.keys(),targets)
+        self.assertIsNone(audit['current_actor_design_scope'])
+        self.assertIsNone(audit['contract'])
+        self.assertFalse(audit['shape_complete'] or audit['production_ready'])
+        self.assertTrue(refs.keys()<={f['role'] for f in audit['structural_faults']
+                                     if f['code']=='MISSING_ROLE'})
+        for role,(rule,req,basis,mode,edges,parents,missing) in calls.items():
+            self.assertEqual(missing,set(refs))
+            fault, = [f for f in audit['structural_faults'] if f['role']==role
+                      and f['code']=='MISSING_DIRECT_INPUT']
+            self.assertEqual(fault['detail'],'missing direct required stages: '+', '.join(sorted(refs)))
+            self.assertTrue(all(not parents[k] for k in refs))
+            # Only after the failed audit, repeat its exact edge comparison
+            # with the two inert declaration references added in memory.
+            self.assertEqual(check(role,rule,req,basis,mode,edges,{**parents,**refs}.__getitem__),set())
+
     def test_direct_actor_inputs(self):
         home,p,s,_,_ = F.fixture(self)
         graph = F.R.graph_for(p,home)
@@ -63,6 +126,7 @@ class Tests(unittest.TestCase):
         self.assertFalse(parents.keys() & bound.keys())
         refs = {k:R.evidence_ids(report,k) for k in parents}
         self.assertEqual(refs,{k:{i} for k,i in parents.items()})
+        self._public_audit(home,p,s,who,refs)
 
         for stem in ('design-observation','design-recipe'):
             role = stem+'@'+who
