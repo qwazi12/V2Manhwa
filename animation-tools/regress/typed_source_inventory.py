@@ -37,6 +37,10 @@ class Tests(unittest.TestCase):
         self.assertIn('owner-signed',report['reason'],report)
         row = report['source_inventory']
         self.assertEqual(row['format'],I.FORMAT)
+        self.assertIn('different project identity',report['reason'])
+        hold = row['reader_hold']
+        self.assertEqual(hold['code'],'READER_SCOPE_MISMATCH')
+        self.assertFalse(hold['protocol_verified'] or hold['reader_dispatch_authorized'])
         self.assertTrue(row['source_authorization_required'])
         for k in ('source_on_record','execution_authorized','provider_authorized',
                   'media_authorized','release_authorized'):

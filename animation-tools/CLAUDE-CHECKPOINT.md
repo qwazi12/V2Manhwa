@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `f34cf79e1c7191eaf30d7937b852a68c78d2bbf4`
+One unsigned scene still holds at source permission. Catalog and assembly now follow job order. Setup audit 108 declared, 1 held, 6 refused, 938 unreached. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_catalog_projection typed_pose_projection typed_actor_view_roles typed_pose_requests typed_single_adoption` and `python3 regress/ci_source.py --only typed_evidence_projection typed_setup_census` 31/31.
+Signed pose replay, production observations, providers and media untested. 1,761 open. Next establish physical reader identity before requesting independent replies.
+
 ## Stage 1 · `b9ebfa2b62e2018a00be60f1055c679125a89c2a`
 One unsigned scene still holds at owner source approval. Checked private retake scope and paired calibrated requests. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_review_desk typed_review_retake typed_advance_guards typed_advance_problems typed_preview_review typed_calibrated_requests typed_single_receiver typed_occlusion_requests typed_shadow_intent` 58/58. Earlier draft df998a42 deferred the desk suite. The fixture now writes canonical UTF-8 JSON and checks the bytes.
 No signed retake, physical delivery, provider or media tested. 1,761 open. Next check ordered catalog, guarded assembly and pose audit.

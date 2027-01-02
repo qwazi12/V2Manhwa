@@ -94,6 +94,47 @@ class Tests(unittest.TestCase):
         self.assertEqual(list(out.iterdir()),[])
         self.assertEqual(Path(p['path']).read_bytes(),original)
 
+    def test_prepare_before_receiving_readings(self):
+        home,spec = fixture(self)
+        for k in ('reader_pair','reading_review','reader_attestations','reader_protocol'):
+            del spec[k]
+        entry = F.ref(home,'reader-start.json',spec)
+        row = self.command(entry)
+        self.assertIn('reader work orders',row['reason'],row)
+        ref = row['project']
+        path = Path(ref['path'])
+        raw = path.read_bytes()
+        self.assertEqual(T.PC.sha(raw),ref['sha256'])
+        project = T.PC.strict(raw)
+        self.assertTrue(APP.verify_data_graph(project))
+        self.assertFalse(T.TR.applies(project))
+        self.assertEqual(len([s for s in project['stages'] if 'run' in s]),2)
+        self.assertFalse(any(s.get('diagnostic') for s in project['stages']))
+        out = home/'reader-out'
+        out.mkdir()
+        args = ['--report-sha256',row['report']['sha256'],'--project',str(path),
+                '--project-sha256',ref['sha256'],'--out',str(out)]
+        self.assertEqual(self.command(entry,*args)['project'],ref)
+        self.assertFalse(list(out.iterdir()))
+        self.assertNotIn('source_inventory',self.command(entry,*args[:5],'f'*64,*args[6:],'--prepare-source'))
+        self.assertFalse(list(out.iterdir()))
+        manifest = out/'manifest.json'
+        first = self.command(entry,*args,'--prepare-source')
+        self.assertIn('source_inventory',first,first)
+        inventory = first['source_inventory']
+        self.assertTrue(inventory['source_authorization_required'])
+        self.assertEqual(inventory['reader_hold']['code'],'READER_WORK_ORDERS_REQUIRED')
+        self.assertFalse(inventory['source_on_record'] or inventory['execution_authorized'])
+        before = manifest.read_bytes(),manifest.stat().st_ino
+        self.assertEqual(self.command(entry,*args,'--prepare-source')['source_inventory'],inventory)
+        held = self.command(entry,*args)
+        self.assertIn('owner',held['reason'])
+        self.assertNotIn('reader_step',held)
+        Path(spec['reader_roster']['path']).write_text('{}')
+        self.assertNotIn('source_inventory',self.command(entry,*args,'--prepare-source'))
+        self.assertEqual(before,(manifest.read_bytes(),manifest.stat().st_ino))
+        self.assertEqual(path.read_bytes(),raw)
+
     def test_missing_reader_evidence(self):
         home = F.Tests.home(self)
         spec,_ = F.fixture(home,F.B)

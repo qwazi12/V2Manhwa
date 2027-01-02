@@ -179,6 +179,42 @@ def _review(path,pin,home):
     return request if diagnosis is None else dict(request,diagnosis=diagnosis)
 
 
+def _reader_step(initial,home,ref,target,common):
+    """Run only the reconstructed initial normalization and reader order graph."""
+    before = _data_manifest(initial,home,target)
+    from studio import typed_reader_resume as RR
+    if before.d.get('events'):
+        preflight = RR.checked(initial,home,ref,target,before)
+        need(preflight['status']=='HELD','Unexpected reader authority before order replay.')
+    else:
+        # Manifest.source signs the exact original inventory. The first
+        # runner persists the verified owner event with keep_events().
+        _,_,paths,issues = RR.SI.PD.actual_paths(initial,home)
+        need(not issues and set(before.d['artifacts'])==set(paths)
+             and not any(before.d[k] for k in ('verdicts','resolutions','releases'))
+             and set(before.ledger())=={before.d['source']['event']},
+             'Only an untouched owner-signed inventory may start reader setup.')
+        RR._saved(initial,home,ref)
+        RR._inventory(before,paths,target)
+    need(APP.verify_data_graph(initial) and not TR.applies(initial)
+         and not MA.ordinary_scene_stages(initial),'Only the original data reader prefix is eligible.')
+    result,code = RUN.run(ref['path'],target,quiet=True,release=None,dag=None,approved_media=False,
+                          expected_project_sha=ref['sha256'])
+    need(result.get('released') is None,'Unexpected release during reader setup.')
+    blocked = AE.blocked_stages(initial,result.get('stages',[]))
+    if code not in (0,3) or blocked or not result.get('release',{}).get('source_authorised'):
+        return _result('Original reader work orders require current data gates and source approval.',
+                       runner_exit=code,blocked_stages=blocked,**common)
+    live = _data_manifest(initial,home,target)
+    need(live.d['source']==before.d['source'] and result['manifest_rev']==live.d['rev']
+         and result['project']==initial['name'] and result['stages']
+         and L.pinned(ref['path'],ref['sha256'],home)[1]==APP.FACTORY.canon(initial),
+         'Reader setup changed during runner replay.')
+    step = RR.checked(initial,home,ref,target,live)
+    need(step['status']=='HELD','Unexpected reader authorization.')
+    return _result(step['reason'],reader_step=step,runner_exit=code,**common)
+
+
 def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha256=None,
             out=None,authorization=None,authorization_sha256=None,tool_pins=None,tool_pins_sha256=None,
             review_request=None,review_request_sha256=None,retake_request=None,retake_request_sha256=None,
@@ -231,6 +267,32 @@ def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha2
                     H.preview_grant(current,grant)
     home,report,row,base = _entry(entry_spec,entry_sha256,report_sha256)
     common = dict(entry_sha256=entry_sha256,report=report)
+    if base is None:
+        spec = APP.ENTRY.parse(L.pinned(entry_spec,entry_sha256,home)[1],'entry spec')
+        completed = {'reader_pair','reader_protocol','reading_review','reader_attestations','prior_chapter'}
+        if 'reader_roster' in spec and not completed.intersection(spec):
+            from studio import typed_source_inventory as SI
+            need(authorization is None and review_request is None and retake_request is None,
+                 'No private work or review is eligible before original reader setup.')
+            initial,ref = SI.reader_project(entry_spec,entry_sha256,report,home,resume=project is not None)
+            if project is not None:
+                need((str(path),project_sha256)==(ref['path'],ref['sha256']) and
+                     L.pinned(project,project_sha256,home)[1]==raw==APP.FACTORY.canon(initial),
+                     'Select the exact original reader setup.')
+            common.update(project=ref,holds=row['holds'],
+                          questions=row.get('character_setup',{}).get('questions',[]))
+            reason = 'Current owner-signed source permission required before independent reader work orders.'
+            if out is None:
+                return _result(reason,**common)
+            target = Path(out).absolute()
+            need(target.is_dir() and target.resolve(strict=True)==target and target!=home and target.is_relative_to(home),
+                 'Expected an existing dedicated output inside this story project.')
+            if prepare_source:
+                inventory = SI.prepare_readers(entry_spec,entry_sha256,report,home,ref,target)
+                return _result(reason,source_inventory=inventory,**common)
+            if not (target/'manifest.json').is_file():
+                return _result(reason,**common)
+            return _reader_step(initial,home,ref,target,common)
     if base is None or not {'department-orders.json','production-scope.json'}<=row['outputs'].keys():
         return _result('Original reader evidence, character choices or department setup required.',
                        holds=row['holds'],questions=row.get('character_setup',{}).get('questions',[]),**common)
@@ -287,8 +349,13 @@ def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha2
     if prepare_source:
         from studio import typed_source_inventory
         need(not private,'Only the original metadata setup can prepare source rights.')
-        return _result('Current owner-signed source permission required.',
-                       source_inventory=typed_source_inventory.prepare(initial,home,ref,target),**common)
+        inventory = typed_source_inventory.prepare(initial,home,ref,target)
+        reason = 'Current owner-signed source permission required.'
+        if inventory['reader_hold']['code']=='READER_SCOPE_MISMATCH':
+            reason = ('The reader commitments belong to a different project identity. '
+                      'Prepare the original story and reader roster before collecting independent '
+                      'commitments. No owner-signed source permission was granted.')
+        return _result(reason,source_inventory=inventory,**common)
     if retake_request is not None:
         from studio import typed_story_retake as RT
         need(not private and local is None,'Retake reporting requires the original one-scene data setup.')

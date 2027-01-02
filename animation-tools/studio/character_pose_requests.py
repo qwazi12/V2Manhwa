@@ -114,6 +114,56 @@ def _visible(job, observer_pin, acquisition):
     return sorted(visible)
 
 
+def _original_owners(project,by,bound,actor,design,component,upstream,intents):
+    """Identify the required approvals without granting any of them."""
+    from studio import typed_actor_inputs as AI, typed_component_transport as TCT
+    CI = AI.originals
+    if AI.TD.JOB not in by:
+        need(len(intents)==1, 'one original creative intent required')
+        return None
+    planned = CI.planned(by)
+    if not planned:
+        need(intents==[CI.SCENE[1]], 'one source-first original creative intent required')
+        return None
+    pair = CI.targets(by)
+    need(len(planned)==len(pair)==2 and all(bound.get(k)==[sid]
+         for k,sid in zip(CI.PLAN,planned,strict=True)) and
+         len(intents)==len(set(intents))==2 and set(intents)=={CI.SCENE[1],pair[1]}
+         and {*CI.SCENE,*pair}<=upstream, 'different or incomplete scene and plan owner intents')
+    # Follow the observations selected by this actor's own sheet and assembly.
+    # A second upstream intent alone cannot identify either producer.
+    need(bound.get('design-observation@'+actor)==[design]
+         and bound.get('component-observation@'+actor)==[component]
+         and design in by and component in by and {design,component}<=upstream,
+         'different actor design or component observation')
+    AI.check_declaration(project,by[design])
+    jobs = [i for i in by[component]['inputs'] if i in by
+            and any(o['kind']==TCT.DD.JOB_KIND for o in by[i].get('makes',()))]
+    need(len(jobs)==1 and jobs[0] in upstream, 'expected the observed component job')
+    TCT._job(project,actor,by[jobs[0]])
+    return pair,jobs[0]
+
+
+def _approved_originals(live,c,rec,by,bound,actor,design,component,upstream):
+    from assets import original_authoring as OA
+    from studio import typed_actor_inputs as AI
+    intents = [i for i in upstream if rec[i][1]['kind']==OA.KIND]
+    owners = _original_owners(c.project,by,bound,actor,design,component,upstream,intents)
+    if owners is None:
+        need(OA.authorized(live,intents[0]), 'missing owner-approved original creative intent')
+        return
+    pair,job = owners
+    for i in (design,job):
+        need(CEL.noncode(rec[i][1],rec)==by[i]['inputs']
+             and all(rec[g][1]['kind']=='code' for g in CEL.guarded(rec[i][1])),
+             'different live scene or plan inputs to actor observation or component job')
+    # The existing live context rechecks both owner signatures, the source
+    # event, actor roster and exact agreement on subjects and story.
+    si,ai,raw,_,observed = AI.context(live,c,rec,by[design]['inputs'])
+    need((si,ai)==AI.SCENE and observed==pair and raw==by[job]['inputs'][5],
+         'different approved design and component contexts')
+
+
 class _Actor:
     """A snapshot of the already-approved, in-process runner witnesses."""
     def __init__(self, m, project, scope, work, actor, by, out, selected, guards):
@@ -226,16 +276,13 @@ class _Actor:
              and adopted['multiview_pack'] == pins['link'], 'actor, rig, component pack or adoption guard changed')
         need(AP.DA.approved_live(live,self.ji,'assembly-jobs'), 'current assembly gate missing')
         upstream = live._upstream(self.ji)
-        if work['source_mode'] == 'typed-text':
-            from assets import original_authoring as OA
-            intents = [i for i in upstream if rec[i][1]['kind'] == OA.KIND]
-            need(len(intents) == 1 and OA.authorized(live,intents[0]),
-                 'missing owner-approved original creative intent')
         observation = self.one('component-observation')
         design = [i for i in live._upstream(pins['sheet']['id'])
                   if rec[i][1]['kind'] == 'character-design-observation']
         need(len(design) == 1 and observation in upstream,
              'missing independent actor design and component observations')
+        if work['source_mode'] == 'typed-text':
+            _approved_originals(live,c,rec,by,bound,actor,design[0],observation,upstream)
         for i, gate in [(design[0],'design-observation-review'), (observation,'component-observation-review')]:
             a = rec[i][1]
             signed(live,a,gate,RUN.PL.POLICY['gates'][a['kind']][gate])
