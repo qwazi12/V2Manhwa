@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · implementation table drafts
+Unsigned one scene waits for source permission. `python3 regress/ci_source.py --only typed_table_lineage` 1/2 at `031f825a` (model before layout), 1/2 at `52707f03` (movement evidence reader), 2/2 at `ae22b553` after binding the exact reader and file.
+1,761 open. Live receipt publication, signing and media untested. Next check table pins on the combined setup.
+
 ## Stage 1 · draft `1735cfdfc5224955de6881295a922cb777117d35`
 Unsigned one scene waits for owner source permission. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_native_tail typed_reader_private` ran 23 passing cases in three suites. typed_native_tail timed out after 900 s and has no verdict.
 1,761 open. Keep all checks and retry after sharing repeated work within the same inventory scan. No live signing, calls or media.

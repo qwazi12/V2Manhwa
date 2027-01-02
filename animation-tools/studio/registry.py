@@ -307,6 +307,7 @@ SUITES = {
     'typed_pose_requirements':'regress/typed_pose_requirements.py',
     'typed_native_segment':'regress/typed_native_segment.py',
     'typed_native_tail':'regress/typed_native_tail.py',
+    'typed_table_lineage':'regress/typed_table_lineage.py',
     'typed_component_evidence':'regress/typed_component_evidence.py',
     'typed_pose_requests':'regress/typed_pose_requests.py',
     'typed_metric_integrity':'regress/typed_metric_integrity.py',

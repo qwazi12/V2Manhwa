@@ -31,6 +31,7 @@ HERE=Path(__file__).resolve().parent
 if str(HERE.parent) not in sys.path: sys.path.insert(0,str(HERE.parent))
 if str(HERE) not in sys.path: sys.path.insert(0,str(HERE))
 from studio import run as RUN, policy as PL, receipt_binding as RB, scene_runtime_receipts as RTREC
+from studio import implementation_tables as IT
 from manifest import Manifest,sha,gates_for,fingerprint,record_fingerprint,dependency_refs
 sys.path.append(str(HERE.parent/'gates'))
 from rendered import finding as _finding,stamp_all
@@ -53,6 +54,7 @@ def required(project,out=None):
     need   {artifact id: dict(stage, kind, inputs={ids}, file=source path or None, asset=what the plan names or None, st=the stage that makes it)}
     loose  [(stage, verdict, what its command or scripts read without declaring it)]"""
     P,home,out=RUN.load(project,out); need={}; made={}; loose=[]; given=PL.POLICY.get('given',[])
+    implementation_stages=IT.scope(P['stages'])
     # Freeze one static analysis for all command script entries. This is
     # scoped to this invocation only; actual stage reads and given_paths
     # still resolve in the same original topological stage order.
@@ -90,9 +92,13 @@ def required(project,out=None):
                 raw=p.read_bytes()
                 if hashlib.sha256(raw).hexdigest()!=scan.sources[p][1]:raise ClosureChanged(f'{p}: source changed before named literal analysis')
                 literals[p]=named_literals(raw)
-        for what,p in files_named(scripts,R/st.get('cwd','.'),literals=literals):
-            if not (given_paths.get(p.resolve(),{source_id(p,home)}) & (ins|all_ids if RUN.coordinator_mode(st) in RUN.CODE_GUARD_MODES else ins)): loose.append((sid,'NEEDS REVIEW',f'{what}, which exists and is not one of its inputs'))
-        for o in st['makes']: need[o['id']]=dict(stage=sid,kind=o['kind'],inputs=set(ins),guards=all_ids-ins,file=None,asset=None,st=st)
+        tables = dict(IT.PINS) if sid in implementation_stages else {}
+        if any(need[i]['kind']!='data' or need[i]['file']!=R/i[4:] or
+               need[i]['asset']['sha256']!=h for i,h in tables.items()):
+            raise ValueError('Unbound implementation table.')
+        for what,p,script,word in files_named(scripts,R/st.get('cwd','.'),literals=literals,origins=True):
+            if not IT.reads(script,word,p,tables) and not (given_paths.get(p.resolve(),{source_id(p,home)}) & (ins|all_ids if RUN.coordinator_mode(st) in RUN.CODE_GUARD_MODES else ins)): loose.append((sid,'NEEDS REVIEW',f'{what}, which exists and is not one of its inputs'))
+        for o in st['makes']: need[o['id']]=dict(stage=sid,kind=o['kind'],inputs=set(ins),guards=all_ids-ins,file=None,asset=None,st=st,**({'implementation':tables} if tables else {}))
         made[sid]=[o['id'] for o in st['makes']]
     # Named-literal paths were freshly resolved for each stage above,
     # not memoized as approvals. Recheck every source and import probe after
@@ -136,7 +142,7 @@ def command_reads(st,home,paths,given_paths=None,*,closures=None):
 def named_literals(raw):
     return tuple(sorted({n.value for n in ast.walk(ast.parse(raw)) if isinstance(n,ast.Constant) and isinstance(n.value,str) and NAMES_A_FILE.fullmatch(n.value)}))
 
-def files_named(scripts,cwd,*,literals=None):
+def files_named(scripts,cwd,*,literals=None,origins=False):
     """data files that exist and that a script names in a plain string"""
     out=[]
     for f in scripts:
@@ -152,7 +158,9 @@ def files_named(scripts,cwd,*,literals=None):
                     excluded={id(n) for n in ast.walk(deny[0])};occ=[n for n in ast.walk(tree) if isinstance(n,ast.Constant) and n.value==w]
                     if occ and all(id(n) in excluded for n in occ):continue
             p=next((c for c in (cwd/w,f.parent/w,R/w) if c.is_file()),None)
-            if p: out.append((f'{f.name} names the file {w}',p))
+            if p:
+                row=(f'{f.name} names the file {w}',p)
+                out.append((*row,f,w) if origins else row)
     return out
 
 # ---------------------------------------------------------------- what is on record
@@ -884,11 +892,14 @@ def optical_reference_request_matches(st,w,files,inputs,guards):
         return [q['id'] for q in w['selected']]==st['inputs'] and roster(w['selected'])==roster(inputs) and roster(w['guards'])==roster(guards) and all(q['kind']=='code' for q in w['guards'])
     except (KeyError,TypeError,ValueError,AttributeError):return False
 
-def write_receipt(m,st,key,run,attempt,inputs,folder,command,started,guard_ids=(),execution='subprocess',worker_proof=None):
+def write_receipt(m,st,key,run,attempt,inputs,folder,command,started,guard_ids=(),execution='subprocess',worker_proof=None,implementation=None):
     """for studio/run.py, inside its transaction, after the inputs were compared and before the folder is published. -> the hash that goes on record"""
     if execution not in ('in-process-visual-finish','in-process-preview-visual','in-process-preview-media','subprocess','in-process-metadata','in-process-raster','in-process-render','in-process-mux','in-process-sound','in-process-design-return','in-process-component-materialization','in-process-design-view','in-process-depth-rank','in-process-environment-metadata',*RB.PRIVATE):raise ValueError('unknown execution receipt')
     A=m.d['artifacts']; o=dict(format='receipt-1',execution=execution,project=m.project,run=run,stage=st['id'],attempt=attempt,key=key,command=st['run'],ran=[str(x) for x in command],cwd=st.get('cwd','.'),python=sys.version.split()[0],makes=st['makes'],
         inputs=[{k:A[i][k] for k in('id','kind','version','fp','sha256')} for i in sorted(inputs)],files=files_in(folder),runner=OB.code_of(HERE/'run.py'),checks=checks_of(st),started=started,ended=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))
+    if implementation is not None:
+        if not IT.matches(m,implementation):raise ValueError('Implementation tables changed during execution.')
+        o['implementation']=implementation
     if worker_proof is not None:o['worker_proof']=worker_proof
     mode=RUN.coordinator_mode(st);exact=RB.owns(mode)
     if guard_ids:o['guards']=[{k:A[i][k] for k in ('id','kind','version','fp','sha256')} for i in sorted(guard_ids)]
@@ -990,7 +1001,7 @@ def write_receipt(m,st,key,run,attempt,inputs,folder,command,started,guard_ids=(
     if RUN.coordinator_mode(st) in RUN.PRECIP_MODES and (execution!='in-process-metadata' or not precipitation_matches(st,worker_proof,o['files'],o['inputs'],o.get('guards',[]))):raise ValueError('exact diagnostic precipitation receipt/selected/guard scope missing or wrong')
     f=Path(folder)/RECEIPT; f.write_text(json.dumps(o,indent=1,sort_keys=True)); os.chmod(f,0o444); return sha(f)
 NOTE=re.compile(r'^stage (.+?); (?:receipt ([0-9a-f]{64}); )?key ([0-9a-f]{16})$')
-def broken(m,i,st):
+def broken(m,i,st,*,implementation=False):
     """-> ('none' | 'broken' | 'old' | '', why): the receipt of a product against the record, the stage that makes it, and the disk"""
     a=m.d['artifacts'][i]; g=Path(a['path']).parts; k=NOTE.match(a.get('note',''))
     if not k or not k[2]: return 'none','no receipt of a run is on record for it: its hashes show that it has not changed since, not what it was made from'
@@ -999,6 +1010,12 @@ def broken(m,i,st):
     if not f.is_file() or sha(f)!=k[2]: return 'broken','its receipt is gone or is not the one on record'
     try: r=json.loads(f.read_text()); have=[tuple(p[x] for x in('id','version','fp','sha256')) for p in r['inputs']]; guard_have=[tuple(p[x] for x in ('id','version','fp','sha256')) for p in r.get('guards',[])]
     except (ValueError,KeyError,TypeError): return 'broken','its receipt cannot be read'
+    if implementation or 'implementation' in r:
+        try:
+            if not IT.matches(m,r.get('implementation')):
+                return 'broken','missing, stale or substituted implementation tables'
+        except (KeyError,ValueError,OSError,TypeError):
+            return 'broken','unavailable implementation tables'
     if g[2]!=f"{r.get('key')}-{r.get('run')}-{r.get('attempt')}" or r.get('stage')!=st['id'] or r.get('key')!=k[3] or r.get('project')!=m.project: return 'broken','its receipt is of another run, stage or project'
     if sorted(have)!=sorted(tuple(p[x] for x in('id','version','fp','sha256')) for p in a['parents']): return 'broken','its receipt names other inputs than the record'
     if sorted(guard_have)!=sorted(tuple(p[x] for x in ('id','version','fp','sha256')) for p in a.get('guard_parents',[])):return 'broken','its receipt names different guard inputs than the record'
@@ -1106,15 +1123,16 @@ def broken(m,i,st):
     if any(stat.S_IMODE(p.stat().st_mode)&0o222 for p in [D,*D.rglob('*')]): return 'broken','its version can be written to: it was unlocked after it was published'
     if r.get('runner')!=OB.code_of(HERE/'run.py') or r.get('checks')!=checks_of(st): return 'old','it was made by an earlier runner or checker version'
     return '',f"run {r['run']} had its inputs on record before it was made, and left {len(r['files'])} file(s)"
-def proven(m,i,st): return i in m.d['artifacts'] and not broken(m,i,st)[0]
+def proven(m,i,st,*,implementation=False): return i in m.d['artifacts'] and not broken(m,i,st,implementation=implementation)[0]
 def unproven(m,ids,stages):
     """for studio/run.py, before a stage runs: problems of these inputs and of all they were made from, in the form of Manifest.problems()"""
+    implementation_stages=IT.scope(stages)
     by={o['id']:st for st in stages for o in st.get('makes',[])}; todo=set(ids)
     for i in ids: todo|=m._all_upstream(i)
     out=[]
     for i in sorted(todo):
         if i in by and i in m.d['artifacts']:
-            w,why=broken(m,i,by[i])
+            w,why=broken(m,i,by[i],implementation=by[i]['id'] in implementation_stages)
             if w: out.append(dict(code='NO RECEIPT' if w=='none' else 'BAD RECEIPT',artifact=i,gate='LIN-06',detail=why))
     return out
 def key_of(st,a):
@@ -1130,7 +1148,7 @@ def provenance(m,i,q,log):
     rid=g[2].split('-')[1]
     if not any((l.get('runId'),l.get('stage'),l.get('state'))==(rid,q['stage'],'RAN') for l in log): return 'after the fact','the run log has no run that made it'
     if k[3]!=key_of(q['st'],a): return 'another recipe','it was made by another command, policy or Python, or from other inputs, than the project and the record now say'
-    w,why=broken(m,i,q['st']); return {'':'recorded before','none':'after the fact','broken':'bad receipt','old':'old runner'}[w],why
+    w,why=broken(m,i,q['st'],implementation=bool(q.get('implementation'))); return {'':'recorded before','none':'after the fact','broken':'bad receipt','old':'old runner'}[w],why
 
 # ---------------------------------------------------------------- the two compared
 def check(project,out=None):

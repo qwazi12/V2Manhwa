@@ -3696,6 +3696,10 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
         return dict(project=str(Path(project).name),invalid=x.args[0],stages=[],release=dict(blocked=True,source_authorised=False,problems=[])),2
     def blocked(reason):
         return dict(project=P['name'],stages=[],released=None,release=dict(blocked=True,source_authorised=False,problems=[dict(code='DAG BLOCKED',artifact='project',gate=None,detail=reason)])),3
+    from studio import implementation_tables as IT
+    try: implementation_stages=IT.scope(P['stages'])
+    except (ValueError,OSError) as exc:return blocked(str(exc))
+    if implementation_stages and dag is not None:return blocked('typed setup requires the ordinary receipt runner')
     # Interrupted coordinator is not evidence that its children stopped.
     if any((d/'dag-unreconciled').is_file() for d in (out/'.staging').glob('*')):
         return blocked('prior DAG attempt has no proven terminal reconciliation; staging and immutable versions preserved')
@@ -3866,6 +3870,7 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
             if mode in PRIVATE_GATE_READ_MODES:
                 from studio import media_authority as MA
                 MA.require(m,P,mode,st['makes'][0])
+            implementation=IT.snapshot(m) if sid in implementation_stages else None
             ins=selected_inputs(st,made); cwd=R/st.get('cwd','.')
             from studio import typed_audio_intent as TAI
             TAI.before_use(m,P,st,dependency_ids,made)
@@ -3920,7 +3925,7 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
                 A=m.d['artifacts']; a=A.get(o['id'])
                 if not a or Path(a['path']).parts[:2]!=('.store',sid) or Path(*Path(a['path']).parts[3:])!=Path(os.path.normpath(o['path'])): return False
                 f=m.file(o['id'])
-                return a['kind']==o['kind'] and f.is_file() and not (o['kind'] in POL['raw'] and media_signature(f)) and sha(f)==a['sha256'] and a.get('note','').endswith('key '+key) and lineage.proven(m,o['id'],st) and bool(a.get('draft'))==draft and sorted((p['id'],p['fp'],p['version']) for p in a['parents'])==snap and sorted((p['id'],p['fp'],p['version'],p['sha256']) for p in a.get('guard_parents',[]))==guard_snap and record_fingerprint(a)==a['fp']
+                return a['kind']==o['kind'] and f.is_file() and not (o['kind'] in POL['raw'] and media_signature(f)) and sha(f)==a['sha256'] and a.get('note','').endswith('key '+key) and lineage.proven(m,o['id'],st,implementation=implementation is not None) and bool(a.get('draft'))==draft and sorted((p['id'],p['fp'],p['version']) for p in a['parents'])==snap and sorted((p['id'],p['fp'],p['version'],p['sha256']) for p in a.get('guard_parents',[]))==guard_snap and record_fingerprint(a)==a['fp']
             if all(current(o) for o in st['makes']): row['state']='CURRENT'; log('INFO','outputs are current, not run again',stage=sid,state='CURRENT')
             else:
                 if blank_frontier is not None:
@@ -3987,7 +3992,7 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
                             from studio import media_authority as MA
                             MA.require(m,P,mode,st['makes'] if mode in ('sound-stems','local-stems') else st['makes'][0])
                         ran=['in-process',st['run'][1],mode] if mode else [fmt(x,sd) for x in st['run']]
-                        slip=lineage.write_receipt(m,st,key,rid,row['attempts'],ins,sd,ran,began,guard_ids=omitted,execution=coordinator_execution(mode),worker_proof=worker_proof); gen.parent.mkdir(parents=True,exist_ok=True); os.rename(sd,gen); seal(gen)
+                        slip=lineage.write_receipt(m,st,key,rid,row['attempts'],ins,sd,ran,began,guard_ids=omitted,execution=coordinator_execution(mode),worker_proof=worker_proof,implementation=implementation); gen.parent.mkdir(parents=True,exist_ok=True); os.rename(sd,gen); seal(gen)
                         for o in st['makes']: m.register(o['id'],o['kind'],os.path.relpath(gen/o['path'],out),parents=ins,shot=o.get('shot'),frames=o.get('frames'),draft=draft,note=f"stage {sid}; receipt {slip}; key {key}",draws=o.get('draws'),guard_parents=omitted)
                         row['state']='RAN'
                 except Exception as x:                              # nothing was recorded: the earlier version is untouched and still the one on record

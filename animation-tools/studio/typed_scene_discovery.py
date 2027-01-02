@@ -9,14 +9,14 @@ from pathlib import Path
 
 from manifest import Blocked, Manifest, dependency_refs, record_fingerprint
 from gateset import witness, witness_rows
-from studio import typed_audio_intent as audio, typed_layout_discovery as D
+from studio import typed_audio_intent as audio, typed_layout_discovery as D, implementation_tables as IT
 
 SP, W, RUN, CA, MA, CEL, LN = D.SP, D.W, D.RUN, D.CA, D.MA, D.CEL, D.LN
 LM, L, need = SP.LM, SP.L, SP.need
 MODEL = 'src-segment-model'
 MODEL_ROLE = 'native-segment-model'
 # The repository's anatomical_segment_model_v1.json engineering envelope.
-MODEL_SHA256 = '2f7ae4124965ddb5714e786b7e392b8a562873c6e94ec30cb13ca0a2a4645bf1'
+MODEL_SHA256 = IT.TABLES['segment-model'][1]
 
 
 def attach_model(spec,source_stage):
@@ -24,7 +24,7 @@ def attach_model(spec,source_stage):
     if D.intake.FIELD in spec:
         D.intake.check_spec(spec)
         need(W.MODEL.resolve(strict=True)==W.MODEL,'expected the original shipped segment model')
-        source_stage('segment-model',dict(path=str(W.MODEL),sha256=MODEL_SHA256),department='motion')
+        IT.attach(source_stage)
 
 
 def _model_id(home,by,out):
@@ -58,6 +58,7 @@ def model_bindings(project,home,by,out,rules):
              and sid=='src-'+D.intake._label(item['id']),
              'foreign typed layout root')
     _model_id(home,by,out)
+    IT.scope(project['stages'])
     need(W.MODEL.resolve(strict=True)==W.MODEL and W.MODEL.stat().st_nlink==1
          and W.regular(str(W.MODEL),'shipped segment model')[0]==MODEL_SHA256,
          'changed or aliased shipped segment model')
