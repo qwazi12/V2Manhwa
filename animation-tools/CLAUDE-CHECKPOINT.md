@@ -1,5 +1,16 @@
 # Integration and finishing workstream handoff
 
+## BLOCKER FOR CLAUDE · Stage 1 · shared cast and per-actor design acquisition
+Commit `fe6cd9e6e486859b8327cb89118b4e5f2f74e7e9`. No request to close a stage.
+One scene prepares unsigned source and design requests. Inert replay reaches component settlement and catalog declarations. The command still requires owner source authority.
+`python3 regress/ci_source.py --only finish_list weather_rule_identity typed_component_inputs typed_component_projection typed_evidence_projection typed_actor_projection typed_design_projection typed_component_requests typed_component_transport typed_single_catalog typed_component_lineage typed_reserved_replay typed_settled_replay provider_request_stage` passed 52/52.
+Tests reject missing plan inputs, actor substitution, reordered views and incomplete settlement. Live approvals, provider execution, returned media and release untested.
+First approach preserved the shared cast job and bound each actor's actual observation, recipe and sheet. The native contract still requires design-art-jobs@actor through design-pack@actor.
+Second approach followed the independent plan and owner intent through the job and component inputs. A second design dispatch would violate design_work_inputs._one_dispatch and character_batch_requests. A shared job cannot substitute for the plan job in character_raster_scope.
+Can a single settled cast acquisition with disjoint, complete per-actor membership and independent signed measurements serve as the named replacement for the separate per-actor acquisition chain on this path?
+Proposed proof retains both source and owner pairs, the signed plan order, exact request, provider, receipt, settlement and pack replay, complete actor and view coverage, no shared raw IDs, and all live review gates.
+No exemptions or retirements applied. Launch remains blocked. Continuing work on the independent scene and catalog checks. 1,758 open.
+
 ## Stage 1 · `974e0361433a78b2a7f6e4fcba77755a0f93dae1`
 Both commands reject unsigned private review before file access. `python3 regress/ci_source.py --only finish_list weather_rule_identity ordinary_scene_read_fence typed_command_guards typed_story_advance typed_advance_guards typed_single_review` passed 28/28.
 One scene stops for signed source authority. Live review and media untested. 1,758 open. Next check actor lineage through settlement.
