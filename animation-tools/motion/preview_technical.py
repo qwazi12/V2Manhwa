@@ -126,6 +126,24 @@ def require_alignment_read(c,m,artifact):
         MA.active(ALIGN);MA.require(m,c.project,ALIGN,hits[0]['makes'][0])
     except MA.Refused as e:raise PA.Hold('current signed preview read permission required before media access') from e
 
+def check_execution_scope(execution,execution_id,plan,plan_pin):
+    """Match receipt metadata after approval. Actual bytes still require readback."""
+    from motion import preview_execution as PX
+    need(execution.get('format')==PX.RULES and execution.get('execution_id')==execution_id
+         and execution.get('production_release') is False
+         and BP.canon(execution.get('plan'))==BP.canon(plan_pin)
+         and BP.canon(execution.get('backend'))==BP.canon(plan['backend']),
+         'execution does not bind current plan, producer or backend')
+    fields=('n','i','shot','geometry_sha256')
+    expected=[{k:frame[k] for k in fields} for frame in plan['alignment_scope']]
+    outputs=execution.get('outputs')
+    need(expected and type(outputs) is list and len(outputs)==len(expected)
+         and len({r['n'] for r in expected})==len(expected)
+         and all(type(r) is dict and set(r)=={*fields,'readbacks'} for r in outputs)
+         and BP.canon([{k:r[k] for k in fields} for r in outputs])==BP.canon(expected),
+         'execution does not cover the ordered preview plan')
+
+
 def exact_alignment(c,m,rec,a):
     """Read existing exact typed per-frame renderer output only after current
     actual isolated execution approval. No rendering, decoding code bypass or
@@ -136,7 +154,8 @@ def exact_alignment(c,m,rec,a):
     ids={k:NG.CEL.one(a,rec,k) for k in (KIND,RENDER,RGBA,LABEL,DEPTH,JOINTS)}
     need(set(PC.selected(a))==set(ids.values()),'foreign or missing selected alignment role')
     PC.approved(c,m,[*PC.selected(a),*PC.guarded(a)])
-    st=evidence_stage(c,a,rec,ALIGN);plan=NG.CEL.read(rec[ids[KIND]][0]);need(st['makes'][0]['fps']==plan['scene']['rate'],'alignment stage rate differs from exact plan');execution=NG.CEL.read(rec[ids[RENDER]][0]);need(execution.get('format')=='native-preview-render-execution-1' and execution.get('plan')==PC.pin(rec[ids[KIND]][1]),'execution does not bind current plan')
+    st=evidence_stage(c,a,rec,ALIGN);plan=NG.CEL.read(rec[ids[KIND]][0]);need(st['makes'][0]['fps']==plan['scene']['rate'],'alignment stage rate differs from exact plan');execution=NG.CEL.read(rec[ids[RENDER]][0])
+    check_execution_scope(execution,ids[RENDER],plan,PC.pin(rec[ids[KIND]][1]))
     need(ids[KIND] in m._upstream(ids[RENDER]),'render execution lacks exact plan ancestry')
     joint=NG.CEL.read(rec[ids[JOINTS]][0]);need(set(joint)=={'format','plan','n','i','shot','joints','depth_convention','roster'} and joint['format']=='native-preview-joint-readback-1' and joint['plan']==PC.pin(rec[ids[KIND]][1]),'wrong joint readback scope')
     samples=[x for x in plan['alignment_scope'] if x['n']==joint['n']]

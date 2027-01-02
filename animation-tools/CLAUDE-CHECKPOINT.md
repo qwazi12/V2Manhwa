@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `1f1fb1a7432457ba700abe67914cf5bb66485b05`
+One unsigned story stops at source approval. Test-only scene, film order and review records linked. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_light_guard typed_prop_handoff typed_resume_scope typed_scene_record_link typed_scene_link typed_single_record typed_single_clip typed_single_wind typed_single_state` passed 35/35.
+No real approvals, media or execution tested. 1,759 open. Next align receipt metadata and apply Note 19.
+
 ## Stage 1 · `ce4f9778878d4611349c5f80244cbe6c7ec7f1ff`
 One scene checks shared provider roles. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_actor_view_roles typed_cast_projection` passed 23/23.
 Unsigned source and private pose intake still block. No live approvals or media tested. 1,759 open. Next check linked scene and public resume.

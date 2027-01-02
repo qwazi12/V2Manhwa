@@ -121,6 +121,7 @@ DATA_ONLY_REVIEWED = frozenset({
     'typed_scene_record_link.py',
     'typed_scene_link.py',
     'typed_prop_handoff.py',
+    'typed_preview_receipt.py',
     'typed_component_evidence.py',
     'typed_pose_requests.py',
     'typed_metric_integrity.py',
