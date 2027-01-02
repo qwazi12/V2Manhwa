@@ -91,6 +91,8 @@ DATA_ONLY_REVIEWED = frozenset({
     'typed_advance_guards.py',
     'typed_story_advance.py',
     'typed_motion_coverage.py',
+    'typed_inventory_projection.py',
+    'typed_design_projection.py',
     'typed_component_evidence.py',
     'typed_pose_requests.py',
     'typed_metric_integrity.py',

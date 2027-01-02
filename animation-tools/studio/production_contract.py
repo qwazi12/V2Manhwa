@@ -681,6 +681,8 @@ def closure(nodes,edges):
 # Non-negotiable minimum gate inventory, independent of the policy a caller
 # supplies. Removing an entire gate from policy is not a legitimate completion.
 GATE_FLOOR={
+ 'typed-scene-asset-source-authority':{'source-context'},
+ 'typed-scene-design-work-orders':{'source-design-work'},
  'typed-audio-intent-check':{'typed-audio-intent-check'},
  'provider-tool-validation':{'provider-tool-validation'},
  'supplied-background-source':{'supplied-background-source'},'supplied-background-adoption-request':{'supplied-background-request','supplied-background-source-review','supplied-background-source-owner'},'supplied-background-source-observation':{'supplied-background-observation','supplied-background-observed-owner'},'supplied-background-adoption':{'supplied-background-adoption'},'supplied-background-projection-request':{'supplied-projection-request','supplied-projection-model-review','supplied-projection-model-owner'},'supplied-background-projection-candidate':{'supplied-projection-candidate','supplied-projection-target-review','supplied-projection-target-owner'},'supplied-background-projection-observation':{'supplied-projection-observation'},'supplied-background-frame-proof':{'supplied-background-frame-proof'},
@@ -913,6 +915,9 @@ def seat_diagnostic_shape(role,st,selected):
 
 def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',character_mode='supplied',source_mode='typed-text',render_mode='bloodshot',environment_mode=None):
     from studio import provider_tool_validation as V
+    if role in ('typed-scene-asset-source-authority','typed-scene-design-work-orders',
+                'typed-scene-original-design-intent'):return role
+    if role=='scene-design-art-jobs':return 'design-art-jobs'
     if role in V.ROLES:return V.MODE
     from studio import provider_attestation as PA
     if role in PA.ROLE_KEYS:return PA.MODE
@@ -930,7 +935,7 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if RT.lane(role):return RT.MODE
     from studio import provider_position as PP
     if PP.role(role):return PP.MODE
-    if role in ('art-provider-request','environment-provider-request') or role.startswith(('design-provider-request@','component-provider-request@')):
+    if role in ('art-provider-request','environment-provider-request','scene-design-provider-request') or role.startswith(('design-provider-request@','component-provider-request@')):
         from studio import provider_request_stage as PRQ
         PRQ.profile(role)
         return PRQ.MODE
@@ -1163,6 +1168,8 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
     if 'local_plans' in s:
         from studio import typed_plan_bindings as TP
         local_ids=TP.verify_scope(p,s,home,(by,outs,edges,anc,selected,guards),manifest=current_manifest)
+        from studio import typed_design_projection as TIP
+        req,s=TIP.project(p,s,home,(by,outs,edges,anc,selected,guards),req)
     faults=[];holds=[];rows=[];mapped={};bound={};versions=finishing_gate_versions();versions.update(OPT.GATES)
     def issue(code,role,detail,stage=None,hold=False):
         (holds if hold else faults).append(dict(code=code,role=role,stage=stage,detail=detail))

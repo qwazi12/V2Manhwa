@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `9ddd452f0584faf90ba7536404c87968a0d7c575`
+The one-scene command waits at signed source and design setup. Unsigned scene motion and missing witnesses stay blocked. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_motion_coverage` passed 23/23.
+No signed motion, media or review tested. 1,759 open. Next verify source and design inventory bindings.
+
 ## Stage 1 · `ea97c66560c47eaba94a2fa9b484d705a61063b4`
 The one-scene advance-story command prepares and resumes setup, then waits for signed rights and design execution and settlement. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_story_advance typed_advance_guards` passed 24/24.
 No enrolled executor, live approvals or media tested. 1,759 open. Next check local motion coverage and static design bindings.
