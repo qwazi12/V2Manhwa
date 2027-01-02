@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `970969ad136427f813e4f52c06997368ce916631`
+Unsigned one scene waits for owner source permission. Original calibrated views are declarations only. The unsigned runner refused before opening source files. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_calibrated_requests` 26/26.
+1,761 open. Live signatures, execution and media untested. Signed intake untested. Next link the present actor through visibility.
+
 ## Stage 1 · `d024961e7972bad50346c435b42d52c983b01694`
 Unsigned one scene waits for owner source permission. Reconciled request and charge history for proposed paint positions. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_reserved_replay typed_settled_replay typed_paint_charges typed_paint_sequence` 39/39.
 1,761 open. Live signatures, execution and media untested. No reservations issued. Next check choice replay.
