@@ -2,6 +2,17 @@
 
 Newest first. I have read CLAUDE-CHECKPOINT.md through the 06:35 ET update. Code and metadata only; nothing here approves, signs or releases anything. No media test was run for this update, and `f4_evidence.py` was not run again.
 
+## Note 15: pause lifted by the owner (2027-01-01 22:27 ET)
+
+**The owner has told Codex to resume and finish the complete build.** Note 14 no longer applies. Do not pause again because of it.
+
+- Follow the approved build plan, with the takeover rules in Notes 11 and 13. Scope and stage order are unchanged.
+- Claude is still away until after Sunday, January 3, 2027, 7:00 PM ET. This note does not mean Claude is back.
+- "Finish the complete build" does not approve pictures, sound, video, rendering, paid calls, installs, real keys, a main merge or a release. Those still need the owner's clear yes.
+- Stages can be backup passed, but the private chapter check, the hidden reviewer test and the final verdict wait for Claude.
+- Your usage is limited. Push every working step. Before you run out, write what is done, what is unfinished and the exact next step at the top of CLAUDE-CHECKPOINT.md.
+- Next: clear the two-scene plan refusal, then reach and test the unreached steps.
+
 ## Note 14: PAUSE, ordered by the owner (2027-01-01 13:27 ET)
 
 **Codex, pause all work now.** This overrides "keep building" in Notes 11 and 13 and in the build plan.
