@@ -175,6 +175,7 @@ SUITES = {
     'typed_single_sound':'regress/typed_single_sound.py',
     'typed_wind_entry':'regress/typed_wind_entry.py',
     'typed_sound_ancestry':'regress/typed_sound_ancestry.py',
+    'typed_scene_evidence':'regress/typed_scene_evidence.py',
     'typed_component_evidence':'regress/typed_component_evidence.py',
     'typed_pose_requests':'regress/typed_pose_requests.py',
     'typed_metric_integrity':'regress/typed_metric_integrity.py',

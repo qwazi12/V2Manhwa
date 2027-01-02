@@ -23,7 +23,10 @@ ROLES = dict(runtime_plan='approved-chapter-scene-runtime-plan', plan='plan-2', 
              cel_jobs='production-cel-job-set', cel_returns='production-cel-return-set',
              render_request='renderrequest', rendered='rendered')
 MANY = dict(rigs='skeleton', articulations='articulation', preview_accepts='native-preview-acceptance')
-KEY = {v: k for k, v in (ROLES | MANY).items()}
+TYPED = dict(ROLES, runtime_plan='approved-typed-scene-runtime-plan',
+             actor_binding='approved-scene-ordinary-actor-binding',
+             audio_intent='approved-scene-local-audio-intent')
+KEY = {v: k for table in (ROLES, TYPED, MANY) for k, v in table.items()}
 
 
 def need(ok, message):
@@ -40,7 +43,7 @@ def roles(kinds):
     n = count.pop(MANY['rigs'], 0)
     return (n > 0 and count.pop(MANY['articulations'], 0) == n
             and count.pop(MANY['preview_accepts'], 0) == 2 * len(RATES)
-            and count == Counter(ROLES.values()))
+            and count in (Counter(ROLES.values()), Counter(TYPED.values())))
 
 
 def _group(ids, owners):
@@ -150,20 +153,32 @@ GUARDS.update(cel_jobs=('preview_accepts',),
 def check_links(z, owners, direct, guarded):
     """Apply identical identity checks to declared and registered edges."""
     from studio import chapter_visual_requests as V, chapter_global_source_scope as CG
-    for edges, parents in ((EDGES, direct), (GUARDS, guarded)):
+    typed = owners[z['runtime_plan']][1]['kind'] == TYPED['runtime_plan']
+    schema = TYPED if typed else ROLES
+    need(all(owners[z[k]][1]['kind'] == v for k, v in schema.items()),
+         'mixed chapter and typed story producers')
+    dependencies = dict(EDGES, audio_intent=('runtime_plan',)) if typed else EDGES
+    for edges, parents in ((dependencies, direct), (GUARDS, guarded)):
         for target, required in edges.items():
             seen = parents(z[target])
             need(len(seen) == len(set(seen)), 'duplicate scene dependency for ' + target)
             for key in required:
                 wanted = z[key] if key in MANY else [z[key]]
-                kind = (ROLES | MANY)[key]
+                kind = (schema | MANY)[key]
                 got = [i for i in seen if owners[i][1]['kind'] == kind]
                 need(set(got) == set(wanted), 'foreign or missing ' + key + ' for ' + target)
     chapter = [i for i in direct(z['audio_intent']) if owners[i][1]['kind'] == CG.KIND]
-    need(len(chapter) == 1 and [i for i in guarded(z['render_request'])
-         if owners[i][1]['kind'] == CG.KIND] == chapter
-         and {z['plan'], z['runtime_plan']} <= set(direct(chapter[0])),
-         'sound and picture must share the same chapter and ordinary local runtime')
+    render_chapter = [i for i in guarded(z['render_request']) if owners[i][1]['kind'] == CG.KIND]
+    if typed:
+        need(not chapter and not render_chapter
+             and Counter(owners[i][1]['kind'] for i in direct(z['audio_intent'])) ==
+                 Counter([TYPED['runtime_plan'], 'audio-intent'])
+             and list(direct(z['plan'])) == [z['runtime_plan']],
+             'typed sound and picture must use this exact original runtime')
+    else:
+        need(len(chapter) == 1 and render_chapter == chapter
+             and {z['plan'], z['runtime_plan']} <= set(direct(chapter[0])),
+             'sound and picture must share the same chapter and ordinary local runtime')
     V.preview_sources(z['preview_accepts'], z['guide'], owners, direct)
     observed = direct(z['rendered'])
     candidates = [i for i in observed if owners[i][1]['kind'] == V.EVIDENCE_ROLES['candidate']]
@@ -235,6 +250,9 @@ def _producers(chosen, owners, by, out):
     modes = dict(plan=O.PLAN, layout=O.LAYOUT, stage=O.STAGE,
                  motion=RUN.SCENE_ORDINARY_MOTION_MODES[0], camera=RUN.SCENE_ORDINARY_MOTION_MODES[1],
                  background_layout=EJ.LAYOUT_MODE, rigs='canonical-skeleton', articulations='articulation-adopt')
+    if any(owners[i][1]['kind'] == TYPED['runtime_plan'] for i in chosen):
+        layout, stage = RUN.SCENE_ORDINARY_GEOMETRY_MODES
+        modes.update(plan=RUN.SCENE_ORDINARY_PLAN_MODE, layout=layout, stage=stage)
     for i in chosen:
         sid, o = owners[i]
         key, producer = KEY[o['kind']], by[sid]
@@ -313,22 +331,27 @@ def derive(m, c, rec, selected, guards, declared):
     audio.current_scope(m, c.root, c.project, z['audio_intent'], z['plan'])
     MA.active(MODE)
     intent, mix = read(z['audio_intent']), read(z['effects_master'])
-    ci = intent['chapter_scope']['id']
-    src = read(ci)
-    need(pin(ci) == intent['chapter_scope'] and ci in direct(z['audio_intent'])
-         and ci in guarded(z['render_request']) and src['source_event'] == m.d['source']['event']
-         and src['current_source_scope_verified'] is True and src['source_panel_coverage_verified'] is True,
-         'wrong or unapproved current chapter scope')
-    scenes = [s for s in src['scenes'] if s['plan'] == pin(z['plan']) and s['runtime'] == pin(z['runtime_plan'])]
-    need(len(scenes) == 1, 'missing or ambiguous chapter plan')
-    scene = scenes[0]
-    need(mix['format'] == master.RULES and mix['local_audio_intent'] == pin(z['audio_intent'])
-         and mix['ordinary_plan'] == scene['plan'] and mix['chapter_scope'] == pin(ci)
-         and mix['source_event'] == src['source_event'] and mix['local_mix_is_effects_only'] is True
-         and mix['production_release'] is False
-         and all(mix[k] == intent[k] == scene[k] for k in ('scene', 'source_panels', 'global_samples', 'local_samples')),
-         'changed or foreign local listening and timing record')
-    state = _state(m, rec, z, src, scene)
+    typed = rec[z['runtime_plan']][1]['kind'] == TYPED['runtime_plan']
+    if typed:
+        from studio import typed_scene_evidence
+        src,scene,state = typed_scene_evidence.current(m,c,rec,z,intent,mix)
+    else:
+        ci = intent['chapter_scope']['id']
+        src = read(ci)
+        need(pin(ci) == intent['chapter_scope'] and ci in direct(z['audio_intent'])
+             and ci in guarded(z['render_request']) and src['source_event'] == m.d['source']['event']
+             and src['current_source_scope_verified'] is True and src['source_panel_coverage_verified'] is True,
+             'wrong or unapproved current chapter scope')
+        scenes = [s for s in src['scenes'] if s['plan'] == pin(z['plan']) and s['runtime'] == pin(z['runtime_plan'])]
+        need(len(scenes) == 1, 'missing or ambiguous chapter plan')
+        scene = scenes[0]
+        need(mix['format'] == master.RULES and mix['local_audio_intent'] == pin(z['audio_intent'])
+             and mix['ordinary_plan'] == scene['plan'] and mix['chapter_scope'] == pin(ci)
+             and mix['source_event'] == src['source_event'] and mix['local_mix_is_effects_only'] is True
+             and mix['production_release'] is False
+             and all(mix[k] == intent[k] == scene[k] for k in ('scene', 'source_panels', 'global_samples', 'local_samples')),
+             'changed or foreign local listening and timing record')
+        state = _state(m, rec, z, src, scene)
     PC.wait(not state['local_review_debts'], 'unresolved independent local state review')
     geometry = visual.verify(c, m, rec, z['motion'], z['camera'], z['xsheet'], z['picture'], read(z['motion']))
     need(geometry and geometry['actor_binding'] == pin(z['actor_binding'])
@@ -355,9 +378,13 @@ def derive(m, c, rec, selected, guards, declared):
                     (z['background_observation'], 'production-visual'), (z['cel_returns'], 'visual-art'),
                     (z['light'], 'physical-light'), *[(i, 'delivered') for i in clips]]:
         PC.wait(NRS.witness_default(m, i, gate), 'missing actual independent scene evidence for ' + gate)
-    return dict(format=RULES, authority='CURRENT_REVIEWED_CHAPTER_SCENE_ONLY',
-                source_event=src['source_event'], chapter_scope=pin(ci),
-                **{k: scene[k] for k in ('scene', 'canonical_location', 'source_panels', 'source_units',
+    identity = (dict(authority='CURRENT_REVIEWED_TYPED_SCENE_ONLY', origin='typed-original',
+                     location=state['location'],
+                     **{k:src[k] for k in ('source_work','source','reading','assembly_sha256')})
+                if typed else dict(authority='CURRENT_REVIEWED_CHAPTER_SCENE_ONLY',
+                                   chapter_scope=pin(ci), source_panels=scene['source_panels']))
+    return dict(format=RULES, source_event=src['source_event'], **identity,
+                **{k: scene[k] for k in ('scene', 'canonical_location', 'source_units',
                                         'source_events', 'local_native_range', 'global_native_range',
                                         'local_samples', 'global_samples', 'exports')},
                 roles={k: [pin(i) for i in sorted(v)] if k in MANY else pin(v) for k, v in z.items()},
@@ -457,11 +484,25 @@ def check_delivery(records, admission):
     columns=('scene','source_units','source_events','source_panels','global_native_range','global_samples')
     roles={'plan':'ordinary_plan','motion':'native_motion','rendered':'visual',
            'effects_master':'local_effects_master','state_join':'state_join'}
+    typed = admission.get('state_admission',{}).get('kind') == 'approved-scene-global-state-admission'
+    if typed:
+        columns=tuple(k for k in columns if k!='source_panels')
+        need(admission['source_work']['kind']=='typed-scene-local-metric-work-orders'
+             and 'origin' not in admission, 'mixed full-story and chapter authority')
     for record,scene in zip(records,scenes):
+        if typed:
+            need(record['authority']=='CURRENT_REVIEWED_TYPED_SCENE_ONLY' and record['origin']=='typed-original'
+                 and not {'chapter_scope','source_panels'}.intersection(record)
+                 and 'source_panels' not in scene
+                 and all(record[k]==admission[k] for k in ('source_work','source','reading','assembly_sha256')),
+                 'typed scene differs from approved metric work or original reading')
+        else:
+            need('chapter_scope' in record and record['chapter_scope']==admission['source_work']
+                 and 'origin' not in record, 'wrong chapter scene scope')
         need(record['format']==RULES and record['source_event']==admission['source_event']
-             and record['chapter_scope']==admission['source_work'] and record['production_release'] is False
+             and record['production_release'] is False
              and all(record[k]==scene[k] for k in columns)
-             and record['canonical_location']==scene['location']
+             and record['location' if typed else 'canonical_location']==scene['location']
              and all(record['roles'][k]==scene[v] for k,v in roles.items())
              and record['exports'][str(admission['rate'][0])]==scene['destination_frames'],
              'reviewed scene scope or timing differs from the global admission')

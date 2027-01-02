@@ -235,10 +235,11 @@ def prepare(m,c,rec,s,g,mode,o):
     else:
         state_rows=replay(GS,'state_admission',GS.MODE,GS.declaration(g0['state_admission']),[('SGSA-01','PASS'),('SGSA-02','PASS')]);source_review=state_rows[1]['evidence'].get('source_review')
     d=scope(o['fps'],refs,v,vm,vr,state,a,am,source_review)
-    if CHAPTER_STATE in by:
-        from studio import chapter_scene_completion as CSCO
-        d['scene_records']=CSCO.current_delivery(m,c.project,d)
-        MA.active(mode)
+    from studio import chapter_scene_completion as CSCO
+    if CHAPTER_STATE not in by:
+        d.update(source_work=v['source_work'],assembly_sha256=v['assembly_sha256'])
+    d['scene_records']=CSCO.current_delivery(m,c.project,d)
+    MA.active(mode)
     replay(AM,'audio_master',AM.MASTER,AM.declaration(AM.MASTER,g0['audio_master']),[('GAM-02','PASS')])
     if mode!=ADMISSION:
         i=g0['intent'];need(read(i)==d and set(k for k in PC.selected(rec[i][1]) if rec[k][1]['kind']!='code')==set(x['id'] for x in refs.values()),'foreign exact signed whole-source AV admission')

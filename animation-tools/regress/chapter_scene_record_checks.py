@@ -227,6 +227,60 @@ class ChapterSceneRecord(unittest.TestCase):
                 wrong=[dict(scenes[0],**{key:scenes[1][key]}),scenes[1]]
                 with self.assertRaises(ValueError):SC.check_delivery(records,dict(admission,scenes=wrong))
 
+    def test_typed_story_record_keeps_the_original_runtime(self):
+        f = Scene('single')
+        z = f.local
+        for k,v in SC.TYPED.items():
+            f.owners[z[k]][1]['kind'] = v
+        f.owners['original'] = ('source',dict(id='original',kind='audio-intent'))
+        del f.guards[z['render_request']][f.chapter]
+        f.selected[z['audio_intent']].clear()
+        f.bind(z['audio_intent'],z['runtime_plan'],'original')
+        self.assertEqual(f.validate(),f.clips)
+        r,calls = f.extend(z)
+        self.assertFalse(r['holds'] or r['production_release'] or r['can_execute'])
+        self.assertEqual(len(calls),1)
+        self.assertTrue(SC.roles(f.owners[i][1]['kind'] for i in calls[0][3]))
+        for k in ('actor_binding','runtime_plan','audio_intent'):
+            f.owners[z[k]][1]['kind'] = SC.ROLES[k]
+            with self.assertRaises(ValueError):
+                f.extend(z)
+            f.owners[z[k]][1]['kind'] = SC.TYPED[k]
+        f.bind(z['render_request'],f.chapter,guarded=True)
+        with self.assertRaises(ValueError):
+            f.validate()
+        del f.guards[z['render_request']][f.chapter]
+        del f.selected[z['audio_intent']][z['runtime_plan']]
+        f.bind(z['audio_intent'],z['plan'])
+        with self.assertRaises(ValueError):
+            f.validate()
+
+    def test_typed_story_requires_the_same_record_at_each_rate(self):
+        identity = dict(source_work=dict(kind='typed-scene-local-metric-work-orders',id='work'),
+                        source='source',reading='reading',assembly_sha256='a'*64,source_event='event')
+        common = dict(scene='single',source_units=['u'],source_events=['e'],location='place',
+                      global_native_range=[0,240],global_samples=[0,48000])
+        roles = {k:k for k in SC.TYPED}
+        record = dict(**common,**identity,format=SC.RULES,origin='typed-original',
+                      authority='CURRENT_REVIEWED_TYPED_SCENE_ONLY',roles=roles,production_release=False,
+                      canonical_location='canonical',exports={str(f):[0,f] for f in SC.RATES})
+        for rate in SC.RATES:
+            scene = dict(**common,ordinary_plan='plan',native_motion='motion',visual='rendered',
+                         state_join='state_join',local_effects_master='effects_master',destination_frames=[0,rate])
+            admission = dict(**identity,state_admission=dict(kind='approved-scene-global-state-admission'),
+                             rate=[rate,1],scenes=[scene])
+            SC.check_delivery([record],admission)
+            for key in (*identity,'source_units','source_events','location','global_native_range',
+                        'global_samples','authority','origin','production_release','source_panels','chapter_scope'):
+                with self.assertRaises(ValueError):
+                    SC.check_delivery([dict(record,**{key:'foreign'})],admission)
+            for key in ('plan','motion','rendered','state_join','effects_master'):
+                with self.assertRaises(ValueError):
+                    SC.check_delivery([dict(record,roles=dict(roles,**{key:'foreign'}))],admission)
+            for bad in ([],[record,record],[dict(record,exports={str(rate):[1,rate+1]})]):
+                with self.assertRaises(ValueError):
+                    SC.check_delivery(bad,admission)
+
     def test_no_private_read(self):
         with self.assertRaisesRegex(ValueError, 'signed private'):
             SC.stage_metadata(None, None, None, [], [], None, None)

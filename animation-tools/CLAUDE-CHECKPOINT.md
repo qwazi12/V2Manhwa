@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `dae09cf915256ef37a1ce49f2496a7f9fabba8da`
+The one-scene wordless plan now has preflight checks for exact metric, review and runtime ancestry. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_sound_ancestry` passed 22/22.
+Production still requires independent source and listening evidence. No audio or playback tested. 1,759 open. Next verify scene records, typed state and the guarded sound package.
+
 ## Stage 1 · `579be36cbcee55dc65cb72b338e398921c005952`
 Inert one-scene data reaches world continuity, wind and wordless sound-plan declarations. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_single_wind typed_single_sound typed_wind_entry typed_preview_acceptance` passed 25/25.
 The live path requires signed preview and world inputs. No media or live approvals tested. 1,759 open. Next check the sound package, registered state and drawing orders.
