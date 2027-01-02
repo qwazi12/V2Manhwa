@@ -524,7 +524,15 @@ class _Current:
             component = mode == CC.RECIPE_KIND
             oi = self.one(self.ref('component-observation' if component else 'design-observation'))
             obs = self.doc(oi)
-            GO.reviewed_observation(obs,self.reviewed(oi,component))
+            verdict = self.reviewed(oi,component)
+            params = {}
+            if component and any('pose_calibrations' in e for e in verdict['evidence']):
+                ji = CC.selected_kind(self.rec,ids,DD.JOB_KIND)
+                ci = CC.selected_kind(self.rec,ids,DR.PACK_KIND)
+                need(obs['job_set']==self.pin(ji) and obs['pack']==self.pin(ci),
+                     'wrong selected calibration job or candidate pack')
+                params['units'] = GO.calibration_units(self.doc(ji),self.doc(ci))
+            GO.reviewed_observation(obs,verdict,**params)
             bare,_,bind,_ = GO.signed_packet(self.live,self.rec,[i for i in ids if i != oi],
                                              GO.C3 if component else GO.C2)
             need(obs == dict(bare,measurement_intake=bind), 'changed independent measurement')

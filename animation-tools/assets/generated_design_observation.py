@@ -62,17 +62,111 @@ def signed_packet(m,rec,selected,mode,*,output_id=None,review=None):
     obs=submission_shape(packet,[PC.pin(rec[j][1]) for j in s],mode)
     bind=dict(pack=PC.pin(a),event=v['event'],packet_sha256=W.sha(W.canon(packet)))
     return obs,packet,bind,s
-def observation_review_evidence(observation,note):
+
+def calibration_units(jobs,pack):
+    """Recover the review work order's units from the current C3 job set and pack."""
+    from assets import component_jobs as CJ
+    need(jobs['format']==DD.FORMAT and jobs['authority']==CJ.AUTHORITY
+         and jobs['jobs_sha256']==CJ.AD.digest({k:v for k,v in jobs.items() if k!='jobs_sha256'})
+         and pack['format']==DR.PACK_FORMAT and pack['job_set']['kind']==DD.JOB_KIND
+         and pack['art_approved'] is pack['production_release'] is False,
+         'current generated C3 jobs and candidate pack required')
+    by = {j['id']:j for j in jobs['jobs']}
+    returned = {x['job']:x for x in pack['items']}
+    need(by and by.keys()==returned.keys() and len(by)==len(jobs['jobs'])==len(pack['items']),
+         'missing, repeated or foreign component return')
+    units = []
+    for i,j in sorted(by.items()):
+        x = returned[i]
+        measured = x['measurement']
+        need(j['independent_component_art'] is True
+             and i==CJ.AD.digest({k:v for k,v in j.items() if k!='id'})
+             and all(W.canon(x[k])==W.canon(j[k]) for k in ('role','subject','state'))
+             and measured['sha256']==x['raw']['sha256'] and W.canon(measured['canvas'])==W.canon(j['canvas']),
+             'wrong component job, role, return bytes or canvas')
+        units.append(dict(job=i,role=j['role'],subject=j['subject'],state=j['state'],raw=x['raw'],
+                          canvas=j['canvas'],source_spans=j['source_spans'],component=j['component']))
+    return units
+
+
+def _calibrated(observation,units,rows):
+    """Only the signed body measurements consumed by the native pose planner."""
+    from assets import articulation_raster as PR, component_jobs as CJ
+    need(observation.get('format')==CC.OBS and type(units) is list and units
+         and type(rows) is list and rows and type(observation.get('items')) is list
+         and set(observation)=={'format','pack','job_set','items','measurement_intake'}
+         and W.ishex(observation['measurement_intake']['packet_sha256'])
+         and W.canon(observation['measurement_intake']['pack'])==W.canon(observation['pack'])
+         and observation['pack']['kind']==DR.PACK_KIND and observation['job_set']['kind']==DD.JOB_KIND,
+         'complete current generated component review required')
+    items = {o['job']:o for o in observation['items']}
+    need(len(items)==len(observation['items'])==len(units)
+         and [u['job'] for u in units]==sorted(items)
+         and len({u['raw']['id'] for u in units})==len(units),
+         'wrong observed job order, missing component or aliased raw')
+    body = {}
+    for u in units:
+        job,raw,role = u['job'],u['raw'],u['role']
+        o = items[job]
+        need(W.ishex(job) and type(role) is str and role==o['role']
+             and W.canon(raw)==W.canon(o['raw']) and raw==PC.pin(raw)
+             and raw['kind']==DD.RAW_KIND and DA.plain(raw['id'])
+             and type(raw['version']) is int and raw['version']>0 and W.ishex(raw['fp']) and W.ishex(raw['sha256']),
+             'wrong observed component, role or current raw identity')
+        if not role.startswith('component-body:'):
+            continue
+        component = u['component']
+        part,view = component['part'],o['view']
+        need(view in CJ.VIEWS and role=='component-body:'+part+':'+view
+             and o['side']==CJ.P.side_of(part) and component['socket']==component['geometry']['frame']
+             and W.canon(component['source_roles'])==W.canon(o['source_roles']),
+             'foreign body part, direction, source role or geometry')
+        body[job] = u
+    fields = {'job','raw','role','geometry','view_local','source_xy','canvas','independent_method'}
+    need(all(type(r) is dict and set(r)==fields and type(r['role']) is str
+             and type(r['canvas']) is list and len(r['canvas'])==2
+             and type(r['view_local']) is list for r in rows)
+         and [r['job'] for r in rows]==list(body) and len({r['role'] for r in rows})==len(rows),
+         'one calibration per current body job in review order required')
+    for r in rows:
+        u = body[r['job']]
+        anchor = items[r['job']]['anchor_xy']
+        geometry = u['component']['geometry']
+        need(all(W.canon(r[k])==W.canon(u[k]) for k in ('raw','role','canvas'))
+             and W.canon(r['geometry'])==W.canon(geometry) and DA.point(anchor,*u['canvas']),
+             'calibration differs from returned component or measured canvas')
+        # No materialized artwork exists yet. Check the measured source shape
+        # on the actual raw pin. PR.reviewer_calibration later binds its own
+        # materialized pin, review digest and observation independently.
+        source = dict(art=u['raw'],role=u['role'],geometry=geometry,anchor_xy=anchor)
+        doc = {k:v for k,v in r.items() if k not in ('raw','job')}
+        PR.calibration_shape(dict(doc,format=PR.CAL_RULE,component=r['raw']),source)
+        a,b,c = r['source_xy']
+        need(abs((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]))>1e-3,
+             'degenerate measured source anchors')
+    return rows
+
+
+def observation_review_evidence(observation,note,*,pose_calibrations=None,units=None):
     """Explicit independent review of the exact already measured output."""
     need(type(note) is str and 8<=len(note.strip())<=2400,'explicit independent reviewer observation required')
     bind=observation.get('measurement_intake')
     need(type(bind) is dict and set(bind)=={'pack','event','packet_sha256'},'exact signed generated measurement intake binding required')
-    return [dict(rule='independent-generated-observation-review',verdict='PASS',observed=note,
-                 scope=dict(observation_sha256=W.sha(W.canon(observation)),measurement_intake=bind))]
+    row = dict(rule='independent-generated-observation-review',verdict='PASS',observed=note,
+               scope=dict(observation_sha256=W.sha(W.canon(observation)),measurement_intake=bind))
+    if pose_calibrations is not None:
+        try:
+            row['pose_calibrations'] = _calibrated(observation,units,pose_calibrations)
+        except (KeyError,TypeError,IndexError,OverflowError) as e:
+            raise ValueError('malformed generated C3 calibration evidence') from e
+    return [row]
 
-def reviewed_observation(observation,verdict):
+def reviewed_observation(observation,verdict,*,units=None):
     E=verdict.get('evidence')
-    need(type(E) is list and len(E)==1 and type(E[0]) is dict and E==observation_review_evidence(observation,E[0].get('observed')),'generic reviewer verdict does not bind actual current generated observation and signed packet')
+    need(type(E) is list and len(E)==1 and type(E[0]) is dict,'one independent observation review required')
+    expected = observation_review_evidence(observation,E[0].get('observed'),
+                                           pose_calibrations=E[0].get('pose_calibrations'),units=units)
+    need(W.canon(E)==W.canon(expected),'generic reviewer verdict does not bind actual current generated observation and signed packet')
     return verdict
 
 def selected_submission(m,c,rec,selected,guards,mode,*,output_id=None):

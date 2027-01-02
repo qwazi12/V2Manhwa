@@ -292,6 +292,7 @@ SUITES = {
     'typed_paint_sequence':'regress/typed_paint_sequence.py',
     'typed_paint_route':'regress/typed_paint_route.py',
     'typed_paint_projection':'regress/typed_paint_projection.py',
+    'typed_component_calibration':'regress/typed_component_calibration.py',
     'typed_component_evidence':'regress/typed_component_evidence.py',
     'typed_pose_requests':'regress/typed_pose_requests.py',
     'typed_metric_integrity':'regress/typed_metric_integrity.py',

@@ -458,7 +458,7 @@ def adoption(m,project,home,scope,stages,grant):
                 receipt(i,st)
         CEL.approved(None,m,targets)
 
-    def reviewed(i,pack,gate):
+    def reviewed(i,pack,gate,job_id=None):
         from studio.art_terminal_verifier import signed
         st = by[owners[i][0]]
         mode = RUN.coordinator_mode(st)
@@ -473,7 +473,13 @@ def adoption(m,project,home,scope,stages,grant):
             obs = RI.metadata(m,a)
             need(obs['pack']==obs['measurement_intake']['pack']==pins[pack],
                  'foreign observation or measurement pack')
-            GO.reviewed_observation(obs,verdict)
+            params = {}
+            if mode==GO.C3 and any('pose_calibrations' in e for e in verdict['evidence']):
+                need(job_id in pins and obs['job_set']==pins[job_id] and {job_id,pack}<=edges(i),
+                     'different component job or candidate pack for calibration')
+                params['units'] = GO.calibration_units(RI.metadata(m,m.d['artifacts'][job_id]),
+                                                       RI.metadata(m,m.d['artifacts'][pack]))
+            GO.reviewed_observation(obs,verdict,**params)
 
     replay()
     for target in plan['measurements']:
@@ -501,7 +507,7 @@ def adoption(m,project,home,scope,stages,grant):
              and DA.approved_live(m,pin('articulation-orders')['id'],'articulation-work-orders'),
              'wrong or unapproved source actor component evidence')
         reviewed(pin('design-observation')['id'],TR.PACK,'design-observation-review')
-        reviewed(pin('component-observation')['id'],cp,'component-observation-review')
+        reviewed(pin('component-observation')['id'],cp,'component-observation-review',ji)
         source_owner(m,m.d['artifacts'][mp['id']],'multiview-component-owner','owner-multiview-component-1')
     doc,missing = _extend(project,home,requests)
     replay()

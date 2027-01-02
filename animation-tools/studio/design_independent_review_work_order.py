@@ -139,6 +139,13 @@ def request(m,project_path,project_sha,i,phase):
          'required_per_role':{u['role']:(['ankle','heel','toe'] if u['role'].startswith('foot:') else ['left_eye','right_eye','mouth_center'] if u['role'].startswith('expression:') else []) for u in x['units']} if mode==GO.C2 else {},
          'observation_format':DA.OBS if mode==GO.C2 else CC.OBS,'instructions':'Supply actual independently observed measurements and source roles, not guessed values or generated approvals; ordinary source/pixel verification follows.'}
         if phase=='packet' else {'submission_fields':['note'],'instructions':'Independently review the actual measured output and exact source packet. State concrete review observations; do not mark missing evidence approved.'})
+    if phase=='observation' and mode==GO.C3:
+        body = [u['job'] for u in x['units'] if u['role'].startswith('component-body:')]
+        if body:
+            requirements['pose_review'] = dict(
+                submission_fields=['note','pose_calibrations'],jobs=body,
+                row_fields=['job','raw','role','geometry','view_local','source_xy','canvas','independent_method'],
+                instructions='Independently measure each listed body component in order. Include its local camera direction, three source points and measurement method. A note alone leaves pose work on hold.')
     if TA.shared(s,mode):
         actors=TA.requirements(x['jobs'])
         need(i in {row['output_id'] for row in actors},'unknown shared measurement output')
@@ -156,10 +163,19 @@ def request(m,project_path,project_sha,i,phase):
 def _observation_evidence(req,submission):
     """One current observation. A negative decision is limited to shared C2."""
     need(req['phase']=='observation' and type(submission) is dict
-         and (set(submission)=={'note'} or
+         and (set(submission)=={'note'} or set(submission)=={'note','pose_calibrations'} or
               (set(submission)=={'verdict','note'} and submission['verdict']=='FAIL')),
          'exact observation note or explicit independent rejection required')
     observation = req['packet_info']['observation']
+    if 'pose_calibrations' in submission:
+        kind,_,_,_,gate,rule = OBS[GO.C3]
+        need(req['mode']==GO.C3 and req['artifact']['kind']==kind
+             and req['future_observation']==req['artifact']['id']
+             and (req['gate'],req['rule_version'])==(gate,rule)
+             and type(submission['pose_calibrations']) is list and submission['pose_calibrations'],
+             'calibration requires the current independent component observation review')
+        return 'PASS',GO.observation_review_evidence(observation,submission['note'],
+            pose_calibrations=submission['pose_calibrations'],units=req['units'])
     rows = GO.observation_review_evidence(observation,submission['note'])
     if 'verdict' not in submission:
         return 'PASS',rows
@@ -240,7 +256,9 @@ def submit(m,project_path,project_sha,i,phase,expected,submission,decision,revie
             need(observed==expected and v['evidence']==GO.evidence(submission),'current signed measurement packet refused')
         else:
             if TA.shared(s,mode):TA.independent(m,rec,v)
-            if verdict=='PASS':GO.reviewed_observation(req['packet_info']['observation'],v)
+            if verdict=='PASS':
+                params = dict(units=req['units']) if 'pose_calibrations' in submission else {}
+                GO.reviewed_observation(req['packet_info']['observation'],v,**params)
     if verdict=='FAIL':
         return dict(format=RULES,status='HELD',verdict='FAIL',phase=phase,artifact=PC.pin(a),event=v['event'],
                     provider_invoked=False,provider_authorized=False,execution_authorized=False,
