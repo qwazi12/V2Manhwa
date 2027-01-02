@@ -89,6 +89,7 @@ DATA_ONLY_REVIEWED = frozenset({
     'typed_source_asset_coverage.py',
     'typed_single_review.py',
     'typed_advance_guards.py',
+    'typed_story_advance.py',
     'typed_component_evidence.py',
     'typed_pose_requests.py',
     'typed_metric_integrity.py',

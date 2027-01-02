@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `fa9ca47716f3eac802ef546eb37d9c7371ba8dad`
+One-scene mock review reaches a required gate replay or retake at 24/48/60 fps. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_advance_guards independent_reviewer typed_single_review` passed 34/34.
+No real qualification, signed exchange, media or approval tested. Legacy chapter_advance deferred. 1,759 open. Next verify the one-scene entry and unsigned stop.
+
 ## Stage 1 · `c8fc438ac7b4dc54725f3d4c2fa11287e40397f2`
 One-scene playback declarations remain held for live evidence. Unsigned original records retain their coverage obligations. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_source_asset_coverage` passed 25/25.
 Signed OSR-01 reconciliation, review and media untested. 1,759 open. Next verify independent review and bounded resume.

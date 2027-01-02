@@ -1,0 +1,290 @@
+"""Prepare or resume the ordinary one-scene typed story.
+
+The entry, report and current continuation are independently pinned.
+Metadata planning does not launch a worker. Only an explicitly selected
+registered output can resume work under its existing owner authority.
+"""
+import argparse
+import json
+from pathlib import Path
+
+from studio import chapter_advance as CA, chapter_advance_entry as AE
+from studio import media_authority as MA, next_metadata as NM, production_launch as L
+from studio import studio_app as APP, typed_return_requests as TR
+
+PC,RUN,need = NM.PC,APP.RUN,APP.need
+FORMAT = 'typed-story-advance-1'
+
+
+def _result(reason,**values):
+    return dict(format=FORMAT,status='HELD',reason=reason,production_ready=False,
+                release_authorized=False,provider_authorized=False,executed_next_graph=False,
+                production_release=False,**values)
+
+
+def _entry(path,pin,report_pin):
+    p,raw = L.pinned(path,pin)
+    home = p.parent
+    spec = APP.ENTRY.parse(raw,'entry spec')
+    need(spec['mode']=='typed-text' and spec['format']==APP.ENTRY.FORMAT
+         and APP.ENTRY.ID.fullmatch(spec['name']) and spec['seconds']=='natural'
+         and spec['factory'].get('typed_scene_source_authority') is True,
+         'Natural typed story with an original scene source required.')
+    report = home/(spec['name']+'-entry-report.json')
+    if report_pin is None:
+        need(not report.exists() and not report.is_symlink(),
+             'Resume with the saved entry report SHA-256. Existing metadata is never overwritten.')
+        fresh = APP.ENTRY.entry(raw,pin,home)
+        report_pin = PC.sha(APP.FACTORY.canon(fresh))
+    _,data = L.pinned(report,report_pin,home)
+    row = APP.ENTRY.parse(data,'entry report')
+    need(row['format']=='chapter-project-entry-report-1' and row['entry_spec_sha256']==pin
+         and row['production_blocking'] is True and row['name']==spec['name']
+         and row['source']['sha256']==spec['source']['ref']['sha256'],
+         'Report belongs to another source or entry.')
+    APP.ref(spec['source']['ref'],home)
+    ref = dict(path=str(report),sha256=report_pin)
+    if row['project'] is None:
+        return home,ref,row,None
+    verified,base,current = APP.prepared(p,pin,report,report_pin)
+    need(row==verified and current['production_blocking'] is True
+         and row['project']==row['outputs']['project.json']
+         and row['project']['path']==str(home/(spec['name']+'-project.json')),
+         'Prepared factory graph differs from the entry.')
+    return home,ref,row,base
+
+
+def _setup(home,row,base):
+    refs = row['outputs']
+    orders = PC.strict(APP.ref(refs['department-orders.json'],home))
+    need(len(orders['scenes'])==1 and orders['production_blocking'] is True and
+         orders['production_release'] is orders['execution_authorized'] is orders['provider_authorized'] is False,
+         'Exactly one original scene with nonauthorizing department orders required.')
+    raw = APP.ref(row['project'],home)
+    ref = refs['production-scope.json']
+    scope = APP.ref(ref,home)
+    basis = PC.scope_data(scope,ref['sha256'],raw,base)
+    need(basis['source_sha256']==row['source']['sha256'] and
+         basis['source_mode']=='typed-text' and basis['rates']==[24,48,60]
+         and basis['render_mode']==base['render_mode']=='ordinary-prop'
+         and basis['character_mode']=='native-generated' and basis['sound_mode']=='procedural'
+         and basis['audio_mode']=='wordless','Expected a wordless native original at 24, 48 and 60 fps.')
+    result = NM.compose_ready(raw,scope,ref['sha256'],home,limit=128)
+    need(result['execution_authorized'] is result['media_authorized'] is result['release_authorized'] is False
+         and not result['limit_reached'],'Incomplete declaration closure, no execution authorized.')
+    project = result['project']
+    APP.verify_data_graph(project)
+    need(not any(RUN.media_stage(s) for s in project['stages'] if 'run' in s),
+         'A private stage cannot be run as story setup.')
+    path = CA.store_next(row['project']['path'],project,row['project']['sha256'])
+    return project,path,result['remaining']
+
+
+def _append_only(base,project):
+    n = len(base['stages'])
+    need(isinstance(project.get('stages'),list) and len(project['stages'])>=n
+         and PC.canon(dict(project,stages=project['stages'][:n]))==PC.canon(base),
+         'The project changed the original source, design, rights, profile or setup stages.')
+    tail = project['stages'][n:]
+    if tail:
+        need(TR.applies(base) and tail[0]['id'].startswith(TR.SOURCE+'-')
+             and RUN.coordinator_mode(tail[0])==TR.DR.SOURCE_KIND
+             and all('run' in s and 'files' not in s and not s.get('diagnostic') for s in tail),
+             'Only a current typed continuation may extend the original setup.')
+    return bool(tail)
+
+
+def _data_manifest(project,home,target):
+    """Verify the actual registered source and code paths before data work."""
+    from manifest import Manifest
+    from studio import production_desk as desk
+    manifest = target/'manifest.json'
+    need(manifest.is_file() and manifest.resolve(strict=True)==manifest and manifest.stat().st_nlink==1,
+         'Current registered owner-signed source manifest required.')
+    m = Manifest(manifest,project=project['name'],trust=APP.SG.PINNED)
+    src = m.d['source']
+    need(src.get('authorised') is True and src['origin']==project['source']['origin'],
+         'Missing original owner source permission.')
+    _,_,paths,issues = desk.actual_paths(project,home)
+    roots = {r['id']:r for r in src['scope']['inputs']}
+    registered = m.d['artifacts']
+    actual = {i for i,a in registered.items() if not a['parents'] or i.startswith('src:') or a['kind']=='panel'}
+    need(not issues and actual<=set(roots)==set(paths)
+         and all(not ({r['id'] for k in ('parents','guard_parents')
+                      for r in registered[i].get(k,())}-set(roots)) for i in roots)
+         and all(roots[i]['kind']==kind and roots[i]['path']==str(path)
+                 and (sha is None or roots[i]['sha256']==sha)
+                 and m.file(i).resolve()==path for i,(path,kind,sha) in paths.items()),
+         'Signed source inventory differs from the current data graph.')
+    need(m.source_ok(),'Current owner signature for this exact original source required.')
+    return m
+
+
+def _data(project,home,ref,target):
+    """The initial metadata-only project has no eligible media authorization.
+
+    Only the real in-process runner can populate witnesses for the first
+    private design return. Never load saved runner reports as evidence.
+    """
+    before = _data_manifest(project,home,target)
+    result,code = RUN.run(ref['path'],target,quiet=True,release=None,dag=None,approved_media=False,
+                          expected_project_sha=ref['sha256'])
+    need(result.get('released') is None,'Unexpected release during story setup.')
+    blocked = [dict(stage=s['stage'],state=s['state']) for s in result.get('stages',[])
+               if s['state'] in ('FAILED','BLOCKED')]
+    if code not in (0,3) or blocked or not result.get('release',{}).get('source_authorised'):
+        return code,CA.held('Current data-stage gates and owner source approval required.'),blocked
+    live = _data_manifest(project,home,target)
+    need(live.d['source']==before.d['source'] and result['manifest_rev']==live.d['rev']
+         and result['project']==project['name'] and result['stages']
+         and L.pinned(ref['path'],ref['sha256'],home)[1]==APP.FACTORY.canon(project),
+         'Story setup changed during current runner replay.')
+    return code,TR.after_run(live,project,home,ref['path'],ref['sha256'],result['stages']),blocked
+
+
+def _review(path,pin,home):
+    """Check only the envelope here. The signed runner verifies the evidence."""
+    from studio import independent_reviewer as R
+    request = PC.strict(L.pinned(path,pin,home)[1])
+    R._exact(request,'proof reply')
+    proof,reply = request['proof'],request['reply']
+    R._exact(proof,'qualification assignment')
+    R._exact(proof['qualification'],'commitment result')
+    def packet(value,keys):
+        R._exact(value,'body signed')
+        R._exact(value['body'],keys)
+        R.signed(value['signed'])
+    packet(proof['qualification']['commitment'],'reviewer hidden_set_sha256 planted clean minimum_correct')
+    packet(proof['qualification']['result'],'commitment_sha256 started planted_correct clean_correct')
+    packet(proof['assignment'],'reviewer makers qualification_sha256 request_sha256 scope_id expires')
+    body = proof['assignment']['body']
+    R._identity(body['reviewer'])
+    need(type(body['makers']) is list and body['makers'],'Missing attested maker roster.')
+    for maker in body['makers']:
+        R._identity(maker)
+    if reply is not None:
+        packet(reply,'assignment_sha256 payload_sha256 answers')
+    return request
+
+
+def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha256=None,
+            out=None,authorization=None,authorization_sha256=None,tool_pins=None,tool_pins_sha256=None,
+            review_request=None,review_request_sha256=None):
+    need((review_request is None)==(review_request_sha256 is None) and
+         (review_request is None or (authorization is not None and project is not None and out is not None)),
+         'Independent review requires the pinned assignment and a signed private continuation.')
+    request = None
+    need((project is None)==(project_sha256 is None) and
+         (authorization is None)==(authorization_sha256 is None) and
+         (tool_pins is None)==(tool_pins_sha256 is None) and
+         (tool_pins is None or authorization is not None),
+         'Project, authorization and tool documents require their own exact pins.')
+    need((out is None and authorization is None and project is None) or
+         (report_sha256 is not None and project is not None),
+         'Select the saved report and exact project before resuming.')
+    if project is not None:
+        # An appended private graph must never use the original setup as
+        # permission for an early read. Validate the signed roster first.
+        directory = Path(entry_spec).absolute().parent
+        path,raw = L.pinned(project,project_sha256,directory)
+        current = PC.strict(raw)
+        need(path.parent==directory and raw==APP.FACTORY.canon(current),
+             'Expected exact saved project bytes.')
+        if review_request is not None:
+            request = _review(review_request,review_request_sha256,directory)
+            need(RUN.coordinator_mode(current['stages'][-1]) in
+                 (RUN.GLOBAL_VISUAL_MODES[2],RUN.GLOBAL_FINAL_PLAYBACK_MODES[0]),
+                 'Independent review requires the exact pending visual or playback stage.')
+        if MA.ordinary_scene_stages(current) or any(
+                RUN.media_stage(s) for s in current['stages'] if 'run' in s):
+            if authorization is None or out is None:
+                return _result('Fresh exact owner authorization and dedicated output required before private work.')
+            auth = PC.strict(L.pinned(authorization,authorization_sha256,directory)[1])
+            tools = PC.strict(L.pinned(tool_pins,tool_pins_sha256,directory)[1]) if tool_pins else None
+            MA.ordinary_scene_graph_before_read(current,raw,auth,tools,RUN.coordinator_mode,RUN.MEDIA_MODES)
+    home,report,row,base = _entry(entry_spec,entry_sha256,report_sha256)
+    common = dict(entry_sha256=entry_sha256,report=report)
+    if base is None or not {'department-orders.json','production-scope.json'}<=row['outputs'].keys():
+        return _result('Original reader evidence, character choices or department setup required.',
+                       holds=row['holds'],questions=row.get('character_setup',{}).get('questions',[]),**common)
+    initial,ref,remaining = _setup(home,row,base)
+    private = False
+    if project is None:
+        current = initial
+    else:
+        need(L.pinned(project,project_sha256,home)[1]==raw,'Changed project during setup.')
+        private = _append_only(initial,current)
+        need(private or (str(path),project_sha256)==(ref['path'],ref['sha256']),
+             'Select the exact composed setup, not another project.')
+        ref = dict(path=str(path),sha256=project_sha256,requires_fresh_exact_scope=True)
+    common['project'] = ref
+    if not TR.applies(initial):
+        missing = [{k:r[k] for k in ('role','status','blocker','detail','missing') if k in r}
+                   for r in remaining if r['role'].startswith(('scene-design','reader-','design-tool-'))]
+        return _result('The shared design and provider setup is incomplete.',holds=missing,**common)
+    if not private:
+        common['holds'] = [dict(scope=r['role'],code=r['blocker'],reason=r['detail'])
+                           for r in remaining if r['role']==TR.SOURCE and 'blocker' in r]
+        need(authorization is None,'A media grant cannot substitute for original source approval.')
+        from finish import art_execution
+        if not art_execution.EXECUTOR_ENROLLED:
+            common['holds'].append(dict(scope=TR.SOURCE,code='DESIGN_EXECUTOR_NOT_ENROLLED',
+                reason='No enrolled design executor. A current completed job and independently verified settlement are required.'))
+    elif not authorization:
+        return _result('Fresh exact owner authorization required before the private continuation.',**common)
+    if out is None:
+        return _result('Current owner-signed source manifest and dedicated project output required.',**common)
+    target = Path(out).absolute()
+    need(target.is_dir() and target.resolve(strict=True)==target and target!=home and target.is_relative_to(home),
+         'Expected an existing dedicated output inside this story project.')
+    if not (target/'manifest.json').is_file():
+        return _result('Current registered owner-signed source manifest required.',**common)
+    if private:
+        # The ordinary signed runner retains its pre-read fences, tools,
+        # stage roster, source checks, approvals and independent witnesses.
+        replay = AE.advance(ref['path'],ref['sha256'],target,authorization,authorization_sha256,
+                            tool_pins,tool_pins_sha256,**({'review_request':request} if request is not None else {}))
+        code,next_step = replay['runner_exit'],replay['continuation']
+        if next_step is None:
+            return _result('Private runner held before continuation.',runner_exit=code,
+                           problems=(replay.get('release') or {}).get('problems',[]),**common)
+        if request is not None:
+            need(next_step['status']=='HELD' and 'review' in next_step and not next_step.get('next_project')
+                 and next_step['production_ready'] is next_step['release_authorized']
+                 is next_step['execution_authorized'] is next_step['provider_authorized'] is False,
+                 'Unexpected authority or successor in review exchange.')
+            return _result('Review exchange only. Current independent gate replay still required.',
+                           runner_exit=code,continuation=next_step,**common)
+        blocked = []
+    else:
+        code,next_step,blocked = _data(current,home,ref,target)
+    need(next_step['production_ready'] is next_step['release_authorized']
+         is next_step['executed_next_graph'] is False,'Unsafe continuation flags.')
+    successor = next_step['next_project']
+    if successor:
+        common.pop('holds',None)
+        child,raw = L.pinned(successor['path'],successor['sha256'],home)
+        updated = PC.strict(raw)
+        need(child.parent==home and successor['requires_fresh_exact_scope'] is True
+             and _append_only(initial,updated) and len(updated['stages'])>len(current['stages'])
+             and PC.canon(updated['stages'][:len(current['stages'])])==PC.canon(current['stages']),
+             'Unbound successor project.')
+    return _result('Next graph requires its own signed scope.' if successor else 'Current runner held.',
+                   runner_exit=code,blocked_stages=blocked,continuation=next_step,**common)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ('entry-spec','entry-sha256','report-sha256','project','project-sha256','out',
+                 'authorization','authorization-sha256','tool-pins','tool-pins-sha256',
+                 'review-request','review-request-sha256'):
+        parser.add_argument('--'+name,required=name.startswith('entry-'))
+    args = parser.parse_args(argv)
+    try:
+        result = advance(**vars(args))
+    except SystemExit:
+        result = _result('Invalid or obsolete project metadata. No continuation accepted.')
+    except (ValueError,OSError,KeyError,TypeError,IndexError,AttributeError,RUN.Invalid) as exc:
+        result = _result(str(exc)[:300])
+    print(json.dumps(result,indent=2))
+    return 3
