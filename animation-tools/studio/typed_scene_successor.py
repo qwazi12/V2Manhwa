@@ -164,7 +164,7 @@ def _proof(m,project,base_sha,stages,graph,fields,local_plans):
     return pins
 
 
-def after_scenes(m,project,home,project_path,base_sha,stages,graph,packet,successor,local_plans):
+def after_scenes(m,project,home,project_path,base_sha,stages,graph,packet,successor,local_plans,*,review=None):
     """Only from typed_scene_discovery.after_layout after the exact no-op replay."""
     phase = 'current signed typed scene continuation required'
     try:
@@ -195,13 +195,14 @@ def after_scenes(m,project,home,project_path,base_sha,stages,graph,packet,succes
         MA.active(SP.M.MODE)
         if not requests and not waiting:
             from studio import typed_preview_requests as TPV
-            return TPV.after_guides(m,project,home,project_path,base_sha,stages,graph,scope,orders)
+            return TPV.after_guides(m,project,home,project_path,base_sha,stages,graph,scope,orders,review=review)
         if not requests:
             held = CA.held('current independent preview evidence required for all scoped picture plans and guides')
             if waiting:
                 held['holds'] = waiting
             return held
         phase = 'original graph changed or append-only typed continuation cannot be stored'
+        need(review is None,'review cannot write any successor')
         path = CA.store_next(project_path,doc,base_sha)
         holds = [dict(scope='typed-scenes',reason=x) for x in successor['holds']]
         holds.extend(waiting)

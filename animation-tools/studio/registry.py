@@ -254,6 +254,7 @@ SUITES = {
     'typed_multi_setup':'regress/typed_multi_setup.py',
     'typed_multi_advance':'regress/typed_multi_advance.py',
     'typed_multi_successor':'regress/typed_multi_successor.py',
+    'typed_preview_review':'regress/typed_preview_review.py',
     'typed_component_evidence':'regress/typed_component_evidence.py',
     'typed_pose_requests':'regress/typed_pose_requests.py',
     'typed_metric_integrity':'regress/typed_metric_integrity.py',

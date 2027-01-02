@@ -28,6 +28,39 @@ class Tests(unittest.TestCase):
             return A.selection(graph,orders,[b],guides,source)
 
         actual = select()
+        from studio import typed_review_handoff as H
+        self.assertEqual(set(H.preview_roster(project)),set(actual))
+        from copy import deepcopy
+        run = A.D.RUN
+        media = [s['id'] for s in project['stages'] if 'run' in s and run.coordinator_mode(s) in run.MEDIA_MODES]
+        grant = dict(stages=H.MA.roster(project,media,run.coordinator_mode,run.MEDIA_MODES))
+        H.preview_grant(project,grant)
+        checked = set()
+        for n,item in enumerate(grant['stages']):
+            if item['mode'] in checked:
+                continue
+            checked.add(item['mode'])
+            for fault in ('missing','stale'):
+                altered = deepcopy(grant)
+                if fault=='missing':
+                    altered['stages'].pop(n)
+                else:
+                    altered['stages'][n]['declaration_sha256'] = '0'*64
+                with self.subTest(mode=item['mode'],fault=fault),self.assertRaises(ValueError):
+                    H.preview_grant(project,altered)
+        for fault in ('missing','duplicate','moved-frame'):
+            doc = deepcopy(project)
+            stages = {st['id']:st for st in doc['stages']}
+            first,second = list(actual)[:2]
+            if fault=='missing':
+                doc['stages'].remove(stages[first])
+            elif fault=='duplicate':
+                doc['stages'].append(stages[first])
+            else:
+                for key in ('inputs','needs'):
+                    stages[first][key][-1] = stages[second][key][-1]
+            with self.subTest(scope=fault),self.assertRaises(ValueError):
+                H.preview_roster(doc)
         self.assertEqual(set(actual),set(batch['acceptance_guard_ids']))
         self.assertEqual({(x['rate'],x['pose']) for x in actual.values()},
                          {(r,p) for r in (24,48,60) for p in ('physical','drawing')})

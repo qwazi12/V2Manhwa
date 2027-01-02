@@ -216,21 +216,43 @@ def acceptance(c,m,rec,a):
     return dict(format='native-preview-acceptance-1',plan=PC.pin(rec[pid][1]),guide=d['scene']['guide'],rate=d['scene']['rate'],pose=d['scene']['pose'],alignments=[dict(n=n,artifact=got[n]) for n in sorted(got)],visuals=[dict(n=n,artifact=seen[n]) for n in sorted(seen)],
                 authority='PRIVATE_MEASURED_PREVIEW_ALIGNMENT_ONLY',production_release=False)
 
+def review_decision(m,i):
+    """A latest verdict cannot erase a rejection of the same registered work.
+
+    History can only block. The returned row still needs the exact signed
+    reviewer, scope and live measurements checked by acceptance_gate.
+    """
+    a=m.d['artifacts'][i]
+    need(a['kind']==ACCEPT and type(m.d['verdicts']) is list,'missing preview review history')
+    for v in m.d['verdicts']:
+        if (v['artifact']==i and v['gate']==REVIEW and v['version']==a['version']
+                and v.get('fp')==a['fp']):
+            need(v['verdict']!='FAIL' and not any(e['verdict']=='FAIL' for e in v['evidence']),
+                 'prior preview rejection requires changed work and independent review')
+    return m.verdict(i,REVIEW,REVIEW_RULE)
+
 def acceptance_review_scope(c):
-    m,rec,a=NG.CEL.parent_scope(c,ACCEPT);d=acceptance(c,m,rec,a);need(NG.same(d,NG.CEL.read(c.file)),'acceptance differs from exact replay')
+    m,rec,a=NG.CEL.parent_scope(c,ACCEPT)
+    review_decision(m,c.id)
+    d=acceptance(c,m,rec,a);need(NG.same(d,NG.CEL.read(c.file)),'acceptance differs from exact replay')
     return dict(artifact=PC.pin(a),plan=d['plan'],guide=d['guide'],rate=d['rate'],pose=d['pose'],alignment_scope_sha256=BP.digest(d['alignments']),visual_scope_sha256=BP.digest(d['visuals']),frames=[x['n'] for x in d['alignments']],authority=d['authority'],production_release=False)
 
 def acceptance_gate(c):
     try:
+        prior=review_decision(c.m,c.id)
         m,rec,a=NG.CEL.parent_scope(c,ACCEPT);d=acceptance(c,m,rec,a);need(NG.same(d,NG.CEL.read(c.file)),'wrong complete independent preview acceptance');NG.CEL.unchanged(c,m,rec)
         F=rows(c,'PVT-ACCEPT-01','PASS','exact complete current frame alignment; no final art or release claim',units=[str(x['n']) for x in d['alignments']],version=ACCEPT_RULE)
-        v=m.verdict(c.id,REVIEW,REVIEW_RULE)
+        v=review_decision(m,c.id)
+        need(NG.same(prior,v),'preview decision changed before verification')
         if not v:return F+rows(c,'PVT-ACCEPT-02','NEEDS REVIEW','independent complete-scene preview reviewer evidence missing',version=ACCEPT_RULE,kind='declared')
         scope=acceptance_review_scope(c)
         need(v['verdict']=='PASS' and not m._signed(v,'reviewer',action='verdict',i=c.id,gate=REVIEW,rule_version=REVIEW_RULE,finding='',decision='PASS',evidence=v['evidence']) and v['evidence']==[dict(rule='PVT-REVIEW',verdict='PASS',observed='exact private technical scene alignment reviewed',scope=scope)],'wrong or stale independent complete-scene review')
         from studio import signer as SG
         signed=m._facts(action='verdict',i=c.id,gate=REVIEW,rule_version=REVIEW_RULE,finding='',decision='PASS',evidence=v['evidence'],who=v['by'],key=v['key_id'],event=v['event'],time=v['time'])
         need(SG.verify(signed,v['sig'],m.trust,'reviewer')=='reviewer','owner cannot substitute independent actual scene reviewer')
+        latest=NG.CEL.Manifest(m.path,project=m.project,trust=m.trust)
+        need(NG.same(PC.pin(latest.d['artifacts'][c.id]),PC.pin(a)) and NG.same(review_decision(latest,c.id),v),
+             'preview decision changed during verification')
         return F+rows(c,'PVT-ACCEPT-02','PASS','actual current exact independent complete-scene review; no art/release approval',units=[str(x['n']) for x in d['alignments']],version=ACCEPT_RULE)
     except (Exception,SystemExit) as e:return rows(c,'PVT-ACCEPT-01','FAIL',str(e),version=ACCEPT_RULE)
 

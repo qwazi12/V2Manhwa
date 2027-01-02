@@ -79,6 +79,76 @@ def pending(project,home,q):
         approved=False,release=False,provider_authorized=False)
 
 
+def preview_roster(project):
+    """Check review metadata only. Replay all signed scene selections before exchange."""
+    from studio import typed_preview_acceptance as A
+    T,run = A.T,A.D.RUN
+    stages = project['stages']
+    need(stages and project.get('render_mode')=='ordinary-prop' and PC.rates_of(project)==[24,48,60]
+         and len({s['id'] for s in stages})==len(stages),'invalid preview review project')
+    producers = [(o['id'],(s,o)) for s in stages for o in s.get('makes',())]
+    owners = dict(producers)
+    need(len(owners)==len(producers),'duplicate preview output')
+    groups,plans,proofs = {},set(),set()
+    by = {s['id']:s for s in stages}
+    for i,(s,o) in producers:
+        if o['kind']!=T.ACCEPT:
+            continue
+        need(run.coordinator_mode(s)==T.ACCEPT and s['id']==i and not s['guard_inputs']
+             and not s.get('diagnostic') and s['retries']==0,'invalid preview acceptance')
+        plan,*evidence = s['inputs']
+        p,d = owners[plan]
+        need(plan==p['id'] and plan not in plans and run.coordinator_mode(p)==T.KIND
+             and o['fps']==d['fps'] and not p['guard_inputs'] and not p.get('diagnostic')
+             and s['needs']==[owners[j][0]['id'] for j in s['inputs']],
+             'repeated or wrong preview plan')
+        guide,request,backend = p['inputs']
+        need(len(p['needs'])==3 and owners[guide][0]['id']==p['needs'][0],
+             'wrong guide producer or preview source roster')
+        # Resolve the kinds of the two declared file inputs without opening
+        # any path. Signed replay verifies their exact IDs and live contents.
+        for key,sid,kind in zip((request,backend),p['needs'][1:],('data',T.BACKEND),strict=True):
+            root = by[sid]
+            need(root['kind']==kind and len(root['files'])==1 and
+                 (key not in owners or owners[key][0] is root),'foreign preview source dependency')
+            owners[key] = (root,dict(id=key,kind=kind))
+        n = len(evidence)//2
+        need(n and len(evidence)==2*n and not proofs.intersection(evidence)
+             and [owners[j][1]['kind'] for j in evidence]==[T.ALIGN]*n+[A.DB.PV.JUDGE]*n
+             and all(plan in owners[j][0]['inputs'] for j in evidence),
+             'incomplete, foreign or repeated frame proofs')
+        plans.add(plan)
+        proofs.update(evidence)
+        groups.setdefault(guide,[]).append(i)
+    need(groups and is_preview(project) and plans=={i for i,(_,o) in producers if o['kind']==T.KIND},
+         'incomplete preview review roster')
+    for guide,ids in groups.items():
+        A.VR.preview_sources(ids,guide,owners,lambda i:owners[i][0]['inputs'])
+        need(sorted(owners[i][1]['fps'] for i in ids)==[24,24,48,48,60,60],
+             'both poses and all preview rates required')
+    return [i for ids in groups.values() for i in ids]
+
+
+def is_preview(project):
+    from motion import preview_technical as T
+    return project['stages'][-1]['makes'][0]['kind']==T.ACCEPT
+
+
+def preview_grant(project,grant):
+    """Require the complete private inventory before any review or source input."""
+    from studio import run
+    ids = [s['id'] for s in project['stages'] if 'run' in s and run.coordinator_mode(s) in run.MEDIA_MODES]
+    need(grant and grant['stages']==MA.roster(project,ids,run.coordinator_mode,run.MEDIA_MODES),
+         'missing or stale private declaration in the preview review grant')
+
+
+def preview_frontier(project):
+    from studio import typed_layout_discovery as D
+    need(D.applies(project) and project['source']['origin']==TF.S.TP.SAS.OS.ORIGIN,
+         'original typed preview scope required')
+    return preview_roster(project)
+
+
 def _last(project,home):
     st = project['stages'][-1]
     declared, = st['makes']
@@ -89,14 +159,30 @@ def _last(project,home):
 
 def frontier(m,project,home,proof):
     """Only replay the declared predecessors, never invoke a producer."""
+    if is_preview(project):
+        from studio import typed_layout_discovery as D
+        preview_frontier(project)
+        MA.require(m,project,D.SP.M.MODE,D._target(project)[1])
+        R._assignment(m,proof,dict(m.ledger()))
+        return [s['id'] for s in project['stages']]
     declared,q,_ = _last(project,home)
     MA.require(m,project,q['mode'],declared)
     R._assignment(m,proof,dict(m.ledger()))
     return [s['id'] for s in project['stages'][:-1]]
 
 
-def exchange(m,project,home,proof,reply):
+def exchange(m,project,home,proof,reply,*,stages=None,base_sha=None):
     """Review fresh technical witnesses without recording a verdict."""
+    if is_preview(project):
+        from studio import typed_layout_discovery as D
+        preview_frontier(project)
+        need(R.QUALIFICATIONS and stages and PC.hash_ok(base_sha),
+             'qualified assignment and current preview replay required')
+        result = D.after_run(m,project,home,None,base_sha,stages,review=(proof,reply))
+        need(result.get('status')=='HELD' and 'review' in result and result.get('next_project') is None
+             and result['production_ready'] is result['execution_authorized'] is result['release_authorized']
+             is result['provider_authorized'] is False,'preview exchange held for technical evidence')
+        return result
     declared,q,hold = _last(project,home)
     with MA.stage_scope(m,project,q['mode'],declared):
         result = stage(m,project,home,q,proof,reply)

@@ -232,6 +232,9 @@ def _route(req):
     from film import scene_global_final_review as final, scene_global_visual_review as visual
     if req['format'] == visual.HUMAN_RULE:
         return visual, 'clip', 'master', 'global-visual-master'
+    from studio import typed_preview_review as P
+    if req['format'] == P.HUMAN_RULE:
+        return P, 'acceptance', 'acceptance', 'preview-acceptance'
     require(req['format'] == final.HUMAN_RULE, 'unsupported independent review work order')
     return final, 'mixed_output', 'decoded', 'global-av-mux-decoded'
 
@@ -244,6 +247,8 @@ def _witness(m, pin, gate):
 
 def _current(m, req):
     worker, work, target, gate = _route(req)
+    if gate == 'preview-acceptance':
+        return worker.current(m,req)
     require(routes().get(worker.HUMAN) == REVIEW and req['approved'] is False and req['release'] is False
             and req['project'] == m.project and req['source_event'] == m.d['source']['event']
             and req['source_scope_sha256'] == SG.digest(m.d['source']['scope']), 'wrong current review scope')
@@ -261,7 +266,7 @@ def _current(m, req):
 
 def _payload(req):
     """Positive allowlist only. No maker notes, verdicts or qualifications."""
-    _, work, _, _ = _route(req)
+    _, work, _, gate = _route(req)
     rate, units = req['rate'], []
     require(type(rate) is int and rate in (24, 48, 60) and type(req['frames_n']) is int,
             'wrong review clock')
@@ -276,6 +281,8 @@ def _payload(req):
         # Questions originate in the existing approved work-order compiler.
         unit = dict(id=q['id'], question=q['question'], frames=list(q['frames']), frame_ids=list(ids),
                     frame_ids_sha256=q['frame_ids_sha256'], scope_sha256=q['scope_sha256'])
+        if gate == 'preview-acceptance':
+            unit['picture'] = _pin(s['picture'])
         if 'samples' in s:
             unit['samples'] = list(s['samples'])
         units.append(unit)

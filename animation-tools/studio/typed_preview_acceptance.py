@@ -74,7 +74,7 @@ def _current(m, project, base_sha, stages, graph, ids):
 
 
 def _review(m, project, i, expected, pins):
-    v = m.verdict(i,T.REVIEW,T.REVIEW_RULE)
+    v = T.review_decision(m,i)
     need(v and v['verdict']=='PASS' and NRS.witness_default(m,i,'preview-acceptance'),
          'independent current preview witness required')
     rows = T.acceptance_gate(Ctx(PC.ROOT,project,m.file(i),m=m,id=i))
@@ -86,7 +86,7 @@ def _review(m, project, i, expected, pins):
          'wrong signed guide, plan, rate, pose or frame coverage')
 
 
-def after_previews(m,project,home,base_sha,stages,graph,scope,orders,batches,*,project_path=None):
+def after_previews(m,project,home,base_sha,stages,graph,scope,orders,batches,*,project_path=None,review=None):
     """Only from after_guides, after complete local preview graph replay."""
     phase = 'Current signed typed preview scope required.'
     try:
@@ -101,7 +101,26 @@ def after_previews(m,project,home,base_sha,stages,graph,scope,orders,batches,*,p
         roots = V.sources(project,home,graph,scope)
         expected = selection(graph,orders,batches,V.guide_ids(graph,plans),roots)
         ids = list(expected)
+        phase = 'Current preview records required. A rejected preview needs changed work and independent review.'
+        decisions = {i:T.review_decision(m,i) for i in ids}
         phase = 'Current preview readbacks, judgements, producer receipts and independent reviews required.'
+        if review is not None:
+            from studio import typed_preview_review as P, typed_review_handoff as H
+            roster = H.preview_frontier(project)
+            need(project_path is None and len(roster)==len(ids) and set(roster)==set(ids),
+                 'unmatched review scope or writable preview replay')
+            for i in roster:
+                if decisions[i] is not None:
+                    checked = _current(m,project,base_sha,stages,graph,[i])
+                    _review(m,project,i,expected[i],checked)
+                    continue
+                phase = 'Exact independent preview reviewer assignment and current measurements required.'
+                c = Ctx(PC.ROOT,project,m.file(i),m=m,id=i)
+                result = P.stage(c,*review,stages=stages)
+                MA.active(MODE)
+                return dict(D.CA.held('Review exchange only. Separate signed gate replay required.'),
+                            review=result,provider_authorized=False,execution_authorized=False)
+            return D.CA.held('No pending independent preview review.')
         pins = _current(m,project,base_sha,stages,graph,ids)
         for i, item in expected.items():
             phase = 'Independent preview review must cover the current guide and every frame at {} fps ({}).'.format(

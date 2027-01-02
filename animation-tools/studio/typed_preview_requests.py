@@ -198,7 +198,7 @@ def _approved(m,project,base_sha,stages,graph,rows,roots,guides):
     return {i:TS.CEL.pin(a) for i,a in m.d['artifacts'].items()}
 
 
-def after_guides(m,project,home,project_path,base_sha,stages,graph,scope,orders):
+def after_guides(m,project,home,project_path,base_sha,stages,graph,scope,orders,*,review=None):
     """Only after TSS has consumed every local shot, picture and guide declaration."""
     from studio import typed_scene_discovery as D, typed_plan_bindings as TP, scene_ordinary_plan as OP
     CA,MA,SP = D.CA,D.MA,D.SP
@@ -247,7 +247,7 @@ def after_guides(m,project,home,project_path,base_sha,stages,graph,scope,orders)
              and len(planned)==len(existing)+len(pending),'unmatched preview stage')
         if not pending:
             from studio import typed_preview_acceptance as A
-            return A.after_previews(m,project,home,base_sha,stages,graph,scope,orders,batches,project_path=project_path)
+            return A.after_previews(m,project,home,base_sha,stages,graph,scope,orders,batches,project_path=project_path,review=review)
         phase = 'Conflicting, repeated or unscoped local preview declarations.'
         doc = DB.DG.extend(project,pending,home,render_mode=orders['profile']['render_mode'])['project']
         new = doc['stages'][len(project['stages']):]
@@ -257,6 +257,7 @@ def after_guides(m,project,home,project_path,base_sha,stages,graph,scope,orders)
         phase = 'Original graph, witness or signed preview scope changed before storage.'
         need(_approved(m,project,base_sha,stages,graph,rows,roots,guides)==pins,phase)
         MA.active(SP.M.MODE)
+        need(review is None,'review cannot write any successor')
         path = CA.store_next(project_path,dict(project,stages=doc['stages']),base_sha)
         return dict(format=CA.FORMAT,status='NEXT_EXACT_GRAPH_PREPARED_NOT_EXECUTED',
                     holds=[dict(scope='typed-previews',reason='Fresh exact authorization and independent checks required.')],

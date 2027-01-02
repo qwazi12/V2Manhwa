@@ -167,7 +167,7 @@ def _envelopes(m,project,graph,fields,pins,owners):
     return inputs
 
 
-def after_run(m,project,home,project_path,base_sha,stages):
+def after_run(m,project,home,project_path,base_sha,stages,*,review=None):
     """Typed branch of advance-chapter. Expose no private metadata in reports."""
     phase = 'one exact original typed metric work stage required'
     try:
@@ -203,8 +203,9 @@ def after_run(m,project,home,project_path,base_sha,stages):
             MA.active(SP.M.MODE)
             if not plan['requests']:
                 from studio import typed_scene_discovery as TSD
-                return TSD.after_layout(m,project,home,project_path,base_sha,stages,graph,fields,inputs,plan)
+                return TSD.after_layout(m,project,home,project_path,base_sha,stages,graph,fields,inputs,plan,review=review)
             phase = 'current graph changed or exact append-only layout proposal could not be stored'
+            need(review is None,'review cannot write any successor')
             successor = CA.store_next(project_path,plan['project'],base_sha)
             return dict(format=CA.FORMAT,status='NEXT_EXACT_GRAPH_PREPARED_NOT_EXECUTED',
                         holds=[dict(scope='typed-layout',reason='fresh scope and independent local reviews required')],

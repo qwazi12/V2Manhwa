@@ -205,8 +205,8 @@ def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha2
         if review_request is not None:
             request = (review_request,review_request_sha256)
             need(RUN.coordinator_mode(current['stages'][-1]) in
-                 (RUN.GLOBAL_VISUAL_MODES[2],RUN.GLOBAL_FINAL_PLAYBACK_MODES[0]),
-                 'Independent review requires the exact pending visual or playback stage.')
+                 (RUN.GLOBAL_VISUAL_MODES[2],RUN.GLOBAL_FINAL_PLAYBACK_MODES[0],RUN.PREVIEW_TECH_MODES[2]),
+                 'Independent review requires the exact pending visual or playback stage or preview roster.')
         if MA.ordinary_scene_stages(current) or any(
                 RUN.media_stage(s) for s in current['stages'] if 'run' in s):
             if authorization is None or out is None:
@@ -215,6 +215,11 @@ def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha2
             tools = PC.strict(L.pinned(tool_pins,tool_pins_sha256,directory)[1]) if tool_pins else None
             grant = MA.ordinary_scene_graph_before_read(current,raw,auth,tools,RUN.coordinator_mode,RUN.MEDIA_MODES)
             need(grant is not None,'Missing signed original design return before private setup.')
+            if request is not None:
+                from studio import typed_review_handoff as H
+                if H.is_preview(current):
+                    H.preview_frontier(current)
+                    H.preview_grant(current,grant)
     home,report,row,base = _entry(entry_spec,entry_sha256,report_sha256)
     common = dict(entry_sha256=entry_sha256,report=report)
     if base is None or not {'department-orders.json','production-scope.json'}<=row['outputs'].keys():

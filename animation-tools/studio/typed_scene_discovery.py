@@ -202,7 +202,7 @@ def _returns(m,project,graph,rows,owners,pins,work_pin):
     return result
 
 
-def after_layout(m,project,home,project_path,base_sha,stages,graph,fields,inputs,plan):
+def after_layout(m,project,home,project_path,base_sha,stages,graph,fields,inputs,plan,*,review=None):
     """Called inside typed_layout_discovery after complete layout declaration replay."""
     phase = 'current signed typed source and exact private scope required'
     try:
@@ -255,9 +255,10 @@ def after_layout(m,project,home,project_path,base_sha,stages,graph,fields,inputs
             if local_plans:
                 from studio import typed_scene_successor as TSS
                 return TSS.after_scenes(m,project,home,project_path,base_sha,stages,
-                                        graph,packet,successor,local_plans)
+                                        graph,packet,successor,local_plans,review=review)
             return CA.held('ordinary scene stages already declared; current independent scene review required')
         phase = 'changed graph or append-only scene proposal unavailable'
+        need(review is None,'review cannot write any successor')
         path = CA.store_next(project_path,successor['project'],base_sha)
         holds = [dict(scope='typed-scenes',reason=x) for x in successor['holds']]
         if timing is not None:

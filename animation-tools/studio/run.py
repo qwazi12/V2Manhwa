@@ -3489,15 +3489,21 @@ def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,
             # foreign request cannot trigger a source or review read.
             from studio import typed_review_handoff as H
             try:
-                H._last(private_graph,Path(project).absolute().parent)
+                if H.is_preview(private_graph):
+                    H.preview_frontier(private_graph)
+                else:
+                    H._last(private_graph,Path(project).absolute().parent)
                 if not MA.ordinary_scene_stages(private_graph):
                     raise MA.Refused('missing private review')
             except (ValueError,KeyError,TypeError,AttributeError,IndexError,Invalid) as exc:
-                raise MA.Refused('review requires an exact pending visual or playback stage') from exc
+                raise MA.Refused('review requires an exact pending visual or playback stage or a complete preview roster') from exc
         if MA.ordinary_scene_stages(private_graph):
             if approved_media is not True:raise MA.Refused('code-only: private ordinary scene graph blocked before any source read')
             if expected_project_sha is not None and hashlib.sha256(private_raw).hexdigest()!=expected_project_sha:raise MA.Refused('private ordinary scene project changed before authorization')
-            try:MA.ordinary_scene_graph_before_read(private_graph,private_raw,media_authorization,mux_tools,coordinator_mode,MEDIA_MODES)
+            try:
+                early=MA.ordinary_scene_graph_before_read(private_graph,private_raw,media_authorization,mux_tools,coordinator_mode,MEDIA_MODES)
+                if (review_request is not None or review_ref is not None) and H.is_preview(private_graph):
+                    H.preview_grant(private_graph,early)
             except (ValueError,KeyError,TypeError,AttributeError) as e:raise MA.Refused('private ordinary scene before-read scope blocked: '+str(e)) from e
             expected_project_sha=hashlib.sha256(private_raw).hexdigest()
         if isinstance(private_graph,dict) and isinstance(private_graph.get('stages'),list) and any(type(st) is dict and ((st.get('run') or [])[:2] in (['{py}',SCENE_NARRATION_REVIEW_WORKER],['{py}',SCENE_LOCAL_NARRATION_WORKER],['{py}',SCENE_RUNTIME_SOUND_WORKER],['{py}',GLOBAL_MUX_WORKER],['{py}',CHAPTER_NARRATOR_WORKER],['{py}',GLOBAL_NARRATOR_WORKER],['{py}',GLOBAL_AUDIO_ADMISSION_WORKER],['{py}',GLOBAL_AUDIO_MIX_WORKER],['{py}',SCENE_GLOBAL_AUDIO_ASSEMBLY_WORKER],['{py}',SCENE_LOCAL_EFFECTS_MASTER_WORKER],['{py}',SCENE_LOCAL_AUDIO_INTENT_WORKER],['{py}',SCENE_RUNTIME_SOUND_ROSTER_WORKER],['{py}',SCENE_RUNTIME_ACOUSTIC_WORK_WORKER]) or any(type(x) is dict and x.get('kind') in (SCENE_NARRATION_REVIEW_MODE,SCENE_LOCAL_NARRATION_MODE,SCENE_RUNTIME_SOUND_MODE,SCENE_RUNTIME_SOUND_ROSTER_MODE,SCENE_RUNTIME_ACOUSTIC_WORK_MODE,SCENE_LOCAL_AUDIO_INTENT_MODE,SCENE_LOCAL_EFFECTS_MASTER_MODE,SCENE_GLOBAL_AUDIO_ASSEMBLY_MODE,GLOBAL_AUDIO_ADMISSION_MODE,*CHAPTER_NARRATOR_MODES,*GLOBAL_NARRATOR_MODES,*GLOBAL_AUDIO_MIX_MODES,*GLOBAL_MUX_MODES) for x in st.get('makes',[]) or [])) for st in private_graph['stages']):
@@ -3524,6 +3530,9 @@ def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,
             raw=Path(project).read_bytes()
             live=Manifest(mp,project=P['name'],trust=SG.PINNED)
             grant=MA.verify(live,P,raw,media_authorization,mux_tools,coordinator_mode,MEDIA_MODES)
+            if (review_request is not None or review_ref is not None) and H.is_preview(P):
+                try:H.preview_grant(P,grant)
+                except (ValueError,KeyError,TypeError) as exc:raise MA.Refused('preview review grant changed') from exc
             if review_ref is not None:
                 from studio import typed_story_advance as T
                 try:
@@ -3561,7 +3570,11 @@ def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,
                                 replay.get('producer_invoked') is not False or replay.get('released') is not None):
                             raise MA.Refused('review requires current technical witnesses')
                         live=Manifest(mp,project=P['name'],trust=SG.PINNED)
-                    handoff=H.exchange(live,P,home,**review_request)
+                    if H.is_preview(P):
+                        if not H.R.QUALIFICATIONS:raise MA.Refused('qualified preview assignment required')
+                        handoff=H.exchange(live,P,home,**review_request,stages=replay['stages'],base_sha=expected_project_sha)
+                    else:
+                        handoff=H.exchange(live,P,home,**review_request)
                 except (ValueError,TypeError,AttributeError,IndexError,KeyError,OSError,MA.Refused) as exc:
                     raise MA.Refused('independent review lacks a current qualified assignment or exact stage evidence') from exc
                 return dict(project=P['name'],stages=[],released=None,chapter_continuation=handoff,
