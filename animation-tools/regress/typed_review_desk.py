@@ -67,10 +67,49 @@ class Tests(unittest.TestCase):
         p = params(ROOT)
         with patch.object(D,'_stamp',side_effect=AssertionError('untrusted file access')), \
                 patch.object(D.W,'regular',side_effect=AssertionError('untrusted file access')):
+            with self.assertRaisesRegex(ValueError,'signed private review'):
+                D.private_scope(None,{},ROOT,b'{}')
             for diagnosis in (None,example(p)):
                 p['diagnoses'][0]['diagnosis'] = diagnosis
                 with self.assertRaisesRegex(ValueError,'signed private review'):
                     D.open_current(ROOT/'project.json',ROOT/'out','f'*64,None,p)
+
+    def test_unsigned_declarations_match_original_local_scope_only(self):
+        # No simulated grant. Compare the static projection with the existing
+        # continuation, then require the private API to reject this fixture.
+        from regress import typed_full_scene_scope as S
+        from studio import project_factory as F, typed_plan_bindings as TP
+        home,project,original,_,_ = S.fixture(self)
+        graph = S.R.graph_for(project,home)
+        raw = F.canon(project)
+        scope,local = D._declarations(project,raw,home,graph)
+        self.assertNotEqual(D.PC.sha(raw),D.PC.digest(project))
+        self.assertEqual(scope,dict(original,project_sha256=D.PC.sha(raw)))
+        row, = original[TP.FIELD]
+        self.assertEqual(local,set(row['stages'].values()))
+        self.assertEqual(len(local),len(TP.LOCAL))
+        self.assertEqual(local,TP.verify_scope(project,scope,home,graph))
+        self.assertTrue(local.isdisjoint(scope['auxiliary']))
+        self.assertRaises(ValueError,TP.validate_shape,
+                          dict(scope,auxiliary=[*scope['auxiliary'],row['stages']['plan']]),project)
+        altered = deepcopy(scope)
+        altered[TP.FIELD][0]['source_plan_sha256'] = '0'*64
+        self.assertRaises(ValueError,TP.verify_scope,project,altered,home,graph)
+        with self.assertRaisesRegex(ValueError,'signed private review'):
+            D.private_scope(None,project,home,raw)
+
+    def test_no_scope_in_blind_or_positive_review(self):
+        pending = dict(status='HELD',production_ready=False,provider_authorized=False,
+                       execution_authorized=False,release_authorized=False)
+        negative = dict(status='RETAKE_REQUIRED',approved=False,release=False,provider_authorized=False,
+                        reply_sha256='e'*64,retake=dict(actionable=False,defects=[{}]))
+        with patch.object(D,'private_scope',side_effect=AssertionError('premature disclosure')):
+            for review in ({},dict(negative,status='GATE_REPLAY_REQUIRED'),dict(negative,approved=True),
+                           dict(negative,release=True),dict(negative,retake=dict(actionable=True)),
+                           dict(negative,reply_sha256='')):
+                self.assertRaises(ValueError,D.with_scope,None,{},ROOT,b'{}',dict(pending,review=review))
+            self.assertRaises(ValueError,D.with_scope,None,{},ROOT,b'{}',
+                              dict(pending,review=negative,next_project={}))
 
     def test_stale_missing_and_aliased_inventory(self):
         with tempfile.TemporaryDirectory() as t:
@@ -81,12 +120,14 @@ class Tests(unittest.TestCase):
             scope,config = Path(p['scope']),Path(p['config'])
             journal = out/'manager.json'
             for f in (path,out/'manifest.json',journal,scope,config):
-                f.write_bytes(D.PC.canon(dict(inert=f.stem)))
+                payload = D.PC.canon(dict(inert=f.stem))
+                f.write_text(payload.decode('utf-8'),encoding='utf-8')
+                self.assertEqual(f.read_bytes(),payload)
             before = D._inputs(path,out,p)
             raw = scope.read_bytes()
             pin = D.PC.sha(raw)
             self.assertEqual(D._read(scope,pin,'scope'),raw)
-            scope.write_bytes(b'{}')
+            scope.write_text('{}',encoding='utf-8')
             self.assertRaises(ValueError,D._read,scope,pin,'scope')
             self.assertNotEqual(D._inputs(path,out,p),before)
             self.assertRaises(ValueError,D._inputs,path,out,dict(p,scope=str(journal)))
@@ -98,7 +139,7 @@ class Tests(unittest.TestCase):
             config.hardlink_to(scope)
             self.assertRaises(ValueError,D._inputs,path,out,p)
             config.unlink()
-            config.write_bytes(b'{}')
+            config.write_text('{}',encoding='utf-8')
             journal.unlink()
             self.assertRaises(ValueError,D._inputs,path,out,p)
             self.assertFalse(journal.exists())

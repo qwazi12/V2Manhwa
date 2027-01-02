@@ -150,6 +150,7 @@ DATA_ONLY_REVIEWED = frozenset({
     'typed_occlusion_requests.py',
     'typed_shadow_intent.py',
     'typed_setup_census.py',
+    'typed_calibrated_requests.py',
     'typed_component_evidence.py',
     'typed_pose_requests.py',
     'typed_metric_integrity.py',

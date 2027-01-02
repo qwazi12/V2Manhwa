@@ -56,15 +56,7 @@ def _references(graph,parts,z,package):
     return refs
 
 
-def _orders(graph,z,roles,scene,profile,F,specs,groups,designs,pins,package):
-    """Build exact declaration candidates. No existence, approval or signed receipt is inferred."""
-    by,out = graph[:2]
-    targets,_ = S._targets(scene,groups,designs,F)
-    need(targets and package in by and package in pins and pins[package]['id']==package
-         and pins[package]['kind']==S.EP.E.KIND
-         and S._package(graph,z,roles,scene,profile,pins)['id']==package,
-         'missing or wrong current local environment package')
-    S._layers(graph,specs,z,roles,targets,F,pins)
+def _parts(F,specs,targets):
     clocks = {(int(u['rate']),u['shot'],u['i']) for uses in targets.values() for u in uses}
     actors = {l['id']:l['actor'] for l in F['layerplan']['layers'] if l['kind']=='part'}
     parts,absent = {},set()
@@ -82,6 +74,19 @@ def _orders(graph,z,roles,scene,profile,F,specs,groups,designs,pins,package):
                 else:
                     parts[key] = spec['id'],src['cel']['id']
     need(parts,'missing native actor rasters')
+    return clocks,actors,parts,absent
+
+
+def _orders(graph,z,roles,scene,profile,F,specs,groups,designs,pins,package):
+    """Build exact declaration candidates. No existence, approval or signed receipt is inferred."""
+    by,out = graph[:2]
+    targets,_ = S._targets(scene,groups,designs,F)
+    need(targets and package in by and package in pins and pins[package]['id']==package
+         and pins[package]['kind']==S.EP.E.KIND
+         and S._package(graph,z,roles,scene,profile,pins)['id']==package,
+         'missing or wrong current local environment package')
+    S._layers(graph,specs,z,roles,targets,F,pins)
+    clocks,_,parts,absent = _parts(F,specs,targets)
     refs = _references(graph,parts,z,package)
     owners = {o['id']:sid for sid,items in out.items() for o in items}
     kinds = {o['id']:o['kind'] for items in out.values() for o in items}
@@ -207,6 +212,22 @@ def after_package(m,project,home,base_sha,stages,graph,scope,orders,roles,z,F,sp
                     C._witness(m,i,gate,rule)
         need(A._current(m,project,base_sha,stages,graph,required)==full,phase)
         A.MA.active(A.MODE)
+        # Complete the ordinary receiver measurements first. Never use a
+        # declared reference alone to advance a coverage or depth order.
+        from studio import typed_calibrated_requests as TC
+        if not pending or refs or any(o['kind'] in TC.ROLES for items in graph[1].values() for o in items):
+            phase = TC.MISSING
+            targets,_ = S._targets(scene,groups,designs,F)
+            _,actors,parts,absent = _parts(F,specs,targets)
+            if absent:
+                return project,[],[*holds,*extra]
+            doc2,asks = TC.current(m,project,home,base_sha,stages,graph,scope,scene,orders['profile'],
+                                   z,package,parts,actors,required,full)
+            if asks:
+                need(not refs and not pending,'calibrated references must precede actor measurements')
+                return doc2,asks,[*holds,*extra,dict(scope=scene['scene'],
+                    reason='Current independent calibrated responses required for '+asks[0]['mode']+'.')]
+            need(refs.keys()==parts.keys(),'missing signed calibrated references')
         if pending:
             phase = 'Native receiver and actor orders require independent measured returns and signed review.'
         elif not extra:

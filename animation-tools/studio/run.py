@@ -3593,6 +3593,9 @@ def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,
                         handoff=H.exchange(live,P,home,**review_request,stages=replay['stages'],base_sha=expected_project_sha)
                     else:
                         handoff=H.exchange(live,P,home,**review_request)
+                    if handoff['review'].get('status')=='RETAKE_REQUIRED':
+                        from studio import typed_review_desk as RD
+                        handoff=RD.with_scope(live,P,home,raw,handoff)
                 except (ValueError,TypeError,AttributeError,IndexError,KeyError,OSError,MA.Refused) as exc:
                     raise MA.Refused('independent review lacks a current qualified assignment or exact stage evidence') from exc
                 return dict(project=P['name'],stages=[],released=None,chapter_continuation=handoff,

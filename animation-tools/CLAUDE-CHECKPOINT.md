@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `89a0856ef2e80cf0a1053da85823ae414fe9a8a0`
+Unsigned story stops at owner source approval. Planning profile ownership and original audio replay checked. Census 103 declared, 1 held, 6 refused, 943 unreached. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_audio_intent typed_setup_census typed_story_advance typed_setup_successor` 30/30.
+No live approvals, production sound, provider or media tested. 1,761 open. Next verify current private review scope and calibrated view declarations.
+
 ## Stage 1 · `2b09b66d0222bad9717cbdf0f97a7e25d280d38b`
 One unsigned story stops at owner source approval. Native drawing, depth, visibility response and light declarations checked. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_single_layers typed_single_receiver typed_shadow_source typed_painted_layers typed_painted_layer_binding qualified_shadow_inputs typed_occlusion_requests typed_shadow_intent` passed 49/49.
 No real drawings, view delivery, calibrated instrument, signed observations or media tested. Two required signoffs added, 1,761 open. Next check planning profile ownership against the live setup contract.

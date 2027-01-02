@@ -1,7 +1,8 @@
 """Read-only access to the existing Desk during an authenticated failed review.
 
 The signed runner supplies the project, its output and the active stage.
-Only external file pins and independent diagnosis requests cross this API.
+Reconstruct private scope from the current signed project, never a caller's
+role map. Opening the Desk also requires pinned files and a diagnosis request.
 It never initializes a journal, signs evidence, grants a retry or runs a job.
 """
 from pathlib import Path
@@ -93,23 +94,23 @@ def _read(path,pin,label):
     return raw
 
 
-def _basis(project,raw,home,scope_raw,pin,m):
-    """The caller cannot supply an alternative map of stage ownership."""
+def _declarations(project,raw,home,graph):
+    """Static shape only. The signed review must still verify live evidence."""
     from studio import typed_actor_requests as TA, typed_plan_bindings as TP
-    from studio import production_desk as PD
-    scope = PC.scope_data(scope_raw,pin,raw,project)
-    need(m is not None and scope['source_mode']=='typed-text' and scope.get('character_mode')=='native-generated'
+    base = TA.runtime_scope(project,home)
+    _,_,assembly = TP._original(project,home,graph,base)
+    rows = TP._rows(graph,assembly,project)
+    local = {sid for row in rows for sid in row['stages'].values()}
+    need(local and local<=set(base['auxiliary']),'Missing or reassigned original local stage.')
+    scope = dict(base,project_sha256=PC.sha(raw),local_plans=rows,
+                 auxiliary=[sid for sid in base['auxiliary'] if sid not in local])
+    need(scope['source_mode']=='typed-text' and scope.get('character_mode')=='native-generated'
          and scope['audio_mode']=='wordless' and scope.get('sound_mode')=='procedural'
          and scope['rates']==list(PC.RATES) and scope.get('render_mode')=='ordinary-prop'
          and len(scope.get(TP.FIELD,()))==1 and sorted(scope['cast'])==sorted(scope[TP.FIELD][0]['actors']),
          'Expected the single original wordless story at every native rate.')
-    graph = PC.project_structure(project,PD.PL.POLICY,PC.ROOT,home)
-    base = TA.runtime_scope(project,home)
-    local = TP.verify_scope(project,scope,home,graph,manifest=m)
-    expected = dict(base,project_sha256=PC.sha(raw),local_plans=scope[TP.FIELD],
-                    auxiliary=[sid for sid in base['auxiliary'] if sid not in local])
-    need(local and PC.canon(scope)==PC.canon(expected),
-         'Role map differs from the current original and local plan replay.')
+    encoded = PC.canon(scope)
+    return PC.scope_data(encoded,PC.sha(encoded),raw,project),local
 
 
 def _active(path,target,expected,m):
@@ -150,6 +151,57 @@ def _active(path,target,expected,m):
     return project,raw
 
 
+def private_scope(m,project,home,raw):
+    """Return the current scope within a signed review. Never persist a plan."""
+    context,active = MA._CTX.get(),MA._ACTIVE.get()
+    need(context and active,'Current signed private review required before scope access.')
+    path,manifest = context[-1],active[1]
+    home = Path(home)
+    need(isinstance(path,Path) and path.parent==home and type(raw) is bytes
+         and raw==context[1] and isinstance(manifest,Path) and manifest!=path
+         and manifest.parent!=home and manifest.is_relative_to(home),
+         'Foreign private review project or output.')
+    target,pin = manifest.parent,PC.sha(raw)
+    signed,saved = _active(path,target,pin,m)
+    from studio import production_desk as PD, typed_story_advance as T, typed_plan_bindings as TP
+    need(saved==raw==T.APP.FACTORY.canon(project)==T.APP.FACTORY.canon(signed),
+         'Changed private project.')
+    stamps = [_stamp(p,home) for p in (path,manifest)]
+    live = T._data_manifest(signed,home,target)
+    need(live.d==m.d and live.trust==m.trust and m.ledger()==live.d['events'],
+         'Stale registered source inventory or uncommitted event.')
+    graph = PC.project_structure(signed,PD.PL.POLICY,PC.ROOT,home)
+    scope,local = _declarations(signed,raw,home,graph)
+    need(local==TP.verify_scope(signed,scope,home,graph,manifest=m),
+         'Role map differs from the current original and local plan replay.')
+    need(_active(path,target,pin,m)==(signed,raw) and live.d==m.d
+         and stamps==[_stamp(p,home) for p in (path,manifest)],
+         'Private project, source or grant changed during scope reconstruction.')
+    return scope
+
+
+def with_scope(m,project,home,raw,handoff):
+    """Owner-side continuation only, never part of the blind reviewer packet."""
+    review = handoff['review']
+    need(handoff.get('status')=='HELD' and handoff.get('next_project') is None
+         and handoff['production_ready'] is handoff['provider_authorized']
+         is handoff['execution_authorized'] is handoff['release_authorized'] is False
+         and review.get('status')=='RETAKE_REQUIRED' and review.get('approved') is False
+         and review.get('release') is False and review.get('provider_authorized') is False
+         and review.get('retake',{}).get('actionable') is False
+         and PC.hash_ok(review.get('reply_sha256')) and review['retake']['defects'],
+         'Only a held, signed negative response can carry a retake scope.')
+    from studio import typed_review_handoff as H, typed_layout_discovery as D
+    if H.is_preview(project):
+        mode,declared = D.SP.M.MODE,D._target(project)[1]
+    else:
+        declared,q,_ = H._last(project,home)
+        mode = q['mode']
+    with MA.stage_scope(m,project,mode,declared):
+        scope = private_scope(m,project,home,raw)
+    return dict(handoff,retake_scope=scope,retake_scope_sha256=PC.digest(scope))
+
+
 def open_current(project_path,target,expected_project_sha,m,params):
     """Call only after check_answer reports a signed failure, still in stage_scope."""
     validate(params)
@@ -166,9 +218,9 @@ def open_current(project_path,target,expected_project_sha,m,params):
     sr = _read(scope,params['scope_sha256'],'production scope')
     cr = _read(config,params['config_sha256'],'Desk configuration')
     PD.configuration(project,params['scope_sha256'],raw,PC.strict(cr))
-    live = T._data_manifest(project,home,target)
-    need(live.d==m.d and live.trust==m.trust,'Stale registered source inventory.')
-    _basis(project,raw,home,sr,params['scope_sha256'],live)
+    supplied = PC.scope_data(sr,params['scope_sha256'],raw,project)
+    need(PC.canon(supplied)==PC.canon(private_scope(m,project,home,raw)),
+         'Role map differs from the current original and local plan replay.')
     desk = PD.Desk(path,target,scope,params['scope_sha256'],config,params['config_sha256'],head=head)
     need(desk.project_raw==raw and desk.P==project and desk.home==home and desk.out==target
          and desk.manifest_path==m.path and desk.journal==target/'manager.json'
