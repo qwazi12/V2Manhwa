@@ -1,5 +1,13 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · draft `1735cfdfc5224955de6881295a922cb777117d35`
+Unsigned one scene waits for owner source permission. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_native_tail typed_reader_private` ran 23 passing cases in three suites. typed_native_tail timed out after 900 s and has no verdict.
+1,761 open. Keep all checks and retry after sharing repeated work within the same inventory scan. No live signing, calls or media.
+
+## Stage 1 · `035167e3af9bd660c4b49dbe737e2f773218ee9c`
+Unsigned one scene waits for source permission. Painter model and original jobs before provider selection. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_paint_projection typed_setup_progress` 22/22.
+Unsigned setup 53 declared, 1 held, 4 refused, 979 unreached. Symbolic 112/1/6/934. 1,761 open. Live signing, execution and media untested. Next check native private replay.
+
 ## Stage 1 · `11c0ed980ecc665c0441896f5584b883fb0a12db`
 Unsigned one scene waits for owner source permission. Original motion model counted and audited once. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_native_segment typed_scene_discovery` 25/25.
 One and two scene layouts checked on inert inputs. Live grants, measurements and media untested. 1,761 open. Next verify supplied painter and drawing job declarations before provider request.

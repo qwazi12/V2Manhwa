@@ -145,13 +145,15 @@ class Tests(unittest.TestCase):
         h,p,_,jobs = fixture(self)
         first,second = [T.raw_id(j['id']) for j in jobs['jobs'][:2]]
         for change in ('source','side','missing','renamed','swapped','diagnostic','settlement','guard',
-                       'missing-start','missing-billing'):
+                       'missing-start','missing-billing','boolean-retries','float-retries'):
             other = deepcopy(p)
             by = {st['id']:st for st in other['stages']}
             started, = [i for i,row in by.items() if any(o['kind']=='provider-process-start-attestation'
                                                           for o in row.get('makes',()))]
             if change=='source':
                 by[first]['inputs'][-1] = by[first]['needs'][-1] = by[second]['inputs'][-1]
+            if change in ('boolean-retries','float-retries'):
+                by[by[first]['inputs'][-1]]['retries'] = False if change=='boolean-retries' else 0.0
             if change=='side':
                 d = by[first]['makes'][0]['draws']
                 d['side'] = 'R' if d['side']=='L' else 'L'

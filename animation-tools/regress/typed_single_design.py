@@ -49,7 +49,18 @@ class Tests(unittest.TestCase):
         self.assertEqual(out[work][0]['kind'],S.DJ.KIND)
         self.assertIn(bound[S.OA.KIND][0],by[work]['needs'])
         self.assertNotIn(TD.SI.MODE,by[work]['needs'])
+        from studio import character_stage_requests as CSR, next_metadata as NM
+        orders = CSR._current(scope,project['character_order_scope'])
+        raw = PC.canon(project)
+        expected = S.restore(project,NM.prepared_scope(raw,orders,home),home)
         recovered = TA.runtime_scope(project,home)
+        self.assertEqual(recovered,expected)
+        self.assertEqual(raw,PC.canon(project))
+        bad = deepcopy(project)
+        R.stage(bad,work)['guard_inputs'].clear()
+        with self.assertRaises((ValueError,T.RUN.Invalid)):
+            TA.runtime_scope(bad,home)
+        self.assertEqual(TA.runtime_scope(project,home),expected)
         for key in S.MODES:
             self.assertEqual(recovered['bindings'][key],bound[key])
         _,mapped = TD.context(project,recovered,{},graph,home)

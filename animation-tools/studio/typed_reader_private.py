@@ -88,7 +88,14 @@ def rebuild(reviewed,home,record,target,*,project,ref,authority,entry_spec,entry
                      entry_sha256=entry_sha256,report_sha256=report_sha256)
     need(T._append_only(base,project),'Private extension of the exact setup required.')
     tail = project['stages'][len(base['stages']):]
-    need(all(RUN.coordinator_mode(s) for s in tail),'Unsupported private successor worker.')
+    if not all(RUN.coordinator_mode(s) for s in tail):
+        from studio import typed_native_tail as native
+        # E.rebuild verified this exact completed report and its original
+        # department work orders. Reopen only the same pinned metadata.
+        report = home/(base['name']+'-reviewed-entry-report.json')
+        row = PC.strict(T.L.pinned(report,report_sha256,home)[1])
+        orders = PC.strict(T.APP.ref(row['outputs']['department-orders.json'],home))
+        native.replay(project,home,len(base['stages']),orders)
     saved = T.CA.store_next(start['path'],project,start['sha256'],existing_only=True)
     need(PC.canon(saved)==PC.canon(ref),'Select the exact saved private continuation.')
     path = Path(saved['path'])

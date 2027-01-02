@@ -675,8 +675,12 @@ def closure(nodes,edges):
         need(i not in active,'dependency cycle at '+i);active.add(i);out=set()
         for j in edges[i]:need(j in nodes,'unknown dependency '+j);out.add(j);out.update(visit(j))
         active.remove(i);result[i]=out;return out
-    for i in nodes:visit(i)
-    return result
+    try:
+        for i in nodes:visit(i)
+        return result
+    finally:
+        # Do not keep the full ancestry map alive in a recursive function cycle.
+        del visit
 
 # Non-negotiable minimum gate inventory, independent of the policy a caller
 # supplies. Removing an entire gate from policy is not a legitimate completion.

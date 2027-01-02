@@ -56,11 +56,34 @@ def actual_paths(project,home):
     # One immutable multi-root closure per actual_paths call, never across
     # freshness checks. First-read stamps/digests and positive/negative
     # import paths are verified before any per-stage result is returned.
-    from studio.code_closure import FrozenClosure
-    for (sid,_),paths in zip(entries,FrozenClosure(RUN.R,RUN.SKIP).walk_many([p for _,p in entries],ignore_syntax=True)):
+    from studio.code_closure import FrozenClosure,ClosureChanged
+    scan=FrozenClosure(RUN.R,RUN.SKIP)
+    # A preview can declare the same worker for each frame. Keep distinct
+    # lexical entry paths (including aliases) for independent path probes.
+    roots=list(dict.fromkeys(p for _,p in entries))
+    closures=scan.walk_many(roots,ignore_syntax=True)
+    identities={};by_entry={}
+    for p,paths in zip(roots,closures,strict=True):
+        ids=[]
         for c in paths:
-            i=srcid(c,home);add(i,c.resolve(),'code',None);codes[sid].append(i)
-    codes={sid:list(dict.fromkeys(ids)) for sid,ids in codes.items()}
+            if c not in identities:
+                # walk_many returns canonical members. Register every distinct
+                # path with add(), even if another path produced the same ID.
+                i=srcid(c,home)
+                if c.resolve()!=c:raise ClosureChanged('script path changed during desk inventory')
+                add(i,c,'code',None)
+                identities[c]=i
+            ids.append(identities[c])
+        by_entry[p]=tuple(ids)
+    for sid,p in entries:
+        codes[sid].append(p)
+    for sid,paths in codes.items():
+        # One closure is already unique. Several roots in a single command
+        # can overlap, so retain the first appearance of each code ID.
+        codes[sid]=(list(by_entry[paths[0]]) if len(paths)==1 else
+                    list(dict.fromkeys(i for p in paths for i in by_entry[p])))
+    # Cover the ID resolution and distribution window as well as traversal.
+    scan.verify()
     return sources,codes,expected,issues
 
 def configuration(p,scope_sha,project_raw,conf):

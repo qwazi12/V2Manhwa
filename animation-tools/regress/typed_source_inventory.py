@@ -1,6 +1,7 @@
-"""Temporary unsigned text/JSON only. The advance-story fixture forbids any run."""
+"""Unsigned metadata and static import text only. No worker or file is run."""
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -8,6 +9,94 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT),str(ROOT/'studio')]
 from regress import typed_story_advance as A
 from studio import typed_source_inventory as I
+
+
+class ClosureTests(unittest.TestCase):
+    """The scripts are inert text for the static scanner, never imported."""
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.home = Path(temp.name).resolve()
+        self.first = self.home/'test_inventory_first.py'
+        self.second = self.home/'test_inventory_second.py'
+        self.shared = self.home/'test_inventory_shared.py'
+        self.later = self.home/'test_inventory_later.py'
+        self.first.write_text('import test_inventory_shared\n')
+        self.second.write_text('import test_inventory_shared\nimport test_inventory_later\n')
+        self.shared.write_text('# first-read metadata\n')
+        self.entries = dict(one=[self.first],two=[self.first],
+                            overlap=[self.second,self.first,self.second],
+                            reverse=[self.first,self.second],direct=[self.shared])
+        self.project = dict(stages=[dict(id=k,run=['{py}',*map(str,v)])
+                                    for k,v in self.entries.items()])
+
+    def test_order_and_membership_equal_unshared_traversal(self):
+        from studio.code_closure import FrozenClosure
+        desk = I.PD
+        # Reference the original one-root-per-command-occurrence inventory.
+        roots = [(sid,p) for sid,paths in self.entries.items() for p in paths]
+        paths = FrozenClosure(desk.RUN.R,desk.RUN.SKIP).walk_many(
+            [p for _,p in roots],ignore_syntax=True)
+        expected,codes = {},{sid:[] for sid in self.entries}
+        for (sid,_),group in zip(roots,paths,strict=True):
+            for c in group:
+                i = desk.srcid(c,self.home)
+                expected[i] = (c.resolve(),'code',None)
+                if i not in codes[sid]:
+                    codes[sid].append(i)
+        with patch.object(desk,'srcid',wraps=desk.srcid) as identify:
+            actual = desk.actual_paths(self.project,self.home)
+        self.assertEqual(actual,({},codes,expected,{}))
+        self.assertEqual(list(actual[2]),list(expected))
+        self.assertEqual(identify.call_count,len(expected))
+        self.assertNotEqual(actual[1]['overlap'],actual[1]['reverse'])
+        self.assertIsNot(actual[1]['one'],actual[1]['two'])
+
+    def test_fresh_calls_reprobe_new_import_and_missing_entry(self):
+        paths = I.PD.actual_paths
+        i = I.PD.srcid(self.later,self.home)
+        self.assertNotIn(i,paths(self.project,self.home)[2])
+        self.later.write_text('# newly present import candidate\n')
+        _,codes,items,issues = paths(self.project,self.home)
+        self.assertFalse(issues)
+        self.assertEqual(items[i],(self.later,'code',None))
+        self.assertEqual([s for s,group in codes.items() if i in group],['overlap','reverse'])
+        self.first.unlink()
+        _,codes,_,issues = paths(self.project,self.home)
+        self.assertEqual(set(issues),{'one','two','overlap','reverse'})
+        self.assertEqual(codes['one'],[])
+        self.assertIn(i,codes['overlap'])
+
+    def test_final_verification_after_distribution_and_collisions(self):
+        from studio.code_closure import ClosureChanged
+        desk = I.PD
+        original = desk.srcid
+        def change(c,home):
+            if c==self.shared:
+                self.shared.write_text('# changed after closure traversal\n')
+            return original(c,home)
+        with patch.object(desk,'srcid',side_effect=change):
+            self.assertRaises(ClosureChanged,desk.actual_paths,self.project,self.home)
+        conflict = dict(id='source',kind='data',files=[str(self.shared)])
+        bad = dict(stages=[conflict,*self.project['stages']])
+        self.assertRaises(desk.Refused,desk.actual_paths,bad,self.home)
+
+    def test_alias_of_repeated_worker_remains_an_independent_probe(self):
+        from studio.code_closure import ClosureChanged
+        desk = I.PD
+        alias = self.home/'worker-alias.py'
+        alias.symlink_to(self.first)
+        self.project['stages'].append(dict(id='alias',run=['{py}',str(alias)]))
+        codes = desk.actual_paths(self.project,self.home)[1]
+        self.assertEqual(codes['alias'],codes['one'])
+        original = desk.srcid
+        def move(c,home):
+            if c==self.first:
+                alias.unlink()
+                alias.symlink_to(self.second)
+            return original(c,home)
+        with patch.object(desk,'srcid',side_effect=move):
+            self.assertRaises(ClosureChanged,desk.actual_paths,self.project,self.home)
 
 
 class Tests(unittest.TestCase):

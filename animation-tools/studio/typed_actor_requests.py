@@ -523,7 +523,10 @@ def runtime_scope(project,home):
     from studio import design_work_inputs as DWI, next_metadata as NM
     from studio import character_orders as CO
     home = Path(home).resolve()
-    by,out = PC.project_structure(project,RUN.PL.POLICY,PC.ROOT,home)[:2]
+    raw = PC.canon(project)
+    snapshot = PC.strict(raw)
+    graph = PC.project_structure(project,RUN.PL.POLICY,PC.ROOT,home)
+    by,out = graph[:2]
     d = PC.strict(DWI._root(by,out,home,'src-department-profile'))
     profile = {k:d[k] for k in CO.PROFILE_FIELDS if k!='environment_mode'}
     profile['environment_mode'] = project['environment_mode']
@@ -532,7 +535,10 @@ def runtime_scope(project,home):
          'explicit matching original department profile required')
     work = CO._orders('typed-text',list(TD._cast(project).values()),profile,d['rates'])
     from studio import typed_single_design as TSD
-    return TSD.restore(project,NM.prepared_scope(PC.canon(project),work,home),home)
+    prepared = NM._prepared_scope(raw,snapshot,work,home,graph)
+    recovered = TSD._restore(project,prepared,home,graph)
+    need(project==snapshot and PC.canon(project)==raw,'changed original project during scope recovery')
+    return recovered
 
 
 def after_run(m,project,home,project_path,base_sha,stages):

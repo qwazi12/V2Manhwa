@@ -109,7 +109,9 @@ SINGLE={
  'sound-delivery-credit-work':(RUN.SOUND_CREDIT_WORKER,'sound','sound-delivery-credit-work','sound-delivery-credit-work.json'),
  'sound-procurement':(RUN.SOUND_WORKER,'sound','sound-procurement-draft','sound-procurement.json'),
  'sound-master':(RUN.SOUND_WORKER,'sound','sound-master',SC.MASTER)}
-NATIVE_TRACK_MODES={'actor-visibility':('world/visibility_worker.py',None,'actor-visibility.json'),'actor-state-tracks':('world/track_worker.py','actors','actor-state-tracks.json'),'air-tracks':('world/track_worker.py','air','air-tracks.json')}
+from world import track_worker as TRACK
+NATIVE_TRACK_MODES={'actor-visibility':('world/visibility_worker.py',None,'actor-visibility.json'),
+                    **{kind:(TRACK.WORKER,lane,name) for kind,(lane,name) in TRACK.TRACK_MODES.items()}}
 def declaration(mode,sid,params):
     if mode==RUN.PROVIDER_REQUEST_MODE:
         from studio import provider_request_stage as V

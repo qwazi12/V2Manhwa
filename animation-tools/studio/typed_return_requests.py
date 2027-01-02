@@ -150,8 +150,10 @@ def next_group(graph,groups,declared):
             need(i in current,'missing, foreign, or partial shared design returns')
             st = by[i]
             worker,dept,makes = DG.declaration(mode,i,q['params'])
-            need(st==dict(id=i,department=dept,needs=q['needs'],inputs=q['inputs'],guard_inputs=[],
-                          makes=makes,run=['{py}',worker,mode],retries=0)
+            expected = dict(id=i,department=dept,needs=q['needs'],inputs=q['inputs'],guard_inputs=[],
+                            makes=makes,run=['{py}',worker,mode],retries=0)
+            # A signed JSON declaration distinguishes false and 0.0 from integer zero.
+            need(st==expected and PC.canon(st)==PC.canon(expected)
                  and dept==TD.DEPT and RUN.coordinator_mode(st)==mode,'changed design candidate return')
             current.remove(i)
     need(not current,'duplicate shared return or candidate pack')

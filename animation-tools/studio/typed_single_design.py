@@ -152,6 +152,12 @@ def restore(project,scope,home):
     if DWI.PROFILE not in scope['bindings']:
         return scope
     graph = PC.project_structure(project,RUN.PL.POLICY,PC.ROOT,Path(home).resolve())
+    return _restore(project,scope,home,graph)
+
+
+def _restore(project,scope,home,graph):
+    if DWI.PROFILE not in scope['bindings']:
+        return scope
     ids = _stages(graph[0])
     need(not ids.keys() & scope['bindings'].keys() and set(ids.values())<=set(scope['auxiliary']),
          'plan role already bound or missing during actor resume')

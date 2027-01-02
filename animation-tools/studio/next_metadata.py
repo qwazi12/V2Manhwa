@@ -15,12 +15,18 @@ def need(ok,why):
 
 def prepared_scope(project_raw, work, home):
     """Map only the original factory's exact source roles. No approval is implied."""
+    project = PC.strict(project_raw)
+    graph = PC.project_structure(project,PL.POLICY,ROOT,home)
+    return _prepared_scope(project_raw,project,work,home,graph)
+
+
+def _prepared_scope(project_raw,project,work,home,graph):
+    """Within one validated graph read. No persisted graph or caller role map."""
     from studio import character_stage_requests as CSR
     from collections import Counter
-    project = PC.strict(project_raw)
     need(work['source_mode']=='typed-text' and project['character_order_scope']==CSR.bind(work),
          'prepared character scope mismatch')
-    by, out, _, _, selected, guards = PC.project_structure(project,PL.POLICY,ROOT,home)
+    by, out, _, _, selected, guards = graph
     profile = work['profile']
     cast = sorted(work['actors'])
     roles = PC.requirements(source_mode='typed-text',cast=cast,rates=work['rates'],**profile)

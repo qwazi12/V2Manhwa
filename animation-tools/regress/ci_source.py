@@ -185,6 +185,7 @@ DATA_ONLY_REVIEWED = frozenset({
     'typed_continuity_proposals.py',
     'typed_pose_requirements.py',
     'typed_native_segment.py',
+    'typed_native_tail.py',
     'typed_component_evidence.py',
     'typed_pose_requests.py',
     'typed_metric_integrity.py',
