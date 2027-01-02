@@ -1004,9 +1004,20 @@ for _settlement_kind in ['provider-billing-record','provider-charge-source','pro
 # Bind the historical request verifier into every gate using that replay.
 for _checks in ROUTES.values():
     for _gate,(_fn,_files) in list(_checks.items()):
+        if 'assets/component_jobs.py' in _files:
+            _files=list(dict.fromkeys([*_files,'studio/typed_component_inputs.py',
+                'studio/typed_single_design.py','studio/typed_design_requests.py',
+                'studio/design_work_inputs.py']))
+            _checks[_gate]=(_fn,_files)
         if _fn in (PRQ.gate,PAT.gate,PPF.gate,PRD.gate):
             _checks[_gate]=(_fn,list(dict.fromkeys([*_files,'studio/typed_settled_replay.py',
-                'studio/typed_reserved_replay.py',
+                'studio/typed_reserved_replay.py','studio/typed_component_lineage.py',
+                'studio/typed_component_returns.py','studio/typed_component_inputs.py',
+                'studio/typed_component_transport.py','studio/typed_component_requests.py',
+                'studio/typed_component_evidence.py','studio/typed_design_requests.py',
+                'studio/typed_single_design.py','studio/typed_layout_discovery.py',
+                'studio/typed_actor_requests.py','studio/media_authority.py',
+                'studio/typed_component_projection.py','studio/typed_evidence_projection.py',
                 'studio/provider_quote_input.py','studio/provider_spending_envelope.py',
                 'studio/typed_return_requests.py','studio/provider_position.py'])))
 

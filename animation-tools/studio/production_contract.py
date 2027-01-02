@@ -1168,7 +1168,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
     if 'local_plans' in s:
         from studio import typed_plan_bindings as TP
         local_ids=TP.verify_scope(p,s,home,(by,outs,edges,anc,selected,guards),manifest=current_manifest)
-        from studio import typed_design_projection as TIP
+        from studio import typed_actor_projection as TIP
         req,s=TIP.project(p,s,home,(by,outs,edges,anc,selected,guards),req)
     faults=[];holds=[];rows=[];mapped={};bound={};versions=finishing_gate_versions();versions.update(OPT.GATES)
     def issue(code,role,detail,stage=None,hold=False):
@@ -1245,19 +1245,19 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
     for role,why in PF.faults(req,bound,(by,outs,edges,anc,selected,guards),home):
         issue('PROVIDER_PREFLIGHT_SCOPE',role,why)
     from studio import provider_readiness_stage as RD
-    for role,why in RD.faults(req,bound,(by,outs,edges,anc,selected,guards),home):
+    for role,why in RD.faults(req,bound,(by,outs,edges,anc,selected,guards),home,scope=s if 'local_plans' in s else None):
         issue('PROVIDER_READINESS_SCOPE',role,why)
     from finish import art_execution as AE
-    for role,why in AE.faults(req,bound,(by,outs,edges,anc,selected,guards),home):
+    for role,why in AE.faults(req,bound,(by,outs,edges,anc,selected,guards),home,scope=s if 'local_plans' in s else None):
         issue('PROVIDER_ELIGIBILITY_SCOPE',role,why)
     from studio import provider_settlement_stage as PBS
-    for role,why in PBS.faults(req,bound,(by,outs,edges,anc,selected,guards),home):
+    for role,why in PBS.faults(req,bound,(by,outs,edges,anc,selected,guards),home,scope=s if 'local_plans' in s else None):
         issue('PROVIDER_SETTLEMENT_SCOPE',role,why)
     from studio import provider_terminal_stage as PT
-    for role,why in PT.faults(req,bound,(by,outs,edges,anc,selected,guards),home):
+    for role,why in PT.faults(req,bound,(by,outs,edges,anc,selected,guards),home,scope=s if 'local_plans' in s else None):
         issue('PROVIDER_TERMINAL_SCOPE',role,why)
     from studio import art_executor_runtime as RT
-    for role,why in RT.faults(req,bound,(by,outs,edges,anc,selected,guards),home):
+    for role,why in RT.faults(req,bound,(by,outs,edges,anc,selected,guards),home,scope=s if 'local_plans' in s else None):
         issue('PROVIDER_START_SCOPE',role,why)
     from studio import provider_position as PP
     for role,why in PP.faults(req,bound,(by,outs,edges,anc,selected,guards),home):

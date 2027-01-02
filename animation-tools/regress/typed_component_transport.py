@@ -35,12 +35,13 @@ def inert_batch(project,h,request,pins,state):
                                 actor=subject['asset_actor']),role=role,side='C',state=state,
                    independent_component_art=True,disposition=TC.CJ.DISPOSITION)
         rows.append(dict(row,id=T.DD.AD.digest(row)))
+    from studio import typed_component_inputs as TCI
     job,*selected = request['inputs']
     ids = selected[:-len(TD.TOOLS)]
     doc = dict(format=T.DD.FORMAT,version=T.DD.RULES,provider_authorized=False,production_release=False,
                authority=TC.CJ.AUTHORITY,art_approved=False,
                jobs=sorted(rows,key=lambda j:j['id']),intent=pins[ids[3]],work_order=pins[ids[2]],
-               references=[pins[i] for i in sorted(ids[7:])],
+               references=[pins[i] for i in sorted(TCI.references(graph[0],graph[0][job]))],
                component_basis=dict(state=state,sheet=pins[ids[0]],skeleton=pins[ids[1]],
                                     candidate_recipe=pins[ids[2]],source_record=pins[TC.SAS.SOURCE],
                                     original_intent=TA.A.auth(pins[TC.SI.MODE])))

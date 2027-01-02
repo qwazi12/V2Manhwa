@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `974e0361433a78b2a7f6e4fcba77755a0f93dae1`
+Both commands reject unsigned private review before file access. `python3 regress/ci_source.py --only finish_list weather_rule_identity ordinary_scene_read_fence typed_command_guards typed_story_advance typed_advance_guards typed_single_review` passed 28/28.
+One scene stops for signed source authority. Live review and media untested. 1,758 open. Next check actor lineage through settlement.
+
 ## Stage 1 · `6000ec31441f264f8d0aa5acbd7c45baa8b8d014`
 One scene prepares and rechecks a pinned unsigned inventory. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_source_continuity typed_source_inventory typed_story_advance media_preflight` passed 27/27.
 No signed approval, live executor or media tested. 1,758 open. Next close private review pre-read gap.

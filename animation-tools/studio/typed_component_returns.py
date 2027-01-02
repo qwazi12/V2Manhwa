@@ -31,13 +31,16 @@ def pack_id(who,job_sid):
 
 def _selection(graph,plan):
     """Only the existing provider continuation can supply this role roster."""
+    return _selection_for(graph,[t['source_entity'] for t in plan['measurements']],plan['actor_stages'])
+
+
+def _selection_for(graph,names,bound):
     by,out,_,_,selected,guards = graph
     result,used = {},set()
-    for target in plan['measurements']:
-        who = target['source_entity']
+    for who in names:
         role = TCT.ROLE+who
         def one(key):
-            return CB._one(plan['actor_stages'][key])
+            return CB._one(bound[key])
         rid = one(role)
         auth = one('component-authorization@'+who)
         start = one('component-started@'+who)
@@ -167,6 +170,10 @@ def _actor_receipts(m,project,graph,who,rid,ids,pins,rec,jobs,existing):
     attempt = auth['reservation']['attempt_id']
     CB._partition([j['id'] for j in jobs['jobs']],{attempt:list(roster)})
     head = TR._journal(m,auth,settled,charge,terminal,pins,ids)
+    from studio import typed_settled_replay as TSR, typed_component_inputs as inputs
+    if inputs.planned(by):
+        with TD.PRQ._published_check(m,project):
+            TSR.check_current(m,project,rid,head,actor=True)
     c = Ctx(PC.ROOT,project,m.file(ji),m=m,id=ji)
     DR.original_scope(m,c,rec,list(ids.values()),[],auth['jobs'][0])
     for i in existing:

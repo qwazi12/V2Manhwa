@@ -54,7 +54,10 @@ def _cut(doc,current,body,auth,guards,settled):
     return prior
 
 
-def _scope(project,request_id):
+def _scope(project,request_id,*,actor):
+    if actor:
+        from studio import typed_component_lineage as TCL
+        return TCL.scope(project,request_id)
     from studio import typed_return_requests as TR
     home = TR.TD._home({s['id']:s for s in project['stages']})
     graph = TR._graph(project,home)
@@ -64,14 +67,44 @@ def _scope(project,request_id):
     return graph,ids,owners
 
 
+def _records(m,project,graph,roots,*,actor):
+    if actor:
+        from studio import typed_component_lineage as TCL
+        return TCL.records(m,project,graph,roots)
+    from studio import typed_return_requests as TR, typed_layout_discovery as D
+    from studio import art_terminal_verifier as AT
+    by,_,_,anc,_,_ = graph
+    records = m.d['artifacts']
+    sids = set(roots).union(*(anc[s] for s in roots))
+    need(not any(TR.RUN.media_stage(by[s]) for s in sids if 'run' in by[s]),
+         'private ancestry cannot be read here')
+    pins, products, index = D._records_for(graph,sids,roots,records,m.d['source'])
+    refs = AT.refs(m,roots)
+    for i in products:
+        stage = by[index[i][0]]
+        p = m.file(i)
+        need(p == p.resolve() and p.is_file() and p.stat().st_nlink == 1
+             and Path(records[i]['path']).parts[2].startswith(D.LN.key_of(stage,records[i])+'-')
+             and D.LN.proven(m,i,stage), 'changed published metadata ancestry')
+    return pins,refs
+
+
+def _receipts(project,rid,selected,pins,jobs,auth,content,charge,*,actor):
+    if actor:
+        from studio import typed_component_lineage as TCL
+        return TCL.receipts(project,rid,selected,pins,jobs,auth,content,charge)
+    from studio import typed_return_requests as TR
+    return TR._receipts(project,jobs,auth,content,charge)
+
+
 def prefix(m,project,job_id,selected,body,request_id):
     """Inside signed input verification, before the downstream gates replay."""
     from finish import art_execution as AE
-    from studio import typed_return_requests as TR, typed_layout_discovery as D
-    from studio import art_terminal_verifier as AT, provider_quote_input as Q
+    from studio import typed_return_requests as TR, art_terminal_verifier as AT
     TD = TR.TD
-    need(job_id==body['id']==TD.JOB and request_id in m.d['artifacts'],
-         'published shared cast request required')
+    actor = job_id!=TD.JOB
+    need(job_id==body['id'] and request_id in m.d['artifacts']
+         and (not actor or TD.SAS.SOURCE in selected),'published original design request required')
     current = I._journal(m,None)
     if body['position']['store_head']==current['head']:
         return current
@@ -81,21 +114,13 @@ def prefix(m,project,job_id,selected,body,request_id):
         return pending
 
     stamp = E.SG.stamp(m.trust)
-    graph,ids,owners = _scope(project,request_id)
+    graph,ids,owners = _scope(project,request_id,actor=actor)
     by,_,_,anc,_,_ = graph
     records = m.d['artifacts']
-    roots = set(owners.values())
-    sids = roots.union(*(anc[s] for s in roots))
-    need(not any(TR.RUN.media_stage(by[s]) for s in sids if 'run' in by[s])
-         and I.CEL.selected(records[request_id])==selected,'foreign or private inputs to request history')
-    pins,products,index = D._records_for(graph,sids,list(ids.values()),records,m.d['source'])
-    refs = AT.refs(m,list(ids.values()))
-    for i in products:
-        st = by[index[i][0]]
-        p = m.file(i)
-        need(p==p.resolve() and p.is_file() and p.stat().st_nlink==1
-             and Path(records[i]['path']).parts[2].startswith(D.LN.key_of(st,records[i])+'-')
-             and D.LN.proven(m,i,st),'unproven shared request ancestry')
+    need(ids['job_set']==job_id and I.CEL.selected(records[request_id])==selected==by[request_id]['inputs'],
+         'foreign or changed published request')
+    role = by[request_id]['makes'][0]['role']
+    pins,refs = _records(m,project,graph,list(ids.values()),actor=actor)
 
     def read(i):
         p = m.file(i)
@@ -120,14 +145,14 @@ def prefix(m,project,job_id,selected,body,request_id):
     need(type(entry) is dict and set(entry)=={'identity','backend'} and entry['identity']==terminal['backend']
          and entry['identity']['fixture'] is False and getattr(entry['backend'],'fixture',True) is False,
          'unavailable or different isolated executor')
-    TR._receipts(project,read(job_id),auth,read(ids['terminal_evidence']),charge)
+    _receipts(project,request_id,selected,pins,read(job_id),auth,read(ids['terminal_evidence']),charge,actor=actor)
     head = TR._journal(m,auth,settled,charge,terminal,pins,ids)
     need(head==current['head'],'journal changed during reconciliation')
     doc,_ = STORE.Store(m,'live')._load(head)
     prior = _cut(doc,current,body,auth,guards,settled)
     reservation, = [e for e in doc['events'] if e['hash']==settled['reservation_event_sha256']]
     RR._decisions(reservation['body'],guards,auth,body,reservation['time_ns'])
-    RR._issued(m,records,read,guard_ids,body,auth)
+    RR._issued(m,records,read,guard_ids,body,auth,role)
 
     _guards(m,project,body,job_id,doc,current,head,prior,guards,guard_ids,auth,read,records,stamp)
     need(AT.refs(m,list(ids.values()))==refs and STORE.live_manifest(m).d==m.d and m.source_ok()
@@ -168,10 +193,10 @@ def _guards(m,project,body,job_id,doc,current,head,prior,guards,guard_ids,auth,r
          'different approved guard terms or signer enrollment')
 
 
-def check_current(m,project,request_id,head):
+def check_current(m,project,request_id,head,*,actor=False):
     """Only at the return boundary, after all current witnesses can exist."""
     from studio import typed_return_requests as TR
-    _,ids,_ = _scope(project,request_id)
+    _,ids,_ = _scope(project,request_id,actor=actor)
     I.CEL.approved(None,m,[request_id,*ids.values()])
     body = TR.TD.PRQ.verified(m,project,request_id)
     current = I._journal(m,head)

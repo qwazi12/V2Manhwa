@@ -31,6 +31,9 @@ def fixture(test,*,returns=None):
         o, = out[sid]
         pins[o['id']] = dict(id=o['id'],kind=o['kind'],version=1,fp=PC.digest([sid,digest]),sha256=digest)
 
+    from studio import typed_component_inputs as TCI
+    for sid in TCI.planned(by):
+        pin(sid,PC.digest(['unsigned plan input',sid]))
     recipes = {}
     for target in plan['measurements']:
         who = target['source_entity']

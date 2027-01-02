@@ -4,7 +4,6 @@ Only reconstruct the original signed input position. Never issue a decision,
 advance the journal or qualify a return. Registered settlements always go
 through the complete settled checker.
 """
-from pathlib import Path
 import time
 
 from studio import provider_request_input as I, provider_spending_envelope as E
@@ -91,7 +90,7 @@ def _cut(doc, current, body, auth, guards):
     return prior, phase[-1]
 
 
-def _issued(m, records, read, guard_ids, body, auth):
+def _issued(m, records, read, guard_ids, body, auth, role):
     """Verify current signed guard issuances without asking descendants to rerun."""
     from studio import art_terminal_verifier as AT, provider_attestation as PA
     from studio import provider_preflight_stage as PF, provider_quote_input as Q
@@ -117,7 +116,7 @@ def _issued(m, records, read, guard_ids, body, auth):
         need(read(i)['issuance_sha256'] == G.digest(observation), 'changed observation issuer')
     prior = rid
     for kind in RD.KINDS:
-        i = RD._id(TD.ROLE, rid, kind)
+        i = RD._id(role, rid, kind)
         proof = signed(prior, RD.ISSUE)
         doc = read(i)
         if kind == RD.READY:
@@ -143,28 +142,37 @@ def pending(m, project, job_id, selected, body, request_id, current):
     from finish import art_execution as AE
     from studio import art_terminal_verifier as AT, art_executor_runtime as RT
     from studio import provider_settlement_stage as PBS, provider_terminal_stage as PT
-    from studio import provider_readiness_stage as RD, typed_layout_discovery as D
+    from studio import provider_readiness_stage as RD
     from studio import typed_return_requests as TR, typed_settled_replay as TSR
     TD = TR.TD
     context = TD.PRQ._READBACK.get()
     need(context and context[0] == m.path and context[1] is project
-         and job_id == body['id'] == TD.JOB and current['head'] != body['position']['store_head'],
+         and job_id == body['id'] and current['head'] != body['position']['store_head'],
          'only an existing shared cast request in published replay')
     records = m.d['artifacts']
-    ids = PBS._ids(TD.ROLE, request_id)
+    actor = job_id != TD.JOB
+    role = TD.ROLE
+    if actor:
+        from studio import typed_component_lineage as TCL
+        graph,pair,_ = TCL.scope(project,request_id,settled=False)
+        role = graph[0][request_id]['makes'][0]['role']
+        need(pair['job_set']==job_id and graph[0][request_id]['inputs']==selected,
+             'foreign actor job or parents')
+    ids = PBS._ids(role, request_id)
     if ids[PBS.SETTLEMENT] in records:
         return None  # no fallback from the completed evidence path
     need(not any(a.get('kind') == PBS.SETTLEMENT and ids[PBS.AUTH] in I.CEL.selected(a)
                  for a in records.values()), 'foreign settlement for the same authorization')
     stamp = E.SG.stamp(m.trust)
     home = TD._home({s['id']:s for s in project['stages']})
-    graph = TR._graph(project,home)
+    if not actor:
+        graph = TR._graph(project,home)
     by,_,_,anc,_,_ = graph
     aid = ids[PBS.AUTH]
     st = by[aid]
     need(AE.validate_inputs(st,by,st['inputs'],home)
          and st['inputs'][:2] == [job_id,request_id]
-         and TD.verify_declaration(project,by[st['needs'][1]])
+         and (pair['authorization']==aid if actor else TD.verify_declaration(project,by[st['needs'][1]]))
          and I.CEL.selected(records[request_id]) == selected,
          'wrong shared cast producer or current authorization')
     guard_ids = dict(zip(AE.GUARD_KINDS, st['inputs'][1:]))
@@ -179,31 +187,26 @@ def pending(m, project, job_id, selected, body, request_id, current):
     if phase in ('RESERVE','BEGIN'):
         need(time.time_ns() < auth['reservation']['deadline_ns'],
              'expired pending reservation requires independent reconciliation')
-    ex = RD._id(TD.ROLE,request_id,RD.EXECUTOR)
+    def declared(worker,stage):
+        if actor:
+            return (stage['makes'][0]['request_role']==role and
+                    worker.validate_inputs(stage,by,stage['inputs'],home))
+        return worker.verify_declaration(project,stage)
+    ex = RD._id(role,request_id,RD.EXECUTOR)
     start = RT.proposal(st,by[ex])['id']
     roots = [aid]
     # Use only already-durable steps. A registered observation can legitimately
     # precede its journal event. Its own gate must still witness that event.
     if attempt['started']:
-        need(RT.verify_declaration(project,by[start]), 'foreign start producer')
+        need(declared(RT,by[start]), 'foreign start producer')
         roots.append(start)
     if attempt['terminal']:
-        need(PT.verify_declaration(project,by[ids[PBS.TERMINAL]]), 'foreign terminal producer')
+        need(declared(PT,by[ids[PBS.TERMINAL]]), 'foreign terminal producer')
         roots.extend([ids[PBS.CONTENT],ids[PBS.TERMINAL]])
     if phase == 'SETTLE':
-        need(PBS.verify_declaration(project,by[ids[PBS.CHARGE]]), 'foreign charge producer')
+        need(declared(PBS,by[ids[PBS.CHARGE]]), 'foreign charge producer')
         roots.append(ids[PBS.CHARGE])
-    sids = set(roots).union(*(anc[s] for s in roots))
-    need(not any(TR.RUN.media_stage(by[s]) for s in sids if 'run' in by[s]),
-         'private ancestry cannot be read here')
-    pins, products, index = D._records_for(graph,sids,roots,records,m.d['source'])
-    refs = AT.refs(m,roots)
-    for i in products:
-        stage = by[index[i][0]]
-        p = m.file(i)
-        need(p == p.resolve() and p.is_file() and p.stat().st_nlink == 1
-             and Path(records[i]['path']).parts[2].startswith(D.LN.key_of(stage,records[i])+'-')
-             and D.LN.proven(m,i,stage), 'changed published metadata ancestry')
+    pins,refs = TSR._records(m,project,graph,roots,actor=actor)
 
     def read(i):
         p = m.file(i)
@@ -219,7 +222,7 @@ def pending(m, project, job_id, selected, body, request_id, current):
          and (not attempt['begin'] or entry['identity'] == attempt['begin']['backend']),
          'wrong job or isolated executor')
     TSR._guards(m,project,body,job_id,doc,current,current['head'],prior,guards,guard_ids,auth,read,records,stamp)
-    _issued(m,records,read,guard_ids,body,auth)
+    _issued(m,records,read,guard_ids,body,auth,role)
     for i,gate in ((start,RT.REVIEW),(ids[PBS.CONTENT],PT.REVIEW[PBS.CONTENT]),
                    (ids[PBS.TERMINAL],PT.REVIEW[PBS.TERMINAL]),(ids[PBS.CHARGE],PBS.REVIEW[PBS.CHARGE])):
         if i in roots:
@@ -242,7 +245,7 @@ def pending(m, project, job_id, selected, body, request_id, current):
              and G.canon({k:v for k,v in doc['events'][-1]['body'].items() if k != 'provider_ledger'})
                  == G.canon(dict(proof,budget_key=AT.budget_key(auth))),
              'different durable charge')
-        TR._receipts(project,read(job_id),auth,read(ids[PBS.CONTENT]),charge)
+        TSR._receipts(project,request_id,selected,pins,read(job_id),auth,read(ids[PBS.CONTENT]),charge,actor=actor)
     need(AT.refs(m,roots) == refs and STORE.live_manifest(m).d == m.d and m.source_ok()
          and E.SG.stamp(m.trust) == stamp and I._journal(m,current['head']) == current,
          'changed source, authority, journal or evidence')

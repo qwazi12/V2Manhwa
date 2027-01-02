@@ -54,9 +54,16 @@ class Tests(unittest.TestCase):
         self.assertEqual(len(row['guard_inputs']),len(TD.TOOLS))
         faults = report['structural_faults']
         self.assertFalse(any(f['role']==TD.ROLE or f['stage']==sid for f in faults))
-        self.assertTrue(other<={f['stage'] for f in faults if f['code']=='AUXILIARY_BYPASS'})
+        who, = s['cast']
+        role = F.TC.ROLE+who
+        component, = [i for i in other if by[i]['makes'][0]['role']==role]
+        self.assertIn((role,component),[(r['role'],r['stage']) for r in report['bound_rows']])
+        self.assertFalse(any(f['stage']==component or f['code']=='PROVIDER_REQUEST_SCOPE'
+                             and f['detail'].endswith(' '+component) for f in faults))
+        foreign = other-{component}
+        self.assertTrue(foreign<={f['stage'] for f in faults if f['code']=='AUXILIARY_BYPASS'})
         self.assertTrue(all(any(f['code']=='PROVIDER_REQUEST_SCOPE' and
-                                f['detail'].endswith(' '+i) for f in faults) for i in other))
+                                f['detail'].endswith(' '+i) for f in faults) for i in foreign))
         self.assertFalse(report['shape_complete'] or report['production_ready'])
         self.assertIsNone(report['contract'])
 

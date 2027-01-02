@@ -189,6 +189,8 @@ def _actor(target,work,actors,recipe,pins,graph,intent):
              ROLE+who:intent,'character-source-context':SAS.SOURCE,'source':TD.STORY,
              'original-design-intent':SI.MODE}
     need(set(exact)==set(rule['direct']), 'current independent source mouth requirements needed')
+    from studio import typed_component_inputs as TCI
+    rule,exact = TCI.parents(rule,exact,by)
     rows = {}
     for key,sid in exact.items():
         o, = out[sid]
@@ -280,6 +282,8 @@ def checked(m,project,home,scope,stages,grant):
          'each component source must be in the original grant')
     actors = plan['actor_stages']
     targets = [out[CB._one(s)][0]['id'] for s in roots.values()]
+    from studio import typed_component_inputs as TCI
+    targets.extend(TCI.targets(by))
     targets.extend(CB._one(v) for k,v in actors.items() if k.startswith('skeleton@'))
     owners = {o['id']:sid for sid,items in out.items() for o in items}
     ids = {owners[i] for i in targets}

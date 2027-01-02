@@ -155,7 +155,13 @@ def derive_selected(m,c,rec,selected,guards,intent_id,I,*,historical=False):
     from assets import original_authoring as OA
     if any(rec[i][1]['kind'] in OA.ORIGINAL_KINDS for i in ids):
         from assets import original_provenance as OP
-        ci=next(i for i in ids if rec[i][1]['kind'] in OA.ORIGINAL_KINDS);ai=one(OA.KIND);q=W.exact_json(rec[ci][0].read_bytes(),'current original typed source');pi,original=OA.original_context(m,c,rec,ci,ai);extra.add(ai)
+        from studio import typed_component_inputs as TCI
+        paired=TCI.live(m,c,rec,ids,guards,intent_id)
+        if paired is None:
+            ci=next(i for i in ids if rec[i][1]['kind'] in OA.ORIGINAL_KINDS);ai=one(OA.KIND);q=W.exact_json(rec[ci][0].read_bytes(),'current original typed source');pi,original=OA.original_context(m,c,rec,ci,ai);extra.add(ai)
+        else:
+            ci,ai,q,pi,original,plan_inputs=paired
+            extra.update({ai,*plan_inputs})
     else:
         ci=one('chapter-source-record');q=W.exact_json(rec[ci][0].read_bytes(),'current original chapter source');pi=q['package']['id']
     need(pi in ids,'exact authorized source direct parent required')

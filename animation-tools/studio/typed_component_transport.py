@@ -15,6 +15,8 @@ ROLE = 'component-provider-request@'
 
 def _job(project,who,st):
     """Anchor the existing C3 declaration to this actor's original signed root."""
+    from studio import typed_component_inputs as TCI
+    TCI.references({s['id']:s for s in project['stages']},st)
     actor = TD._cast(project)[who]
     sid,ids = st['id'],st['inputs']
     root = 'src-'+TC._label(actor)
@@ -85,6 +87,7 @@ def complete(role,project,doc,jobs,selected,pins):
     st = by[selected[0]]
     _job(project,who,st)
     ids = st['inputs']
+    from studio import typed_component_inputs as TCI
     basis = doc['component_basis']
     home = TD._home(by)
     parents = [st['id'],*st['needs'],*(TD.PTI.ROOTS[t] for t in TD.TOOLS)]
@@ -104,7 +107,7 @@ def complete(role,project,doc,jobs,selected,pins):
          and TC.SP.exact_pin(pins,doc['intent'])==ids[3]
          and TC.SP.exact_pin(pins,basis['source_record'])==TC.SAS.SOURCE
          and PC.canon(basis['original_intent'])==PC.canon(TA.A.auth(pins[TC.SI.MODE]))
-         and [TC.SP.exact_pin(pins,p) for p in doc['references']]==sorted(ids[7:])
+         and [TC.SP.exact_pin(pins,p) for p in doc['references']]==sorted(TCI.references(by,st))
          and actor['subject']['canonical_entity']==TA.OA.entity(pins[ids[5]]['sha256'],who),
          'incomplete actor approval or substituted component job parents')
     PRQ._subject(role,project,doc,jobs)
