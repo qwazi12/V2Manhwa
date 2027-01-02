@@ -180,6 +180,19 @@ class Tests(unittest.TestCase):
             self.assertIn('unsigned disclosure scope',command(final_ref,*extra,*pins)['reason'])
             self.assertIn('registered full setup',command(path,*extra,*pins)['reason'])
             self.assertIn('saved reviewed report',command(final_ref,*extra,*opts(review))['reason'])
+            auth = F.B.A.F.ref(self.home,'unsigned-owner.json',{})
+            flags = ['--authorization',auth['path'],'--authorization-sha256',auth['sha256']]
+            self.assertIn('exact signed original graph',command(path,*extra,*flags)['reason'])
+            mode = T.TR.DR.SOURCE_KIND
+            worker,kind = T.MA.ORDINARY_SCENE_PRIVATE[mode]
+            private = dict(id=T.TR.SOURCE+'-placeholder',run=['{py}',worker,mode],
+                           makes=[dict(id='placeholder',kind=kind)])
+            changed = dict(full,stages=full['stages']+[private])
+            later = F.B.A.F.ref(self.home,'unsigned-private.json',T.APP.FACTORY.canon(changed))
+            with patch.object(T,'_entry',side_effect=AssertionError('no early setup replay')):
+                self.assertIn('Fresh exact owner',command(later,*extra)['reason'])
+                self.assertIn('separate signed owner scope',command(later,*extra,*flags)['reason'])
+                self.assertIn('saved reviewed report',command(later,*extra,*flags,*pins)['reason'])
         with patch.object(T,'_data_manifest',side_effect=AssertionError('no unsigned inventory scan')), \
              patch.object(A,'propose',side_effect=AssertionError('no review before signed comparison')):
             self.assertIn('own phase',command(child,*opts(review)[:2])['reason'])

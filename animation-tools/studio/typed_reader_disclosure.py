@@ -67,7 +67,7 @@ def _later(artifacts,roots,project):
     return found
 
 
-def _owner(m,project,before,extra=0,expanded=None):
+def _owner(m,project,before,extra=0,expanded=None,*,renewal=None):
     # Verify only the existing signed declaration. No source_scope, source_ok
     # or path resolution for inputs until the independent seals replay.
     src,events = m.d['source'],m.d.get('events',{})
@@ -89,7 +89,11 @@ def _owner(m,project,before,extra=0,expanded=None):
     if expanded is not None:
         later = _later(m.d['artifacts'],by,expanded)
         count = _progress_after(set(m.d['artifacts'])-later,by,extra,False)
-        allow = before and not later
+        if renewal is not None:
+            need(renewal['source_event']==src['event'] and renewal['source_scope_sha256']==SG.digest(scope)
+                 and renewal['project']==m.project and renewal['graph_sha256']==SG.digest(expanded),
+                 'Private scope does not cover the current source renewal.')
+        allow = before and (not later or renewal is not None)
     elif extra:
         count = _progress_after(m.d['artifacts'],by,extra,before)
         allow = before and R.SN.READING not in m.d['artifacts']
@@ -309,7 +313,7 @@ def _extension_paths(original,paths,codes,added,extensions):
 
 
 def _check(project,home,ref,target,initial,prefix_ref,pair_project,pair_ref,*,before,extensions=(),
-           expansion=None):
+           expansion=None,authority=None):
     from studio import typed_story_advance as T
     need(home.resolve(strict=True)==home and target.resolve(strict=True)==target
          and target.is_relative_to(home) and home!=target and target.is_dir(),
@@ -320,7 +324,16 @@ def _check(project,home,ref,target,initial,prefix_ref,pair_project,pair_ref,*,be
     saved,trust = {path:R._local(path)},SG.stamp(SG.PINNED)
     m = Manifest(path,project=project['name'],trust=SG.PINNED)
     expanded = expansion[0] if expansion else None
-    roots,pending,count = _owner(m,project,before,len(extensions),expanded)
+    renewal = None
+    if authority is not None:
+        from studio import media_authority as MA
+        doc,tools = authority
+        renewal = MA.ordinary_scene_graph_before_read(expanded,V.RS.PF.canon(expanded),doc,tools,
+                                                       RUN.coordinator_mode,RUN.MEDIA_MODES)
+        need(renewal is not None and doc['event']!=renewal['source_event']
+             and (before or doc['event'] in m.d.get('events',{})),
+             'A private successor requires its own current authorization and durable event.')
+    roots,pending,count = _owner(m,project,before,len(extensions),expanded,renewal=renewal)
     ids,pin,pair,at,docs = _seals(m,roots,home,reveals,responses,saved,count,len(extensions))
     def fresh():
         need(SG.stamp(SG.PINNED)==trust and all(R._local(p)==v for p,v in saved.items()),
@@ -356,7 +369,13 @@ def _check(project,home,ref,target,initial,prefix_ref,pair_project,pair_ref,*,be
     full,full_ref = project,ref
     if expansion:
         from studio import typed_reader_expansion as E
-        full,full_ref,intake,_ = E.rebuild(project,home,ref,target,**expansion[2])
+        def rebuild():
+            if authority is None:
+                return E.rebuild(project,home,ref,target,**expansion[2])
+            from studio import typed_reader_private as private
+            return private.rebuild(project,home,ref,target,project=expanded,ref=expansion[1],
+                                   authority=authority,**expansion[2])
+        full,full_ref,intake,_ = rebuild()
         need(PC.canon(full)==PC.canon(expanded) and PC.canon(full_ref)==PC.canon(expansion[1]),
              'Different original factory, full setup or saved continuation.')
         saved[Path(full_ref['path'])] = R._local(Path(full_ref['path']))
@@ -395,7 +414,7 @@ def _check(project,home,ref,target,initial,prefix_ref,pair_project,pair_ref,*,be
         need(sum(bool(CR.RA.HEX.fullmatch(k)) for k in previous)>=2+len(extensions)+bool(expansion),
              'Earlier reader grant history is incomplete.')
     if expansion:
-        again = E.rebuild(project,home,ref,target,**expansion[2])
+        again = rebuild()
         need(PC.canon(again[0])==PC.canon(full) and PC.canon(again[1])==PC.canon(full_ref)
              and again[2]==intake,'Changed completed entry, report, setup or inventory.')
     need(live.source_ok() and live.ledger()==m.ledger()
@@ -528,7 +547,7 @@ def _marker(project,initial,home):
 
 
 def checked_expanded(project,home,ref,target,initial,prefix_ref,pair_project,pair_ref,*,
-                     entry_spec,entry_sha256,report_sha256,before=False):
+                     entry_spec,entry_sha256,report_sha256,before=False,authority=None):
     """Reconstruct the one-scene setup only after disclosure verification.
 
     The entry and report belong to the completed story. Neither they nor the
@@ -540,4 +559,4 @@ def checked_expanded(project,home,ref,target,initial,prefix_ref,pair_project,pai
     docs = _extensions(reviewed,home,target)
     entry = dict(entry_spec=entry_spec,entry_sha256=entry_sha256,report_sha256=report_sha256)
     return _check(reviewed,home,record,target,initial,prefix_ref,pair_project,pair_ref,
-                  before=before,extensions=docs,expansion=(project,ref,entry))
+                  before=before,extensions=docs,expansion=(project,ref,entry),authority=authority)
