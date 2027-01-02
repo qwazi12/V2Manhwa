@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `0be175f1f8841c60adfab6abec4e7d71c90c8537`
+One-scene metadata reaches sound package, state and drawing returns. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_single_sound typed_single_stems typed_sound_record typed_runner_fence typed_single_state typed_global_state` passed 28/28. `python3 regress/ci_source.py --only typed_single_cels typed_cel_returns production_cels typed_wind_entry typed_single_wind typed_preview_acceptance` passed 30/30.
+Unsigned production remains held for independent review. No media tested. 1,759 open. Next check the background, performance, lighting, prop and native layer declarations.
+
 ## Stage 1 · `c4b764d4efb6c07a60e9904e5c309511b40e61c5`
 Scene completion checks require distinct original or panel evidence and exact local ancestry. `python3 regress/ci_source.py --only finish_list weather_rule_identity chapter_scene_record_checks typed_scene_evidence` passed 31/31.
 No live scene approval, media or film tested. 1,759 open. Next verify the combined one-scene sound package, registered state and drawing orders.

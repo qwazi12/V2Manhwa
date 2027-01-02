@@ -87,6 +87,65 @@ PRE_ART_RULES={'timeline/TL-03','timeline/TL-05','coverage/COV-04','CAT-COV-02',
 def need(ok,why):
     if not ok:raise ValueError(why)
 
+def _typed_plan_role(scope,i,mode,design,row):
+    """Resolve only the factory's verified one-world pair, never by kind alone."""
+    from studio import scene_production_roles as SRS
+    need(scope['format']==SRS.RULES and scope['origin']=='typed-original'
+         and design!=row['plan'],'distinct typed design and ordinary scene required')
+    if mode=='compile-plan':
+        need(i==design and scope['scope'] in ('pre-local-construction','local-construction')
+             and i in scope['file_ids'] and scope['roles'].get('plan')!=design,
+             'foreign original design plan or substituted scene plan')
+        return 'design'
+    need(mode==SRS.OP.MODE and i==row['plan'] and scope['scope'] in ('whole-source-construction','whole-source')
+         and scope['canonical_scenes']==[row['scene']] and len(scope['lanes'])==1
+         and not scope['roles'].get('plan'),'one exact current projected plan required')
+    return 'projection'
+
+
+def _projected_story(scope,row,plan,current,event):
+    """No singleton plan is assigned to the film. Verify this one local document."""
+    lane, = scope['lanes']
+    need(lane['plan_id']==plan['id']==row['plan'] and lane['plan']==lane['roles']['plan']==plan
+         and all(lane[k]==v for k,v in current.items())
+         and current['scene']==row['scene'] and current['source_event']==scope['source_event']==event
+         and current['runtime']['id']==row['runtime_plan'] and current['metric_work']==scope['source_work']
+         and current['metric_work']['id']==row['metric_work'] and current['metric_return']['id']==row['local_metric']
+         and current['plan_sha256']==row['source_plan_sha256'] and current['plan_raw_sha256']==plan['sha256']
+         and current['global_frames']==row['global_frames'] and current['global_native_range']==row['native_range']
+         and current['clock']==scope['clock'],'different typed scene, runtime, plan or source grant')
+    if scope['scope']=='whole-source-construction':
+        c=scope['global_constructor']
+        need(c['constructor']==scope['constructor'] and len(c['scenes'])==1
+             and c['scenes'][0]['plan']==plan and c['scenes'][0]['scene']==row['scene']
+             and all(c['source'][k]==current[k] for k in ('source','reading','source_event','clock')),
+             'whole-source constructor does not cover the current scene')
+    return current['projected_source'],current['projected_reading']
+
+
+def _typed_plan_evidence(m,project,files,policy,scope,i,mode,witness):
+    from studio import scene_production_roles as SRS,media_authority as MA
+    import gateset as GS
+    need(m.source_ok(),'current original source permission required')
+    design,row=SRS.typed_design_pair(project)
+    role=_typed_plan_role(scope,i,mode,design,row)
+    declarations=SRS.NRS.declarations(project)
+    wit=lambda j,g:SRS.NRS.witness_default(m,j,g)
+    need(not m.own(design,policy)
+         and not m.unwitnessed([design],policy,witness or GS.witness(m)),
+         'current signed original design plan evidence required')
+    SRS.exact_current(m,files,declarations,design,wit,'plan',True)
+    if role=='design':
+        return None
+    plan=SRS.exact_current(m,files,declarations,i,wit,'plan',True)
+    runtime=row['runtime_plan']
+    need(SRS.semantic(m,i)=={runtime} and not SRS.semantic(m,i,True),
+         'projected plan must directly select its runtime alone')
+    with MA.stage_scope(m,project,SRS.RT.PLAN,SRS.RT.declaration(SRS.RT.PLAN,runtime)):
+        current=SRS.runtime_lane(m,files,declarations,runtime,wit,True,project)
+    return _projected_story(scope,row,plan,current,m.d['source']['event'])
+
+
 def declared(m,project,files,policy,i,*,local_scope=None,witness=None):
     from studio import run as RUN
     from motion import worker as W
@@ -95,12 +154,19 @@ def declared(m,project,files,policy,i,*,local_scope=None,witness=None):
     if kind in NNC.GIVEN:return NNC.declared_given(m,project,RUN.R,files,policy,i)
     table=local_owners(local_scope or {})
     local=bool(local_scope and local_scope.get('scope') in ('local-construction','pre-local-construction') and i in local_scope.get('file_ids',[]) and kind in table)
-    chapter=local and table is CHAPTER_LOCAL_OWNERS
-    modes,fmt,gates=(table if local else NNC.GENERATED if kind in NNC.GENERATED else OWNERS)[kind]
     need(i in files and not files[i]['stale'] and a['draft'] is False and files[i]['kind']==kind,'typed metadata is draft, missing or stale')
     hits=[(st,o) for st in project.get('stages',[]) for o in st.get('makes',[]) if o.get('id')==i]
     need(len(hits)==1,'typed metadata has no unique exact closed declaration');st,out=hits[0]
-    mode=RUN.coordinator_mode(st);need(mode in modes and st.get('diagnostic') is not True and out.get('kind')==kind,'foreign or open metadata worker declaration')
+    mode=RUN.coordinator_mode(st)
+    projected=None
+    if kind=='plan-2' and local_scope and local_scope.get('origin')=='typed-original' and (
+            (local and mode=='compile-plan') or (mode=='approved-scene-ordinary-plan'
+            and local_scope.get('scope') in ('whole-source-construction','whole-source'))):
+        projected=_typed_plan_evidence(m,project,files,policy,local_scope,i,mode,witness)
+        local=projected is not None
+    chapter=local and table is CHAPTER_LOCAL_OWNERS
+    modes,fmt,gates=(table if local else NNC.GENERATED if kind in NNC.GENERATED else OWNERS)[kind]
+    need(mode in modes and st.get('diagnostic') is not True and out.get('kind')==kind,'foreign or open metadata worker declaration')
     need(set(st['inputs'])=={r['id'] for r in a['parents'] if m.d['artifacts'][r['id']]['kind']!='code'},'selected semantic metadata parents differ')
     need(set(st.get('guard_inputs',[]))=={r['id'] for r in a.get('guard_parents',[]) if m.d['artifacts'][r['id']]['kind']!='code'},'metadata guard role differs')
     p=m.file(i);parts=Path(a['path']).parts
@@ -158,7 +224,15 @@ def declared(m,project,files,policy,i,*,local_scope=None,witness=None):
                 T.verified(m,a,d)
             elif kind=='plan-2':
                 from studio import scene_ordinary_plan as OP
-                need(mode==('approved-chapter-scene-ordinary-plan' if chapter else OP.MODE) and local_scope.get('scope')=='local-construction' and local_scope['roles'].get('plan')==i and W.sha(W.canon(d))==a['sha256'] and d['reader']['recorded_as']=='fixture' and d['reader']['review'] is None and d['source']==local_scope['local_story'][0] and d['reader']['source_sha256']==local_scope['local_story'][1]['source_sha256'],'foreign local ordinary projected source or review')
+                if projected is None:
+                    need(local_scope.get('scope')=='local-construction' and local_scope['roles'].get('plan')==i,
+                         'foreign local projected plan identity')
+                    projected=local_scope['local_story']
+                need(mode==('approved-chapter-scene-ordinary-plan' if chapter else OP.MODE)
+                     and W.sha(W.canon(d))==a['sha256'] and d['reader']['recorded_as']=='fixture'
+                     and d['reader']['review'] is None and d['source']==projected[0]
+                     and d['reader']['source_sha256']==projected[1]['source_sha256'],
+                     'foreign local ordinary projected source or review')
             else:
                 event=d.get('source_event')
                 if kind=='approved-typed-scene-runtime-plan':event=d['scope']['source_event']
@@ -227,8 +301,11 @@ def project(m,project,root,policy,pack,findings,registry,*,inputs=None,construct
         # not validated do not silently drop a single legacy asset finding.
         try:
             need(source_grant,'current owner-authorized source scope required')
-            owned[i]=declared(m,project,pack['files'],policy,i,local_scope=scope if local else None,witness=witness)
-        except (ValueError,KeyError,TypeError,OSError,AttributeError) as e:
+            typed_whole=(a['kind']=='plan-2' and scope.get('format')==SRS.RULES
+                         and scope.get('origin')=='typed-original'
+                         and scope.get('scope') in ('whole-source-construction','whole-source'))
+            owned[i]=declared(m,project,pack['files'],policy,i,local_scope=scope if local or typed_whole else None,witness=witness)
+        except (ValueError,KeyError,TypeError,OSError,AttributeError,RUN.Invalid) as e:
             if i in far and a['draft'] is False:issues.append(dict(code='NATIVE RECORD SCOPE HOLD',artifact=i,gate='coverage',detail=str(e)[:240]))
     # Retain any explicitly declared coverage-file asset semantics; only the
     # old automatic single id row is replaced with exact policy ownership.

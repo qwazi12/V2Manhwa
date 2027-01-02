@@ -57,9 +57,12 @@ def _stages(by):
          'a second design acquisition cannot replace the source dispatch')
     # The factory can stop at any earlier declaration. When present, these
     # successors belong to the original plan, never to its local projection.
+    from studio import typed_performance_requests as performance
+    local_performance = performance.local_stage(by)
     for key in FOLLOW:
         sid = 'auto-'+key
         hits = [s['id'] for s in by.values() if s.get('run',[None])[-1]==key
+                and not (key==performance.P.KIND and s['id']==local_performance)
                 and (key not in (CONTINUITY,'approved-source-continuity') or plan['id'] in s['needs'])]
         need(hits==([sid] if sid in by else []),'duplicate or substituted original '+key)
         if hits:

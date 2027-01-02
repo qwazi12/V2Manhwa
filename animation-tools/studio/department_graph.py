@@ -1564,7 +1564,32 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             if mode==RUN.ORDINARY_PROP_RASTER_MODE:
                 need(c==Counter({'renderrequest':1,'prop-raster-request-set':1,'environment-prop-rgba':1}) and set(selected)==available,'exact native prop request and independently source-approved prop paint')
                 rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates];need(makes[0]['fps'] in rates,'native prop rate outside exact project')
-            else:need(c['renderrequest']==c['prop-raster-request-set']==1 and c['bloodshot-raster']>0 and c['prop-layer-rgba']>0 and set(c)=={'renderrequest','prop-raster-request-set','bloodshot-raster','prop-layer-rgba'} and set(selected)==available,'exact current base+prop raster ledger selected roles')
+            elif c['prop-layer-rgba']:
+                need(c['renderrequest']==c['prop-raster-request-set']==1 and c['bloodshot-raster']>0 and c['prop-layer-rgba']>0 and set(c)=={'renderrequest','prop-raster-request-set','bloodshot-raster','prop-layer-rgba'} and set(selected)==available,'exact current base+prop raster ledger selected roles')
+            else:
+                # The empty case selects both independent work and layer scope.
+                # The ledger replays every signed input and all clocks before use.
+                need(profile=='ordinary-prop' and doc.get('fps')==[24,48,60]
+                     and c['bloodshot-raster']>0 and set(selected)==available
+                     and c==Counter({'renderrequest':1,'prop-raster-request-set':1,
+                                     'bloodshot-raster':c['bloodshot-raster'],
+                                     'prop-render-work':1,'prop-layer-scope':1}),
+                     'empty roster requires current prop work and layer scope')
+                parents={o['id']:by[n] for n in q['needs'] for o in out[n]}
+                def exact(kind,mode,required):
+                    i,=[i for i in selected if kinds[i]==kind]
+                    s=parents[i]
+                    need(not s.get('diagnostic') and RUN.coordinator_mode(s)==mode
+                         and not s.get('guard_inputs') and len(s['inputs'])==len(required)
+                         and set(s['inputs'])==set(required),'foreign empty prop '+kind)
+                    return i
+                rq,=[i for i in selected if kinds[i]=='renderrequest']
+                work,=[i for i in selected if kinds[i]=='prop-render-work']
+                need(RUN.coordinator_mode(parents[work])==RUN.PROP_RENDER_MODE
+                     and rq in parents[work]['inputs'] and len(parents[work]['inputs'])==5
+                     and not parents[work].get('diagnostic'),'exact empty prop work required')
+                layer=exact('prop-layer-scope',RUN.PROP_LAYER_MODE,[rq,work])
+                exact('prop-raster-request-set',RUN.PROP_RASTER_REQUEST_MODE,[rq,work,layer])
         if mode==RUN.PROP_RASTER_REQUEST_MODE:
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]}

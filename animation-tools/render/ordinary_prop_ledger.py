@@ -99,11 +99,80 @@ def compile_scene(q,F,ledger,requests,read):
 
 def declaration(id):
     need(PC.AD.ident(id),'invalid ordinary prop ledger ID');return dict(id=id,kind=KIND,path=id+'/ordinary-prop-ledger.json')
+def empty_scope(project,q,F,work,scope,requests,refs,physics):
+    """Replay empty work on every clock. An offscreen prop still counts."""
+    need(project['render_mode']=='ordinary-prop' and project['fps']==[24,48,60]
+         and set(q['rates'])=={'24','48','60'} and all(r['frames'] for r in q['rates'].values()),
+         'complete ordinary all-rate request required for an empty prop roster')
+    need(F['movement']['things']=={} and q['project']==project['name'],
+         'foreign project or hidden native prop')
+    need(physics['format']==PR.PW.PPP.FORMAT and physics['art']==physics['measurements']=={}
+         and work['prop_role_roster']==work['inputs']['art']==work['rows']==work['holds']==[]
+         and work['all_numeric_orders_known'] is True
+         and not any(o['role']=='prop' for o in F['layout']['objects']),
+         'current physics, source layout and prop work must prove no props')
+    for k,v in [('stage','stage'),('actor_tracks','tracks'),('motion','motion'),('camera','camera')]:
+        need(same(physics['roles'][k],work['inputs'][v]),'wrong physics source for '+k)
+    need(all(f['units']==f['holds']==[] for f in scope['frames'])
+         and requests['declarations']==[] and all(
+             f['props']==f['ordinary_holds']==f['ordinary_deferred_auxiliary']==[]
+             for f in requests['frames']), 'unresolved prop scope, art or raster work')
+    need(same(requests,PR.project_plan(project,work,scope,q,F,refs)),
+         'changed or incomplete all-rate empty prop evidence')
+
+
+def require_empty(m,c,rec,qi,pi,wi,li,q,F,req):
+    """Require exact work and layer scope as direct parents and recheck
+    their independent current witnesses before accepting an empty use set.
+    """
+    from gateset import witness_rows
+    from policy import POLICY
+    def pinned(i):
+        return PC.pin(rec[i][1])
+    def current(i,gate,expected):
+        a=rec[i][1]
+        rows=witness_rows(m,i,a['version'],a['fp'],gate,POLICY['gates'][a['kind']][gate])
+        wait(rows and [(r['rule'],r['verdict']) for r in rows]==[(r,'PASS') for r in expected],
+             'current independent '+gate+' evidence required for empty prop scope')
+    def parents(i,ids):
+        actual=PC.selected(rec[i][1])
+        need(len(actual)==len(ids) and set(actual)==set(ids),'foreign empty prop proof parent')
+    parents(pi,[qi,wi,li])
+    parents(li,[qi,wi])
+    current(wi,'prop-render-work',['PRW-01','PRW-02'])
+    current(li,'prop-layer-scope',['PLS-01'])
+    current(pi,'prop-raster-requests',['PRRS-01'])
+    work=RPV.jd(rec,wi)
+    inputs=work['inputs']
+    slots={k:inputs[k]['id'] for k in ('layout','physics','stage','tracks')}
+    parents(wi,[qi,*slots.values()])
+    need(all(same(inputs[k],pinned(i)) for k,i in slots.items())
+         and slots['physics'] in m._all_upstream(qi),'foreign current physics or prop work')
+    current(slots['physics'],'production',['PPP-01'])
+    physics=RPV.jd(rec,slots['physics'])
+    layout=RPV.jd(rec,slots['layout'])
+    stage=RPV.jd(rec,slots['stage'])
+    tracks=RPV.jd(rec,slots['tracks'])
+    want=PR.PW.plan(stage,F['movement'],F['camera'],F['xsheet'],F['layerplan'],
+                    tracks,layout,[],{},inputs)
+    need(same(work,want),'stale source prop geometry or native role roster')
+    refs=dict(request=pinned(qi),work=pinned(wi),layer_scope=pinned(li))
+    empty_scope(c.project,q,dict(F,layout=layout),work,RPV.jd(rec,li),req,refs,physics)
+
+
 def derive(m,c,rec,selected,guards):
     MA.active(MODE);roles={k:[i for i in selected if rec[i][1]['kind']==k] for k in ('renderrequest',PR.KIND,'bloodshot-raster',OPR.KIND)}
-    need(len(roles['renderrequest'])==len(roles[PR.KIND])==1 and roles['bloodshot-raster'] and roles[OPR.KIND] and set(selected)=={i for v in roles.values() for i in v},'exact selected request/prop request set/base rasters/prop rasters required')
+    if not roles[OPR.KIND]:
+        for kind in (PR.PW.KIND,PR.PLS.KIND):
+            roles[kind]=[i for i in selected if rec[i][1]['kind']==kind]
+            need(len(roles[kind])==1,'missing independent empty prop work or layer scope')
+    need(len(roles['renderrequest'])==len(roles[PR.KIND])==1 and roles['bloodshot-raster']
+         and len(selected)==len(set(selected)) and set(selected)=={i for v in roles.values() for i in v},
+         'exact selected request/prop request set/base rasters and prop evidence required')
     PC.approved(c,m,[*selected,*guards]);qi,q,F=NW.request_scope(m,c,rec,selected);pi=roles[PR.KIND][0];req=RPV.jd(rec,pi)
     need(qi in PC.selected(rec[pi][1]) and req['inputs']['request']==PC.pin(rec[qi][1]),'foreign current ordinary prop request set')
+    if not roles[OPR.KIND]:
+        require_empty(m,c,rec,qi,pi,roles[PR.PW.KIND][0],roles[PR.PLS.KIND][0],q,F,req)
     bases={};specs=[];cache={}
     for i in roles['bloodshot-raster']:
         NRS.raster_scope(m,c.project,i);a=rec[i][1];ss=NW.derive_recipe(m,c,rec,PC.selected(a),qi,q,F,cache)
@@ -158,7 +227,7 @@ def prepare_scene(m,root,project,selected,guards,declared,*,approved_media=False
     qi,pi,li=(by[k] for k in ('renderrequest',PR.KIND,KIND))
     PC.approved(c,live,[*selected,*guards])
     from gateset import witness_rows
-    rv=RULES;la=rec[li][1];rows=witness_rows(live,li,la['version'],la['fp'],'ordinary-prop-ledger',rv)
+    rv=RULES;la=rec[li][1];rows=witness_rows(live,li,la['version'],la['fp'],'prop-layer-ledger',rv)
     wait(rows and all(z['verdict']=='PASS' for z in rows) and any(z['rule']=='OPL-01' and z['evidence']['kind']=='measured' for z in rows),'actual independently current technical prop source layer ledger unavailable')
     q=RPV.jd(rec,qi);req=RPV.jd(rec,pi);d=RPV.jd(rec,li)
     need(d['request']==PC.pin(rec[qi][1]) and d['prop_requests']==PC.pin(rec[pi][1]) and {qi,pi}<=set(PC.selected(la)),'foreign current prop ledger request')

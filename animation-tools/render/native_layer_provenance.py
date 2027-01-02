@@ -19,6 +19,33 @@ def pin(a):return {k:a[k if k!='fingerprint' else 'fp'] for k in ('id','version'
 def selected(a):return [r['id'] for r in a['parents']]
 def exact(a,b):return P.exact(a,b)
 
+def empty_parents(artifacts,ledger_id,request_id,packet_id,ledger):
+    """Structural ancestry only. The live caller requires measured OPL-01."""
+    from render import prop_raster_requests as PR
+    a=artifacts[ledger_id]
+    def one(kind):
+        i,=[p for p in selected(a) if artifacts[p]['kind']==kind]
+        return i
+    work,layer=one(PR.PW.KIND),one(PR.PLS.KIND)
+    def exact_pins(i,ids):
+        parents=artifacts[i]['parents']
+        need(len(parents)==len(ids) and set(selected(artifacts[i]))==ids,
+             'substituted empty prop scope')
+        for p in parents:
+            v=artifacts[p['id']]
+            need(v.get('draft') is False and p=={k:v[k] for k in ('id','sha256','fp','version')},
+                 'stale or draft empty prop scope')
+    exact_pins(packet_id,{request_id,work,layer})
+    exact_pins(layer,{request_id,work})
+    exact_pins(ledger_id,set(selected(a)))
+    need(request_id in selected(artifacts[work]) and ledger['prop_measurements']==[]
+         and not any(v['kind']=='prop' for frames in ledger['rates'].values()
+                     for f in frames for v in f['layers'])
+         and not any(artifacts[p]['kind']==PR.ORDINARY_RAW for p in selected(a)),
+         'prop raster use conflicts with empty ledger')
+    return {work,layer}
+
+
 def scopes(q,M,X,LP,L,artifacts,ledger_id,request_id,job_lookup=None,*,prop_ledger=False):
     """Pure native ledger roster. job_lookup must independently supply the
     exact current selected production return/job record for a source part.
@@ -31,6 +58,8 @@ def scopes(q,M,X,LP,L,artifacts,ledger_id,request_id,job_lookup=None,*,prop_ledg
         need(L['format']==OPL.FORMAT and L['version']==OPL.RULES and L['request']['id']==request_id and set(L['rates'])==set(q['rates']),'foreign typed ordinary prop ledger')
         pr=L['prop_requests'];pi=pr['id'];need(pi in selected(a) and artifacts[pi]['kind']==PR.KIND and all(pr[k]==artifacts[pi][k] for k in ('sha256','fp','version')),'foreign exact prop request parent')
         prop_direct.add(pi)
+        if L.get('prop_measurements')==[]:
+            prop_direct.update(empty_parents(artifacts,ledger_id,request_id,pi,L))
         for r,ff in L['rates'].items():
             for row in ff:
                 key=(r,row['clock']['n']);need(key not in prop_frames,'duplicate prop native frame')

@@ -62,6 +62,13 @@ def native_context(c,m,rec,selected,guards,mode):
             from finish.semantic_raster_binding import Exposure
             Exposure(X).workorder(Q,D);cache[ret]=D
         return CVR.job_for(A[cid],dict(format=CEL.JOBS,jobs=cache[ret]['jobs']))
+    if L.get('prop_measurements')==[]:
+        live_gate(m,rec,li,'prop-layer-ledger',LED.RULES,['OPL-01'])
+        ids=NL.empty_parents(A,li,qi,ri,L)
+        need({req['inputs'][k]['id'] for k in ('work','layer_scope')}==ids
+             and all(req['inputs'][k]==PC.pin(A[req['inputs'][k]['id']]) for k in ('work','layer_scope'))
+             and req['declarations']==[] and O['units']==[]
+             and all(f['props']==[] for f in req['frames']),'foreign empty prop receipt')
     native=NL.scopes(Q,M,X,P,L,A,li,qi,lookup,prop_ledger=True)
     from render import actor_material_palette as AMP
     AMP.bind(Q,M,native,rec,qi)

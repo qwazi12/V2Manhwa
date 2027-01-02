@@ -248,7 +248,7 @@ def after_jobs(m,project,home,base_sha,stages,graph,scope,orders,batches):
         A.MA.active(A.MODE)
         if q:
             return doc,[q],[dict(scope=scene['scene'],reason='Fresh independent authorization and checks required.')]
-        return project,[],[dict(scope=scene['scene'],
-                                reason='Current local background evidence and compositing inputs required.')]
+        from studio import typed_composite_requests as CO
+        return CO.after_returns(m,project,home,base_sha,stages,graph,scope,orders,batches)
     except (ValueError,KeyError,TypeError,IndexError,AttributeError,OSError,A.D.Blocked,RUN.Invalid):
         return project,[],[dict(scope='typed-cel-returns',reason=phase)]
