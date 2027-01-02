@@ -154,6 +154,10 @@ def after_previews(m,project,home,base_sha,stages,graph,scope,orders,batches,*,p
         doc,requests,holds = sound.mix_batch(project,home,graph,scope,orders)
         if more:
             doc,requests,holds = sound.TW.resume(m,project,home,graph,scope,orders,(doc,requests,holds))
+        questions = None
+        if len(plans)==1 and not requests and holds and sound.TW.RAW not in world:
+            from studio import typed_continuity_proposals as CP
+            questions = CP.pending(m,project,home,graph,scope,orders,(doc,requests,holds))
         if not requests and not holds:
             phase = 'Current local and global sound evidence and independent listening required.'
             sound.current_record(m,project,home,base_sha,stages,graph,scope,orders)
@@ -183,7 +187,8 @@ def after_previews(m,project,home,base_sha,stages,graph,scope,orders,batches,*,p
                 execution_authorized=False,media_authorized=False,provider_authorized=False,
                 production_ready=False,release_authorized=False,executed_next_graph=False)
         if holds:
-            return dict(D.CA.held(phase),holds=holds)
+            return dict(D.CA.held(phase),holds=holds,
+                        **({'continuity_questions':questions} if questions else {}))
         return D.CA.held('Current painter model and exact local cel work orders required after preview review.')
     except (ValueError,KeyError,TypeError,IndexError,AttributeError,OSError,D.Blocked,D.RUN.Invalid,D.CEL.Hold):
         return D.CA.held(phase)

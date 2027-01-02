@@ -12,6 +12,59 @@ from studio import typed_pose_intake as I
 P, PC, RUN, need = TA.poses, TA.PC, TA.RUN, TA.need
 
 
+class PendingAmodal(ValueError):
+    """Private held orders. Only the message and count may leave the runner."""
+    def __init__(self,orders):
+        super().__init__('Independent amodal source packets and separate reviews are still required.')
+        self.orders = orders
+
+
+def _amodal_orders(project,event,item,job,observer,assembly,picture,layers):
+    """Private intake metadata. Only evaluator_inputs are blind observation inputs."""
+    TA.SP.pin_shape(assembly,P.AP.JOBS)
+    roster = P.AP.layer_roster(item,list(layers.values()))
+    bound = P.AO.AS.observation_artifact(dict(item['pose_binding'],layers=roster))
+    pins = {u:I.CEL.pin(a) for u,a in layers.items()}
+    expected = dict(format=I.AO.JOB_RULE,job=item['job'],job_set=assembly,picture=picture,
+                    layers=sorted(pins.values(),key=lambda p:p['id']),units=sorted(layers),
+                    bound=bound,clock=item['clock'],provider_authorized=False,production_release=False)
+    need(layers and all(P._unit(a['draws'])==u for u,a in layers.items())
+         and observer['sha256']==I.W.sha(I.W.canon(job)+b'\n')
+         and assembly['id'] not in {observer['id'],picture['id'],*(a['id'] for a in layers.values())}
+         and PC.canon({k:job[k] for k in expected})==PC.canon(expected),
+         'wrong independent intake pose, picture or layer roster')
+    orders = []
+    for group in item['layers']:
+        unit = P._unit(group)
+        layer = pins[unit]
+        scope = I.scope_digest(project,event,observer,layer,picture)
+        template = P.ACQ.amodal_intake_request(job,observer,layer,unit)
+        orders.append(dict(template,scope_sha256=scope,evaluator_inputs=[picture,assembly],
+                           packet_kind=P.AMI.PACKET,packet_review=P.AMI.PACKET_REVIEW,
+                           packet_rule_version=P.AMI.PACKET_REVIEW_RULE,
+                           execution_authorized=False,media_authorized=False,
+                           provider_authorized=False,production_release=False))
+    return orders
+
+
+def _intake_rows(orders,found):
+    """A filename only selects a prospective intake. Never emit a partial pose."""
+    need(orders and len(orders)==len(found) and {q['scope_sha256'] for q in orders}==found.keys(),
+         'missing or repeated private intake selector')
+    supplied = [d for d in found.values() if d is not None]
+    need(len(set(supplied))==len(supplied),'same independent packet supplied for multiple pose units')
+    rows,waiting = [],[]
+    for order in orders:
+        scope = order['scope_sha256']
+        digest = found[scope]
+        if digest is None:
+            waiting.append(order)
+        else:
+            inputs = [order['job']['id'],order['layer']['id'],order['evaluator_inputs'][0]['id']]
+            rows.append(I.proposal(scope,digest,inputs))
+    return ([] if waiting else rows),waiting
+
+
 def _index(work,graph):
     """Group native pose products, private intakes and independent given roots."""
     by,out = graph[:2]
@@ -133,22 +186,18 @@ class _Replay(P._Actor):
         job = self.doc(jid)
         item,groups = self.suite[pose]
         layers = self.units[keys['pose-layer']]
-        need(job['format']==I.AO.JOB_RULE and job['job']==item['job']
-             and job['job_set']==self.pin(self.ji) and job['picture']==self.pin(pid)
-             and layers.keys()==groups.keys() and job['units']==sorted(groups)
-             and job['layers']==[self.pin(i) for i in sorted(layers.values())],
-             'wrong independent intake pose, picture or layer roster')
-        rows = []
+        need(layers.keys()==groups.keys() and all(self.pin(i)['id']==i for i in layers.values()),
+             'wrong independent intake layer identities')
+        P.ACQ.enrolled(job)
+        orders = _amodal_orders(self.live.project,self.live.d['source']['event'],item,job,
+                                self.pin(jid),self.pin(self.ji),self.pin(pid),
+                                {u:self.rec[i][1] for u,i in layers.items()})
         co = self.owner[self.one('component-observation')]
         with D.MA.stage_scope(self.live,self.project,TA.GO.C3,self.by[co]['makes']):
-            for unit in groups:
-                ids = [jid,layers[unit],pid]
-                scope = I.scope_digest(self.live.project,self.live.d['source']['event'],
-                                       *(self.pin(i) for i in ids))
-                digest = I.discover(self.live,scope)
-                if digest is not None:
-                    rows.append(I.proposal(scope,digest,ids))
-        return rows if len(rows)==len(groups) else []
+            found = {q['scope_sha256']:I.discover(self.live,q['scope_sha256']) for q in orders}
+        rows,waiting = _intake_rows(orders,found)
+        self.pending_amodal.extend(waiting)
+        return rows
 
     def existing(self,rule,requests):
         super().existing(rule,requests)
@@ -242,6 +291,7 @@ def checked(m,project,home,scope,stages,grant):
     for who in work['actors']:
         live = _Replay(m,project,local,work,who,by,out,selected,guards)
         live.replayed = []
+        live.pending_amodal = []
         ordered = [r for r in rules.values() if r['actor']==who]
         need(tuple(r['pose'] for r in ordered if r['coordinator']==P.PR.PLAN)==P.NC.pose_slots(),
              'incomplete native pose order')
@@ -264,8 +314,11 @@ def checked(m,project,home,scope,stages,grant):
     for live in snapshots:
         live.fresh()
     TA.CEL.approved(None,m,ids)
+    waiting = [q for live in snapshots for q in live.pending_amodal]
+    if waiting and not missing:
+        raise PendingAmodal(waiting)
     need(missing or (not pending and rules.keys()<=bound.keys()),
          'independent calibration, observer and complete amodal evidence required')
-    return dict(plan,project=doc,requests=missing,actor_stages=bound,
+    return dict(plan,project=doc,requests=missing,actor_stages=bound,pending_amodal=waiting,
                 holds=['Current signed pose checks and independent visible and amodal evidence required.']
                       if missing else [])

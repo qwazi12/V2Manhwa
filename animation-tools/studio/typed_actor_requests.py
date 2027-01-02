@@ -572,8 +572,16 @@ def after_run(m,project,home,project_path,base_sha,stages):
             from studio import typed_pose_requests as TP
             phase = ('approved C3 adoption and assembly, exact pose groups, renderer guards '
                      'and independent observation packets required')
-            result = TP.checked(m,project,home,scope,stages,current())
+            try:
+                result = TP.checked(m,project,home,scope,stages,current())
+            except TP.PendingAmodal as hold:
+                current()
+                need(hold.orders,'missing independent amodal work orders')
+                return dict(D.CA.held('Current independent amodal packets required for the outstanding pose units.'),
+                            pending_amodal_count=len(hold.orders),execution_authorized=False,
+                            provider_authorized=False,media_authorized=False)
             if not result['requests']:
+                need(not result.get('pending_amodal'),'incomplete independent pose evidence')
                 return None
         phase = 'source or declaration changed while preparing typed actor requests'
         current()
@@ -581,6 +589,7 @@ def after_run(m,project,home,project_path,base_sha,stages):
         return dict(format=D.CA.FORMAT,status='NEXT_EXACT_GRAPH_PREPARED_NOT_EXECUTED',
                     holds=[dict(scope='typed-actors',reason=reason) for reason in result['holds']],
                     request_count=len(result['requests']),next_project=successor,
+                    **({'pending_amodal_count':len(result['pending_amodal'])} if result.get('pending_amodal') else {}),
                     provider_authorized=False,production_ready=False,release_authorized=False,media_authorized=False,
                     executed_next_graph=False)
     except (Exception,SystemExit):

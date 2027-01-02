@@ -302,6 +302,8 @@ SUITES = {
     'typed_directive_intake':'regress/typed_directive_intake.py',
     'typed_air_intake':'regress/typed_air_intake.py',
     'typed_prop_intake':'regress/typed_prop_intake.py',
+    'typed_pending_amodal':'regress/typed_pending_amodal.py',
+    'typed_continuity_proposals':'regress/typed_continuity_proposals.py',
     'typed_component_evidence':'regress/typed_component_evidence.py',
     'typed_pose_requests':'regress/typed_pose_requests.py',
     'typed_metric_integrity':'regress/typed_metric_integrity.py',
