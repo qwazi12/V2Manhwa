@@ -3,6 +3,7 @@
 Only declarations are derived. Documentary authoring, independent reviews,
 current source grants and worker releases remain the ordinary runner's job.
 """
+from collections import namedtuple
 from pathlib import Path
 
 from motion import worker as W
@@ -32,6 +33,10 @@ WIND = tuple(k.replace('_','-') for k in sound.WIND)
 PRIOR = ('source-continuity-requirements','actor-visibility')
 REVIEW = ROLES['continuity_author_review']
 RAW = ROLES['continuity_author_source']
+DIRECTIVE = ROLES['world_directive_review']
+TRANSITION = ROLES['wind_review']
+AIR = ROLES['air_review_packet']
+_Review = namedtuple('_Review','slot worker anchor parents proposal')
 KINDS = {*PRIOR,'approved-source-continuity','approved-continuity-authoring',
          'approved-continuity-compile','world-source-evidence','world-directives',
          'world-compile','actor-state-plan','actor-state-tracks','air-roster','air-spec',
@@ -95,83 +100,126 @@ def _roots(graph,home,roles):
 
 
 def _intakes(graph):
-    from studio import typed_continuity_intake as I
-    return {sid for sid,st in graph[0].items() if sid.startswith('tci-')
-            or I.MODE in st.get('run',()) or I.WORKER in st.get('run',())
-            or any(o['kind']==I.KIND or o['id'].startswith('tci-') for o in graph[1][sid])}
+    from studio import typed_continuity_intake as C, typed_directive_intake as D
+    return {sid for sid,st in graph[0].items() if sid.startswith(('tci-','tdi-'))
+            or any(a.MODE in st.get('run',()) or a.WORKER in st.get('run',()) for a in (C,D))
+            or any(o['kind'] in (C.KIND,D.KIND) or o['id'].startswith(('tci-','tdi-'))
+                   for o in graph[1][sid])}
 
 
 def _deferred(graph,row,inputs):
-    """Only the review may arrive late. The raw authoring remains an original root."""
-    from studio import typed_continuity_intake as I
+    """Rebuild only the exact review slots reached so far, in worker order."""
+    from studio import typed_continuity_intake as C, typed_directive_intake as D
     declared = _intakes(graph)
-    if (set(ROLES.values())-OPTIONAL-inputs.keys())!={REVIEW}:
-        need(not declared,'mixed or incomplete continuity review sources')
-        return None
+    missing = set(ROLES.values())-OPTIONAL-inputs.keys()
+    if not missing or not missing<={REVIEW,DIRECTIVE,TRANSITION,AIR}:
+        need(not declared,'mixed or incomplete private world sources')
+        return []
     by,out = graph[:2]
-    need(not any(str(a.get('is','')).startswith('exact caller-pinned '+REVIEW)
-                 for st in by.values() for a in st.get('assets',{}).values() if isinstance(a,dict)),
-         'hidden original continuity review')
-    # Derive the ordinary ledger using the same recipe, without asking for
-    # world source proofs until the independent author guard is available.
-    prefix,_,_,used = _scene(graph,row,{})
-    ledger, = prefix
-    need(ledger['mode']=='approved-source-continuity','unexpected continuity prefix')
-    raw, = inputs[RAW]
-    parents = [row['plan'],row['stage'],ledger['id'],out[raw][0]['id']]
-    intake = I.replay(graph,parents) if ledger['id'] in by else None
-    need(declared==({intake['id']} if intake else set()),'unrelated continuity intake')
-    if ledger['id'] in by:
-        order = list(by)
-        pos = order.index(ledger['id'])+1
-        need((intake and order[pos:pos+1]==[intake['id']]) or (not intake and pos==len(order)),
-             'interrupted continuity review sequence')
-    return prefix,used,parents,intake
+    need(not any(str(a.get('is','')).startswith('exact caller-pinned '+k)
+                 for st in by.values() for a in st.get('assets',{}).values()
+                 if isinstance(a,dict) for k in missing),'hidden original world review')
+
+    def artifact(sid):
+        o, = out[sid]
+        return o['id']
+
+    def given(key):
+        sid, = inputs[key]
+        return artifact(sid)
+
+    # Prop review enters only with the later state batch. The world prefix
+    # must replay identically there and before any prop packet was supplied.
+    world = {k:v for k,v in inputs.items() if k in ROLES.values()}
+    reviews = []
+    for slot,worker,mode in ((REVIEW,C,'approved-source-continuity'),
+                             (DIRECTIVE,D,'approved-continuity-compile'),
+                             (TRANSITION,D,'approved-air-spec'),
+                             (AIR,None,state.AIR_REQUEST)):
+        if slot not in missing:
+            continue
+        # The independent ledger precedes both authoring and world adoption.
+        # continue_state can otherwise declare world evidence out of sequence.
+        prefix,_,_,_ = _scene(graph,row,{} if slot==REVIEW else world,reviews=reviews)
+        need(prefix and prefix[-1]['mode']==mode,'unexpected native review boundary')
+        anchor = prefix[-1]['id']
+        if slot==REVIEW:
+            parents = [row['plan'],row['stage'],anchor,given(RAW)]
+        elif slot==AIR:
+            parents = [anchor,given(ROLES['air_field_reference']),
+                       *(artifact(s) for s in inputs[ROLES['air_material_references']])]
+        else:
+            raw,support = (('world_directive_source','world_directive_support') if slot==DIRECTIVE
+                           else ('wind_authoring_source','wind_support'))
+            parents = [artifact('source-normalization'),artifact('reading-normalization'),
+                       row['plan'],row['stage'],row['motion'],given(ROLES[raw]),
+                       *(artifact(s) for s in inputs.get(ROLES[support],()))]
+        need(len(parents)==len(set(parents)),'aliased review inputs')
+        q = worker.replay(graph,parents) if worker and anchor in by else None
+        reviews.append(_Review(slot,worker,anchor,parents,q))
+        if not q:
+            break
+    actual = [r.proposal['id'] for r in reviews if r.proposal]
+    need(len(set(actual))==len(actual) and set(actual)==declared,'foreign or repeated world intake')
+    return reviews
 
 
-def _waiting(row):
-    return [dict(scope=row['scene'],reason='Current independent continuity-author-review required '
-                 'for this plan, stage, approved continuity ledger and original authoring source.')]
+def _waiting(row,slot):
+    target = {REVIEW:'plan, stage, approved continuity ledger and original authoring source',
+              DIRECTIVE:'local plan, stage, motion, world directive source and its supporting evidence',
+              TRANSITION:'local plan, stage, motion, wind transition source and its supporting evidence',
+              AIR:'current air calibration request and independent field and material references'}
+    return [dict(scope=row['scene'],reason='Current independent '+slot+' required for the '+target[slot]+'.')]
 
 
 def continuity_inputs(graph,scope):
     """Extra artifact IDs the signed preview must verify before private discovery."""
     row, = scope[TP.FIELD]
-    deferred = _deferred(graph,row,roots(graph,None))
-    if not deferred:
-        return []
-    _,_,parents,intake = deferred
-    if parents[2] not in graph[0]:
-        return []
-    stages = [parents[2]]+([intake['id']] if intake else [])
-    need(set(stages)<=set(scope['auxiliary']) and not any(
-        set(stages).intersection(group) for group in scope['bindings'].values()),
-        'continuity review cannot replace an original role')
-    return parents+stages[1:]
+    ids,stages = [],set()
+    for r in _deferred(graph,row,roots(graph,None)):
+        if r.anchor not in graph[0]:
+            break
+        ids.extend([*r.parents,r.anchor])
+        stages.add(r.anchor)
+        if r.proposal:
+            sid = r.proposal['id']
+            ids.append(sid)
+            stages.add(sid)
+    need(stages<=set(scope['auxiliary']) and not any(
+        stages.intersection(group) for group in scope['bindings'].values()),
+        'private world review cannot replace an original role')
+    return list(dict.fromkeys(ids))
 
 
 def resume(m,project,home,graph,scope,orders,result):
     """Called only after signed preview replay and current parent receipts."""
-    from studio import typed_continuity_intake as I
     scenes.MA.active(scenes.SP.M.MODE)
-    parents = continuity_inputs(graph,scope)
-    need(parents and len(orders['scenes'])==1 and scope['project_sha256']==PC.digest(project)
+    need(continuity_inputs(graph,scope) and len(orders['scenes'])==1
+         and scope['project_sha256']==PC.digest(project)
          and graph==PC.project_structure(project,RUN.PL.POLICY,PC.ROOT,Path(home).resolve()),
          'current local review scope required')
-    if len(parents)==5:
-        sid = parents[-1]
-        need(I.verify_derived(m,project,parents[:4],sid)==sid,'foreign continuity review')
-        return result
     row, = scope[TP.FIELD]
-    need(result==(project,[],_waiting(row)) and batch(project,home,graph,scope,orders)==result,
-         'current complete world inputs and pending continuity review required')
-    digest,q = I.pending(m,project,parents)
-    need(PC.hash_ok(digest),'current signed review scope required')
-    if q is None:
-        return project,[],[dict(_waiting(row)[0],scope_sha256=digest)]
-    need(q==I.proposal(digest,q['params']['packet_sha256'],parents,graph)
-         and q['id'] not in graph[0],'substituted continuity packet')
-    return _replay(project,home,graph,[q],[])
+    for r in _deferred(graph,row,roots(graph,home)):
+        if r.anchor not in graph[0]:
+            break
+        if r.proposal:
+            sid = r.proposal['id']
+            need(r.worker.verify_derived(m,project,r.parents,sid)==sid,'foreign private world review')
+            continue
+        waiting = _waiting(row,r.slot)
+        need(result==(project,[],waiting) and batch(project,home,graph,scope,orders)==result,
+             'current complete world inputs and pending review required')
+        if not r.worker:
+            # AIR references cannot substitute for a separate signed packet.
+            return result
+        digest,q = r.worker.pending(m,project,r.parents)
+        need(PC.hash_ok(digest),'current signed review scope required')
+        if q is None:
+            return project,[],[dict(waiting[0],scope_sha256=digest)]
+        need(q==r.worker.proposal(digest,q['params']['packet_sha256'],r.parents,graph)
+             and q['id'] not in graph[0],'substituted private world packet')
+        return _replay(project,home,graph,[q],[])
+    return result
 
 
 def _plan(graph,rows,inputs,*,prop_count=None):
@@ -180,33 +228,31 @@ def _plan(graph,rows,inputs,*,prop_count=None):
     original = SD._stages(graph[0])
     need(row['stages']['plan']!=original['plan'] and row['native_range'][0]==0,
          'one complete source clock and separate local plan required')
-    deferred = _deferred(graph,row,inputs)
-    intake = None
-    if deferred:
-        prefix,used,_,intake = deferred
-        if not intake:
-            need(prop_count is None,'continuity review required before state')
-            _inventory(graph,KINDS|STATE_KINDS,used|{s for k,s in original.items() if k in KINDS})
-            return prefix,_waiting(row),{row['scene']:{}}
-    requests,waiting,winds,used = _scene(graph,row,inputs,prop_count=prop_count,intake=intake)
-    if intake:
-        need(requests[:1]==prefix and requests[1]['mode']=='approved-continuity-authoring',
-             'wrong deferred continuity prefix')
-        requests.insert(1,intake)
+    reviews = _deferred(graph,row,inputs)
+    pending = reviews[-1] if reviews and not reviews[-1].proposal else None
+    need(not pending or prop_count is None,'complete private world evidence required before state')
+    available = {} if pending and pending.slot==REVIEW else inputs
+    requests,waiting,winds,used = _scene(graph,row,available,prop_count=prop_count,reviews=reviews)
+    if pending:
+        need(requests[-1]['id']==pending.anchor,'declaration beyond a pending review')
+        waiting = _waiting(row,pending.slot)
+    if reviews:
         # State admission follows sound, but the wind sequence itself must
         # remain contiguous, even when a caller replays bindings directly.
         sequence = [q['id'] for q in requests if q['mode'] not in STATE_KINDS]
         order = list(graph[0])
-        at = order.index(sequence[0])
         present = [s for s in sequence if s in graph[0]]
-        need(present==sequence[:len(present)]==order[at:at+len(present)]
-             and (present==sequence or present[-1]==order[-1]),'interrupted private world batch')
-    kinds = KINDS if prop_count is None else KINDS|STATE_KINDS
+        if present:
+            at = order.index(present[0])
+            need(present==sequence[:len(present)]==order[at:at+len(present)]
+                 and ((not pending and present==sequence) or present[-1]==order[-1]),
+                 'interrupted private world batch')
+    kinds = KINDS if prop_count is None and not pending else KINDS|STATE_KINDS
     _inventory(graph,kinds,used|{s for k,s in original.items() if k in KINDS})
     return requests,waiting,{row['scene']:winds}
 
 
-def _scene(graph,row,inputs,*,prop_count=None,intake=None):
+def _scene(graph,row,inputs,*,prop_count=None,reviews=()):
     by,out,_,_,selected,guards = graph
     scene = row['scene']
     need(all(
@@ -227,19 +273,25 @@ def _scene(graph,row,inputs,*,prop_count=None,intake=None):
         if key in inputs:
             items = [out[s][0] for s in inputs[key]]
             evidence[field] = items if key in MANY else items[0]
-    if intake:
-        from studio import typed_continuity_intake as I
-        review, = out[intake['id']]
-        need(REVIEW not in inputs and not review.get('source') and review['id']==intake['id']
-             and review['kind']==I.KIND,'continuity guard must be a distinct derived review')
-        evidence['continuity_author_review'] = review
+    derived,insert = {},{}
+    for r in reviews:
+        if not r.proposal:
+            continue
+        sid = r.proposal['id']
+        review, = out[sid]
+        field, = [k for k,v in ROLES.items() if v==r.slot]
+        need(r.slot not in inputs and not review.get('source') and review['id']==sid
+             and review['kind']==r.worker.KIND and sid not in derived and r.anchor not in insert,
+             'private review must be a distinct derived packet')
+        derived[sid] = evidence[field] = review
+        insert[r.anchor] = r.proposal
 
     def role(item,kind,source):
-        if intake and item==review:
+        if item['id'] in derived:
             # continue_state names the documentary slot as data. Preserve
             # the actual, independently gated kind in the dependency graph.
-            need(source and kind=='data' and item['kind']==I.KIND,'wrong continuity review role')
-            return review['id']
+            need(source and kind=='data' and item==derived[item['id']],'wrong private world review role')
+            return item['id']
         need(source and kind==item['kind']=='data' and item==registered.get(item['id']),
              'foreign world evidence source')
         return item['id']
@@ -277,6 +329,8 @@ def _scene(graph,row,inputs,*,prop_count=None,intake=None):
             owners[sid] = sid
         if mode not in PRIOR:
             requests.append(dict(id=sid,mode=mode,needs=deps,inputs=ids,params=params))
+            if sid in insert:
+                requests.append(insert.pop(sid))
         return sid
 
     start,stop = row['native_range']
@@ -288,10 +342,8 @@ def _scene(graph,row,inputs,*,prop_count=None,intake=None):
         lambda scope,reason: holds.append(dict(scope=scope,reason=reason)),role,prop_count=prop_count)
     # Neither the world recipe's prop review nor its complete state admission
     # is a wind prerequisite. Never turn a wind result into a state approval.
-    missing = [key for key in ROLES.values() if key not in OPTIONAL and key not in inputs]
-    if intake:
-        need(missing==[REVIEW],'incomplete world inputs for private review')
-        missing = []
+    need(not insert,'detached private world intake')
+    missing = [key for field,key in ROLES.items() if key not in OPTIONAL and field not in evidence]
     winds = {k.replace('_','-'):[result[k]] for k in sound.WIND if k in result}
     need((len(winds)==len(WIND))==(not missing),'incomplete or unauthorized wind recipe')
     if missing:
@@ -398,7 +450,7 @@ def _world(project,home,graph,scope,orders,setup):
          'current local source plan without an outstanding grounded turn required')
     inputs = roots(graph,home)
     if _intakes(graph):
-        need(len(continuity_inputs(graph,scope))==5,'foreign continuity review stage')
+        need(continuity_inputs(graph,scope),'foreign private world review stage')
     for key in ROLES.values():
         ids = inputs.get(key,[])
         if key in scope['bindings']:

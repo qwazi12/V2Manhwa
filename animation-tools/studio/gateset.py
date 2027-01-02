@@ -389,6 +389,10 @@ def department_roster_gate(c):
     from studio import department_work_roster_record as DWR
     return DWR.gate(c)
 
+def typed_directive_review_gate(c):
+    from studio import typed_directive_intake as TDI
+    return TDI.gate(c)
+
 def typed_continuity_review_gate(c):
     from studio import typed_continuity_intake as TCI
     return TCI.gate(c)
@@ -398,8 +402,10 @@ REVIEW_INTAKE_CODE=list(dict.fromkeys(CONT_CODE+[
     'studio/receipt_binding.py','studio/lineage.py','studio/run.py','finish/production_cels.py',
     'finish/production_cel_worker.py','studio/typed_plan_bindings.py','studio/typed_stage_requests.py',
     'world/source_proof.py','studio/typed_design_requests.py']))
+DIRECTIVE_INTAKE_CODE=list(dict.fromkeys(WSPCODE+REVIEW_INTAKE_CODE+['studio/typed_directive_intake.py']))
 
 ROUTES={
+ 'typed-directive-review-intake':{'typed-directive-review-intake':(typed_directive_review_gate,DIRECTIVE_INTAKE_CODE)},
  'typed-continuity-review-intake':{'typed-continuity-review-intake':(typed_continuity_review_gate,REVIEW_INTAKE_CODE)},
  'recurring-source-state-work':{'recurring-source-state-work':(recurring_state_work_gate,SNCODE+['studio/recurring_state_work_record.py','series/recurring_state_scope.py','studio/panel_state_work_record.py','series/panel_state_scope.py','plan/source_population_work.py','series/catalog.py','finish/production_cel_worker.py','finish/production_cels.py','studio/role_output.py'])},
  'chapter-panel-state-work':{'chapter-panel-state-work':(panel_state_work_gate,SNCODE+['studio/panel_state_work_record.py','series/panel_state_scope.py','plan/source_population_work.py','series/catalog.py','finish/production_cel_worker.py','finish/production_cels.py','studio/role_output.py'])},
@@ -694,7 +700,7 @@ ROUTES={
      'studio/provider_request_input.py','studio/character_code_guards.py','studio/code_closure.py',
      'studio/role_output.py','studio/run.py','studio/lineage.py','studio/production_contract.py',
      'finish/art_dispatch_store.py','finish/production_cels.py',*PDRCODE])} if k==PPF.KIND else {})} for k in PDR.DOC},
- 'world-source-evidence':{'source-evidence':(WSP.ledger_gate,WSPCODE)},
+ 'world-source-evidence':{'source-evidence':(WSP.ledger_gate,DIRECTIVE_INTAKE_CODE)},
  'world-directives':{'source-proof':(CR.world_directives_source_proof,WSPCODE+CONT_CODE)},
  'plan':{'coverage':(LEG.coverage,LEGCODE),'frames':(LEG.frames,LEGCODE)},
  'sheet':{'sheet':(LEG.artifact,LEGCODE)},

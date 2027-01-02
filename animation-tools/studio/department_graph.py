@@ -899,6 +899,10 @@ def declaration(mode,sid,params):
         from assets import historical_character_archive as HCA
         need(set(params)==({'output_id','item'} if mode==HCA.CANDIDATE else {'output_id'}),'exact historical archive or candidate item declaration required')
         return RUN.HISTORICAL_CHAR_WORKER,'character-design',[HCA.declaration(mode,params['output_id'],params.get('item'))]
+    if mode==RUN.TYPED_DIRECTIVE_MODE:
+        from studio import typed_directive_intake as I
+        need(set(params)=={'output_id','scope_sha256','packet_sha256'},'exact world subject and review digest required')
+        return I.WORKER,'world',[I.declaration(params['output_id'],params['scope_sha256'],params['packet_sha256'])]
     if mode==RUN.TYPED_CONTINUITY_MODE:
         from studio import typed_continuity_intake as I
         need(set(params)=={'output_id','scope_sha256','packet_sha256'},'exact continuity subject and review digest required')
@@ -1617,7 +1621,17 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};cnt=Counter(kinds[i] for i in selected);guard=Counter(kinds[i] for i in available-set(selected))
             if mode==RUN.NATIVE_WSP_MODE:
-                need(all(cnt[k]==1 for k in ('story-source','story-reading','plan-2','stage')) and cnt['motion']<=1 and cnt['data']>=2 and (not guard or (cnt['motion']==1 and guard==Counter({'grounded-turn-force-authority':1}))),'exact typed source/reading/plan/stage, raw target and signed packet plus claim evidence selected; optional current turn authority only for motion')
+                if RUN.TYPED_DIRECTIVE_MODE in cnt:
+                    from studio import typed_directive_intake as I
+                    need(len(selected)>=7 and kinds[selected[6]]==I.KIND and cnt[I.KIND]==1 and not guard,
+                         'one direct world review required in the signed packet slot')
+                    review=selected[6]
+                    rest=selected[:6]+selected[7:]
+                    need(review in by and RUN.coordinator_mode(by[review])==I.MODE
+                         and by[review]['inputs']==rest and I.roles([kinds[i] for i in rest]),
+                         'world review does not match original source and ordered evidence')
+                else:
+                    need(all(cnt[k]==1 for k in ('story-source','story-reading','plan-2','stage')) and cnt['motion']<=1 and cnt['data']>=2 and (not guard or (cnt['motion']==1 and guard==Counter({'grounded-turn-force-authority':1}))),'exact typed source/reading/plan/stage, raw target and signed packet plus claim evidence selected; optional current turn authority only for motion')
             else:need(cnt==Counter({'plan-2':1,'stage':1,'motion':1,'data':1,'world-source-evidence':1}) and guard==Counter({'approved-continuity-compile':1}),'exact reviewed raw directive and continuity guard roles')
         if mode==RUN.STATE_JOIN_MODE:
             from world import approved_native_state_join as NJ
@@ -1879,6 +1893,16 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             roles=[kinds[i] for i in selected]
             if mode=='environment-frame-plan':need(roles in (['renderrequest','environment-surface-package'],['renderrequest','environment-surface-package','environment-light-design']),'exact ordered environment request, source package and optional light design required')
             else:need(roles[:2] in (['background-layout','environment-light-intent'],['background-layout','environment-light-authoring-request']) and len(roles)>2 and all(k in (('panel','data','world-source-evidence','story-source') if roles[1]=='environment-light-authoring-request' else ('panel','data','world-source-evidence')) for k in roles[2:]) and selected[2:]==sorted(selected[2:]),'light design needs selected layout, signed given intent and exact ordered source refs')
+        if mode==RUN.TYPED_DIRECTIVE_MODE:
+            from studio import typed_directive_intake as I
+            need(I.dependencies(q['needs'],selected) and set(selected)==available
+                 and all(len(out[n])==1 and out[n][0]['id']==i
+                         for n,i in zip(q['needs'],selected,strict=True))
+                 and I.roles([out[n][0]['kind'] for n in q['needs']])
+                 and all(out[n][0].get('source') for n in q['needs'][5:])
+                 and not any(o['kind']==I.KIND and by[n]['needs'][5]==q['needs'][5]
+                             for n,items in out.items() for o in items),
+                 'one private review required for the exact world or wind source and support')
         if mode==RUN.TYPED_CONTINUITY_MODE:
             from studio import typed_continuity_intake as I
             need(q['needs']==selected[:3]+['src-continuity-author-source'] and len(selected)==4

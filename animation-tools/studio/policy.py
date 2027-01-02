@@ -300,6 +300,7 @@ POLICY=dict(
   NCP.KIND:{'native-continuity-proof':NCP.RULES},
   CR.SOURCE_REQUIREMENTS:{'source-obligations':CR.SOURCE_RULES},
   'approved-source-continuity':{'approved-source-continuity':'approved-continuity-symbolic-1'},
+  'typed-directive-review-intake':{'typed-directive-review-intake':'typed-directive-review-intake-1'},
   'typed-continuity-review-intake':{'typed-continuity-review-intake':'typed-continuity-review-intake-1'},
   'approved-continuity-authoring':{'approved-continuity-authoring':'approved-continuity-symbolic-1','source-authority':'continuity-authority-2'},
   'approved-continuity-compile':{'approved-continuity-compile':'approved-continuity-compile-4'},

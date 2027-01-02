@@ -583,15 +583,22 @@ def field_units(path,value):
     if type(value) in (int,float):return 'schema-defined-number'
     return 'typed-json'
 
-def approval_facts(ledger):
+def approval_evidence(ledger,private_scope_sha256=None):
+    # An original input must be signed before its own source grant. Preserve
+    # its exact evidence. A later private response also signs the current
+    # grant, target and ordered pins via the intake's rebuilt subject digest.
+    unsigned={k:v for k,v in ledger.items() if k!='approval'}
+    if private_scope_sha256 is None:return digest(unsigned)
+    from studio import production_contract as PC
+    need(ledger.get('format')==NATIVE_FORMAT and PC.hash_ok(private_scope_sha256),
+         'exact current native private directive subject required')
+    return digest(dict(private_scope_sha256=private_scope_sha256,ledger=unsigned))
+
+def approval_facts(ledger,*,private_scope_sha256=None):
     r=ledger['raw']
     out=dict(action='approve-world-source-evidence',artifact=r['id'],version=r['version'],fingerprint=r['fp'],sha256=r['sha256'],
                 gate='source-proof',rule_version=RULES,unit='typed-world-fields',units=[x['path'] for x in ledger['claims']],decision='source-proof-approved',
-                evidence=digest({k:v for k,v in ledger.items() if k!='approval'}))
-    # Project identity is stable before the signed packet itself becomes an
-    # owner-authorized raw input. Binding the grant event into packet bytes
-    # would make the source grant circular. Current exact grant must still
-    # authorize all actual roots and is checked on every native replay.
+                evidence=approval_evidence(ledger,private_scope_sha256))
     if ledger.get('format')==NATIVE_FORMAT:out['project']=ledger['project_identity']['project']
     return out
 def literal(value,quote_text):
@@ -627,7 +634,16 @@ def wait_native(ok,msg):
     if not ok:raise Hold(msg)
 
 def inspect_ledger(c,m,rec,a,d,packet=None):
+    if d.get('format')==NATIVE_FORMAT:
+        need(packet is not None and a.get('draft') is False,'native source proof requires distinct ordinary signed packet adoption')
+    return _inspect_fields(c,m,rec,a,d,packet)
+
+def _inspect_fields(c,m,rec,a,d,packet,*,private_scope_sha256=None):
+    """Shared claim validation. An intake may check its own prospective bytes
+    before registration. Only inspect_ledger admits a registered packet."""
     native=d.get('format')==NATIVE_FORMAT
+    need(private_scope_sha256 is None or (native and packet is None),
+         'a registered ledger cannot supply its own review scope')
     base={'format','raw','context','author','claims','approval'}
     need(set(d)==base|({'project_identity','reading'} if native else set()) and d['format'] in (FORMAT,NATIVE_FORMAT) and text(d['author']) and isinstance(d['claims'],list),'invalid source ledger format')
     # Never select legacy raw-alias path for a canonical typed plan, even if
@@ -637,9 +653,17 @@ def inspect_ledger(c,m,rec,a,d,packet=None):
     need(native==is_native,'canonical typed plan requires native source ledger and exact normalized story/reading, legacy data alias refused')
     reading=None;projection=None
     if native:
-        need(packet is not None and a.get('draft') is False,'native source proof requires distinct ordinary signed packet adoption')
-        _,pr=selected(rec,pin(rec[packet][1]),{'data'},'independent signed packet')
-        need(direct(a,packet) and CEL.read(rec[packet][0])==d,'native source proof packet differs')
+        from studio import typed_directive_intake as intake
+        if packet is None:
+            need(a.get('kind')==intake.KIND and a.get('draft') is False and a['id'] not in rec
+                 and intake.PC.hash_ok(private_scope_sha256),'private directive response preflight only')
+        else:
+            _,pr=selected(rec,pin(rec[packet][1]),{'data',intake.KIND},'independent signed packet')
+            need(a.get('draft') is False and direct(a,packet),'native source proof packet not selected')
+            if pr['kind']==intake.KIND:
+                private_scope_sha256=intake.require_packet(m,c,rec,a,packet,d)
+                need(intake.PC.hash_ok(private_scope_sha256),'current registered directive subject required')
+            need(same(CEL.read(rec[packet][0]),d),'native source proof packet differs')
         reading,projection=native_context(c,m,rec,a,d)
     rawpath,rawa=selected(rec,d['raw'],{'data','wind-source','wind-contract','wind-authoring'},'raw authored target')
     require_direct(a,[rawa['id']],'raw authored candidate')
@@ -650,7 +674,10 @@ def inspect_ledger(c,m,rec,a,d,packet=None):
     if payload['format'] in ('wind-adapter-contract-1','wind-authoring-1'):
         need('motion' in d['context'] and payload.get('motion_sha256')==WIND.digest(values['motion']),'wind contract motion mismatch')
     expected,missing=slots(payload,clock.terminal_i,shots);missing+=completeness(payload,S,P,clock)
-    claims={};used={rawa['id'],*[r['id'] for r in d['context'].values()]};used.update([packet,reading] if native else []);owner=False;verified_design=set()
+    claims={};used={rawa['id'],*[r['id'] for r in d['context'].values()]};owner=False;verified_design=set()
+    if native:
+        used.add(reading)
+        if packet is not None:used.add(packet)
     source_pins=set();independent_checked=set()
     for r in d['claims']:
         need(set(r)=={'path','scope','value_sha256','relation','evidence'} and r['path'] in expected and r['path'] not in claims,'foreign/duplicate authored field claim')
@@ -730,11 +757,12 @@ def inspect_ledger(c,m,rec,a,d,packet=None):
     if sig is None:missing.append(('approval','missing independent source approval'))
     else:
         from common import signature_problem,SG
-        facts=approval_facts(d);form=SG.facts(**facts)
+        facts=approval_facts(d,private_scope_sha256=private_scope_sha256);form=SG.facts(**facts)
         need(isinstance(sig,dict) and set(sig)==set(SG.FORM)|{'sig'} and all(same(sig.get(k),v) for k,v in form.items() if k not in ('signer','key_id','event','time')),'stale/foreign source approval facts')
         need(sig.get('signer')!=d['author'],'source evidence author cannot approve own ledger')
         role='owner' if owner else 'reviewer'
-        need(not signature_problem(sig,role,m.trust,m.ledger()),'invalid independent source approval or role')
+        events=m.ledger()
+        need(not signature_problem(sig,role,m.trust,dict(events) if native and packet is None else events),'invalid independent source approval or role')
         if native:need(SG.verify({k:v for k,v in sig.items() if k!='sig'},sig['sig'],m.trust,role)==role,'native source approval requires exact enrolled role, not owner acting as independent reviewer')
     return dict(ledger=d,raw=rawa,expected=expected,claims=claims,missing=missing,source_count=len(source_pins),owner_required=owner)
 
@@ -750,9 +778,13 @@ def stage_declared(c,a):
     return hits[0]
 
 def packet_input(rec,ids):
+    from studio import typed_directive_intake as intake
     hits=[]
     for i in ids:
         p,a=rec[i]
+        if a['kind']==intake.KIND:
+            hits.append(i)
+            continue
         if a['kind']!='data' or p.suffix.lower()!='.json':continue
         d=CEL.read(p)
         if isinstance(d,dict) and d.get('format')==NATIVE_FORMAT:hits.append(i)

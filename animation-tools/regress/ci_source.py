@@ -178,6 +178,7 @@ DATA_ONLY_REVIEWED = frozenset({
     'typed_visible_replay.py',
     'typed_continuity_intake.py',
     'typed_wind_intake.py',
+    'typed_directive_intake.py',
     'typed_component_evidence.py',
     'typed_pose_requests.py',
     'typed_metric_integrity.py',

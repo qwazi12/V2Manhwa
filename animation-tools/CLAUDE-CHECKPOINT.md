@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `1cf466fc32004db836458cf543d239b0cd5ef901`
+Unsigned one scene waits for owner source permission. Continuity ledger now precedes private author and reviewer evidence. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_continuity_intake typed_wind_intake typed_visible_replay` 29/29.
+Live signatures, observer and media untested. 1,761 open. Next check world and wind review evidence after permission renewal.
+
 ## Stage 1 · `904e7aca770b3c1b9e4016f7c5aebbe3c930f070`
 Unsigned one scene waits for owner source permission. Current private acquisition witness scope. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_visible_identity typed_visible_replay` 29/29 after fixing the inert fixture's missing status.
 No live observer, signing or media tested. Inventory cannot launch an observer. 1,761 open. Next verify independent continuity intake.

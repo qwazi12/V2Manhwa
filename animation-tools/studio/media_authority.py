@@ -96,6 +96,7 @@ _DESIGN_RETURN_WORKER='assets/design_returns.py'
 _DESIGN_METADATA={'design-candidate-batch':'design-art-candidate-set',
                   'design-candidate-pack':'design-art-candidate-pack'}
 ORDINARY_SCENE_PRIVATE={
+    'typed-directive-review-intake':('studio/typed_directive_intake.py','typed-directive-review-intake'),
     'typed-continuity-review-intake':('studio/typed_continuity_intake.py','typed-continuity-review-intake'),
     'typed-pose-amodal-intake':('studio/typed_pose_intake.py','articulation-amodal-review-packet'),
     'design-art-return-bytes':(_DESIGN_RETURN_WORKER,'design-art-return-bytes'),

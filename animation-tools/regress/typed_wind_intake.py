@@ -9,15 +9,21 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT),str(ROOT/'studio')]
 from regress import typed_single_wind as single
 from studio import typed_continuity_intake as I, typed_wind_requests as T
+from studio import typed_directive_intake as D
 
 graph_for,repin = single.R.graph_for,single.repin
 
 
-def prepared(test):
+def prepared(test,*,late=False):
     documents = single.documents
     def deferred(h):
         refs = documents(h)
         del refs[T.FIELD][T.REVIEW]
+        if late:
+            for key in (T.DIRECTIVE,T.TRANSITION,T.AIR):
+                del refs[T.FIELD][key]
+            for key in sorted(T.OPTIONAL):
+                refs[T.FIELD][key] = [single.F.ref(h,key+'.json',dict(role=key,approved=False))]
         return refs
     with patch.object(single,'documents',deferred):
         home,project,scope,orders = single.prepared(test)
@@ -32,6 +38,79 @@ def prepared(test):
 
 
 class Tests(unittest.TestCase):
+    def test_world_then_wind_wait_for_their_own_pins_and_stop_at_air(self):
+        h,p,scope,orders = prepared(self,late=True)
+        row, = scope[T.TP.FIELD]
+        def advance(project,worker,slot,parents,mode,hold):
+            graph = graph_for(project,h)
+            current = repin(project,scope)
+            self.assertTrue(set(parents)<=set(T.continuity_inputs(graph,current)))
+            self.assertNotIn(slot,T.roots(graph,h))
+            q = worker.proposal(T.PC.digest(['scope',slot]),T.PC.digest(['packet',slot]),parents,graph)
+            draft = T.DG.extend(project,[q],h)['project']
+            graph = graph_for(draft,h)
+            fresh = repin(draft,scope)
+            self.assertIn(q['id'],T.continuity_inputs(graph,fresh))
+            result = T.batch(draft,h,graph,fresh,orders)
+            doc,requests,waiting = result
+            self.assertEqual(requests[-1]['mode'],mode)
+            self.assertIn(hold,waiting[0]['reason'])
+            self.assertEqual(doc['stages'][:len(draft['stages'])],draft['stages'])
+            if worker is D:
+                proof = requests[0]
+                self.assertEqual(proof['mode'],T.state.WORLD_PROOF)
+                self.assertEqual(proof['inputs'],[*parents[:6],q['id'],*parents[6:]])
+            with self.assertRaises(ValueError):
+                T.resume(None,draft,h,graph,fresh,orders,result)
+            return doc,q['id']
+
+        parents = T.continuity_inputs(graph_for(p,h),scope)
+        p,continuity = advance(p,I,T.REVIEW,parents,'approved-continuity-compile',T.DIRECTIVE)
+        out = graph_for(p,h)[1]
+        def packet(raw,support):
+            return ['story-source','story-reading',row['plan'],row['stage'],row['motion'],
+                    out['src-'+raw][0]['id'],out['src-'+support+'-0001'][0]['id']]
+        world = packet(D.WORLD,'world-directive-support')
+        wind = packet(D.WIND,'wind-transition-support')
+        p,directive = advance(p,D,T.DIRECTIVE,world,'approved-air-spec',T.TRANSITION)
+        p,transition = advance(p,D,T.TRANSITION,wind,T.state.AIR_REQUEST,T.AIR)
+        graph = graph_for(p,h)
+        current = repin(p,scope)
+        ids = T.continuity_inputs(graph,current)
+        self.assertTrue({continuity,directive,transition,p['stages'][-1]['id']}<=set(ids))
+        doc,requests,holds = T.batch(p,h,graph,current,orders)
+        self.assertEqual((doc,requests),(p,[]))
+        self.assertIn(T.AIR,holds[0]['reason'])
+        self.assertFalse(any(o['kind'] in (T.state.AIR_CALIBRATION,'air-tracks','wind-field')
+                             for outputs in graph[1].values() for o in outputs))
+        with self.assertRaises(ValueError):
+            T.bindings(graph,[row])
+        ref = single.F.ref(h,'unsigned-review-sequence.json',p)
+        loaded,*_ = T.RUN.load(ref['path'],None,expected_project_sha=ref['sha256'])
+        self.assertEqual(loaded,p)
+
+        for fault in ('wrong-support','wrong-raw','reordered','foreign-wsp','missing-reference'):
+            bad = deepcopy(p)
+            stages = bad['stages']
+            by = {s['id']:s for s in stages}
+            st = by[transition]
+            if fault in ('wrong-support','wrong-raw'):
+                n = 6 if fault=='wrong-support' else 5
+                for field in ('inputs','needs'):
+                    st[field][n] = by[directive][field][n]
+            elif fault=='reordered':
+                stages.remove(st)
+                stages.insert(stages.index(by[directive]),st)
+            elif fault=='foreign-wsp':
+                proof = stages[stages.index(st)+1]
+                proof['inputs'][6] = directive
+                proof['needs'][6] = directive
+            else:
+                stages.remove(by['src-air-model-field-reference'])
+            with self.subTest(fault=fault),self.assertRaises((ValueError,T.RUN.Invalid)):
+                g = graph_for(bad,h)
+                T._plan(g,[row],T.roots(g,h))
+
     def test_deferred_guard_never_becomes_a_root_or_approval(self):
         h,p,scope,orders = prepared(self)
         row, = scope[T.TP.FIELD]
