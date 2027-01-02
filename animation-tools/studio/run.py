@@ -157,6 +157,27 @@ def stage_artifact_ids(st,home):
     if 'makes' in st:return [o['id'] for o in st['makes']]
     kind=st.get('kind','code')
     return [f'{kind}:{(R/f).stem}' if kind in PL.POLICY.get('given',[]) else 'src:'+(os.path.relpath((R/f).resolve(),R) if inside(R/f,(R,)) else os.path.relpath((R/f).resolve(),home)) for f in st.get('files',[])]
+def articulation_construction(project,home,stage):
+    """Recognize only native, source-bound inputs to an actor's pose proof.
+
+    A bare coordinator name cannot identify a component request or establish
+    which actor a catalog belongs to. Replay that binding before classifying
+    these upstream records. All input, approval and lineage gates still run.
+    """
+    mode = coordinator_mode(stage)
+    if mode not in (PROVIDER_REQUEST_MODE,GENERATED_OBSERVATION_MODES[1],DESIGN_ADOPTION[1]):
+        return mode
+    if 'character_order_scope' not in project:
+        return None
+    from studio import typed_component_catalog as catalog
+    try:
+        if catalog.construction(project,home,stage,mode):
+            return ('typed-component',mode)
+    except (ValueError,KeyError,TypeError,IndexError,AttributeError,OSError,Invalid):
+        pass
+    return None
+
+
 def articulation_guard_worker(st):
     """Closed rig-consumer commands only. This enables separating exact
     guarded articulation from selected geometry; no general command privilege."""
@@ -3594,9 +3615,9 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
         v=m.verdict(i,g,POL['gates'][m.d['artifacts'][i]['kind']][g]); r=whole_result(); owed={o['rule'].rsplit('/',1)[-1] for o in r['obligations'] if o['rule'] and not o['entity'].startswith('none:')} if r else None
         return owed is not None and not owed&{e['rule'] for e in v['evidence']}
     m.confirms=confirms
-    def blockers(ins,makes,guards=(),trusted_construction=None,guarded_worker=None,trusted_declared=None,stage_id=None):
+    def blockers(ins,makes,guards=(),rig_construction=None,trusted_construction=None,guarded_worker=None,trusted_declared=None,stage_id=None):
         """what keeps a stage from running: problems of its inputs, and whatever is still owed on ANY file they come from, however many stages back"""
-        far=above(list(dict.fromkeys([*ins,*guards]))); selected=data_above(ins); kinds={m.d['artifacts'][i]['kind'] for i in selected}; more=bodies.not_ready(m,ins,makes,gateset.Ctx(R,P,out,None,m).found,trusted_construction=trusted_construction,guards=guards,guarded_worker=guarded_worker)
+        far=above(list(dict.fromkeys([*ins,*guards]))); selected=data_above(ins); kinds={m.d['artifacts'][i]['kind'] for i in selected}; more=bodies.not_ready(m,ins,makes,gateset.Ctx(R,P,out,None,m).found,trusted_construction=rig_construction,guards=guards,guarded_worker=guarded_worker)
         from motion import hand_wave_record as WAVE,standing_bow_record as BOW,hand_point_record as POINT,passive_support_record as PASSIVE
         more+=WAVE.production_hold(m,selected,makes)
         more+=BOW.production_hold(m,selected,makes)
@@ -3682,7 +3703,7 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
             # All declared dependency artifacts are checked even if the command
             # needs only selected siblings as actual direct parents.
             guard_ids=list(dict.fromkeys(dependency_ids+ins+code_guards)); omitted=[i for i in guard_ids if i not in ins]
-            probs=blockers(ins,[o['kind'] for o in st['makes']],omitted,trusted_construction=coordinator_mode(st),guarded_worker=articulation_guard_worker(st),trusted_declared=st['makes'][0] if len(st['makes'])==1 else None,stage_id=st['id'])+lineage.unproven(m,guard_ids,P['stages']); diag=bool(st.get('diagnostic')); draft=diag or bool(probs); row['draft']=draft
+            probs=blockers(ins,[o['kind'] for o in st['makes']],omitted,rig_construction=articulation_construction(P,home,st),trusted_construction=coordinator_mode(st),guarded_worker=articulation_guard_worker(st),trusted_declared=st['makes'][0] if len(st['makes'])==1 else None,stage_id=st['id'])+lineage.unproven(m,guard_ids,P['stages']); diag=bool(st.get('diagnostic')); draft=diag or bool(probs); row['draft']=draft
             if probs and not diag:
                 row.update(state='BLOCKED',why=sorted({f"{p['code']} {p['artifact']}"+(f" [{p['gate']}]" if p.get('gate') else '') for p in probs})); log('WARN','blocked by its inputs',stage=sid,state='BLOCKED'); continue
             snap=sorted((i,m.d['artifacts'][i]['fp'],m.d['artifacts'][i]['version']) for i in ins)

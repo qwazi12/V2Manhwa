@@ -141,6 +141,58 @@ def _propose(project,home,scope,plan,pins):
         'owner approval of every directional catalog are required before adoption.'])
 
 
+def construction(project,home,stage,mode):
+    """Match only a current, canonical C3 intermediate before articulation."""
+    scope = TA.runtime_scope(project,home)
+    graph = TC.TR._graph(project,home)
+    by,out,_,_,selected,guards = graph
+    sid = stage['id']
+    need(by[sid]==stage and sid in scope['auxiliary'] and not stage.get('diagnostic')
+         and len(out[sid])==1 and out[sid][0]['id']==sid,'foreign component prerequisite')
+    profile = {k:scope[k] for k in TA.CSR.CO.PROFILE_FIELDS}
+    req = PC.requirements(source_mode='typed-text',cast=scope['cast'],rates=scope['rates'],**profile)
+    _,bound = TA.TD.context(project,scope,req,graph,home)
+    work = TA.CSR._current(scope,project['character_order_scope'])
+    for who,order in work['actors'].items():
+        role = TCT.ROLE+who
+        if role not in bound:
+            continue
+        if mode==TCT.PRQ.MODE:
+            if bound[role]==[sid]:
+                return True
+            continue
+        job, = bound[TC.BATCH+who]
+        sheet,rig,recipe = by[job]['inputs'][:3]
+        if mode==TA.GO.C3:
+            stem,params = 'component-observation',{}
+            ids = [job,returns.pack_id(who,job),sheet,rig]
+        else:
+            stem,params = 'design-adoption',dict(scoped=True)
+            if stage['inputs'][:3]!=[recipe,sheet,rig]:
+                continue
+            ids = stage['inputs']
+            pack,link = ids[3:]
+            if by[pack]['inputs'][:2]!=[sheet,rig] or by[link]['inputs'][-2:]!=[by[pack]['inputs'][2],pack]:
+                continue
+            component_recipe = by[link]['inputs'][0]
+            need(by[component_recipe]['inputs'][:4]==[job,returns.pack_id(who,job),sheet,rig],
+                 'unrelated component recipe for adoption')
+        if list(selected[sid])!=ids:
+            continue
+        rule = work['roles'][stem+'@'+who]
+        parents = {}
+        for key,i in zip(rule['direct'],ids,strict=True):
+            need(not by[i].get('diagnostic') and len(out[i])==1 and out[i][0]['id']==i
+                 and TA.RUN.coordinator_mode(by[i])==work['roles'][key]['coordinator'],
+                 'wrong component parent')
+            parents[key] = [(i,out[i][0])]
+        q = TA.poses._request(rule,order['order_sha256'],parents,{},params)
+        worker,dept,makes = TA.DG.declaration(q['mode'],q['id'],q['params'])
+        return not guards[sid] and stage==dict(id=q['id'],department=dept,needs=q['needs'],
+            inputs=q['inputs'],guard_inputs=[],run=['{py}',worker,q['mode']],makes=makes,retries=0)
+    return False
+
+
 def checked(m,project,home,scope,stages,grant):
     """Request missing observation declarations before their own packet intake.
     The completed graph must replay full approvals before adoption.

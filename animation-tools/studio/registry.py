@@ -165,6 +165,7 @@ SUITES = {
     'typed_component_integrity':'regress/typed_component_integrity.py',
     'typed_single_actor_setup':'regress/typed_single_actor_setup.py',
     'typed_single_catalog':'regress/typed_single_catalog.py',
+    'typed_component_prerequisites':'regress/typed_component_prerequisites.py',
     'typed_component_evidence':'regress/typed_component_evidence.py',
     'typed_component_transport':'regress/typed_component_transport.py',
     'typed_cast_integrity':'regress/typed_cast_integrity.py',

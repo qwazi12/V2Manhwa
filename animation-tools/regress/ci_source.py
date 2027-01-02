@@ -39,6 +39,7 @@ DATA_ONLY_REVIEWED = frozenset({
     'typed_component_integrity.py',
     'typed_single_actor_setup.py',
     'typed_single_catalog.py',
+    'typed_component_prerequisites.py',
     'typed_component_evidence.py',
     'typed_component_transport.py',
     'typed_cast_integrity.py',
