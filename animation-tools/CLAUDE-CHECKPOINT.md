@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `8974811bd48d7b4deb16f6444c0f695724f67098`
+One scene waits at source permission. Exact signed file digest and canonical pose graph compared separately. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_pose_projection` 24/24. No live signatures, independent evaluator or media tested.
+At 2fffb63c8ca1426d843af123c2faac8e4d66080d `python3 regress/ci_source.py --only typed_path_coverage typed_sound_record` passed 2/2. Six unapproved requests refused. 1,761 open. Next audit drawing orders and provider guards.
+
 ## Stage 1 · `58e7c3801823b3e84a3f6335a4991b2deb611f0e`
 Unsigned one scene waits at source permission. Held plan covers 284 paint jobs and four blanks. Changed owner, partial, repeated, reordered and stale inputs tested. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_cel_returns typed_paint_sequence typed_cel_settlement typed_cel_provider typed_painted_handoff typed_paint_route` 43/43.
 No real authorization, payment, live multi-batch settlement or media tested. 1,761 open. Next verify saved-file and graph identity at the pose audit.

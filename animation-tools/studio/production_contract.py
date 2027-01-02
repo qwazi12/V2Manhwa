@@ -1415,6 +1415,11 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
             if ('local_plans' in s and character_mode=='native-generated'
                     and role.partition('@')[0] in ('design-observation','design-recipe')):
                 missing.update(k for k in v.direct if not req[k].optional and not ids(k))
+            # Projected drawing requests remain proposals. Incidental local
+            # edges cannot stand in for missing roles or reviewed previews.
+            if ('local_plans' in s and character_mode=='native-generated'
+                    and role in ('cel-jobs','art-provider-request')):
+                missing.update(k for k in v.direct+v.guard_direct if not req[k].optional and not ids(k))
             if missing:issue('MISSING_DIRECT_INPUT',role,'missing direct required stages: '+', '.join(sorted(missing)),i)
             # Exact optional source ambient proof is a single role group.
             # If a current request is supplied to the project and a source

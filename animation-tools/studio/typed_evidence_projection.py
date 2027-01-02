@@ -78,4 +78,6 @@ def project(project,scope,home,graph,req):
             _check_stage(graph,mapped,requests,sid,name,kind)
             added.add(sid)
         bound[key] = list(ids)
-    return rules,dict(audit,bindings=bound,auxiliary=[i for i in aux if i not in added])
+    from studio import typed_paint_projection as paint
+    audit = dict(audit,bindings=bound,auxiliary=[i for i in aux if i not in added])
+    return rules,paint.project(project,scope,home,graph,rules,audit,checks,mapped)
