@@ -95,10 +95,22 @@ class Tests(unittest.TestCase):
         self.assertIn(R.TR.PACK,anc[multi])
         self.assertNotIn('design-adoption@'+who,roles)
         self.assertEqual(len(parts),len(entries))
+        # Rebuild both IDs independently from the native actor order, the
+        # exact role, drawing declaration and all original settlement inputs.
+        work = TA.CSR._current(current,project['character_order_scope'])
+        order = work['actors'][who]['order_sha256']
+        inputs = [job,*(one('component-'+k) for k in
+                      ('authorization','terminal-content','terminal','charge','settlement'))]
         for part,item in zip(parts,entries,strict=True):
             raw = item['raw']['id']
-            source = R.SOURCE+'-'+item['job'][:32]
-            self.assertEqual(raw,R.raw_id(item['job']))
+            d = out[raw][0]['draws']
+            self.assertEqual(d['item'],item['job'])
+            def expected(stem,parents):
+                return 'char-'+PC.digest([stem+'@'+who,order,dict(draws=d),parents])[:32]
+            source = expected(R.SOURCE,inputs)
+            self.assertEqual(list(selected[source]),inputs)
+            self.assertEqual(raw,expected(R.RAW,[*inputs,source]))
+            self.assertEqual(list(selected[raw]),[*inputs,source])
             self.assertEqual(list(selected[raw])[-1],source)
             self.assertIn(raw,selected[batch])
             self.assertIn(source,anc[part])

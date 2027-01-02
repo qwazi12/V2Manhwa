@@ -75,12 +75,59 @@ def _declared(graph,selection):
                      anchors.intersection(set(selected[sid])|set(guards[sid]))))}
 
 
-def _groups(project,graph,plan,selection,jobs,pins):
+def native_groups(work,who,ids,draws):
+    """Use the native actor order for each planned C3 source and raw return."""
+    order = work['actors'][who]
+    need(draws and [d['item'] for d in draws]==sorted({d['item'] for d in draws})
+         and len({d['part'] for d in draws})==len(draws)
+         and ids.keys()==DR.EVIDENCE.keys() and len(ids)==len(set(ids.values())),
+         'incomplete actor job or receipt roster')
+
+    def key(stem):
+        return 'component-'+stem+'@'+who
+
+    fields = dict(job_set='art-jobs',authorization='authorization',
+                  terminal_evidence='terminal-content',terminal_attestation='terminal',
+                  charge_evidence='charge',settlement_attestation='settlement')
+    rows = {key(stem):{ids[k]:(ids[k],DR.EVIDENCE[k])} for k,stem in fields.items()}
+    def declare(stem,d):
+        rule = work['roles'][key(stem)]
+        need(rule['actor']==who and set(rows)==set(rule['direct']+rule['any_direct'])
+             and not rule['guard_direct'],'different native component return contract')
+        choices = {k:list(rows[k]) for k in rule['any_direct']}
+        return CB._request(rule,order['order_sha256'],rows,choices,dict(draws=d))
+
+    sources,raw = [],[]
+    for d in draws:
+        need(TR.RUN.design_draws(d) and d['actor']==order['subject']['canonical_entity']
+             and d['part'].startswith(('component-','mouth:')) and PC.hash_ok(d['item']),
+             'foreign actor or invalid component job')
+        q = declare('return-bytes',d)
+        sources.append(q)
+        rows[key('return-bytes')] = {q['id']:(q['id'],DR.SOURCE_KIND)}
+        raw.append(declare('raw',d))
+        del rows[key('return-bytes')]
+    ji = ids['job_set']
+    def grouped(i,mode,inputs):
+        return dict(id=i,mode=mode,inputs=inputs,needs=list(inputs),params=dict(output_id=i,scoped=True))
+    batch = grouped(batch_id(who,ji),'design-candidate-batch',
+                    [*(ids[k] for k in DR.EVIDENCE),*(q['id'] for q in raw)])
+    pack = grouped(pack_id(who,ji),'design-candidate-pack',[ji,batch['id']])
+    return {TR.SOURCE:sources,TR.RAW:raw,TR.BATCH:[batch],TR.PACK:[pack]}
+
+
+def _groups(project,graph,plan,selection,jobs,pins,*,scope=None):
     """Rebuild every job and actor edge before accepting any prior return."""
     by,out = graph[:2]
     expected = {t['source_entity']:t for t in plan['measurements']}
     need(set(expected)==set(jobs)==set(selection)==set(TD._cast(project)),
          'missing or foreign C3 job set')
+    from studio import typed_component_inputs as inputs
+    work = None
+    if inputs.planned(by):
+        if scope is None:
+            scope = TA.runtime_scope(project,TD._home(by))
+        work = TA.CSR._current(scope,project['character_order_scope'])
     groups = {k:[] for k in STEMS}
     roles,used = {},set()
     for who,(rid,ids) in selection.items():
@@ -95,9 +142,11 @@ def _groups(project,graph,plan,selection,jobs,pins):
              and used.isdisjoint(units) and len({j['role'] for j in doc['jobs']})==len(units),
              'foreign state, model, dimensions or repeated component job')
         used.update(units)
-        batch = batch_id(who,ji)
-        rows = TR.return_groups(doc,ids,{i:i for i in ids.values()},source=SOURCE,
-                                raw_name=raw_id,batch_id=batch,pack_id=pack_id(who,ji))
+        if work is not None:
+            rows = native_groups(work,who,ids,[DR.draws(j) for j in doc['jobs']])
+        else:
+            rows = TR.return_groups(doc,ids,{i:i for i in ids.values()},source=SOURCE,
+                                    raw_name=raw_id,batch_id=batch_id(who,ji),pack_id=pack_id(who,ji))
         for key,stem in STEMS.items():
             groups[key].extend(rows[key])
             roles[stem+'@'+who] = [q['id'] for q in rows[key]]
@@ -109,7 +158,7 @@ def _groups(project,graph,plan,selection,jobs,pins):
 def _project(project,home,scope,plan,graph,selection,jobs,pins,limit):
     need(type(limit) is int and 1<=limit<=len(STEMS)
          and project==plan['project'] and not plan['requests'],'current component evidence required')
-    groups,roles = _groups(project,graph,plan,selection,jobs,pins)
+    groups,roles = _groups(project,graph,plan,selection,jobs,pins,scope=scope)
     current = _declared(graph,selection)
     need(current<=set(scope['auxiliary']),'component returns cannot replace canonical roles')
     ordered = [q['id'] for rows in groups.values() for q in rows]
@@ -189,7 +238,14 @@ def _actor_receipts(m,project,graph,who,rid,ids,pins,rec,jobs,existing):
     registered = None
     if batch in existing:
         doc = TD.DD.delivery_shape(read(batch),auth,jobs)
-        files = [dict(row,raw=pins[raw_id(j)]) for j,row in roster.items()]
+        # _project has replayed every declaration. Bind those same raw IDs
+        # in delivery order before checking the independently measured pack.
+        raw = [i for i in by[batch]['inputs'] if i not in ids.values()]
+        need(len(raw)==len(roster) and set(raw)<=existing and
+             [by[i]['makes'][0]['draws']['item'] for i in raw]==list(roster)
+             and all(by[i]['makes'][0]['kind']==TD.DD.RAW_KIND for i in raw),
+             'wrong current actor return order')
+        files = [dict(row,raw=pins[i]) for i,row in zip(raw,roster.values(),strict=True)]
         need(all(AT.same(doc[k],pins[i]) for k,i in ids.items())
              and AT.same(doc['files'],files) and doc['charged_micro']==charge['charged_micro']
              and all(doc[k]==settled[k] for k in ('reservation_event_sha256','terminal_event_sha256')),

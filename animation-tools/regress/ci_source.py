@@ -108,6 +108,8 @@ DATA_ONLY_REVIEWED = frozenset({
     'typed_actor_projection.py',
     'typed_component_lineage.py',
     'typed_actor_inputs.py',
+    'typed_catalog_projection.py',
+    'typed_catalog_return_guard.py',
     'typed_component_evidence.py',
     'typed_pose_requests.py',
     'typed_metric_integrity.py',

@@ -229,6 +229,8 @@ SUITES = {
     'typed_actor_projection':'regress/typed_actor_projection.py',
     'typed_component_lineage':'regress/typed_component_lineage.py',
     'typed_actor_inputs':'regress/typed_actor_inputs.py',
+    'typed_catalog_projection':'regress/typed_catalog_projection.py',
+    'typed_catalog_return_guard':'regress/typed_catalog_return_guard.py',
     'typed_component_evidence':'regress/typed_component_evidence.py',
     'typed_pose_requests':'regress/typed_pose_requests.py',
     'typed_metric_integrity':'regress/typed_metric_integrity.py',

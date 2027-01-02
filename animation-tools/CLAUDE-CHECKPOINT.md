@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `846986016cbe9b44c76374e3963b47d1262310c0`
+One scene rechecks planned and shared actor authorizations. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_actor_inputs typed_actor_requests typed_single_actor_setup typed_actor_projection typed_component_projection typed_evidence_projection` passed 32/32.
+Unsigned source and the cast dispatch conflict still block. No live approvals or media tested. 1,758 open. Next bind catalog returns.
+
 ## BLOCKER FOR CLAUDE · Stage 1 · shared cast and per-actor design acquisition
 Commit `fe6cd9e6e486859b8327cb89118b4e5f2f74e7e9`. No request to close a stage.
 One scene prepares unsigned source and design requests. Inert replay reaches component settlement and catalog declarations. The command still requires owner source authority.

@@ -1172,7 +1172,21 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
         from studio import typed_plan_bindings as TP
         local_ids=TP.verify_scope(p,s,home,(by,outs,edges,anc,selected,guards),manifest=current_manifest)
         from studio import typed_actor_projection as TIP
-        req,s=TIP.project(p,s,home,(by,outs,edges,anc,selected,guards),req)
+        graph=(by,outs,edges,anc,selected,guards)
+        req,s=TIP.project(p,s,home,graph,req)
+        from studio import typed_catalog_projection as catalog
+        extra=catalog.project(p,s,home,graph,req)
+        if extra:
+            declared={i for stages in extra.values() for i in stages}
+            s=dict(s,bindings={**s['bindings'],**extra},auxiliary=[i for i in s['auxiliary'] if i not in declared])
+            from studio import typed_component_inputs as original
+            req=dict(req)
+            for who in s['cast']:
+                key='component-art-jobs@'+who
+                rule=req[key]
+                need(set(original.PLAN)<=set(rule.direct) and not set(original.SCENE).intersection(rule.direct),
+                     'different component job plan inputs')
+                req[key]=replace(rule,direct=(*rule.direct,*original.SCENE))
     faults=[];holds=[];rows=[];mapped={};bound={};versions=finishing_gate_versions();versions.update(OPT.GATES)
     def issue(code,role,detail,stage=None,hold=False):
         (holds if hold else faults).append(dict(code=code,role=role,stage=stage,detail=detail))

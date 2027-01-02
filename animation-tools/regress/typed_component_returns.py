@@ -70,11 +70,12 @@ def fixture(test,projection=None):
         batch = R.batch_id(who,ji)
         b = _pin(pins,batch,TD.DD.RETURN_KIND,PC.digest(batch))
         rows = []
-        for j in d['jobs']:
-            i = R.raw_id(j['id'])
+        sources = plan['actor_stages'][R.SOURCE+'@'+who]
+        raws = plan['actor_stages'][R.RAW+'@'+who]
+        for j,source,i in zip(d['jobs'],sources,raws,strict=True):
             digest = PC.digest(['inert',i])
             raw = _pin(pins,i,TD.DD.RAW_KIND,digest)
-            _pin(pins,R.SOURCE+'-'+j['id'][:32],DR.SOURCE_KIND,digest)
+            _pin(pins,source,DR.SOURCE_KIND,digest)
             rows.append((j,raw,dict(sha256=digest,decoded_pixel_sha256=PC.digest(['measured',i]),
                                     canvas=j['canvas'],channels=4,visible_pixels=64,bytes=123)))
         packs[who] = DR.complete_document(pins[ji],d,[(b,rows)])

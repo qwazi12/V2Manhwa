@@ -65,10 +65,17 @@ class Tests(unittest.TestCase):
                           and f['code'].endswith('_SCOPE')])
         self.assertEqual([(f['role'],f['stage']) for f in faults
                           if f['code']=='UNCONSUMED_CHARACTER_EVIDENCE'
-                          and f['role'].startswith('component-')],[('component-settlement@'+who,settled)])
+                          and f['role'].startswith('component-')],[])
+        self.assertFalse([f for f in faults if f['code']=='FOREIGN_CHARACTER_SCOPE'])
+        self.assertTrue(any(f['code']=='LIVE_CHARACTER_RASTER_UNPROVEN' for f in report['holds']))
         missing = {f['role'] for f in faults if f['code']=='MISSING_ROLE'}
         for prefix in ('component-return-bytes','component-raw','component-batch','component-pack',
-                       'design-provider-request','design-pack'):
+                       'component-observation','component-recipe','component-materialized','multiview'):
+            role = prefix+'@'+who
+            self.assertNotIn(role,missing)
+            self.assertIn(role,rows)
+            self.assertIn(settled,graph[3][rows[role]['stage']])
+        for prefix in ('design-provider-request','design-pack'):
             self.assertIn(prefix+'@'+who,missing)
         self.assertIn('character-sheet@'+who,rows)
         self.assertNotIn('character-sheet@'+who,missing)

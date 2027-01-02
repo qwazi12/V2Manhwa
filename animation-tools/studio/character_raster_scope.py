@@ -245,6 +245,25 @@ def issues(project,scope,by,outs,selected,guards,bound,*,root=PC.ROOT,current_ma
         work = CSR._current(scope,project['character_order_scope'])
         _subjects(work)
         rules = work['roles'] | work['prerequisites']
+        if scope.get('local_plans') and len(scope['local_plans'])==1:
+            from studio import typed_component_inputs as inputs
+            for who in work['actors']:
+                job = 'component-art-jobs@'+who
+                if 'component-raw@'+who not in bound:
+                    continue
+                sid, = bound[job]
+                need(inputs.references(by,by[sid]) and len(inputs.planned(by))==2
+                     and all(bound.get(k)==[k] for k in inputs.SCENE)
+                     and all(bound.get(k)==[i] for k,i in zip(inputs.PLAN,inputs.planned(by),strict=True)),
+                     'incomplete scene and plan evidence for native actor')
+                for name,kind in zip(inputs.SCENE,(inputs.SCENE[0],OA.KIND),strict=True):
+                    need(name not in rules or rules[name]==dict(many=False,kinds={kind:1}),
+                         'conflicting component evidence role')
+                    rules[name] = dict(many=False,kinds={kind:1})
+                rule = rules[job]
+                need(set(inputs.PLAN)<=set(rule['direct']) and not set(inputs.SCENE).intersection(rule['direct']),
+                     'different planned character inputs')
+                rules[job] = dict(rule,direct=[*rule['direct'],*inputs.SCENE])
         source, = bound['source']
         raw, = outs[source]
         need(not by[source].get('diagnostic') and raw.get('source') and raw['kind']=='data'

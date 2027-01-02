@@ -51,9 +51,18 @@ def fixture():
             parents = [supply(k) for k in rule['direct']+rule['any_direct']]
             protected = [supply(k) for k in rule['guard_direct']]
         sid = 'predecessor-'+str(len(roster))
+        from studio import provider_settlement_stage as settlement
+        lane = stem.split('-',1)[0]
+        if lane in ('design','component') and '@' in key:
+            role = lane+'-provider-request@'+key.split('@',1)[1]
+            rid = 'request-'+PC.digest(role)[:24]
+            kind, = dict(rule['kinds'])
+            sid = settlement._ids(role,rid).get(kind,sid)
         if stem in linked and rule['coordinator']:
             args = dict(output_id=sid)
-            if stem.startswith('pose-'):
+            if stem.endswith('-settlement'):
+                args = dict(output_id=sid,request_role=role,request_id=rid,kind=settlement.SETTLEMENT)
+            elif stem.startswith('pose-'):
                 args['job'] = PC.digest(['pose',rule['pose']])
             else:
                 args['scoped'] = True
@@ -67,6 +76,9 @@ def fixture():
                      needs=[i for i,_ in parents+protected])
         if parents:
             stage['inputs'] = [x['id'] for _,x in parents]
+        if stem.endswith('-settlement'):
+            stage['guard_inputs'] = []
+            settlement.validate_stage(stage)
         if protected:
             stage['guard_inputs'] = [x['id'] for _,x in protected]
         project['stages'].append(stage)
@@ -216,11 +228,21 @@ class RasterScope(unittest.TestCase):
         self.blocked(key)
 
     def test_mixed_settlement_with_real_direct_artifact(self):
+        by,out,_,_,sel,guards = PC.project_structure(self.project,RUN.PL.POLICY,ROOT,ROOT)
         st = self.stage('design-settlement@second')
         a,b = [self.stage('design-terminal@'+k) for k in ('second','first')]
         st['inputs'][st['inputs'].index(a['makes'][0]['id'])] = b['makes'][0]['id']
         st['needs'][st['needs'].index(a['id'])] = b['id']
-        self.blocked('design-return-bytes@second')
+        with self.assertRaisesRegex(PC.ContractError,'wrong settlement producer'):
+            issues(self.project,self.scope)
+        # Even a consumer handed the already resolved, substituted edge
+        # must reject the mixed actor history independently of the parser.
+        sid = st['id']
+        sel[sid].pop(a['makes'][0]['id'])
+        sel[sid][b['makes'][0]['id']] = (b['id'],out[b['id']][0])
+        faults = CRS.issues(self.project,self.scope,by,out,sel,guards,self.bound)
+        self.assertTrue(any(f['code']=='FOREIGN_CHARACTER_SCOPE' and
+                            f['role']=='design-return-bytes@second' for f in faults),faults)
 
     def test_adoption_must_be_guard_only(self):
         st = self.stage('assembly-jobs@first')

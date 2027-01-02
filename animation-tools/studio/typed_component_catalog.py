@@ -59,7 +59,16 @@ def _actor(project,work,target,actors,graph,jobs,pack,pins):
             rows[key(stem)].append((i,out[i][0]))
 
     raws = actors[key('component-raw')]
-    need(raws==[returns.raw_id(j) for j in units] and [i for i,(_,o) in selected[bi].items()
+    from studio import typed_component_inputs as inputs
+    if inputs.planned(by):
+        ids = returns._selection_for(graph,[who],actors)[who][1]
+        groups = returns.native_groups(work,who,ids,[DR.draws(j) for j in jobs['jobs']])
+        expected = [q['id'] for q in groups[TA.TR.RAW]]
+        need(TA.TR.next_group(graph,groups,[q['id'] for rows in groups.values() for q in rows])==(None,[]),
+             'wrong native component return graph')
+    else:
+        expected = [returns.raw_id(j) for j in units]
+    need(raws==expected and [i for i,(_,o) in selected[bi].items()
          if o['kind']==TA.DD.RAW_KIND]==raws, 'incomplete or reordered returned component batch')
     evidence = []
     for j,item,i in zip(jobs['jobs'],pack['items'],raws):
@@ -77,6 +86,18 @@ def _actor(project,work,target,actors,graph,jobs,pack,pins):
     complete = DR.complete_document(pin(ji),jobs,[(pin(bi),evidence)])
     need(PC.canon(complete)==PC.canon(pack),'incomplete, exchanged or stale directional returns')
 
+    requests = catalog_orders(work,who,rows,units)
+    for stem in STEMS:
+        need(key(stem) not in actors,'caller supplied a catalog role')
+        actors[key(stem)] = [sid for sid,_ in rows[key(stem)]]
+    return requests
+
+
+def catalog_orders(work,who,rows,units):
+    """Build the same native declarations for both the audit and the live planner."""
+    order = work['actors'][who]
+    def key(stem):
+        return stem+'@'+who
     requests = []
     def add(stem,params,member=None):
         role = key(stem)
@@ -95,12 +116,9 @@ def _actor(project,work,target,actors,graph,jobs,pack,pins):
     add('component-recipe',dict(scoped=True))
     # CC.recipe requires every job in this exact order. Only the approved
     # recipe may actually authorize CC.materialized_inputs at execution.
-    for job,member in zip(units,rows[key('component-raw')]):
+    for job,member in zip(units,rows[key('component-raw')],strict=True):
         add('component-materialized',dict(job=job),member)
     add('multiview',dict(scoped=True))
-    for stem in STEMS:
-        need(key(stem) not in actors,'caller supplied a catalog role')
-        actors[key(stem)] = [sid for sid,_ in rows[key(stem)]]
     return requests
 
 
@@ -118,7 +136,7 @@ def _propose(project,home,scope,plan,pins):
     # Verify the original return declarations, including the selected source
     # of each raw item, before using any caller-supplied role or measurement.
     selection = returns._selection(graph,plan)
-    groups,expected = returns._groups(project,graph,plan,selection,plan['component_jobs'],pins)
+    groups,expected = returns._groups(project,graph,plan,selection,plan['component_jobs'],pins,scope=scope)
     current = returns._declared(graph,selection)
     need(current<=set(scope['auxiliary'])
          and [s for s in graph[0] if s in current]==[q['id'] for group in groups.values() for q in group]
