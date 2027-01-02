@@ -10,7 +10,8 @@ from regress.source_fixture_helpers import pin
 from regress.typed_actor_fixture import source_cases
 from regress.typed_scene_fixture import A,B
 
-def docpin(i,k,d,nl=True):return pin(i,k,V.W.sha(V.W.canon(d)+(b'\n' if nl else b'')))
+from regress.typed_review_fixture import docpin
+
 def fixture(text,h,*,source_pair=None):
     args,ex=source_cases(text,h,include_departments=True,source_pair=source_pair);work,wp,_,_,_=args;S,R=ex['source'],ex['reading'];wp=docpin('source-work',V.M.KIND,work)
     assembly=V.SA.compile(S,R);jobs=V.J.compile(S,R,assembly);locals=[]

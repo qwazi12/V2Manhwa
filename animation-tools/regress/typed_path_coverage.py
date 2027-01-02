@@ -14,6 +14,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT/'studio'), str(ROOT/'regress'), str(ROOT/'character')]
 from regress import typed_resume_scope as T, typed_scene_record_link as L
+from regress import typed_path_reviews as reviews
 from studio import typed_review_handoff as H
 
 PC, SC, FR, M = T.PC, L.R.CSCO, L.F.FR, L.F.M
@@ -26,6 +27,8 @@ STANDINS = (
     'one absent part, transparent-only jobs and symbolic decoded hashes',
     'inert plates and catalog, candidate backend and visibility references',
     'empty acquisition regions and symbolic frame evidence',
+    'test-only canvas, frame and PCM hashes, numeric streams, state and cue rows',
+    'unsigned observation examples, no reviewer assignment or gate decision',
 )
 
 
@@ -91,11 +94,13 @@ class Tests(unittest.TestCase):
         original = T.fixture
         def capture(test):
             result = original(test)
-            boundaries.append((result[0], [PC.digest(s) for s in result[1]['stages']]))
+            home, project, scope = result[:3]
+            docs = L.G.TP._documents(project, home, L.graph(project, home), scope)
+            boundaries.append((home, [PC.digest(s) for s in project['stages']], docs))
             return result
         with patch.object(T, 'fixture', capture):
             h, scene, row, local, sound = L.fixture(self)
-        (home, prefix), = boundaries
+        (home, prefix, documents), = boundaries
         self.assertEqual(home, h)
         self.assertEqual(prefix, [PC.digest(s) for s in scene['stages'][:len(prefix)]])
         self.assertFalse(sound['production_release'] or sound['can_execute'])
@@ -116,6 +121,8 @@ class Tests(unittest.TestCase):
         ids = [s['id'] for s in film['stages']]
         self.assertEqual(ids[len(scene['stages']):], [q['id'] for q in proposals + requests])
         pending = []
+        packets = reviews.questions(self, graph, documents, row, local, sound, visual, ordered, bound)
+        units = {}
         for rate in FR.RATES:
             for label in ('visual', 'final'):
                 sid, = claims[f'{label}.review@{rate}']
@@ -124,8 +131,11 @@ class Tests(unittest.TestCase):
                 hold = H.stage(None, partial, h, q)
                 self.assertEqual((hold['stage'], hold['rate']), (sid, rate))
                 self.assertFalse(hold['approved'] or hold['release'] or hold['provider_authorized'])
+                units[sid] = reviews.check(self, h, partial, q, packets[sid])
                 pending.append(sid)
         self.assertEqual(len(set(pending)), 6)
+        self.assertEqual(set(units), set(packets))
+        self.assertTrue(all(units.values()))
 
         # Preserve every other stage, including inert inputs and declarations
         # upstream of the joins. A repeated worker is not a new role.
@@ -165,11 +175,14 @@ class Tests(unittest.TestCase):
         old = sum(set(stages) <= prior for stages in claims.values())
         print(json.dumps(dict(unsigned=True, standins=STANDINS, supplied=supplied,
             inert=inert, transparent=blanks, other_declarations=other, named_join_roles=claims,
-            local_plan_prefix=ids[:len(prefix)], pending_reviews=pending), sort_keys=True))
+            local_plan_prefix=ids[:len(prefix)], pending_reviews=pending,
+            test_only_review_units=units), sort_keys=True))
         SUMMARY.append(f'Unsigned join roles only: {len(claims)} total, {old} already present, '
                        f'{len(claims)-old} added or extended in simulated continuation, 6 review holds')
         SUMMARY.append(f'Test-only inputs: {len(supplied)} supplied stages, {len(plates)} inert plates, '
                        f'1 inert catalog, {len(blanks)} transparent jobs, simulated pins and empty regions')
+        SUMMARY.append(f'{sum(units.values())} test-only visual and playback questions at six unsigned '
+                       'review stops. The public command refused each unapproved request.')
         SUMMARY.append('Declarations at 24, 48 and 60 fps only. No production credit, execution, approval or release.')
 
 

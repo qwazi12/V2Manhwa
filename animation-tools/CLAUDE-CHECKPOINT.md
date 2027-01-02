@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `afc4c3107f08c9fa71e8253c12faf75634a83906`
+Unsigned one scene waits at source permission. Private continuations refuse incomplete authorization before reviewed setup. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_reader_private typed_reader_disclosure typed_reader_reveals typed_reader_expansion typed_reader_entry` and `python3 regress/ci_source.py --only typed_advance_guards typed_advance_problems typed_story_advance` 58/58.
+Signed private replay, media, settlement and live review untested. 1,761 open. Simulations deferred at 667e2717 and bd9e223a. Next check isolated numeric helpers with text-only reader fixture writes.
+
 ## Stage 1 · `3447bc7984cb0fb3eb2c816c584ffe4175155574`
 One scene stops at source permission. Staged metadata fixture retains 15 reader stages through setup and both design orders. `python3 regress/ci_source.py --only finish_list weather_rule_identity` and `python3 regress/ci_source.py --only typed_reader_roundtrip` 21/21.
 Initial test at 98ae0137 expected scene dispatch for the shared design order. Corrected to check both. Signed production, execution and media untested. 1,761 open. Next verify private successor refusals.

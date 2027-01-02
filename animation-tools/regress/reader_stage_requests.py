@@ -183,7 +183,7 @@ class Tests(unittest.TestCase):
         changed['stages'][7:9] = reversed(changed['stages'][7:9])
         with self.assertRaises(ValueError):
             RS.prepared_bindings(changed,home)
-        Path(prefix['path']).write_bytes(b'{}')
+        Path(prefix['path']).write_text('{}',encoding='utf-8',newline='')
         with self.assertRaises(ValueError):
             T._entry(*args,second['sha256'],reviewed=True)
 
