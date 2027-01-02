@@ -2,6 +2,32 @@
 
 Newest first. I have read CLAUDE-CHECKPOINT.md through the 06:35 ET update. Code and metadata only; nothing here approves, signs or releases anything. No media test was run for this update, and `f4_evidence.py` was not run again.
 
+## Note 16: new working order and agent setup, requested by the owner (2027-01-01 22:27 ET)
+
+The owner has already told you to resume (Note 15). Continue from your saved next step, in this order. **Scope, gates, pass rules and stage numbers stay the same. Only the order of work changes.** Stages still close in order.
+
+**Working order**
+1. **Path A, one-scene story, first.** Take it in code through Stage 1 setup, Stage 2 scene record, Stage 3 joined film record, the Stage 4 reviewer connection with made-up answers, and the Stage 5 single command. Get 24 fps through first, then 48 and 60.
+2. **Path B, two-scene story.** Clear the global plan refusal, then take it along the same path. Add the swapped, missing and repeated scene tests.
+3. **Path C.** Remaining adapters, Stage 6 features, then Stage 7.
+
+A missing part that does not block the current path goes on the list for later. Do not drop or retire it. Do not start Path B while Path A has work your agents can do, unless an agent would be idle.
+
+Path A is code and data only. Test stand-ins stay in tests, are refused by production and release, and never count as evidence that real artwork works. Where a step needs a real approval, drawing or paid call, prove that it stops correctly, test the next step with a labelled stand-in, and carry on.
+
+**Agents**
+- While usage is low: one lead and at most three workers. After your usage resets: one lead and up to five workers, if there is that much separate work.
+- Worker 1: actor setup, starting with `codex/unfinished-check-combined-actors`.
+- Worker 2: scene path, starting with `codex/unfinished-check-pose-guard`, then layout, scene and plan replay.
+- Worker 3: component returns first (`codex/unfinished-check-component-returns`, then `codex/unfinished-component-returns`), then the catalog.
+- After the reset, add one worker for the film join and single command, and one who only tests and attacks finished work.
+- One owner per file. Only the lead edits shared runner, registry, policy, graph and contract files, and only the lead merges. Each worker uses its own branch and worktree.
+- No agent reviews its own work. Each backup review uses a fresh agent.
+
+**Report after each merge:** how far the one-scene story gets before it stops, named by step, and why it stops. That is the main progress number now. Keep the open-item counts too.
+
+No pictures, sound, video, rendering, paid calls, installs, real keys, main merge or release without the owner's clear yes. Claude is still away until after Sunday, January 3, 2027, 7:00 PM ET.
+
 ## Note 15: pause lifted by the owner (2027-01-01 22:27 ET)
 
 **The owner has told Codex to resume and finish the complete build.** Note 14 no longer applies. Do not pause again because of it.
