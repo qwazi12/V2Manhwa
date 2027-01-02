@@ -154,6 +154,22 @@ def _declarations(scope,rules,graph,bound,index,packets):
     return result
 
 
+def _project_pins(project,scope,raw,grant):
+    """Compare identities only, after MA.require verifies the live grant.
+
+    The runner pins the selected file, including store_next's final newline.
+    The one-scene contract pins the canonical graph rebuilt by TP.bind.
+    """
+    from studio import project_factory as PF
+    canonical = PC.canon(project)
+    need(type(raw) is bytes and raw in (canonical,PF.canon(project))
+         and grant['project']==scope['project']==project['name']
+         and grant['project_sha256']==PC.sha(raw)
+         and grant['graph_sha256']==I.MA.SG.digest(project)
+         and scope['project_sha256']==PC.sha(canonical),
+         'Different saved project bytes, signed graph or canonical production scope.')
+
+
 def checked(m,project,home,scope,rules,*,stages=None,policy=None):
     """Inside the runner's signed scope, after its full pose replay only."""
     from manifest import Manifest
@@ -182,7 +198,7 @@ def checked(m,project,home,scope,rules,*,stages=None,policy=None):
     need(context and str(context[0]['event']) in m.d['events'],
          'a previously verified current runner grant is required')
     grant = I.MA.require(m,project,I.MODE,first)
-    need(grant['project_sha256']==scope['project_sha256'],'different production scope')
+    _project_pins(project,scope,context[1],grant)
     current()
     graph = PC.project_structure(project,policy,PC.ROOT,home)
     by,out,_,anc,_,_ = graph
@@ -222,5 +238,6 @@ def checked(m,project,home,scope,rules,*,stages=None,policy=None):
         DS._bound_role(key,rules[key],ids,graph,scope)
     TA.CEL.approved(None,m,list(pins))
     need(I.MA.require(m,project,I.MODE,first)==grant,'pose grant changed during replay')
+    _project_pins(project,scope,context[1],grant)
     current()
     return report

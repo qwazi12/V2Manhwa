@@ -3,6 +3,7 @@ from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -56,6 +57,41 @@ def fragment(test):
 
 
 class Tests(unittest.TestCase):
+    def test_saved_project_and_canonical_scope_are_independently_pinned(self):
+        from studio import chapter_advance as CA, project_factory as PF
+        # Exercise the actual successor serialization. These digest fragments
+        # carry no signature or permission and never enter a runner context.
+        project = dict(name='inert',stages=[dict(id='before'),dict(id='after')])
+        base = dict(project,stages=project['stages'][:1])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/'project.json'
+            path.write_text(PF.canon(base).decode('utf-8'),encoding='utf-8')
+            ref = CA.store_next(path,project,PC.sha(path.read_bytes()))
+            saved = Path(ref['path']).read_bytes()
+        canonical = PC.canon(project)
+        self.assertEqual(saved,canonical+b'\n')
+        scope = dict(project=project['name'],project_sha256=PC.sha(canonical))
+        grant = dict(project=project['name'],project_sha256=ref['sha256'],
+                     graph_sha256=I.MA.SG.digest(project))
+        self.assertNotEqual(scope['project_sha256'],grant['project_sha256'])
+        self.assertIsNone(A._project_pins(project,scope,saved,grant))
+        compact = dict(grant,project_sha256=PC.sha(canonical))
+        self.assertIsNone(A._project_pins(project,scope,canonical,compact))
+        other = dict(project,stages=project['stages'][::-1])
+        switched = PF.canon(other)
+        for name,doc,contract,raw,pins in (
+                ('lost newline',project,scope,canonical,grant),
+                ('added newline',project,scope,saved,compact),
+                ('foreign byte format',project,scope,saved+b' ',dict(grant,project_sha256=PC.sha(saved+b' '))),
+                ('foreign signed bytes',project,scope,switched,dict(grant,project_sha256=PC.sha(switched))),
+                ('foreign graph',project,scope,saved,dict(grant,graph_sha256=PC.digest(other))),
+                ('changed stage order',other,scope,saved,grant),
+                ('substituted scope',project,dict(scope,project_sha256=PC.digest(other)),saved,grant),
+                ('file pin as graph',project,dict(scope,project_sha256=ref['sha256']),saved,grant),
+                ('foreign name',project,scope,saved,dict(grant,project='foreign'))):
+            with self.subTest(name=name),self.assertRaises(ValueError):
+                A._project_pins(doc,contract,raw,pins)
+
     def test_pose_declarations_are_distinct_from_packet_references(self):
         # These fragments have no manifest or real receipts. Only exercise
         # the internal indexing step, never claim that signed replay passed.
