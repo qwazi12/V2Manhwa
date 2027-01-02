@@ -362,13 +362,24 @@ def after_jobs(m,project,home,base_sha,stages,graph,scope,orders,batches):
             hold = dict(scope=scene['scene'],paint_plan=plan,
                         reason='More than 128 painted jobs require separate settled batches and complete '
                                'coverage before drawing returns. No provider request was issued.')
+            followup = []
             approved = owner['evidence'][0]['scope']['jobs']
             if approved==sorted(painted):
                 rows = TPS.sequence(jobs,pins[jid],approved)
                 need([(r['work_order'],r['job_scope_sha256'],r['jobs']) for r in rows]==
                      [(q['work_order'],q['job_scope_sha256'],sorted(q['jobs']))
                       for q in plan['paint_work_orders']],phase)
+                from studio import typed_paint_charges as TPC
                 hold['request_plan'] = rows
+                hold['expected_charge_roster'] = TPC.roster(jobs,pins[jid],approved)
+                missing = [k+'-input' for k in TCP.TOOLS if k+'-input' not in scope.get('bindings',{})]
+                if missing:
+                    hold['missing_originals'] = missing
+                else:
+                    doc,requests,followup = TCP.pending(
+                        m,project,home,base_sha,stages,graph,scope,orders,jid,jobs,paint_rows=rows)
+                    need(followup and all(q['mode']==TCP.PTI.V.MODE for q in requests),
+                         'Only original drawing tool validations may precede held paint batches.')
             else:
                 hold['reason'] = 'The signed scope covers only part of this paint roster. No request was issued.'
             need(A._current(m,project,base_sha,stages,graph,ids)==pins and
@@ -376,7 +387,7 @@ def after_jobs(m,project,home,base_sha,stages,graph,scope,orders,batches):
                  'Changed drawing order or layer plan during batch preparation.')
             need(P.same(owner,P.dispatch_scope(m,a,jobs)),phase)
             A.MA.active(A.MODE)
-            return project,[],[hold]
+            return doc,requests,[hold,*followup]
         if painted:
             from studio import typed_cel_provider as TCP
             phase = 'Current authorized drawing job and exact provider prerequisites required.'

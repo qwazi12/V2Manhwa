@@ -268,7 +268,20 @@ def _decision(m,project,graph,bound,pins,jid,paint):
          'different current paint authorization, job or request')
 
 
-def pending(m,project,home,base_sha,stages,graph,scope,orders,jid,jobs):
+def _large(project,home,graph,scope,req,bound,jobs,pin,approved,rows,pins):
+    """Only missing metadata validations may be appended. Never offer a request."""
+    from studio import typed_paint_sequence as TPS
+    need(ROLE not in bound and C.JOBS not in bound,'Unissued paint roster required.')
+    proofs,projection = TPS.projection(project,home,graph,scope,req,jobs,pin,approved,rows,pins)
+    if proofs:
+        batch = _next(project,home,graph,scope,req,bound,pin['id'],proofs,manifest=None)
+        need(batch==proofs and all(q['mode']==PTI.V.MODE for q in batch),
+             'Only the original drawing tool validations may be prepared.')
+        return batch,None
+    return [],projection
+
+
+def pending(m,project,home,base_sha,stages,graph,scope,orders,jid,jobs,*,paint_rows=None):
     """Called only after native job and blank replay. None continues to settlement replay."""
     phase = 'Current private drawing scope, one original scene and all three rates required.'
     try:
@@ -306,22 +319,30 @@ def pending(m,project,home,base_sha,stages,graph,scope,orders,jid,jobs):
              and pins[jid]['sha256']==C.W.sha(C.W.canon(jobs)+b'\n'),phase)
         R.job_inputs(jobs,a,m.d['artifacts'])
         owner = P.dispatch_scope(m,a,jobs)
-        paint = _paint(jobs,jid,owner['evidence'][0]['scope']['jobs'])
+        approved = owner['evidence'][0]['scope']['jobs']
+        if paint_rows is None:
+            paint = _paint(jobs,jid,approved)
         phase = 'Current drawing tool witnesses and a signed pre-request decision for every paint job required.'
         for t in TOOLS:
             if t in bound:
                 i, = bound[t]
                 witness, = R._witness(m,i,PTI.V.GATE,'PTV-01')
                 need(witness['units']==[i] and not witness.get('missing_units'),phase)
-        if not proofs and ROLE not in bound:
-            q = PRQ.proposal(ROLE,checks,{**bound,C.JOBS:[jid]},graph)
-            body = PRQ.I.verified(m,project,jid,q['inputs'])
-            need(body['job_set']==pins[jid] and body['jobs']==paint,phase)
-        elif ROLE in bound:
-            kind,_ = E._pending(_groups(checks),bound)
-            phase = 'Current independent paint evidence required for '+(kind or 'settled delivery')+'.'
-            _decision(m,project,graph,bound,pins,jid,paint)
-        batch = _next(project,home,graph,scope,checks,bound,jid,proofs,manifest=m)
+        if paint_rows is not None:
+            phase = 'The current whole paint sequence and original tool validations are required.'
+            batch,projection = _large(project,home,graph,scope,checks,bound,jobs,pins[jid],
+                                      approved,paint_rows,pins)
+            need(P.same(batch,proofs),phase)
+        else:
+            if not proofs and ROLE not in bound:
+                q = PRQ.proposal(ROLE,checks,{**bound,C.JOBS:[jid]},graph)
+                body = PRQ.I.verified(m,project,jid,q['inputs'])
+                need(body['job_set']==pins[jid] and body['jobs']==paint,phase)
+            elif ROLE in bound:
+                kind,_ = E._pending(_groups(checks),bound)
+                phase = 'Current independent paint evidence required for '+(kind or 'settled delivery')+'.'
+                _decision(m,project,graph,bound,pins,jid,paint)
+            batch = _next(project,home,graph,scope,checks,bound,jid,proofs,manifest=m)
         if batch:
             doc = R.DG.extend(project,batch,home)['project']
             added = doc['stages'][len(project['stages']):]
@@ -337,6 +358,9 @@ def pending(m,project,home,base_sha,stages,graph,scope,orders,jid,jobs):
         if batch:
             return doc,batch,[dict(scope=scene['scene'],reason='Current independent checks required for '+
                                    batch[0]['mode']+'. No launch, billing or release authorized.')]
+        if paint_rows is not None:
+            return project,[],[dict(scope=scene['scene'],request_projection=projection,
+                reason='Drawing batches remain held for separate signed requests and settlements.')]
         need(E.PBS.roles(ROLE)[-1] in bound,'incomplete paint declaration chain')
         return None
     except (ValueError,KeyError,TypeError,IndexError,AttributeError,OSError,A.D.Blocked,R.RUN.Invalid):

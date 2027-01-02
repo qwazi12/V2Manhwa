@@ -309,6 +309,8 @@ SUITES = {
     'typed_native_tail':'regress/typed_native_tail.py',
     'typed_table_lineage':'regress/typed_table_lineage.py',
     'typed_actor_owner_requests':'regress/typed_actor_owner_requests.py',
+    'typed_paint_batch_requests':'regress/typed_paint_batch_requests.py',
+    'typed_paint_charges':'regress/typed_paint_charges.py',
     'typed_component_evidence':'regress/typed_component_evidence.py',
     'typed_pose_requests':'regress/typed_pose_requests.py',
     'typed_metric_integrity':'regress/typed_metric_integrity.py',

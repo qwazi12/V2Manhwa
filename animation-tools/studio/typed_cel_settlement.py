@@ -192,16 +192,32 @@ def history(project,jid,pins,jobs,approved,rows):
         raise ValueError('Malformed paint history metadata.') from exc
 
 
-def _history(project,jid,pins,jobs,approved,rows):
-    from studio import typed_paint_sequence as series, cel_return_work_orders as returns
+def _pinned_sequence(jid,pins,jobs,approved):
+    from studio import typed_paint_sequence as series
     job_pin = _current_pin(pins,jid,P.JOB_KIND)
     need(all(P.same(_current_pin(pins,p['id'],p['kind']),p)
              for p in jobs['selected_inputs']+jobs['guard_inputs']),
          'stale job set, selected input, preview or visibility pin')
-    sequence = series.sequence(jobs,job_pin,approved)
+    return series.sequence(jobs,job_pin,approved)
+
+
+def _history(project,jid,pins,jobs,approved,rows):
+    from studio import typed_paint_sequence as series
+    sequence = _pinned_sequence(jid,pins,jobs,approved)
     need(len(approved)>series.LIMIT and type(rows) is list and len(rows)==len(sequence)>1,
          'complete serial paint history for more than 128 painted jobs required')
     stages = _series(project,jid,jobs,sequence)
+    delivered = _receipt_rows(project,jid,pins,jobs,sequence,stages,rows)
+    need(sorted(delivered)==approved,'incomplete or substituted approved paint coverage')
+    return dict(status='HELD',reason='CURRENT_SIGNED_PAINT_HISTORY_REQUIRED',
+                work_orders=[q['work_order'] for q in sequence],jobs=sorted(delivered),
+                execution_authorized=False,provider_authorized=False,media_authorized=False,
+                spend_authorized=False,art_approved=False,release_authorized=False)
+
+
+def _receipt_rows(project,jid,pins,jobs,sequence,stages,rows):
+    """Compare exact rows only. The caller separately checks complete coverage."""
+    from studio import cel_return_work_orders as returns
     attempts,events,digests,artifacts,delivered = set(),set(),set(),set(),set()
     identity = previous = None
     for q,st,row in zip(sequence,stages,rows,strict=True):
@@ -245,11 +261,7 @@ def _history(project,jid,pins,jobs,approved,rows):
         events.update(event_pair)
         digests.update(hashes)
         delivered.update(plan['job_ids'])
-    need(sorted(delivered)==approved,'incomplete or substituted approved paint coverage')
-    return dict(status='HELD',reason='CURRENT_SIGNED_PAINT_HISTORY_REQUIRED',
-                work_orders=[q['work_order'] for q in sequence],jobs=sorted(delivered),
-                execution_authorized=False,provider_authorized=False,media_authorized=False,
-                spend_authorized=False,art_approved=False,release_authorized=False)
+    return delivered
 
 
 def current(m,project,graph,jid,jobs):

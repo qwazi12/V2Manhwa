@@ -140,11 +140,16 @@ class Tests(unittest.TestCase):
                          'spend_authorized','provider_authorized','release_authorized','production_release')))
         rows = S.sequence(self.jobs,self.pin,self.paint)
         self.assertEqual(full['request_plan'],rows)
+        self.assertEqual(full['missing_originals'],[k+'-input' for k in T.TOOLS])
+        self.assertEqual(full['expected_charge_roster'],[
+            dict(request_id=r['request_id'],charge_id=S.PBS._ids(S.ROLE,r['request_id'])[S.PBS.CHARGE])
+            for r in rows])
         self.assertEqual(len(rows),6)
         self.assertEqual(sorted(i for row in rows for i in row['jobs']),self.paint)
         partial = self.route(rows[0]['jobs'])
         self.assertEqual(partial['paint_plan'],plan)
         self.assertNotIn('request_plan',partial)
+        self.assertNotIn('expected_charge_roster',partial)
 
     def test_unsigned_and_changed_inputs_do_not_propose(self):
         # No adapters here. This object cannot enter a live signed continuation.

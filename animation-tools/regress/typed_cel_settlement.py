@@ -57,9 +57,9 @@ def _seal(row,pins):
     pins[sid] = F.pin(sid,S.PBS.SETTLEMENT,S.PC.digest(sw))
 
 
-def serial():
+def serial(count=129):
     from regress import typed_paint_sequence as B
-    jobs,job,approved = B.fixture()
+    jobs,job,approved = B.fixture(count)
     jid = job['id']
     seq = B.T.sequence(jobs,job,approved)
     pins = {p['id']:deepcopy(p) for p in jobs['selected_inputs']+jobs['guard_inputs']+[job]}
