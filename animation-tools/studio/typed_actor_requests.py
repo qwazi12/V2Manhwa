@@ -566,6 +566,14 @@ def after_run(m,project,home,project_path,base_sha,stages):
             held = retakes.after_actor_check(m,project,graph,project_path,base_sha,stages,current(),result)
             if held is not None:
                 return held
+            from studio import typed_actor_owner_requests as owner
+            phase = 'Complete current actor component jobs and owner decision scope required.'
+            summary = owner.pending_components(m,project,home,scope,stages,current())
+            if summary is not None:
+                current()
+                return dict(D.CA.held('Current complete component dispatch decision required.'),
+                            owner_request=summary,execution_authorized=False,
+                            provider_authorized=False,media_authorized=False)
             from studio import typed_component_catalog as TC
             phase = ('approved source-bound C2 rig, actor palette, component inputs and any spoken '
                      'mouth requirements or attached prop measurements required before C3. '

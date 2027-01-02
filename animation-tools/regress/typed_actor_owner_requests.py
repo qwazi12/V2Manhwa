@@ -94,6 +94,57 @@ class Tests(unittest.TestCase):
         self.assertRaises(ValueError,A._group,m,A.IR.START,ids,ids)
         self.assertRaises(ValueError,A._group,m,A.IR.START,['another-job'],['another-job'])
 
+
+    def test_component_owner_keeps_every_current_dispatch(self):
+        # Unsigned declarations from the actual one-scene entry. No fake grants,
+        # settled delivery, candidate files, reviewer packets or authorizations.
+        from regress import typed_single_actor_setup as setup, typed_component_transport as C
+        worker = setup.Tests()
+        self.addCleanup(worker.doCleanups)
+        base,h,s,jobs,pack,pins,recipes = setup.fixture(worker)
+        who, = s['cast']
+        early = C.TC.continuation(base,h,s,jobs,pack,pins,recipes)
+        project = early['project']
+        scope = C.TA.runtime_scope(project,h)
+        requests = C.T.continuation(project,h,scope,jobs,pack,pins,recipes)['requests']
+        q, = requests
+        job = q['inputs'][0]
+        doc,units,current = C.inert_batch(project,h,q,pins,recipes[who]['state'])
+        ids = [A.TD.JOB,job]
+        m = example(ids,A.DD.JOB_KIND)
+        for i in ids:
+            m.d['artifacts'][i].update(current[i])
+        before = deepcopy(m.d)
+        args = (m,project,scope['cast'],requests,{job:doc},current,[job])
+        summary = A._component_group(*args)
+        self.assertEqual((summary['item_count'],summary['pending_count']),(2,1))
+        self.assertEqual(summary['request_sha256'],A.IR.SG.digest(A.IR.owner_request(m,A.IR.START)))
+        self.assertEqual(m.d,before)
+        self.assertTrue(summary['individual_gate_replay_required'])
+        self.assertFalse(any(summary[k] for k in
+            ('approved','provider_authorized','execution_authorized','release_authorized')))
+        for private in [*ids,*units,who,str(h),'TEST-ONLY','items']:
+            self.assertNotIn(private,str(summary))
+        for fake in (None,m):
+            self.assertRaises(ValueError,A.pending_components,fake,project,h,scope,[],{})
+        self.assertRaises(ValueError,A._group,m,A.IR.START,ids,[job])
+        for change in ([],ids,[job,job],[A.TD.JOB],['foreign']):
+            self.assertRaises(ValueError,A._component_group,*args[:-1],change)
+        for change in ([],requests+requests,[dict(q,params=dict(q['params'],role=C.T.ROLE+'other'))]):
+            self.assertRaises(ValueError,A._component_group,*args[:3],change,*args[4:])
+        foreign = deepcopy(m)
+        foreign.d['artifacts'].update(example(['unknown'],A.DD.JOB_KIND).d['artifacts'])
+        self.assertRaises(ValueError,A._component_group,foreign,*args[1:])
+        for i in ids:
+            other = deepcopy(m)
+            other.d['artifacts'][i]['fp'] = A.PC.digest(['stale',i])
+            self.assertRaises(ValueError,A._component_group,other,*args[1:])
+        for changed in (doc['jobs'][:-1],doc['jobs'][::-1],doc['jobs']*2):
+            bad = dict(doc,jobs=changed)
+            bad['jobs_sha256'] = A.PC.digest({k:v for k,v in bad.items() if k!='jobs_sha256'})
+            self.assertRaises(ValueError,A._component_group,*args[:4],{job:bad},current,[job])
+        self.assertFalse(list(h.rglob('*.png')))
+
     def test_no_decision_route_on_run_faults(self):
         project = dict(stages=[dict(id='next',makes=[dict(id='downstream')])])
         blocked = [dict(state='BLOCKED',stage='next')]

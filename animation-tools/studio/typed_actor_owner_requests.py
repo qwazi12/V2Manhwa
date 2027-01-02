@@ -46,6 +46,10 @@ def _group(m,action,ids,missing):
     else:
         need(action==IR.START and ids==[TD.JOB],'only the actual shared job may request dispatch')
         kind,gate,rule = DD.JOB_KIND,AD.AUTH_GATE,AD.AUTH_RULES
+    return _summary(m,action,ids,missing,kind,gate,rule)
+
+
+def _summary(m,action,ids,missing,kind,gate,rule):
     need(len(set(ids))==len(ids) and len(set(missing))==len(missing)
          and missing and set(missing)<=set(ids),'missing or duplicated actor decisions')
     request = IR.owner_request(m,action)
@@ -154,4 +158,94 @@ def pending(m,project,home,stages):
         result = _group(m,IR.START,[job],missing)
     need(Manifest(m.path,m.project,trust=IR.SG.PINNED).d==m.d and m.source_ok()
          and stamp==IR.SG.stamp(m.trust),'changed owner decision scope')
+    return result
+
+
+def _component_group(m,project,cast,requests,documents,pins,missing):
+    """The settled original job remains in START. Only C3 jobs may be pending."""
+    from studio import typed_component_transport as transport
+    need(cast and set(cast)==set(TD._cast(project)) and len(cast)==len(set(cast))
+         and [q['params']['role'] for q in requests]==[transport.ROLE+w for w in cast],
+         'complete ordered original component roster required')
+    ids = [q['inputs'][0] for q in requests]
+    need(set(documents)==set(ids) and TD.JOB not in ids and set(missing)<=set(ids)
+         and pins[TD.JOB]==IR.SEM.pin(m.d['artifacts'][TD.JOB]),
+         'wrong pending component or original job')
+    seen = set()
+    for q,i in zip(requests,ids):
+        doc = documents[i]
+        units = [row['id'] for row in doc['jobs']]
+        transport.complete(q['params']['role'],project,doc,units,q['inputs'],pins)
+        need(seen.isdisjoint(units) and pins[i]==IR.SEM.pin(m.d['artifacts'][i]),
+             'changed component pin or shared job between actors')
+        seen.update(units)
+    return _summary(m,IR.START,[TD.JOB,*ids],missing,DD.JOB_KIND,AD.AUTH_GATE,AD.AUTH_RULES)
+
+
+def pending_components(m,project,home,scope,stages,grant):
+    """Offer only the current complete C3 decision, inside the signed actor runner."""
+    from manifest import Manifest
+    from studio import design_independent_review_work_order as review, typed_layout_discovery as D
+    from studio import typed_component_transport as transport
+    TC = transport.TC
+    by = {s['id']:s for s in project['stages']}
+    candidates = [o['id'] for s in by.values() if any(i.startswith('src-'+TC.PREFIX)
+                  for i in s.get('needs',())) for o in s.get('makes',())
+                  if o['kind']==DD.JOB_KIND and o['id']!=TD.JOB]
+    if not candidates:
+        return None
+    need(type(m) is Manifest and not m._held and m.project==project['name']==m.d['project']
+         and m.path==m.root/'manifest.json'==m.path.resolve(strict=True)
+         and m.trust==IR.SG.PINNED.resolve() and m.source_ok(),'signed original project required')
+    records = m.d['artifacts']
+    missing = [i for i in candidates if i in records and m.verdict(i,AD.AUTH_GATE) is None]
+    if not missing:
+        return None
+    stamp = IR.SG.stamp(m.trust)
+    need(len(by)==len(stages)==len(project['stages']) and [r['stage'] for r in stages]==list(by)
+         and all(r['state'] in ('REGISTERED','CURRENT','RAN') for r in stages)
+         and project['render_mode']=='ordinary-prop' and PC.rates_of(project)==[24,48,60]
+         and TD._home(by)==home and CI.planned(by) and scope==TC.TA.runtime_scope(project,home),
+         'complete current original actor run required')
+    plan = TC.checked(m,project,home,scope,stages,grant)
+    source = PC.strict(SD.DJ.pin(m,TD.SAS.SOURCE)[1])
+    need(source['authority']==SD.SINGLE and source['source_event']==m.d['source']['event'],
+         'expected one current original scene')
+    # _next constructs declarations in memory. Never persist or expose them.
+    requests = transport._next(project,home,scope,plan)['requests']
+    cast = scope['cast']
+    jobs = [TC.CB._one(plan['actor_stages'][TC.BATCH+w]) for w in cast]
+    need(len(jobs)==len(set(jobs))==len(candidates) and set(jobs)==set(candidates)
+         and [q['inputs'][0] for q in requests]==jobs,'partial or pre-dispatched component roster')
+    graph = TR._graph(project,home)
+    _,out,_,anc,_,_ = graph
+    targets = set(jobs)|{TC.CB._one(scope['bindings'][t]) for t in TD.TOOLS}
+    outputs = [TC.CB._one(out[s])['id'] for s in targets]
+    ancestry = targets.union(*(anc[s] for s in targets))
+    D._roster(graph,ancestry,stages,grant)
+    pins,_,_ = D._records_for(graph,ancestry,outputs,records,m.d['source'])
+    rows = {r['stage']:r for r in stages}
+    docs = {}
+    for i in jobs:
+        a = records[i]
+        evidence = review.machine(m,a,DD.GATE,DD.RULES,'DAJ-01',review.GS.CSR.design_art_gate)['evidence']
+        need(review.GS.witness_rows(m,i,a['version'],a['fp'],DD.GATE,DD.RULES)==evidence
+             and evidence[0]['missing_units']==[] and rows[i]['gates'][i][DD.GATE]=='PASS',
+             'current measured component job witness required')
+        # Rebuild the actual complete candidate roster from selected current C2 inputs.
+        doc = DD.make(review.GS.Ctx(PC.ROOT,project,m.file(i),m=m,id=i))
+        if i not in missing:
+            issues,facts = DD.standing(m,i,PC.ROOT,project,[j['id'] for j in doc['jobs']])
+            need(not issues and facts['job_set']==pins[i] and facts['jobs']==doc['jobs']
+                 and facts['source']['event']==m.d['source']['event'],'incomplete prior component decision')
+        docs[i] = doc
+    result = _component_group(m,project,cast,requests,docs,pins,missing)
+    policy = TR.RUN.PL.POLICY
+    problems = m.problems(outputs,policy)
+    need(all(p['code']=='NO VERDICT' and p['gate']==AD.AUTH_GATE for p in problems)
+         and sorted(p['artifact'] for p in problems)==sorted(missing)
+         and not m.unwitnessed(outputs,policy,TR.RUN.gateset.witness(m))
+         and not D.LN.unproven(m,outputs,project['stages'])
+         and Manifest(m.path,m.project,trust=IR.SG.PINNED).d==m.d and m.source_ok()
+         and stamp==IR.SG.stamp(m.trust),'unverified or changed component decision scope')
     return result

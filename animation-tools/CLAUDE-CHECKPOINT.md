@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `a8ad92b25f349e41eda362c2df2052ff78812a3b`
+Unsigned one scene waits for owner source permission. Compared successor quote metadata to the current first settlement, complete roster and independent preflight. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_paint_quote typed_paint_batch_requests typed_cel_provider typed_paint_route` 39/39.
+1,761 open. Live signatures, execution and media untested. No request issued. Next check the actor component decision handoff.
+
 ## Stage 1 · `e8e23bbc56d40917a4c0c6a52b704103399735a0`
 Unsigned one scene waits for owner source permission. The first exact paint slice can be compared without giving it complete delivery status. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_cel_settlement typed_reserved_replay typed_settled_replay typed_cel_returns` 42/42.
 1,761 open. Live signatures, execution and media untested. Next bind the second quote to its predecessor.
