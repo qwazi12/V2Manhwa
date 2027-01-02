@@ -451,9 +451,12 @@ def inspect_returns(c):
         j,b,v,p=rows[i];return CVR.alpha_current(p,j,v)
     groups={}
     for (rate,shot,tick),group in prep['frames'].items():groups.setdefault((shot,tick,tuple(sorted(j['id'] for j in group.values()))),[]).append(rate)
+    from finish import production_cel_join as J
     findings=[];count=0
     for (shot,tick,_),rates in sorted(groups.items()):
-        rates=sorted(rates,key=int);q=CJ.audit_frame(prep,shot,tick,alpha,rate=rates[0]);count+=q['required_join_count']
+        rates=sorted(rates,key=int);q=CJ.audit_frame(prep,shot,tick,alpha,rate=rates[0])
+        q=J.absent_frame(m,prep,rows,rates,q)
+        count+=q['required_join_count']
         wait(count<=MAX_JOIN,'exact join workload requires bounded segmentation; no partial credit')
         need(q['coverage_complete'],'incomplete native join coverage')
         for f in q['findings']:
@@ -464,6 +467,7 @@ def inspect_returns(c):
             findings.append(CVR.finding(c,'CELV-05',v,'two exact measured transparent layers' if invisible and v=='PASS' else f['observed'],
                 f"{shot}/{tick}/{','.join(rates)}/{f['entity']}",'measured' if v in ('FAIL','PASS') else 'proxy',dict(scope_sha256=digest(r),exact=r)))
     need(groups and count,'missing native join obligations')
+    findings=J.independent(c,m,a,pin(rec[jid][1]),findings,count)
     CEL.unchanged(c,m,rec);return rows,findings
 
 def finding(c,rule,v,why,units):

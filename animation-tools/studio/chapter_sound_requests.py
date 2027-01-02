@@ -79,11 +79,18 @@ def _package(outputs):
 
 def register_stems(sid, ids, guard_ids, params, deps, project, home, root,
                    requests, owners, out, selected, guards):
+    """The chapter entry always requires the chapter runtime and local intent."""
+    return _register_stems(LA.CHAPTER_KIND, sid, ids, guard_ids, params, deps, project, home, root,
+                           requests, owners, out, selected, guards)
+
+
+def _register_stems(local, sid, ids, guard_ids, params, deps, project, home, root,
+                    requests, owners, out, selected, guards):
     """Five outputs from one real request, with exact continuation replay."""
     from studio import department_graph as DG
     need(params == {'scoped': True} and params['scoped'] is True, 'exact scoped stems only')
     distinct([*ids, *guard_ids])
-    local = LA.CHAPTER_KIND
+    need(local in LA.KINDS, 'exact local intent family required')
     kinds = [k if k != 'audio-intent' else local for k in SC.BASE.values()]
     expected = Counter([*kinds, *PS.EXTRA, LA.runtime_kind(local), *(k.replace('_', '-') for k in WIND),
                         *(['skeleton'] * len(guard_ids))])
@@ -251,6 +258,12 @@ def extend_local_requests(add, scene, source_id, reading_id, local):
 
 def extend_global_requests(add, chapter_scope_id, intent_id, locals, *, expected_scenes,
                            spoken, narrator=None, narration_audio=None):
+    return _global_requests(add, [chapter_scope_id], intent_id, locals, expected_scenes=expected_scenes,
+                            spoken=spoken, narrator=narrator, narration_audio=narration_audio)
+
+
+def _global_requests(add, source_ids, intent_id, locals, *, expected_scenes,
+                     spoken, narrator=None, narration_audio=None):
     need(callable(add) and type(spoken) is bool and type(expected_scenes) is list and expected_scenes
          and type(locals) is list and all(type(z) is dict for z in locals), 'exact chapter sound roster required')
     distinct(expected_scenes)
@@ -263,7 +276,7 @@ def extend_global_requests(add, chapter_scope_id, intent_id, locals, *, expected
         need(narrator is None and narration_audio is None, 'wordless chapter cannot select narrator evidence')
     if [z.get('scene') for z in locals] != expected_scenes:
         return result(holds=['all canonical chapter scenes required once in source order before global sound'])
-    admission = [chapter_scope_id]
+    admission = list(source_ids)
     effects, guards, missing = [], [], []
     for z in locals:
         package = z.get('sound_stems')

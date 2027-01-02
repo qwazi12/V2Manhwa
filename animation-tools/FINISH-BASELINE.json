@@ -1447,6 +1447,7 @@
     "signoff/c2-design-owner",
     "signoff/c2-sheet-owner",
     "signoff/calibrated-view-delivery-owner",
+    "signoff/cel-join-review",
     "signoff/cel-observer-capability-review",
     "signoff/cel-picture-review",
     "signoff/cel-sequence-review",

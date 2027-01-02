@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `c4b764d4efb6c07a60e9904e5c309511b40e61c5`
+Scene completion checks require distinct original or panel evidence and exact local ancestry. `python3 regress/ci_source.py --only finish_list weather_rule_identity chapter_scene_record_checks typed_scene_evidence` passed 31/31.
+No live scene approval, media or film tested. 1,759 open. Next verify the combined one-scene sound package, registered state and drawing orders.
+
 ## Stage 1 · `dae09cf915256ef37a1ce49f2496a7f9fabba8da`
 The one-scene wordless plan now has preflight checks for exact metric, review and runtime ancestry. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_sound_ancestry` passed 22/22.
 Production still requires independent source and listening evidence. No audio or playback tested. 1,759 open. Next verify scene records, typed state and the guarded sound package.

@@ -91,6 +91,10 @@ def batch(project,home,graph,scope,orders):
     """Admit only DS's explicit scene proposals into this append-only phase."""
     setup = DS.prepare(project,home,orders,W.sha(PF.canon(orders)),
                        scope=(PC.canon(scope),PC.digest(scope)))
+    return _proposals(project,home,graph,scope,setup)
+
+
+def _proposals(project,home,graph,scope,setup):
     need(setup['project_sha256']==PC.digest(project)
          and all(setup[k] is False for k in ('execution_authorized','provider_authorized',
                   'media_authorized','production_ready','production_release'))

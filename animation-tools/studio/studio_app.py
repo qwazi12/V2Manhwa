@@ -199,6 +199,11 @@ def prepared(entry_spec_path,entry_spec_sha,report_path,report_sha):
     from studio import typed_wind_requests as TW
     factory_spec=ENTRY.parse(fs,'factory spec')
     TPV.verify_report(spec,factory_spec)
+    from studio import typed_cel_requests as TCE, typed_state_requests as TST
+    TCE.verify_report(spec,factory_spec)
+    need((TST.FIELD in spec['factory'])==(TST.FIELD in factory_spec)
+         and spec['factory'].get(TST.FIELD)==factory_spec.get(TST.FIELD),
+         'state sources differ from original entry')
     need((TW.FIELD in spec['factory'])==(TW.FIELD in factory_spec)
          and spec['factory'].get(TW.FIELD)==factory_spec.get(TW.FIELD),
          'world sources differ from original entry')

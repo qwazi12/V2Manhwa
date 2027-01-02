@@ -191,6 +191,27 @@ def chapter_narrator_source(m,project,files,D,q,si,gi,wit,require_lineage):
     clock=dict(plan_fps=24,native_hz=[240,1],new_plan_frames=natural['new_frames'],exports=natural['exports'],authority='NEW_NATURAL_LOCAL_PROPOSAL_NOT_MEASURED_NARRATION')
     return dict(**co,source=co['normalized'],canonical_scenes=ordered,clock=clock,schedule_sha256=natural['schedule_sha256'],native_range=natural['native_range'],original_audio_intent=pin(m,original),original_metadata=pin(m,mi),measured_narration_verified=False,production_release=False)
 
+def current_pcm_package(m,files,D,st,si,gi,wit,require_lineage):
+    """Only unselected siblings of a selected, current effects track may guard a mix."""
+    from studio import chapter_sound_requests as sound
+    need(global_mode(st)==sound.MIX.PCM and sound.pcm_guard_shape(st)
+         and set(st['inputs'])==si and set(st['guard_inputs'])==gi,
+         'exact selected and guarded effects package required')
+    stages={}
+    for stage,_ in D.values():
+        need(stages.setdefault(stage['id'],stage)==stage,'conflicting sound producer IDs')
+    need(sound.pcm_siblings(stages.values(),st['inputs'],gi),'unrelated sound guard')
+    artifacts=m.d['artifacts']
+    selected=[pin(m,i) for i in st['inputs']]
+    guards=[pin(m,i) for i in st['guard_inputs']]
+    need(sound.pcm_receipt_siblings(selected,guards,artifacts),'unrelated sound generation')
+    for i in gi|{p['id'] for p in selected if p['kind']==sound.SC.STEMS[sound.EFFECTS]}:
+        need(i in D and i in files and artifacts[i]['id']==i,'missing declared sound sibling')
+        exact_current(m,files,D,i,wit,require_lineage=require_lineage)
+        actual_ancestors(m,i,guards=True)
+    return True
+
+
 def whole_source_admission(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage,plan_decls):
     """Selected whole-source constructor must bind all canonical scene
     lanes, not a subset or a local plan hidden in a guard. Actual global
@@ -198,7 +219,10 @@ def whole_source_admission(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require
     q=global_mode(st);need(q in GLOBAL_ADMISSION_MODES,'not a current explicit whole-source admission constructor')
     ordered=[s['id'] for s in assembly['scenes']];need(set(lanes)==set(ordered),'whole-source constructor missing current canonical source scene lane')
     expected={lanes[s]['plan_id'] for s in ordered};need(pd==expected and all(lanes[s]['plan'] is not None for s in ordered),'whole-source constructor must select all exact current ordinary local plans (one or many)')
-    need(not any(({i}|actual_ancestors(m,i,guards=True))&set(plan_decls) for i in gi),'whole-source local proof is guard-only')
+    if q=='approved-scene-global-audio-pcm':
+        current_pcm_package(m,files,D,st,si,gi,wit,require_lineage)
+    else:
+        need(not gi,'whole-source local proof is guard-only')
     global_roles(q,m,si)
     ancestry=set(si)|set(gi)
     for j in list(ancestry):ancestry|=actual_ancestors(m,j,guards=True)
@@ -603,6 +627,33 @@ def role_types(origin=None):
         out.update(plan=('plan-2','plan',CH.OP.WORKER,CH.OP.PLAN),layout=('metric-layout','layout',CH.OP.WORKER,CH.OP.LAYOUT),stage=('stage','stage',CH.OP.WORKER,CH.OP.STAGE),**{'actor-binding':(CAB.KIND,'chapter-ordinary-local-actor-binding',CAB.WORKER,CAB.MODE)})
     return out
 
+def typed_design_pair(project):
+    """Rebuild the one factory design branch and its distinct source-local plan.
+
+    This checks declarations only. The live selector still requires the exact
+    current design producer and separate ordinary runtime witnesses.
+    """
+    from studio import typed_single_design as SD, typed_plan_bindings as TP
+    by={s['id']:s for s in project['stages']}
+    home=SD.TD._home(by)
+    graph=PC.project_structure(project,RUN.PL.POLICY,PC.ROOT,home)
+    # _original reconstructs the reader comparison and calls design_plan,
+    # including runtime_scope -> restore -> ready for a one-world source.
+    _,_,assembly=TP._original(project,home,graph)
+    need(len(assembly['scenes'])==1,'design plan cannot accompany multiple local scenes')
+    row,=TP._rows(graph,assembly,project)
+    ids=SD._stages(by)
+    original,=graph[1][ids['plan']]
+    i=original['id']
+    need(i!=row['plan'] and original['kind']=='plan-2' and
+         by[ids['plan']]['run']==list(NRS.PLAN_WORKERS[0]),
+         'distinct original typed design and projected scene plans required')
+    selected,guards=graph[4:]
+    need(all(i not in guards[s] and (i not in selected[s] or s in ids.values()) for s in by),
+         'original design plan used as a scene input or guard')
+    return i,row
+
+
 def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=None,stage_id=None):
     """Current source-local typed role registry. A witness override is only
     for isolated test fixtures; default uses live same-process gate/receipt.
@@ -727,7 +778,14 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
                     chosen_pi=one_exact(local_selected(si)&set(plan_decls) if mode(st) not in (OP.MODE,CH.OP.PLAN) else pd,'selected ordinary source-local plan lane')
                 need(not (guard_scope(gi)&set(plan_decls)-{chosen_pi}),'foreign source-local ordinary plan hidden in guard scope')
                 need(not (local_selected(si-({local_audio_ci} if mode(st) in CHAPTER_LOCAL_AUDIO_MODES else set()))&set(plan_decls)-{chosen_pi}),'mixed actual source-local ordinary selected scope')
-        need(not foreign,'ordinary local lanes cannot silently mix global/nonlocal ordinary plan declarations')
+        if foreign:
+            need(origin=='typed-original' and len(plan_decls)==len(foreign)==1,
+                 'ordinary local lanes cannot silently mix global/nonlocal ordinary plan declarations')
+            design,row=typed_design_pair(project)
+            need(foreign==[design] and set(plan_decls)=={row['plan']} and design not in si|gi,
+                 'foreign or substituted original design plan in local construction')
+            need(design in files and design in A,'current original typed design plan required')
+            exact_current(m,files,D,design,wit,'plan',require_lineage)
         need(len({p[0]['inputs'][0] for p in plan_decls.values() if len(p[0].get('inputs',[]))==1})==len(plan_decls),'duplicate declaration for same current runtime source role')
         lanes={};failures={}
         for pi,(plan_stage,o) in plan_decls.items():

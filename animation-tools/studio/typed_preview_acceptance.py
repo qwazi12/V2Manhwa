@@ -116,17 +116,35 @@ def after_previews(m,project,home,base_sha,stages,graph,scope,orders,batches,*,p
             return D.CA.held('Exact world evidence for each original scene and audio mode required.')
         from studio import typed_sound_requests as sound
         phase = 'Current registered world sources, continuity, wind and sound plan approvals required.'
+        from studio import typed_cel_requests as cels, typed_state_requests as state
         world = sound.TW.roots(graph,home)
+        world.update(state.roots(graph,home))
         existing = {s for s,items in graph[1].items()
-                    if any(o['kind'] in sound.TW.KINDS or o['kind']==sound.ROLE for o in items)}
+                    if any(o['kind'] in (sound.TW.KINDS | sound.MIX_KINDS | cels.KINDS | state.GLOBAL_KINDS | {sound.ROLE}) for o in items)}
         existing.update(s for sources in world.values() for s in sources)
+        if cels.ROOT in graph[0]:
+            existing.add(cels.ROOT)
         inputs = ids+[o['id'] for s in sorted(existing) for o in graph[1][s]]
         before = _current(m,project,base_sha,stages,graph,inputs)
-        doc,requests,holds = sound.batch(project,home,graph,scope,orders)
+        doc,requests,holds = sound.mix_batch(project,home,graph,scope,orders)
+        if not requests and not holds:
+            phase = 'Current local and global sound evidence and independent listening required.'
+            sound.current_record(m,project,home,base_sha,stages,graph,scope,orders)
+            phase = 'Current independent state evidence required for the same local plan.'
+            doc,requests,holds = state.global_batch(project,home,graph,scope,orders)
+        if not requests and not holds:
+            phase = 'Current registered painter model, local visibility and preview evidence required.'
+            doc,requests,holds = cels.batch(project,home,graph,scope,orders,batches)
+            if not requests and any(o['kind']==cels.VR.PC.JOB_KIND
+                                    for items in graph[1].values() for o in items):
+                from studio import typed_cel_returns as deliveries
+                phase = 'Independent drawing and delivery evidence required for the exact jobs.'
+                doc,requests,holds = deliveries.after_jobs(
+                    m,project,home,base_sha,stages,graph,scope,orders,batches)
         need(_current(m,project,base_sha,stages,graph,inputs)==before,phase)
         MA.active(MODE)
         if requests:
-            phase = 'Only exact append-only world or sound declarations may follow preview acceptance.'
+            phase = 'Only exact append-only scene declarations may follow preview acceptance.'
             need(project_path and [s['id'] for s in doc['stages'][len(project['stages']):]]
                  ==[q['id'] for q in requests] and not any(
                  s.get('diagnostic') for s in doc['stages'][len(project['stages']):]),phase)

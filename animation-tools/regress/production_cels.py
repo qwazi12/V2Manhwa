@@ -4,6 +4,7 @@ import copy,sys,tempfile,unittest
 from pathlib import Path
 R=Path(__file__).resolve().parents[1];sys.path[:0]=[str(R),str(R/'studio'),str(R/'finish')]
 from finish import production_cels as P,cel_on_record as C,art_dispatch as AD
+from assets.component_jobs import DISPOSITION
 from manifest import Manifest
 from gateset import Ctx
 H='1'*64;H2='2'*64;H3='3'*64
@@ -13,7 +14,7 @@ def pin(id,kind='data',sha=H):
 def data():
     j=dict(actor='person',side='L',part='hand',layer='hand',i=0,shot='S',drawn_i=0,drawing='D',
            state='visible',expected={},geometry={},camera=[],canvas=[16,16],design=pin('pack','asset-pack'),
-           part_art={},material={},source_views_sha256=H,painter_model=pin('model'),disposition='PAINT_CANDIDATE')
+           part_art={},material={},source_views_sha256=H,painter_model=pin('model'),disposition=DISPOSITION)
     j['id']=P.digest(j);j['uses']=[dict(rate='24',frame=0,i=0,shot='S')]
     numeric=dict(format=C.JOBS,version=C.RULES,inputs={x:pin(x,x) for x in ('motion','camera','xsheet','plan')},
         shots=pin('shots'),painter_model=pin('model'),packs={'person':pin('pack','asset-pack')},jobs=[j],

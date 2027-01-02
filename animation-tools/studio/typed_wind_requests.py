@@ -26,6 +26,8 @@ ROLES = dict(continuity_author_source='continuity-author-source',
              air_material_references='air-model-material-reference')
 MANY = {v for k,v in ROLES.items() if k in state.LISTS}
 OPTIONAL = {'world-directive-support','wind-transition-support'}
+PROP_REVIEW = 'prop-production-review'
+STATE_KINDS = {state.PROP_PROOF,state.STATE_JOIN}
 WIND = tuple(k.replace('_','-') for k in sound.WIND)
 PRIOR = ('source-continuity-requirements','actor-visibility')
 KINDS = {*PRIOR,'approved-source-continuity','approved-continuity-authoring',
@@ -40,7 +42,11 @@ def _label(key,n):
 
 def attach(refs,source_stage):
     """Declare only caller-supplied documents, before the original source grant."""
-    need(type(refs) is dict and refs and refs.keys()<=set(ROLES.values()),
+    _attach(refs,source_stage,ROLES.values())
+
+
+def _attach(refs,source_stage,allowed):
+    need(type(refs) is dict and refs and refs.keys()<=set(allowed),
          'unknown or empty typed world source roles')
     paths = set()
     for key,value in sorted(refs.items()):
@@ -56,9 +62,13 @@ def attach(refs,source_stage):
 
 def roots(graph,home):
     """Resolve exact ordered source identities, distinct from independent approval."""
+    return _roots(graph,home,ROLES.values())
+
+
+def _roots(graph,home,roles):
     by,out = graph[:2]
     result,paths = {},set()
-    for key in ROLES.values():
+    for key in roles:
         prefix = 'src-'+key
         ids = sorted(s for s in by if s==prefix or s.startswith(prefix+'-'))
         if not ids:
@@ -82,7 +92,7 @@ def roots(graph,home):
     return result
 
 
-def _plan(graph,rows,inputs):
+def _plan(graph,rows,inputs,*,prop_count=None):
     """Replay the chapter recipe with this projection and its selected actor geometry."""
     by,out,_,_,selected,guards = graph
     row, = rows
@@ -98,7 +108,11 @@ def _plan(graph,rows,inputs):
     owners = {o['id']:s for s,items in out.items() for o in items}
     registered = {out[s][0]['id']:out[s][0] for group in inputs.values() for s in group}
     evidence = {}
-    for field,key in ROLES.items():
+    roles = dict(ROLES)
+    if prop_count is not None:
+        roles['prop_review_packet'] = PROP_REVIEW
+    need(inputs.keys()<=set(roles.values()),'unknown world or state role')
+    for field,key in roles.items():
         if key in inputs:
             items = [out[s][0] for s in inputs[key]]
             evidence[field] = items if key in MANY else items[0]
@@ -110,7 +124,10 @@ def _plan(graph,rows,inputs):
 
     requests,used = [],set()
     def add(loc,label,mode,ids,guard,params):
-        need(loc==scene and params==dict(scoped=True) and len(ids)+len(guard)==len(set(ids+guard)),
+        expected = dict(scoped=True)
+        if mode==state.PROP_PROOF:
+            expected['terminal_i'] = stop
+        need(loc==scene and params==expected and len(ids)+len(guard)==len(set(ids+guard)),
              'aliased or unscoped world inputs')
         deps = [owners[i] for i in ids+guard]
         need(len(set(deps))==len(deps) and all(len(out[s])==1 for s in deps if s in by),
@@ -127,7 +144,8 @@ def _plan(graph,rows,inputs):
         if sid in by:
             st = by[sid]
             need(st['run'][1]==worker and st['department']==dept and st['makes']==makes
-                 and st.get('retries')==0 and (mode in DG.NATIVE_TRACK_MODES or RUN.coordinator_mode(st)==mode)
+                 and st.get('retries')==0 and (mode in DG.NATIVE_TRACK_MODES or mode==state.PROP_PROOF
+                                                or RUN.coordinator_mode(st)==mode)
                  and not st.get('diagnostic') and list(selected[sid])==ids
                  and set(guards[sid])==set(guard) and st['needs']==deps
                  and owners[sid]==sid,'different world producer, selection or guard '+mode)
@@ -145,7 +163,7 @@ def _plan(graph,rows,inputs):
     result = state.continue_state(add,{k:row[k] for k in ('scene','plan','stage','motion','camera')},
         scene,out['source-normalization'][0]['id'],out['reading-normalization'][0]['id'],
         actor('skeleton'),actor('articulation'),evidence,stop,
-        lambda scope,reason: holds.append(dict(scope=scope,reason=reason)),role)
+        lambda scope,reason: holds.append(dict(scope=scope,reason=reason)),role,prop_count=prop_count)
     # Neither the world recipe's prop review nor its complete state admission
     # is a wind prerequisite. Never turn a wind result into a state approval.
     missing = [key for key in ROLES.values() if key not in OPTIONAL and key not in inputs]
@@ -156,7 +174,13 @@ def _plan(graph,rows,inputs):
         waiting = [dict(scope=scene,reason='Current independent world inputs required: '+', '.join(missing))]
     else:
         waiting = []
-    inventory = {s for s,items in out.items() if any(o['kind'] in KINDS for o in items)}
+    kinds = KINDS
+    if prop_count is not None:
+        kinds = kinds|STATE_KINDS
+        need(not missing and ('state_join' in result)==(not holds),
+             'incomplete wind or unsupported native admission')
+        waiting = holds
+    inventory = {s for s,items in out.items() if any(o['kind'] in kinds for o in items)}
     need(inventory==used|{s for k,s in original.items() if k in KINDS},
          'unrelated, repeated or hidden local world producer')
     return requests,waiting,{scene:winds}
@@ -172,12 +196,18 @@ def bindings(graph,rows):
 
 def batch(project,home,graph,scope,orders):
     """Append the available world declarations, without running any worker."""
-    from studio import department_work_roster as DW
     home = Path(home).resolve()
     need(graph==PC.project_structure(project,RUN.PL.POLICY,PC.ROOT,home)
          and len(scope[TP.FIELD])==len(orders['scenes'])==1,
          'one exact typed scene graph required for wind')
-    _,pending,waiting = scenes.batch(project,home,graph,scope,orders)
+    setup = scenes.DS.prepare(project,home,orders,scenes.W.sha(scenes.PF.canon(orders)),
+                              scope=(PC.canon(scope),PC.digest(scope)))
+    return _world(project,home,graph,scope,orders,setup)
+
+
+def _world(project,home,graph,scope,orders,setup):
+    from studio import department_work_roster as DW
+    _,pending,waiting = scenes._proposals(project,home,graph,scope,setup)
     if pending or waiting:
         return project,[],waiting or [dict(scope=scope[TP.FIELD][0]['scene'],
                                           reason='Current ordinary scene declarations required.')]
@@ -186,6 +216,7 @@ def batch(project,home,graph,scope,orders):
     source_scene, = assembly['scenes']
     plan = source_scene['plan']
     need(source_scene['id']==scene['scene'] and plan['plan_sha256']==scene['source_plan_sha256']
+         and scene['props']==[p['id'] for p in plan['props']]
          and not DW.turn_owed(DW.turn_force_scope(plan)),
          'current local source plan without an outstanding grounded turn required')
     inputs = roots(graph,home)
@@ -196,6 +227,11 @@ def batch(project,home,graph,scope,orders):
         else:
             need(set(ids)<=set(scope['auxiliary']),'unbound world source '+key)
     proposals,waiting,_ = _plan(graph,scope[TP.FIELD],inputs)
+    return _replay(project,home,graph,proposals,waiting)
+
+
+def _replay(project,home,graph,proposals,waiting):
+    """Rebuild the complete contiguous prefix for this declaration batch."""
     existing = [q for q in proposals if q['id'] in graph[0]]
     missing = [q for q in proposals if q['id'] not in graph[0]]
     need(proposals==existing+missing,'missing earlier world producer')

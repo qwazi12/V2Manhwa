@@ -10,7 +10,10 @@ LEGACY=frozenset(('studio/check.py','grey3d/scene34.py','grey3d/scene34_v1.py','
     'grey3d/render.py','grey3d/fix2.py','grey3d/fix3.py','grey3d/fix4.py','grey3d/fix5.py','film/fix.py','world/world_storm_street.py','world/test_world.py','world/storm-street.json'))
 def is_legacy(value,root,cwd=None):
     if not isinstance(value,str) or '{' in value or '}' in value:return False
-    p=Path(value);p=(p if p.is_absolute() else (Path(cwd or root)/p)).resolve();root=Path(root).resolve()
+    return _resolved(value,Path(root).resolve(),cwd or root)
+
+def _resolved(value,root,cwd):
+    p=(Path(cwd)/value).resolve()
     return p.is_relative_to(root) and p.relative_to(root).as_posix() in LEGACY
 
 def historical_module(module,root,cwd):
@@ -23,14 +26,24 @@ def issues(project,root):
     """Check actual direct command/plan/source role declarations incl ancestry.
     Does not monkeypatch or execute historical modules or move existing files.
     """
-    S=project.get('stages') or [];flags={};out=[];plan_legacy=is_legacy(project.get('plan'),root)
+    # Classify each exact path under its own working directory once per
+    # snapshot. Follow symlinks again on every subsequent graph validation.
+    base=Path(root).resolve()
+    seen={}
+    def legacy(value,cwd=None):
+        if not isinstance(value,str) or '{' in value or '}' in value:return False
+        key=(value,cwd)
+        if key not in seen:
+            seen[key]=_resolved(value,base,cwd or root)
+        return seen[key]
+    S=project.get('stages') or [];flags={};out=[];plan_legacy=legacy(project.get('plan'))
     for st in S:
         if not isinstance(st,dict) or not isinstance(st.get('id'),str):continue
         sid=st['id'];cwd=Path(root)/str(st.get('cwd','.'));own=[]
-        if isinstance(st.get('files'),list):own=[x for x in st['files'] if is_legacy(x,root)]
+        if isinstance(st.get('files'),list):own=[x for x in st['files'] if legacy(x)]
         if isinstance(st.get('run'),list):
             argv=st['run'][1:]
-            own.extend(x for x in argv if is_legacy(x,root,cwd))
+            own.extend(x for x in argv if legacy(x,cwd))
             for j,arg in enumerate(argv):
                 if not isinstance(arg,str):continue
                 if arg=='-m' and j+1<len(argv) and historical_module(argv[j+1],root,cwd):

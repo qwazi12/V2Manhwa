@@ -27661,6 +27661,14 @@
       "stage": 4,
       "state": "open"
     },
+    "signoff/cel-join-review": {
+      "kinds": [],
+      "owner": "Review",
+      "required_role": null,
+      "role": "reviewer",
+      "stage": 4,
+      "state": "open"
+    },
     "signoff/cel-observer-capability-review": {
       "kinds": [
         "native-cel-observer-capability"

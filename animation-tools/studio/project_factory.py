@@ -133,13 +133,15 @@ def create(spec_bytes,spec_sha256,home):
     from studio import provider_tool_inputs as PTI
     from studio import typed_component_requests as TCO
     from studio import typed_preview_requests as TPV, typed_wind_requests as TW
+    from studio import typed_cel_requests as TCE, typed_state_requests as TST
     from studio import typed_layout_inputs as TLI, typed_prop_requests as TPR
-    fields.update({PTI.FIELD,TLI.FIELD,TPR.FIELD,TPV.FIELD,TCO.FIELD,TW.FIELD,'design_work_inputs','chapter_design_tools','typed_scene_design_profile','department_profile','preview_requests'})
+    fields.update({PTI.FIELD,TLI.FIELD,TPR.FIELD,TPV.FIELD,TCO.FIELD,TW.FIELD,TCE.FIELD,TST.FIELD,'design_work_inputs','chapter_design_tools','typed_scene_design_profile','department_profile','preview_requests'})
     need('preview_requests' not in s or 'department_profile' in s,'preview requests require current department orders')
     need(type(s) is dict and set(s)<=fields and s.get('format')==FORMAT and isinstance(s.get('name'),str) and ID.fullmatch(s['name']),'invalid factory spec/name')
     PTI.validate_spec(s)
     TPV.validate_spec(s)
-    if TW.FIELD in s:
+    TCE.validate_spec(s)
+    if TW.FIELD in s or TST.FIELD in s:
         need(s.get('typed_scene_source_authority') is True and s.get('typed_scene_pipeline') is True
              and s.get('source',{}).get('format')=='typed-text' and 'department_profile' in s
              and 'typed_scene_design_profile' in s and 'wind_authoring' not in s,
@@ -479,6 +481,9 @@ def create(spec_bytes,spec_sha256,home):
             TPV.attach(s,project,setup,home,source_stage)
             if TW.FIELD in s:
                 TW.attach(s[TW.FIELD],source_stage)
+            if TST.FIELD in s:
+                TST.attach(s[TST.FIELD],source_stage)
+            TCE.attach(s,source_stage)
             DWI.attach(s,project,setup,home,source_stage)
             TLI.attach(s,project,home,source_stage,raws,scene_prediction,predicted_jobs if scene_prediction else None)
             from studio import typed_scene_discovery as TSD
