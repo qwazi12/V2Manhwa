@@ -13,6 +13,9 @@ from studio import typed_source_inventory as I
 class Tests(unittest.TestCase):
     def setUp(self):
         self.home,spec = A.fixture(self)
+        from studio import typed_candidate_requests as CA
+        self.observer = A.F.ref(self.home,'drawing-eye.json',dict(role=CA.CEL_OBSERVER,inert=True))
+        spec['factory'][CA.FIELD] = {CA.CEL_OBSERVER:self.observer}
         self.story = Path(spec['source']['ref']['path'])
         self.entry = A.F.ref(self.home,'original-entry.json',spec)
         first = A.Tests.command(self,self.entry)
@@ -48,6 +51,11 @@ class Tests(unittest.TestCase):
         self.assertEqual(row['manifest_sha256'],I.PC.sha(before))
         self.assertEqual(row['project_sha256'],self.ref['sha256'])
         roots = m.d['artifacts']
+        from studio import typed_candidate_requests as CA
+        observer = roots[CA.IO.CAP+':drawing-eye']
+        self.assertEqual(observer['sha256'],self.observer['sha256'])
+        self.assertFalse(observer['parents'])
+        self.assertFalse(m.d['verdicts'])
         _,_,expected,faults = I.PD.actual_paths(self.project,self.home)
         self.assertFalse(faults)
         self.assertEqual(set(roots),set(expected))

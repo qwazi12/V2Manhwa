@@ -8,6 +8,7 @@ from pathlib import Path
 
 from studio import typed_ledger_requests as L
 from render import ordinary_prop_amodal as PA
+from finish import cel_independent_observer as IO
 
 PC,A,RUN,need,C = L.PC,L.A,L.RUN,L.need,L.C
 RT,PP,NF,NRA = PA.RT,PA.PP,PA.NF,PA.VIS.NRA
@@ -16,6 +17,10 @@ PREFIX = 'src-typed-candidate-'
 EXE,RUNTIME,VISIBLE = 'renderer-executable','renderer-runtime-observation','native-observer-capability'
 ROOTS = {EXE:(RT.IB.EXE_KIND,'render'),RUNTIME:(RT.BQ.KIND,'render'),
          VISIBLE:(NRA.CAP,'visual-qc'),PA.CAP:(PA.CAP,'visual-qc')}
+# The drawing observer is independent of the later renderer observers.
+# It can only enter with the original story, never on a continuation.
+CEL_OBSERVER = 'cel-observer-capability'
+DESCRIPTORS = {**ROOTS,CEL_OBSERVER:(IO.CAP,'drawing')}
 CHECKS = {PP.SCENE:('prop-scene','OPPS-01'),NF.MODE:('contact-force','NPCF-01','NPCF-02'),
           RT.KIND:('prop-backend','OPRT-01'),PP.CANDIDATE:('prop-candidate','OPRT-02'),
           PP.PROOF:('prop-independent-readback','OPPV-01'),PA.ALL:('prop-amodal','OPA-04','OPL-02')}
@@ -23,7 +28,7 @@ SOURCES = {RT.KIND:(EXE,RUNTIME),PP.PROOF:(VISIBLE,),PA.ALL:(PA.CAP,)}
 
 
 def _refs(refs):
-    need(type(refs) is dict and refs and refs.keys()<=ROOTS.keys(),
+    need(type(refs) is dict and refs and refs.keys()<=DESCRIPTORS.keys(),
          'closed original renderer and observer descriptors required')
     seen = set()
     for role,ref in refs.items():
@@ -53,23 +58,23 @@ def verify_report(entry,spec):
 
 def attach(s,source_stage):
     validate_spec(s)
-    for role,(kind,dept) in ROOTS.items():
+    for role,(kind,dept) in DESCRIPTORS.items():
         if role in s.get(FIELD,{}):
             source_stage('typed-candidate-'+role,s[FIELD][role],kind,given=True,department=dept)
 
 
 def _roots(graph,scope):
     by,out = graph[:2]
-    kinds = {k for k,d in ROOTS.values()}
+    kinds = {k for k,d in DESCRIPTORS.values()}
     found,refs = {},{}
     for sid,st in by.items():
         if not (sid.startswith(PREFIX) or any(o['kind'] in kinds for o in out[sid])):
             continue
         role = sid[len(PREFIX):]
-        need(sid.startswith(PREFIX) and role in ROOTS and role not in found
+        need(sid.startswith(PREFIX) and role in DESCRIPTORS and role not in found
              and sid in scope['auxiliary'] and role not in scope['bindings'],
              'foreign renderer or observer source')
-        kind,dept = ROOTS[role]
+        kind,dept = DESCRIPTORS[role]
         o, = out[sid]
         path = o['path']
         need(o.get('source') and o['kind']==kind and o['id']==kind+':'+Path(path).stem
@@ -92,7 +97,7 @@ def _orders(project,home,graph,scope,orders,roles,z,sid,specs):
     ledger = L.request(project,home,graph,row,scene,profile,roles,z,specs)
     need(ledger['id']==sid and sid in by and sid in scope['auxiliary'],'missing current typed ledger')
     L.TW._replay(project,home,graph,[ledger],[])
-    supplied = _roots(graph,scope)
+    supplied = {k:i for k,i in _roots(graph,scope).items() if k in ROOTS}
     rules = L.DS.contract(scene,profile)
     for role,(kind,dept) in ROOTS.items():
         need(rules[role].mode=='supplied' and rules[role].department==dept

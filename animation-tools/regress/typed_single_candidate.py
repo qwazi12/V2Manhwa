@@ -93,10 +93,29 @@ class Tests(unittest.TestCase):
         self.assertEqual((saved,pending),(p,[]))
         self.assertIn('signed',held[0]['reason'].lower())
 
+    def test_drawing_observer_cannot_replace_a_renderer_observer(self):
+        doc,scope,*args = fixture(self.home,[T.CEL_OBSERVER,T.EXE,T.RUNTIME])
+        graph = B.F.graph(doc,self.home)
+        frozen = dict(scope,auxiliary=list(graph[0]))
+        root = T.PREFIX+T.CEL_OBSERVER
+        expected = T.IO.CAP+':'+T.CEL_OBSERVER
+        self.assertEqual(T._roots(graph,frozen)[T.CEL_OBSERVER],expected)
+        qs,_,missing,roots = orders(self.home,doc,scope,*args)
+        self.assertEqual(missing,[T.VISIBLE])
+        self.assertNotIn(T.CEL_OBSERVER,roots)
+        self.assertTrue(all(expected not in q['inputs'] for q in qs))
+        for patch in (dict(department='visual-qc'),dict(kind=T.NRA.CAP),dict(diagnostic=True)):
+            bad = deepcopy(graph)
+            bad[0][root].update(patch)
+            with self.assertRaises(ValueError):
+                T._roots(bad,frozen)
+        with self.assertRaises(ValueError):
+            T._roots(graph,dict(frozen,bindings={T.CEL_OBSERVER:[root]}))
+
     def test_prepare_keeps_unenrolled_descriptors_blocked(self):
         from regress import typed_wind_entry as W
         home,spec = W.fixture(self)
-        refs = {k:W.F.ref(home,k+'.json',dict(inert=True,role=k)) for k in (T.VISIBLE,T.PA.CAP)}
+        refs = {k:W.F.ref(home,k+'.json',dict(inert=True,role=k)) for k in (T.VISIBLE,T.PA.CAP,T.CEL_OBSERVER)}
         spec['factory'][T.FIELD] = refs
         report,args = W.F.Tests.prepare(self,home,spec)
         _,project,current = W.F.APP.prepared(*args)

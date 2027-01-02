@@ -66,7 +66,7 @@ def _check_graph(project,home,ref,target):
     from studio import typed_source_continuity as C
     tool_ids,holds = C.inspect(project,home,target)
     kinds = {'data','audio-intent',*PTI.KINDS,*PV.KINDS,AX.OA.DESIGN,
-             *(kind for role,(kind,_) in CA.ROOTS.items() if role!=CA.EXE)}
+             *(kind for role,(kind,_) in CA.DESCRIPTORS.items() if role!=CA.EXE)}
     for s in project['stages']:
         if 'files' not in s or s['id'] in tool_ids:continue
         need(s['kind'] in kinds and set(s['files'])==set(s['assets']),
