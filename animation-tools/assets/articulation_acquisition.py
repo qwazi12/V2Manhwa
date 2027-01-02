@@ -8,6 +8,8 @@ in-process witness. Independent amodal input remains an external reviewed
 evidence obligation.
 """
 import base64, hashlib, json, os, signal, subprocess, sys, tempfile
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from assets import articulation_observer as AO, design_adoption as DA
 from assets.design_paths import resolve
@@ -24,6 +26,7 @@ RESPONSE_RULE='articulation-response-acquisition-1'
 MODES=(ACQUIRE,AO.VISIBLE,AO.RETURN_SOURCE)
 MAX_PARTS=1024
 MAX_ENCODED=128*1024*1024
+_REPLAY=ContextVar('current-private-articulation-observation',default=None)
 class Hold(ValueError):pass
 
 def need(ok,msg):
@@ -54,6 +57,29 @@ def enrolled(job):
     if e is None or x['origin']!='real' or e.get('execution')!='local-no-provider':raise Hold('actual local-no-provider observer enrollment unavailable')
     return identity
 
+def _scope_key(m,project,declared):
+    MA.active(ACQUIRE)
+    validate_declaration(ACQUIRE,declared)
+    mode,path,name,graph,output=MA._ACTIVE.get()
+    if (mode,path,name)!=(ACQUIRE,m.path,m.project) or graph is not project or output!=declared:
+        raise Hold('active private stage differs from the exact observer acquisition')
+    grant=MA.require(m,project,ACQUIRE,declared)
+    need(Path(m.trust).resolve()==Path(MA.SG.PINNED).resolve(),'private observation requires pinned trust')
+    return (m.path,m.project,OB.digest(grant),OB.digest(declared),OB.digest(m.d['artifacts'][declared['id']]))
+
+@contextmanager
+def replay_scope(m,project,declared):
+    """Runner only, inside the exact private stage for a CURRENT publication.
+    Inventory-only passes do not enter this scope. One attempt, no retries.
+    """
+    need(_REPLAY.get() is None,'nested observer replay')
+    slot={'key':_scope_key(m,project,declared)}
+    token=_REPLAY.set(slot)
+    try:yield
+    finally:
+        slot.clear()
+        _REPLAY.reset(token)
+
 def answer_parts(job,answer):
     """Canonical conversion after blind return; no filesystem access."""
     need(type(answer) is dict and set(answer)=={'parts'} and type(answer['parts']) is list,'malformed blind reply')
@@ -74,17 +100,24 @@ def answer_parts(job,answer):
         parts.append(dict(id=u,amodal=None,visible=ref,landmarks=lm))
     return parts,masks
 
-def blind(job,picture):
+def blind(job,picture,*,frozen=None):
     """Future actual execution; no callers can supply a launch callback."""
     MA.active(ACQUIRE)
+    if frozen is not None and not (_REPLAY.get() or {}).pop('ready',False):
+        raise Hold('blind reobservation requires the current single-use acquisition gate')
     identity=enrolled(job)
     import cv2,numpy as np
     raw=Path(picture).read_bytes()
     need(W.sha(raw)==job['picture']['sha256'],'wrong independently registered picture bytes')
     px=cv2.imdecode(np.frombuffer(raw,np.uint8),cv2.IMREAD_COLOR)
     need(px is not None,'picture cannot be decoded')
+    if frozen is not None:
+        prior=frozen['observed']['receipt']
+        need(W.sha(px.tobytes())==prior['pixels'],'frozen observation pixel identity changed')
     runjob=OB.begin(identity['name'])
     need(runjob['code']==identity['code'] and runjob['version']==identity['version'],'enrolled identity changed')
+    if frozen is not None:
+        need(PC.same(runjob['depends'],prior['depends']),'frozen observation dependencies changed')
     with tempfile.TemporaryDirectory() as d:
         d=Path(d);need(cv2.imwrite(str(d/'picture.png'),px),'blind picture write failed')
         MA.active(ACQUIRE);need(enrolled(job)==identity,'observer changed before execution')
@@ -96,15 +129,17 @@ def blind(job,picture):
             # Reap descendants in its dedicated group as well.
             try:os.killpg(proc.pid,signal.SIGKILL)
             except ProcessLookupError:pass
-        p=d/'seen.json';need(exit==0 and p.is_file() and not p.is_symlink() and p.stat().st_size<=MAX_ENCODED+1024*1024,'observer stopped without exact bounded reply')
+        p=d/'seen.json';need(exit==0 and p.is_file() and not p.is_symlink() and p.stat().st_nlink==1 and p.stat().st_size<=MAX_ENCODED+1024*1024,'observer stopped without exact bounded reply')
         answer=W.exact_json(p.read_bytes(),'blind observer reply')
     MA.active(ACQUIRE);need(enrolled(job)==identity,'observer changed during execution')
     parts,masks=answer_parts(job,answer)
+    if frozen is not None:_same_answer(frozen,parts,masks)
     # Validate actual returned *visible* masks, not renderer or inferred alpha.
     for row in masks.values():
         b=base64.b64decode(row['base64'],validate=True)
         x=cv2.imdecode(np.frombuffer(b,np.uint8),cv2.IMREAD_UNCHANGED)
         need(x is not None and x.ndim==2 and x.shape==px.shape[:2] and x.dtype==np.uint8 and np.all(np.isin(x,[0,255])),'observer returned invalid visible mask')
+    MA.active(ACQUIRE)
     receipt=OB.finish(runjob,raw,px.tobytes(),job['clock'],job['bound'],job['units'],parts,proc.pid,exit)
     observed=dict(source='observer',observer={'name':identity['name'],'version':identity['version']},parts=parts,receipt=receipt)
     AO.receipt_scope(job,observed)
@@ -113,21 +148,81 @@ def blind(job,picture):
 def record(job,pin,observed,masks):
     return dict(format=FORMAT,job=pin,picture=job['picture'],observed=observed,visible=masks,authority='PRIVATE_ACTUAL_BLIND_VISIBLE_ONLY',amodal_available=False,production_release=False)
 
-def exact_record(job,pin,doc):
+def _record_shape(job,pin,doc):
     need(type(doc) is dict and set(doc)=={'format','job','picture','observed','visible','authority','amodal_available','production_release'},'wrong acquisition record fields')
     obs=doc['observed'];rows=doc['visible'];need(type(rows) is dict,'wrong exact visible mask roster')
-    AO.receipt_scope(job,obs)
     need(type(obs['parts']) is list and len(obs['parts'])<=MAX_PARTS and len(rows)<=MAX_PARTS,'invalid observation count')
     want={};seen=set();total=0
     for p in obs['parts']:
         u=p['id'];ref=p.get('visible');need(type(u) is str and u in job['units'] and u not in seen and set(p)=={'id','amodal','visible','landmarks'},'foreign/duplicate raw returned unit');seen.add(u)
         if ref is None:continue
-        need(u not in want and u in rows and ref==rows[u]['ref'] and ref['path']==mask_path(job['job'],u),'visible receipt/mask binding mismatch')
+        need(u not in want and u in rows and type(ref) is dict and set(ref)=={'path','sha256'}
+             and ref==rows[u]['ref'] and ref['path']==mask_path(job['job'],u),'visible receipt/mask binding mismatch')
         x=rows[u];need(set(x)=={'ref','base64'} and type(x['base64']) is str,'unexpected mask record fields');total+=len(x['base64']);need(total<=MAX_ENCODED,'total returned bytes exceed bound');b=base64.b64decode(x['base64'],validate=True)
         need(b and base64.b64encode(b).decode()==x['base64'] and W.sha(b)==ref['sha256'],'visible returned bytes changed')
         want[u]=x
-    need(set(rows)==set(want) and doc==record(job,pin,obs,want),'unexpected/stale private acquisition record')
+    need(set(rows)==set(want) and doc==record(job,pin,obs,want)
+         and PC.same(doc['job'],pin) and PC.same(doc['picture'],job['picture'])
+         and doc['amodal_available'] is False and doc['production_release'] is False,
+         'unexpected/stale private acquisition record')
     return want
+
+def exact_record(job,pin,doc):
+    need(type(doc) is dict and 'observed' in doc,'missing acquisition record')
+    AO.receipt_scope(job,doc['observed'])
+    return _record_shape(job,pin,doc)
+
+def _saved_observation(job,pin,doc,identity):
+    """Preflight only. Historical execution details confer no witness."""
+    import datetime,re
+    _record_shape(job,pin,doc)
+    obs=doc['observed'];r=obs.get('receipt')
+    need(set(obs)=={'source','observer','parts','receipt'} and obs['source']=='observer'
+         and obs['observer']==dict(name=identity['name'],version=identity['version'])
+         and type(r) is dict and set(r)==set('format run observer version picture pixels clock artifact units code depends outputs execution'.split())
+         and r['format']=='observation-2' and r['observer']==identity['name']
+         and r['version']==identity['version'] and r['code']==identity['code']
+         and re.fullmatch('[0-9a-f]{32}',r['run']) and W.ishex(r['pixels'])
+         and r['picture']==job['picture']['sha256'] and PC.same(r['clock'],OB._clock(job['clock']))
+         and r['units']==sorted(job['units']) and 0<len(r['units'])<=MAX_PARTS
+         and len(set(r['units']))==len(r['units']) and r['artifact']==OB.digest(job['bound'])
+         and r['outputs']==OB.digest(obs['parts']) and type(r['depends']) is dict
+         and all(p['amodal'] is None and type(p['landmarks']) is dict for p in obs['parts']),
+         'missing or foreign frozen observation')
+    e=r['execution']
+    need(type(e) is dict and set(e)==set('runner observer command start end exit'.split())
+         and all(type(e[k]) is int and e[k]>0 for k in ('runner','observer'))
+         and e['runner']!=e['observer'] and type(e['exit']) is int and e['exit']==0
+         and e['command']==[Path(identity['command'][0]).name,*identity['command'][1:]],
+         'invalid original blind execution evidence')
+    def stamp(s):
+        return datetime.datetime.strptime(s,'%Y-%m-%dT%H:%M:%S.%fZ')
+    need(stamp(e['start'])<=stamp(e['end']),'invalid original observer timeline')
+
+def _same_answer(frozen,parts,masks):
+    if not PC.same(parts,frozen['observed']['parts']) or masks!=frozen['visible']:
+        raise Hold('fresh blind observation disagrees with frozen visible evidence')
+
+def _same_outcome(frozen,observed,masks):
+    _same_answer(frozen,observed['parts'],masks)
+    saved=frozen['observed']
+    need(observed['receipt']['run']!=saved['receipt']['run']
+         and OB._outcome(observed['receipt'])==OB._outcome(saved['receipt'])
+         and set(observed)==set(saved) and observed['source']==saved['source']
+         and observed['observer']==saved['observer'],
+         'fresh blind observation did not confirm the exact saved outcome')
+
+def _replay_key(job,obs,stage):
+    ok,why=OB.trusted(obs,job['picture']['sha256'],job['clock'],job['bound'],job['units'])
+    if ok is True:return None
+    # Only this final, process-local absence is recoverable. Any other
+    # refusal (including changed dependencies) must never trigger a launch.
+    if why!='this process has not run that observer on that picture with that outcome: it has to be run again':
+        raise Hold('private observation replay refused: '+why)
+    slot=_REPLAY.get()
+    if not slot or 'key' not in slot:raise Hold('current signed blind witness required for '+ACQUIRE+' '+stage)
+    slot['ready']=True
+    return slot.pop('key')
 
 def _identity(st,a,out,parents):
     """Metadata only. A logical receipt name never authorizes a file read."""
@@ -261,18 +356,51 @@ def amodal_intake_request(job,pin,layer,unit):
     need(layer in job['layers'] and unit in job['units'],'foreign amodal reviewer scope')
     return dict(format='articulation-amodal-intake-request-1',job=pin,layer=layer,unit=unit,source_kind=AO.AMODAL_SOURCE,mask_kind=AO.AMODAL,required_review=AO.AMODAL_REVIEW,rule_version=AO.AMODAL_REVIEW_RULE,method='independent-expected-silhouette-observation',status='HELD_UNTIL_INDEPENDENT_SOURCE_AND_REVIEW',renderer_mask_allowed=False)
 
+def _check_acquisition(m,c,full,rec,s,g,declared):
+    from studio import lineage
+    ji,J,pin,pi,_,_=roles(m,c,rec,s,g,ACQUIRE)
+    path,a=full[c.id]
+    need(declared==declaration(ACQUIRE,c.id,J['job']) and path==c.file==resolve(m.root,a['path'])
+         and rec[pi][0]==resolve(m.root,J['picture_path']) and a==c.m.d['artifacts'][c.id],
+         'wrong acquisition, picture or context path')
+    raw=path.read_bytes()
+    doc=W.exact_json(raw,'private acquisition')
+    need(W.sha(raw)==a['sha256'] and raw==W.canon(doc)+b'\n','changed private acquisition bytes')
+    del raw
+    _saved_observation(J,pin,doc,enrolled(J))
+    key=_replay_key(J,doc['observed'],c.id)
+    if key is not None:
+        stages=c.project['stages']
+        hits=[st for st in stages if st.get('makes')==[declared]]
+        need(len(hits)==1 and all(rec[i][1]['kind']=='code' for i in g)
+             and DA.approved_live(m,pi,'pose-picture'),'current independent picture producer required')
+        _identity(hits[0],a,declared,[pin,J['picture']])
+        def unchanged():
+            live=CW.snapshot_same(m,c,rec,s,g)
+            need(_scope_key(live,c.project,declared)==key and PC.exact(live,c,c.id)==full
+                 and not lineage.unproven(live,[c.id],stages),'changed signed acquisition or parent receipts')
+        unchanged()
+        fresh,masks=blind(J,rec[pi][0],frozen=doc)
+        unchanged()
+        _same_outcome(doc,fresh,masks)
+    # Always require the unchanged *original* record to pass the normal live
+    # witness check, even after an independently observed identical result.
+    exact_record(J,pin,doc)
+
 def gate(c):
     a=c.m.d['artifacts'][c.id];mode=a['kind'];rule,rv={ACQUIRE:('AOX-01',FORMAT),AO.VISIBLE:('AOX-02',MASK_RULE),AO.RETURN_SOURCE:('AOX-03',RESPONSE_RULE)}[mode]
     def row(v,msg):return [dict(rule=rule,verdict=v,entity=c.id,shot='all',unit='item',units=[c.id] if v=='PASS' else [],missing_units=[] if v=='PASS' else [c.id],observed=msg,expected='exact live independent image-only acquisition and unchanged visible bytes/receipt',evidence=dict(kind='declared' if v=='NEEDS REVIEW' else 'measured',source='current exact independent acquisition',checker='assets/articulation_acquisition.py',checker_version=rv,artifact=c.id,version=a['version'],fingerprint=a['fp'],sha256=a['sha256']))]
     try:
+        if mode==ACQUIRE:
+            _scope_key(c.m,c.project,dict(id=c.id,kind=mode,path=c.file.name))
         m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);full=PC.exact(m,c,c.id);a=full[c.id][1];rec={i:x for i,x in full.items() if i!=c.id};s=[r['id'] for r in a['parents']];g=[r['id'] for r in a.get('guard_parents',[])];declared=dict(id=c.id,kind=mode,path=c.file.name)
         need(not a['draft'],'draft cannot be actual acquisition evidence')
         if mode==ACQUIRE:
-            _,J,pin,_,_,_=roles(m,c,rec,s,g,mode);need(declared==declaration(mode,c.id,J['job']),'wrong exact acquisition filename');exact_record(J,pin,W.exact_json(c.file.read_bytes(),'private acquisition'))
+            _check_acquisition(m,c,full,rec,s,g,declared)
         else:need(c.file.read_bytes()==derive(m,c,rec,s,g,declared,mode),'actual materialized bytes mismatch')
         need(PC.exact(Manifest(m.path,project=m.project,trust=m.trust),c,c.id)==full,'current acquisition ancestry changed')
         return row('PASS','current exact blind acquisition and immutable visible return bytes only; no amodal or release')
-    except (Hold,AO.Hold) as e:return row('NEEDS REVIEW',str(e)[:250])
+    except (Hold,AO.Hold,MA.Refused) as e:return row('NEEDS REVIEW',(mode+' '+c.id+': '+str(e))[:250])
     except (Exception,SystemExit):return row('FAIL','invalid actual independent acquisition or visible return')
 
 REGISTRY=[dict(id=i,family='independent-pose-observation',purpose=p,applies_to=['studio'],inputs=[AO.JOB,AO.AP.PICTURE,ACQUIRE,AO.VISIBLE,AO.RETURN_SOURCE],unit='item',tolerance='exact current-process witness and immutable returned bytes',tolerance_source='blind local observer with exact signed owner stage',department='character',severity='blocking',checker='assets/articulation_acquisition.py:gate',controls=[],faults=['f_articulation_acquisition:test_unapproved','f_articulation_acquisition:test_receipt'],note='No actual enrolled local observer or live acquisition test; renderer mask and inferred amodal impossible') for i,p in [('AOX-01','private image-only acquisition'),('AOX-02','exact independently observed visible bytes'),('AOX-03','exact immutable response with independent masks')]]

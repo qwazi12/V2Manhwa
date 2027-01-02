@@ -296,6 +296,7 @@ SUITES = {
     'typed_world_inputs':'regress/typed_world_inputs.py',
     'typed_multi_wind':'regress/typed_multi_wind.py',
     'typed_visible_identity':'regress/typed_visible_identity.py',
+    'typed_visible_replay':'regress/typed_visible_replay.py',
     'typed_component_evidence':'regress/typed_component_evidence.py',
     'typed_pose_requests':'regress/typed_pose_requests.py',
     'typed_metric_integrity':'regress/typed_metric_integrity.py',

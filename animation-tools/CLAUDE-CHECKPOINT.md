@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `8c014668bd9a8eea0b40c8abcdb8f2a2e1711e18`
+Unsigned one scene waits for owner source permission. Exact registered visible mask identities. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_visible_identity` 25/25.
+No live observer, signed acquisition or media tested. 1,761 open. Next verify the current-process witness boundary.
+
 ## Stage 1 · `78c468186722e66936d51591b62f0a3de1e6d1e8`
 Unsigned one scene waits for owner source permission. World inputs and one/two-scene wind declarations. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_world_inputs typed_reader_roundtrip typed_single_wind typed_multi_wind` 25/25.
 Separate draft `dee2daa5643c3fe0f9c2588e9a7b8df02b9eceb1` ran `python3 regress/ci_source.py --only typed_multi_cels` timeout at 900 s, unmerged. Live signatures and media untested. 1,761 open. Next verify visible mask identity.
