@@ -1,5 +1,13 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `bb7b658c320f9c1c5cdc1f356e848f97b7c21a72`
+Inert one-scene inputs reach component returns, catalog composition and reload. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_single_actor_setup typed_single_catalog typed_component_integrity` passed 23/23.
+Real intake still stops before unsigned design returns. Adoption requires current approvals. Next, check the actor prerequisites, then actor-to-layout replay. 1,759 open. No live or media test.
+
+## Stage 1 · `1901b01bf4f21ef62ad86685dbd4a8b74dffb157` · Notes 15–17
+One scene at 24/48/60 fps reaches design and settlement declarations. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_single_design setup_standstill` passed 22/22.
+The next real step requires settled design evidence and adopted actors. One scene has 0 refused, 911 unreached. Two scenes have 1 refused, 1,611 unreached. 1,759 items open.
+
 ## Resumed by explicit owner instruction after Note 14
 
 2027-01-01 22:29 ET. The owner explicitly requested resumption and completion. Claude's latest handoff remains Note 14 at `e2ab886100757c41cc98151bb381d89c73c89b0c`. The pause is lifted. The Note 13 backup limits and all earlier review requirements remain in force.

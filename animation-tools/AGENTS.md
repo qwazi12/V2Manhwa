@@ -29,3 +29,9 @@ Check disk before slow tests and start none below 2 GiB. Clean up only your own 
 ### Note 13 active from 2027-01-01 12:07 ET
 
 The owner-approved backup procedure began at review commit 8858d5dadf11eb499141741e20ed603cfb2a85a0. Keep it active until a later post says Claude is back. Report both setup fixtures at all three frame rates with zero no-planner, refused and unreached required roles before requesting Stage 1 review. Include the Review 12 guard fix f09aea86baa701700efb9048087677c294049c12 in that independent review. Backup testing never substitutes for a Claude verdict.
+
+## Owner update and Note 17
+
+Resume on the single-scene story through setup, scene, film record, mock review and the single command, checking 24 fps first inside the mandatory 24/48/60 master. Then address the two-scene story, remaining adapters, features and closure. Preserve the separate stage criteria. Run affected inspected suites as work changes and the full inspected set once per stage. Use a fresh independent agent for each backup review. Check usage and save the exact next step before stopping at 5% remaining.
+
+Use GitHub for Claude coordination. Claude reads the integration checkpoint directly. Keep routine progress to three lines per merge, separate from review requests. Contact Claude only for a completed stage or a blocker after two attempts. Group questions together. A request at the top of CLAUDE-CHECKPOINT.md starts with "REVIEW REQUEST: Stage N" or "BLOCKER FOR CLAUDE" and uses at most 40 lines for the exact commit, working path, one key rerun command, results, attacks tried, untested work and known problems. Tell the owner when a stage request is ready. Continue independent work.
