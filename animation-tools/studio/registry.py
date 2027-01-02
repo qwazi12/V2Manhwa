@@ -170,6 +170,7 @@ SUITES = {
     'typed_single_layout':'regress/typed_single_layout.py',
     'typed_resume_scope':'regress/typed_resume_scope.py',
     'typed_full_scene_scope':'regress/typed_full_scene_scope.py',
+    'typed_preview_acceptance':'regress/typed_preview_acceptance.py',
     'typed_component_evidence':'regress/typed_component_evidence.py',
     'typed_pose_requests':'regress/typed_pose_requests.py',
     'typed_metric_integrity':'regress/typed_metric_integrity.py',

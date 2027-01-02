@@ -169,6 +169,16 @@ def sources(project,home,graph,scope):
     return {k:out[sid][0]['id'] for k,(sid,) in all_roots.items()}
 
 
+def _source_roster(graph,target,stages,grant):
+    """Bind both descriptor registrations to the private metric work for this run."""
+    from studio import typed_layout_discovery as D
+    sources = set(ROOTS.values())
+    need(target not in sources and D.RUN.coordinator_mode(graph[0][target])==D.SP.M.MODE,
+         'current typed metric work required for preview sources')
+    D._roster(graph,sources | {target},stages,grant)
+    return sources
+
+
 def _approved(m,project,base_sha,stages,graph,rows,roots,guides):
     from studio import typed_scene_successor as TS
     D = TS.D
@@ -179,8 +189,7 @@ def _approved(m,project,base_sha,stages,graph,rows,roots,guides):
     checked = TS._proof(m,project,base_sha,stages,graph,fields,rows)
     need(set(guides)<=checked.keys(),'numerical guides outside current scene proof')
     ids = [roots[k] for k in ROLES]
-    sids = set(ROOTS.values())
-    D._roster(graph,sids,stages,grant)
+    sids = _source_roster(graph,sid,stages,grant)
     checked_roots,products,_ = D._records_for(graph,sids,ids,m.d['artifacts'],m.d['source'])
     need(not products and set(checked_roots)==set(ids)
          and set(roots.values())<=checked.keys() | checked_roots.keys(),
@@ -214,7 +223,7 @@ def after_guides(m,project,home,project_path,base_sha,stages,graph,scope,orders)
         TP.verify_scope(project,scope,home,graph,manifest=m)
         phase = 'Local preview plan, guide or current frame roster differs.'
         requests = [D._read(m,i,pins[i],SP.M.MODE) for k,i in roots.items() if k not in ROLES]
-        pending,planned = [],set()
+        pending,planned,batches = [],set(),[]
         current_scope = (PC.canon(scope),PC.digest(scope))
         # Each proposal uses the identical current project. Never bind the
         # next scene against a graph or approval invented by an earlier one.
@@ -230,13 +239,15 @@ def after_guides(m,project,home,project_path,base_sha,stages,graph,scope,orders)
                  and len(local)==len(set(local))==batch['declaration_count'] and planned.isdisjoint(local)
                  and all(batch[k] is False for k in ('can_execute','media_authorized','provider_authorized',
                          'production_ready','production_release')),phase)
+            batches.append(batch)
             planned.update(local)
             pending.extend(batch['requests'])
         existing = {s for s,items in graph[1].items() if any(o['kind'] in DB.MODES for o in items)}
         need(existing<=planned and planned-existing=={q['id'] for q in pending}
              and len(planned)==len(existing)+len(pending),'unmatched preview stage')
         if not pending:
-            return CA.held('Independent current preview readbacks, judgements and acceptance required.')
+            from studio import typed_preview_acceptance as A
+            return A.after_previews(m,project,home,base_sha,stages,graph,scope,orders,batches)
         phase = 'Conflicting, repeated or unscoped local preview declarations.'
         doc = DB.DG.extend(project,pending,home,render_mode=orders['profile']['render_mode'])['project']
         new = doc['stages'][len(project['stages']):]

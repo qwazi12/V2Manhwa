@@ -118,6 +118,22 @@ class Tests(unittest.TestCase):
         ids = V.guide_ids(graph,rows)
         self.assertEqual(ids,[q['id'] for q in batch if q['mode']==V.DB.GW.NUMERICAL_MODE])
         self.assertEqual(len(ids),2)
+        # Descriptor roots alone contain no private stage. They must be
+        # registered in the run with this exact metric work and its grant.
+        from studio import typed_layout_discovery as D
+        target,_ = D._target(doc)
+        roots = set(V.ROOTS.values())
+        roster = [dict(stage=k,makes=[o['id'] for o in graph[1][k]],draft=False,
+                       state='CURRENT' if k==target else 'REGISTERED') for k in sorted(roots|{target})]
+        grant = dict(stages=D.MA.roster(doc,[target],D.RUN.coordinator_mode,D.RUN.MEDIA_MODES))
+        self.assertEqual(V._source_roster(graph,target,roster,grant),roots)
+        for sid in roots|{target}:
+            with self.assertRaises(ValueError):
+                V._source_roster(graph,target,[r for r in roster if r['stage']!=sid],grant)
+        with self.assertRaises(ValueError):
+            V._source_roster(graph,target,roster,dict(stages=[]))
+        with self.assertRaises(ValueError):
+            V._source_roster(graph,target,roster+[roster[0]],grant)
         self.assertEqual(len(V.sources(doc,h,graph,scope)),8)
         wrong = deepcopy(rows)
         wrong[1]['camera'] = wrong[0]['camera']

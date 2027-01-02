@@ -1,5 +1,13 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `e5ee05c153f0a1f3564e8f202961ad3b506d4c01`
+One scene with inert pose and layout history reaches shot, exposure and numerical guide declarations. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_pose_requests typed_metric_integrity typed_resume_scope typed_single_design` passed 25/25.
+Independent signed preview and actor evidence is still required. No media tested. 1,759 open.
+
+## Stage 1 · `af10a661dacff351b45642c1ecf00ee87a336882`
+The one-scene actor graph recognizes its exact component setup prerequisites before articulation. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_component_prerequisites` passed 21/21.
+Actual pose proof and signed adoption remain required. At `5ca0a0230a7de1fa58274ee54aa0daeeea1bfcec`, `python3 regress/ci_source.py --only typed_component_prerequisites rig_routes` passed the former and deferred rig_routes for media dependencies. 1,759 open.
+
 ## Stage 1 · `bb7b658c320f9c1c5cdc1f356e848f97b7c21a72`
 Inert one-scene inputs reach component returns, catalog composition and reload. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_single_actor_setup typed_single_catalog typed_component_integrity` passed 23/23.
 Real intake still stops before unsigned design returns. Adoption requires current approvals. Next, check the actor prerequisites, then actor-to-layout replay. 1,759 open. No live or media test.

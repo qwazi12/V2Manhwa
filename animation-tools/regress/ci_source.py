@@ -44,6 +44,7 @@ DATA_ONLY_REVIEWED = frozenset({
     'typed_single_layout.py',
     'typed_resume_scope.py',
     'typed_full_scene_scope.py',
+    'typed_preview_acceptance.py',
     'typed_component_evidence.py',
     'typed_pose_requests.py',
     'typed_metric_integrity.py',
