@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `115777a5371fb0fc76a36182ae57e211fa5067b0`
+One unsigned scene stops at source approval. Simulated review replies route exact defects to read-only retake checks. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_preview_review typed_preview_acceptance typed_review_retake typed_review_desk typed_single_review typed_advance_guards typed_advance_problems` passed 41/41.
+No live qualification, signed Desk replay, automatic repairs or media tested. Appended Manager history unresolved. 1,759 open. Next check drawing, calibrated light and late signed visibility orders.
+
 ## Stage 1 · `65441255554993bbf5c96dc910b139e5d85b1af6`
 One unsigned story stops at source approval. Sequential environment orders require complete declarations, independent current quotes and verified settlement. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_plate_provider typed_provider_partitions typed_plate_settlement chapter_environment_returns typed_single_plates typed_reserved_replay typed_settled_replay typed_cel_provider typed_component_evidence` passed 55/55.
 No live provider, owner signatures, paid operations or media tested. 1,759 open. Next check review failures through the pinned private retake path.

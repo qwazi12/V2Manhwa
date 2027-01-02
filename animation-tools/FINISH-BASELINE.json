@@ -1578,6 +1578,8 @@
     "signoff/semantic-review-queue-ack",
     "signoff/source-listening",
     "signoff/source-rights",
+    "signoff/source-shadow-visibility-request-owner",
+    "signoff/source-shadow-visibility-request-review",
     "signoff/speech-mouth-raw-observation",
     "signoff/studio-readiness-review",
     "signoff/supplied-background-observed-owner",

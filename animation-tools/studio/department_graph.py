@@ -681,6 +681,10 @@ def declaration(mode,sid,params):
         from render import optical_metric_request as OMR
         need(set(params)=={'output_id','fps','shot','i','logical'},'exact scoped independent native metric request')
         return OMR.WORKER,'visual-qc',[OMR.declaration(params['output_id'],params['fps'],params['shot'],params['i'],params['logical'])]
+    if mode==RUN.SHADOW_REQUEST_MODE:
+        from render import source_shadow_request as SSR
+        need(set(params)=={'output_id','fps','shot','i'},'exact native shadow visibility request')
+        return SSR.WORKER,'visual-qc',[SSR.declaration(params['output_id'],params['fps'],params['shot'],params['i'])]
     if mode==RUN.OPTICAL_LIGHT_REQUEST_MODE:
         from render import optical_light_request as OLR
         need(set(params)=={'output_id','fps','shot','i'},'exact scoped independent physical measurement request')
@@ -1722,6 +1726,21 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
         if mode==RUN.FIXED_BACKEND_MODE:
             from render import backend_qualification as BQ
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};BQ.roles([kinds[i] for i in selected])
+        if mode in (RUN.SHADOW_REQUEST_MODE,RUN.SOURCE_SHADOW_MODE):
+            from render import source_shadow_request as SSR
+            parents={o['id']:o for n in q['needs'] for o in out[n]}
+            shape=lambda o: (o.get('fps'),o.get('shot'),o.get('frames'))
+            kinds=[parents[j]['kind'] for j in selected]
+            if mode==RUN.SHADOW_REQUEST_MODE or SSR.KIND in kinds:
+                parents={o['id']:o for s in doc['stages'] if s['id'] in q['needs'] for o in s.get('makes',())}
+                expected=SSR.BASE if mode==RUN.SHADOW_REQUEST_MODE else [*SSR.BASE,SSR.KIND]
+                rates=doc.get('fps',24)
+                need(kinds==expected and set(selected)==available==set(parents) and makes[0]['fps'] in (rates if isinstance(rates,list) else [rates])
+                     and all(shape(parents[j])==shape(makes[0]) for j in selected[1:]),
+                     'native source shadow needs exact matching depth and physical light clocks')
+                if mode==RUN.SOURCE_SHADOW_MODE:
+                    stage,=[s for s in doc['stages'] if s.get('makes')==[parents[selected[-1]]]]
+                    need(stage.get('inputs')==list(selected[:-1]),'foreign shadow request inputs')
         if mode==RUN.SOURCE_SHADOW_MODE:
             from render import source_shadow_proof as S
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};S.roles([kinds[i] for i in selected])

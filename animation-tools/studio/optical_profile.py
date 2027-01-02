@@ -9,6 +9,7 @@ from finish import optical_face_hand as OFH,optical_mouth as OMC,mouth_calibrati
 from render import optical_production as OP,optical_qualification as Q,optical_review as OR,optical_parts as O,optical_auxiliary as A,native_occlusion_record as N,environment_recipe as ER,environment_visual as EV
 from film import optical_master as OM
 from render import optical_physical_light as L,source_shadow_proof as SSV
+from render import source_shadow_request as SSR
 from render import optical_metric_worker as M,optical_metric_proof as MP,optical_calibrated_acquisition as CA,optical_metric_request as MR,optical_frame_attestation_request as FR,optical_calibrated_camera_request as CR,optical_calibrated_view_request as VR,optical_calibrated_reference_request as RR
 
 MODES=('bloodshot','optical','ordinary-prop')
@@ -27,7 +28,7 @@ WORKERS[FR.KIND]=FR.WORKER
 WORKERS[CR.KIND]=CR.WORKER
 WORKERS[VR.KIND]=VR.WORKER
 WORKERS[RR.KIND]=RR.WORKER
-SCOPED={L.KIND,SSV.KIND,MR.KIND,FR.KIND,CR.KIND,VR.KIND,RR.KIND,'optical-physical-light-request'}|set(CA.MODES)|{OP.RAW,O.MASK,O.PLATE,N.KIND,N.COVER,N.DEPTH,EV.RAW_KIND,EV.OBS_KIND,EV.KIND}
+SCOPED={L.KIND,SSV.KIND,SSR.KIND,MR.KIND,FR.KIND,CR.KIND,VR.KIND,RR.KIND,'optical-physical-light-request'}|set(CA.MODES)|{OP.RAW,O.MASK,O.PLATE,N.KIND,N.COVER,N.DEPTH,EV.RAW_KIND,EV.OBS_KIND,EV.KIND}
 # Concrete writer routes now exist, but actual independent metric/visual
 # evidence and current owner approval remain unproved.
 UNBUILT={L.KIND,SSV.KIND,ER.KIND,ER.PROP_KIND,EV.RAW_KIND,EV.OBS_KIND,EV.KIND,N.COVER,N.DEPTH,N.KIND}
@@ -142,8 +143,11 @@ def add_light_roles(r,*,native=False,optional=False,package_role='optical-enviro
         r('optical-physical-light-intent','visual-qc','optical-physical-light-request',direct=(p,package_role,'camera','optical-light-design'),any_=('optical-environment-observation','optical-occlusion','optical-actor-reference'),many=True,workers=('render/optical_light_request.py',))
     else:r('optical-physical-light-intent','quality',L.INTENT,mode='supplied',many=True)
     r('optical-physical-light-proof','visual-qc',L.KIND,direct=(p,package_role,'camera','optical-light-design'),any_=('optical-environment-observation','optical-occlusion','optical-actor-reference','optical-physical-light-intent'),many=True,workers=(L.WORKER,))
-    r(SSV.INTENT,'quality',SSV.INTENT,mode='supplied',many=True,optional=True)
-    r(SSV.KIND,'visual-qc',SSV.KIND,direct=(p,),any_=('optical-occlusion','optical-physical-light-proof',SSV.INTENT),many=True,optional=True,workers=(SSV.WORKER,),exact_parents=dict.fromkeys(SSV.ROLES,1))
+    if native:
+        r(SSV.INTENT,'visual-qc',SSR.KIND,direct=(p,),any_=('optical-occlusion','optical-physical-light-proof'),many=True,optional=True,workers=(SSR.WORKER,),exact_parents=dict.fromkeys(SSR.BASE,1))
+    else:
+        r(SSV.INTENT,'quality',SSV.INTENT,mode='supplied',many=True,optional=True)
+    r(SSV.KIND,'visual-qc',SSV.KIND,direct=(p,),any_=('optical-occlusion','optical-physical-light-proof',SSV.INTENT),many=True,optional=True,workers=(SSV.WORKER,),exact_parents=dict.fromkeys(SSV.NATIVE_ROLES if native else SSV.ROLES,1))
 
 def add(r,rates,sound_mode,*,native=False,source_mode='typed-text',packs=(),rigs=(),audio_mode='wordless',supplied_env=False):
     p='render-request';b='layer-ledger';world_direct=('world-directive-evidence',) if native else ();world_any=() if native else ('world-source-evidence',)
@@ -192,6 +196,7 @@ def coordinator(role,*,native=False):
     if stem=='optical-mouth-coverage':return OMC.KIND
     if stem=='mouth-calibration':return MCL.KIND
     if native and stem=='optical-light-design-intent':return 'environment-light-authoring-request'
+    if native and stem==SSV.INTENT:return SSR.KIND
     if native and stem=='optical-physical-light-intent':return 'optical-physical-light-request'
     if native and stem=='optical-frame-attestation':return FR.KIND
     if native and stem=='optical-camera-intent':return CR.KIND
@@ -250,7 +255,10 @@ def exact_roles(role,kinds,*,native=False):
         if mode==CA.VIEW:return kinds[-1]==(VR.KIND if native else CA.VIEW_INTENT)
         if mode==CA.REF:return kinds[-1]==(RR.KIND if native else CA.REF_INTENT)
         return True
-    if mode==SSV.KIND:SSV.roles(kinds);return True
+    if mode==SSR.KIND:return native and kinds==SSR.BASE
+    if mode==SSV.KIND:
+        SSV.roles(kinds)
+        return kinds==(SSV.NATIVE_ROLES if native else SSV.ROLES)
     if mode=='optical-physical-light-request':L.roles([*kinds,'optical-physical-light-request']);return True
     if mode=='environment-light-authoring-request':return kinds==['background-layout','world-source-evidence']
     if mode==L.KIND:
@@ -293,6 +301,8 @@ GATES[FR.KIND]={'frame-attestation-request':FR.RULES,FR.OWNER:FR.OWNER_RULE,FR.R
 GATES[CR.KIND]={'calibrated-camera-request':CR.RULES,CR.OWNER:CR.OWNER_RULE,CR.REVIEW:CR.REVIEW_RULE}
 GATES[VR.KIND]={'calibrated-view-request':VR.RULES,VR.OWNER:VR.OWNER_RULE,VR.REVIEW:VR.REVIEW_RULE}
 GATES[RR.KIND]={'calibrated-reference-request':RR.RULES,RR.OWNER:RR.OWNER_RULE,RR.REVIEW:RR.REVIEW_RULE}
+OWNERS.update((SSR.OWNER,L.REQUEST+'-owner'))
+REVIEWERS.update((SSR.REVIEW,L.REQUEST+'-review'))
 OWNERS.add(RR.OWNER);REVIEWERS.add(RR.REVIEW)
 OWNERS.add(VR.OWNER);REVIEWERS.add(VR.REVIEW)
 OWNERS.add(CR.OWNER);REVIEWERS.add(CR.REVIEW)
@@ -313,4 +323,5 @@ GATES[L.E.INTENT]={"light-intent":L.E.RULES}
 GATES[L.E.LIGHT]={"light-design":L.E.RULES,"physical-light":"environment-source-physical-light-2"}
 
 GATES[SSV.KIND]={"independent-shadow-visibility":SSV.RULES}
+GATES[SSR.KIND]={'source-shadow-request':SSR.RULES,SSR.OWNER:SSR.OWNER_RULE,SSR.REVIEW:SSR.REVIEW_RULE}
 GATES[SSV.INTENT]={"source-shadow-input":SSV.RULES}

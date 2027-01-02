@@ -15,7 +15,9 @@ from render import optical_physical_light as L,optical_metric_proof as MP,optica
 from world import background_plan as B,background_gate as G
 from studio import media_authority as MA, signer as SG
 KIND='source-shadow-visibility-proof';INTENT='source-shadow-visibility-intent';RULES='source-shadow-visibility-1';WORKER='render/source_shadow_proof.py'
+REQUEST='source-shadow-visibility-request'
 ROLES=['renderrequest',N.KIND,L.KIND,INTENT]
+NATIVE_ROLES=[*ROLES[:-1],REQUEST]
 # A real independent calibrated full-shadow instrument/visibility observer
 # must be verified and enrolled by implementation, never by a supplied packet.
 CAPABILITIES=MappingProxyType({})
@@ -145,7 +147,20 @@ def declaration(o):
     f=o['frames'];need(o['kind']==KIND and PC.AD.ident(o['id']) and o['path']==f'source-shadow/{o["id"]}.json' and o['logical']=='all' and type(o['fps']) is int and o['fps'] in (24,48,60) and isinstance(f,list) and len(f)==2 and type(f[0]) is int and f[0]>=0 and f[0]==f[1] and isinstance(o['shot'],str) and o['shot'],'exact per-rate native source shadow scope')
     return o
 
-def roles(kinds):need(kinds==ROLES,'exact request, independent receiver/actor depth, calibrated incident/material light and full shadow visibility intent')
+def roles(kinds):
+    need(kinds in (ROLES,NATIVE_ROLES),'exact request, independent depth, calibrated light and full visibility intent or scoped response request')
+
+
+def response_for(m,c,rec,ids,o):
+    kinds=[rec[i][1]['kind'] for i in ids]
+    roles(kinds)
+    if kinds==NATIVE_ROLES:
+        from render import source_shadow_request as SSR
+        return SSR.response(m,c,rec,ids,o)
+    d=RPV.jd(rec,ids[-1])
+    intent_shape(d,o,[PC.pin(rec[i][1]) for i in ids[:-1]])
+    OP.signatures(m,d,facts)
+    return d
 
 def facts(m,d,role):
     a=d['inputs'][0];return SG.facts(action='review-full-source-shadow-visibility',project=m.project,artifact=a['id'],version=a['version'],fingerprint=a['fp'],sha256=a['sha256'],gate='source-shadow-'+role,rule='SSV-INTENT',rule_version=RULES,entity=d['output']['id'],unit='native-shadow-frame',units=[d['output']['id']],decision='PASS',evidence=B.digest({k:v for k,v in d.items() if k not in ('owner','reviewer')}))
@@ -215,7 +230,10 @@ def require_frame(m,c,rec,aid,request,noc,clock):
     a=rec[aid][1];need(a['kind']==KIND and not a['draft'] and a.get('shot')==clock['shot'] and a.get('frames')==[clock['i'],clock['i']],'foreign native shadow proof clock')
     o=declared(c,aid);need(o['fps']==int(clock['rate']) and o['shot']==clock['shot'] and o['frames']==[clock['i'],clock['i']],'foreign native shadow proof rate')
     ids=PC.selected(a);roles([rec[i][1]['kind'] for i in ids]);need(PC.pin(rec[ids[0]][1])==request and PC.pin(rec[ids[1]][1])==noc,'shadow proof uses another request/receiver or actor depth')
-    PC.approved(c,m,[aid]);PC.wait(bool(CAPABILITIES),'actual independent full-shadow visibility observer not enrolled')
+    PC.approved(c,m,[aid])
+    if rec[ids[-1]][1]['kind']==REQUEST:
+        response_for(m,c,rec,ids,o)
+    PC.wait(bool(CAPABILITIES),'actual independent full-shadow visibility observer not enrolled')
     L.require_frame(m,c,rec,ids[2],request,noc,clock)
     raise PC.Hold('actual independent full-shadow measurement and current witness unavailable')
 
@@ -224,10 +242,9 @@ def prepare(m,root,project,ids,guards,o):
     st=[s for s in project['stages'] if s.get('makes')==[o] and s.get('run')==['{py}',WORKER,KIND] and not s.get('diagnostic')]
     need(len(st)==1 and st[0]['inputs']==list(ids),'foreign selected source shadow stage')
     live,c,rec=CW.selected_tree(m,root,project,ids,guards);Q.no_drafts(rec);roles([rec[i][1]['kind'] for i in ids]);need(all(rec[i][1]['kind']=='code' for i in guards),'source shadow implementation guards only')
-    PC.approved(c,live,[*ids,*guards]);pins=[PC.pin(rec[x][1]) for x in ids[:-1]];d=RPV.jd(rec,ids[-1]);intent_shape(d,o,pins);OP.signatures(live,d,facts)
-    PC.wait(d['capability'] in CAPABILITIES,'actual independent full-shadow visibility instrument/observer not enrolled')
-    clock=dict(rate=str(o['fps']),shot=o['shot'],i=o['frames'][0]);L.require_frame(live,c,rec,ids[2],pins[0],pins[1],clock)
-    geom=registered_geometry(live,c,rec,ids,o);compare(geom,d['observation'])
+    PC.approved(c,live,[*ids,*guards])
+    from render import qualified_shadow_inputs as QSI
+    QSI.qualify(live,c,rec,ids,o)
     # Numerical equality alone never establishes an actual independent
     # instrument/observer. Future actual verification is required.
     raise PC.Hold('full source-shadow instrument readback/visibility observation unavailable')
@@ -254,4 +271,4 @@ def input_gate(c):
         return finding(c,'SSV-INTENT','PASS','typed independent declared observation only; actual measurement/current source separately held')
     except (Exception,SystemExit) as e:return finding(c,'SSV-INTENT','FAIL',str(e)[:250])
 
-REGISTRY=[dict(id=r,family='render',department='lighting',purpose='complete independently measured source shadow geometry and visibility',applies_to=['studio'],checker=WORKER+':'+fn,inputs=ROLES,unit='item',tolerance='exact finite calibrated receiver/caster and independent visibility masks; uncertainty withheld',tolerance_source='actual calibrated posed material sources, light and independent shadow visibility',severity='blocking',controls=[],note='No actual independently calibrated light or full-shadow instrument enrolled',faults=['source_shadow_proof:test_wrong_visibility','source_shadow_proof:test_missing_scope']) for r,fn in [('SSV-PROOF','gate'),('SSV-INTENT','input_gate')]]
+REGISTRY=[dict(id=r,family='render',department='lighting',purpose='complete independently measured source shadow geometry and visibility',applies_to=['studio'],checker=WORKER+':'+fn,inputs=ROLES if fn=='input_gate' else [*ROLES,REQUEST],unit='item',tolerance='exact finite calibrated receiver/caster and independent visibility masks; uncertainty withheld',tolerance_source='actual calibrated posed material sources, light and independent shadow visibility',severity='blocking',controls=[],note='No actual independently calibrated light or full-shadow instrument enrolled',faults=['source_shadow_proof:test_wrong_visibility','source_shadow_proof:test_missing_scope']) for r,fn in [('SSV-PROOF','gate'),('SSV-INTENT','input_gate')]]

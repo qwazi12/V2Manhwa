@@ -741,6 +741,7 @@ GATE_FLOOR={
  'plan-2':{'plan'},'character-sheet':{'character-sheet'},'skeleton':{'skeleton'},'articulation':{'articulation'},'asset-catalog':{'catalog'},'asset-pack':{'pack','visual-art'},
  'grounded-jump-force-diagnosis':{'force-diagnosis'},'grounded-jump-force-work-order':{'force-work'},'grounded-jump-force-calibration-review':{'force-calibration','grounded-jump-force-reviewer','grounded-jump-force-owner'},'grounded-jump-force-model-proof':{'force-model'},
  'grounded-jump-calibration-review':{'calibration-scope','grounded-jump-calibration-owner','grounded-jump-calibration-reviewer'},'grounded-jump-source-authority':{'source-authority'},
+ 'source-shadow-visibility-request':{'source-shadow-request','source-shadow-visibility-request-owner','source-shadow-visibility-request-review'},
  'optical-physical-light-request':{'physical-light-request','optical-physical-light-request-owner','optical-physical-light-request-review'},
  'environment-light-authoring-request':{'light-authoring-request','environment-light-authoring-owner','environment-light-authoring-review'},
  'source-reaction-scope':{'reaction-scope'},
@@ -1372,12 +1373,19 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
                         issue('NATIVE_ENVIRONMENT_SOURCE_SCOPE',role,'exact per-use native source view/tick/rate required',i)
             elif any(x['fps'] is not None and x['kind'] in expected and x['kind'] not in RAW for x in o):
                 issue('GLOBAL_ROLE_RATE_NARROWED',role,'shared all-rate artifact must not be declared one rate only; actual gates verify entire rate set',i)
-            if role==OPT.SSV.KIND:
+            if role==OPT.SSV.KIND or (role==OPT.SSV.INTENT and character_mode!='supplied'):
                 own=st.get('makes',[{}])[0];scope=lambda x:(x.get('fps'),x.get('shot'),x.get('frames'))
                 for _,x in selected[i].values():
-                    if x['kind'] in (OPT.N.KIND,OPT.L.KIND):
+                    if x['kind'] in (OPT.N.KIND,OPT.L.KIND,OPT.SSR.KIND):
                         dep=by.get(_,{});decls=[z for z in dep.get('makes',[]) if z.get('id')==x['id']]
                         if len(decls)!=1 or scope(decls[0])!=scope(own):issue('SHADOW_NATIVE_SCOPE',role,'physical light/depth from another native frame',i)
+                if character_mode!='supplied':
+                    if role==OPT.SSV.INTENT:
+                        pair=[sid for sid in ids(OPT.SSV.KIND) if own.get('id') in selected[sid]]
+                        if len(pair)!=1 or by[pair[0]].get('inputs')!=[*st.get('inputs',[]),own.get('id')]:
+                            issue('SHADOW_REQUEST_SCOPE',role,'exactly one matching shadow proof required for the current request',i)
+                    elif not st.get('inputs') or st['inputs'][-1] not in selected[i] or selected[i][st['inputs'][-1]][1]['kind']!=OPT.SSR.KIND:
+                        issue('SHADOW_REQUEST_SCOPE',role,'current native shadow request required',i)
             # Exact predecessor requirements and anti-cycle/dependency ancestry.
             missing=required_inputs(v.direct+v.guard_direct)-edges[i]
             # A scene job and pack have the correct kinds but do not, by

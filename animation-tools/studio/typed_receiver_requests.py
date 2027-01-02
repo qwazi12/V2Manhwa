@@ -209,6 +209,10 @@ def after_package(m,project,home,base_sha,stages,graph,scope,orders,roles,z,F,sp
         A.MA.active(A.MODE)
         if pending:
             phase = 'Native receiver and actor orders require independent measured returns and signed review.'
+        elif not extra:
+            from studio import typed_occlusion_requests as O
+            return O.after_metrics(m,project,home,base_sha,stages,graph,scope,orders,z,F,groups,designs,
+                                   package,batches,refs,required,full,holds)
         else:
             phase = 'Complete calibrated receiver and actor measurements and native occlusion remain required.'
         return doc,pending,[*holds,*extra,dict(scope=scene['scene'],reason=phase)]

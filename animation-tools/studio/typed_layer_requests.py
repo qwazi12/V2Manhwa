@@ -6,7 +6,7 @@ inferred blank, prop substitution or ledger authorization.
 """
 from pathlib import Path
 
-from finish import cel_geometry_qc as CQ
+from finish import cel_geometry_qc as CQ, cel_picture_observation as CO
 from render import native_raster_plan as N, native_raster_worker as NW, prop_raster_requests as PR
 from studio import typed_cel_returns as C, typed_wind_requests as TW, typed_plan_bindings as TP
 from studio import chapter_frame_requests as FR
@@ -16,8 +16,101 @@ A,PC,P,RUN,need = C.A,C.PC,C.P,C.RUN,C.need
 RASTER = 'bloodshot-raster'
 
 
+def _reviewed_digest(job,cel,rows,decision):
+    """Compare the gate's complete measured and reviewed roster to one decision.
+
+    Metadata check only. The caller must revalidate the signed decision and
+    retrieve the current in-process witness, never a submitted row list.
+    """
+    event = decision.get('event')
+    need(job['disposition']=='PAINT_CANDIDATE' and cel['kind']==P.CEL_KIND
+         and event and decision['verdict']=='PASS','missing painted layer review')
+    visual,geometry = [],[]
+    for r in rows:
+        e = r['evidence']
+        need(r['verdict']=='PASS' and r['entity']==e['artifact']==cel['id']
+             and r['unit']=='native-cel-visual' and e['checker']=='finish/cel_visual_review.py'
+             and e['checker_version']==P.CVR.RULES
+             and P.same((e['version'],e['fingerprint'],e['sha256']),(cel['version'],cel['fp'],cel['sha256']))
+             and r['shot']==job['shot'] and P.same(r['frames'],[job['i'],job['i']+1])
+             and r['units']==[r['unit_id']] and not r['missing_units'],
+             'missing or foreign painted layer witness')
+        if r['rule']=='CELV-01':
+            need(e['kind']=='measured' and r['unit_id']==job['id'],'wrong technical drawing evidence')
+        elif r['rule']=='CELV-07':
+            need(e['kind']=='proxy' and r['unit_id']==job['id']+'/independent-picture',
+                 'wrong independent drawing review')
+        else:
+            need(r['rule'] in ('CELV-02','CELV-04') and e['kind']=='proxy'
+                 and r.get('review_event')==event and r.get('review_scope_sha256')==r['visual_scope_sha256'],
+                 'unsigned or stale painted observation')
+            (visual if r['rule']=='CELV-02' else geometry).append(r)
+    need(visual and geometry and [r['rule'] for r in rows]==[
+         'CELV-01',*(['CELV-02']*len(visual)),*(['CELV-04']*len(geometry)),'CELV-07'],
+         'incomplete or reordered painted layer witnesses')
+    measure = visual[0]['visual_scope']['decoded']
+    digest = measure['decoded_bgra_sha256']
+    need(PC.hash_ok(digest) and type(measure['visible_pixels']) is int
+         and 0<=measure['visible_pixels']<=job['canvas'][0]*job['canvas'][1],
+         'invalid current drawing measurement')
+    P.keys(measure,'decoded_bgra_sha256 visible_pixels bbox','current drawing measurement')
+    count,box = measure['visible_pixels'],measure['bbox']
+    if count:
+        need(type(box) is list and len(box)==4 and all(type(v) is int for v in box),
+             'missing measured drawing bounds')
+        x,y,x1,y1 = box
+        need(0<=x<x1<=job['canvas'][0] and 0<=y<y1<=job['canvas'][1]
+             and count<=(x1-x)*(y1-y) and (count!=1 or (x1-x,y1-y)==(1,1)),
+             'impossible measured drawing bounds')
+    else:
+        need(box is None and job['state'] not in ('visible','partial'),'missing visible drawing')
+    expected = P.CVR.unit_scope(job,cel,measure)
+    need(P.same([(r['unit_id'],r['visual_scope_sha256'],r['visual_scope']) for r in visual],
+                [(s['unit'],s['scope_sha256'],s['exact']) for s in expected]),
+         'missing or foreign source, part or pose review')
+    # CQ.measure emits one unresolved geometry question or the five
+    # quantified questions. A hard measurement failure cannot become PASS.
+    rules = [r['visual_scope']['finding']['rule'] for r in geometry]
+    need(rules in (['CGQ-01'],['CGQ-02'],['CGQ-03','CGQ-04','CGQ-05','CGQ-06','CGQ-07'])
+         and (rules==['CGQ-01'])==(measure['visible_pixels']==0),'incomplete painted geometry')
+    metrics = geometry[0]['visual_scope']['metrics']
+    for r in geometry:
+        d = r['visual_scope']
+        need(r['unit_id']==job['id']+'/'+d['finding']['rule']
+             and d['finding']['verdict']=='NEEDS REVIEW' and d['actual_decoded']==digest
+             and d['scope']==CQ.digest(CQ.scope(job)) and r['visual_scope_sha256']==P.CEL.digest(d)
+             and P.same(d['metrics'],metrics) and P.same(metrics['paint_pixels'],measure['visible_pixels'])
+             and PC.hash_ok(metrics['alpha_sha256']),'different measured geometry or decoded layer')
+    reviewed = visual+geometry
+    # Restore only the pending question roster for the original evidence
+    # validator. Keep each inner machine finding and scope byte-for-byte.
+    pending = [dict(r,verdict='NEEDS REVIEW') for r in reviewed]
+    answers = [dict(unit=r['unit_id'],scope_sha256=r['visual_scope_sha256'],
+                    verdict=r['verdict'],observed=r['observed']) for r in reviewed]
+    need(P.same(CO.evidence(pending,answers),decision['evidence']),
+         'changed independent drawing answers')
+    return digest
+
+
+def _layer_digest(m,jobset,job,cel):
+    """Only live witnesses and the original signed review can admit paint."""
+    need(m is not None and jobset is not None,'current signed drawing scope required')
+    rows = C._witness(m,cel['id'],'visual-art','CELV-01')
+    if job['disposition']=='TRANSPARENT_ONLY':
+        return _decoded(job,cel,rows)
+    need(job['disposition']=='PAINT_CANDIDATE' and RUN.PL.POLICY['human'].get(CO.GATE)=='reviewer',
+         'independent current painted layer review required')
+    a = C.RI.current(m,cel['id'],P.CEL_KIND)
+    need(P.pin(a)==cel and P.pin(C.RI.only(m,a,P.JOB_KIND))==jobset,
+         'changed painted layer or job set')
+    decision = C.RI.review(m,a,CO.GATE,CO.RULES,job_set=jobset,job=job)
+    need(decision==m.verdict(cel['id'],CO.GATE),'superseded independent drawing review')
+    return _reviewed_digest(job,cel,rows,decision)
+
+
 def _decoded(job,cel,rows):
-    """Use the live visual gate's measured hash, including transparent jobs."""
+    """Only transparent layers have an unconditionally measured geometry PASS."""
+    need(job['disposition']=='TRANSPARENT_ONLY','independent current painted layer review required')
     hashes = set()
     for r in rows:
         if r['rule']!='CELV-04':
@@ -181,8 +274,7 @@ def after_props(m,project,home,base_sha,stages,graph,scope,orders,roles,z):
         returned = []
         for job in jobs['jobs']:
             i = found['cels'][job['id']]
-            rows = C._witness(m,i,'visual-art','CELV-01')
-            digest = _decoded(job,pins[i],rows)
+            digest = _layer_digest(m,pins[jid],job,pins[i])
             returned.append(dict(job=job['id'],cel=pins[i],measurements=dict(decoded_bgra_sha256=digest)))
         plates = _plates(scene,z,roles,pins,metadata(roles['background_catalog']))
         specs,debt = recipes(scene,pins[qi],q,F,jobs,returned,pins[ret],plates,props)

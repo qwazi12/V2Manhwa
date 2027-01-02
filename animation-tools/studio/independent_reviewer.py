@@ -36,6 +36,7 @@ _START = {
     'supplied-background-source-owner', 'optical-calibrated-reference-request-owner',
     'optical-calibrated-view-request-owner', 'optical-calibrated-camera-request-owner',
     'production-optical-frame-attestation-request-owner', 'optical-metric-observation-request-owner',
+    'source-shadow-visibility-request-owner',
     'optical-physical-light-request-owner', 'environment-light-authoring-owner',
     'grounded-turn-force-owner', 'ordinary-prop-master-owner', 'historical-env-prior-owner',
     'historical-env-current-owner', 'prop-render-owner', 'aperture-kinematic-owner',

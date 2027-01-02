@@ -227,19 +227,8 @@ def material_scope(c,m,rec,world_id,world,styles,i):
     return proof
 
 def require_shadow_sources(c,m,rec,by,uses):
-    want={u['rate']:u for u in uses};n=by.get(N.KIND,[]);s=by.get(SSV.KIND,[])
-    wait(len(n)==len(s)==len(want),'present actor shadow needs one exact independently calibrated full source-shadow visibility and NOC proof per native export rate')
-    rq=pin(rec[by['renderrequest']][1]);no={}
-    for j in n:
-        d=RPV.jd(rec,j);r=d['rate'];need(r in want and r not in no and (d['shot'],d['i'])==(want[r]['shot'],want[r]['i']) and d['request']==rq,'foreign independent actor/receiver shadow depth')
-        no[r]=pin(rec[j][1])
-    seen=set()
-    for j in s:
-        o=SSV.declared(c,j);r=str(o['fps']);need(r in no and r not in seen,'foreign/repeated independent source shadow rate');seen.add(r)
-        u=want[r];SSV.require_frame(m,c,rec,j,rq,no[r],dict(rate=r,shot=u['shot'],i=u['i']))
-    # Full geometry/visibility would still not prove encoded opacity, linear
-    # radiometry, held source palette or a genuine approved ordinary raster.
-    raise Hold('actual source-shadow visibility/light qualified paint consumer unavailable; no capsule-based shadow or invented opacity')
+    from render import qualified_shadow_inputs as QSI
+    return QSI.require_style(c,m,rec,by,uses)
 
 def exact_inputs(c,m,rec,ids,d):
     MA.active(*READ_MODES)

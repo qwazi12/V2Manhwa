@@ -26499,9 +26499,22 @@
           },
           "mode": "supplied",
           "optional": true,
-          "profiles": "p24",
+          "profiles": "p22",
           "rate": null,
           "workers": []
+        },
+        {
+          "department": "visual-qc",
+          "kinds": {
+            "source-shadow-visibility-request": 1
+          },
+          "mode": "production",
+          "optional": true,
+          "profiles": "p04",
+          "rate": null,
+          "workers": [
+            "render/source_shadow_request.py"
+          ]
         }
       ]
     },
@@ -28352,7 +28365,7 @@
         "optical-physical-light-request"
       ],
       "owner": "Review",
-      "required_role": null,
+      "required_role": "owner",
       "role": "owner",
       "stage": 4,
       "state": "open"
@@ -28362,7 +28375,7 @@
         "optical-physical-light-request"
       ],
       "owner": "Review",
-      "required_role": null,
+      "required_role": "reviewer",
       "role": "reviewer",
       "stage": 4,
       "state": "open"
@@ -28922,6 +28935,26 @@
       "owner": "Review",
       "required_role": "owner",
       "role": "owner",
+      "stage": 4,
+      "state": "open"
+    },
+    "signoff/source-shadow-visibility-request-owner": {
+      "kinds": [
+        "source-shadow-visibility-request"
+      ],
+      "owner": "Review",
+      "required_role": "owner",
+      "role": "owner",
+      "stage": 4,
+      "state": "open"
+    },
+    "signoff/source-shadow-visibility-request-review": {
+      "kinds": [
+        "source-shadow-visibility-request"
+      ],
+      "owner": "Review",
+      "required_role": "reviewer",
+      "role": "reviewer",
       "stage": 4,
       "state": "open"
     },
