@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `05b617f728099f008242ec87e65ce5a8fc620d48`
+One-scene audit recognizes the exact design request and rejects unbound component work. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_inventory_projection typed_design_projection` passed 22/22.
+Still held at owner source permission, executor and design settlement. No live designs or media tested. 1,759 open. Next check scoped retakes.
+
 ## Stage 1 · `9ddd452f0584faf90ba7536404c87968a0d7c575`
 The one-scene command waits at signed source and design setup. Unsigned scene motion and missing witnesses stay blocked. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_motion_coverage` passed 23/23.
 No signed motion, media or review tested. 1,759 open. Next verify source and design inventory bindings.

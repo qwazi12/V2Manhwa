@@ -77,7 +77,7 @@ def _setup(home,row,base):
     need(not any(RUN.media_stage(s) for s in project['stages'] if 'run' in s),
          'A private stage cannot be run as story setup.')
     path = CA.store_next(row['project']['path'],project,row['project']['sha256'])
-    return project,path,result['remaining']
+    return project,path,result['remaining'],dict(result['scope'],project_sha256=path['sha256'])
 
 
 def _append_only(base,project):
@@ -169,7 +169,11 @@ def _review(path,pin,home):
 
 def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha256=None,
             out=None,authorization=None,authorization_sha256=None,tool_pins=None,tool_pins_sha256=None,
-            review_request=None,review_request_sha256=None):
+            review_request=None,review_request_sha256=None,retake_request=None,retake_request_sha256=None):
+    need((retake_request is None)==(retake_request_sha256 is None)
+         and (retake_request is None or (project is not None and out is not None and authorization is None
+             and review_request is None and tool_pins is None)),
+         'Retakes require a pinned existing data project and separate coordination request.')
     need((review_request is None)==(review_request_sha256 is None) and
          (review_request is None or (authorization is not None and project is not None and out is not None)),
          'Independent review requires the pinned assignment and a signed private continuation.')
@@ -207,7 +211,7 @@ def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha2
     if base is None or not {'department-orders.json','production-scope.json'}<=row['outputs'].keys():
         return _result('Original reader evidence, character choices or department setup required.',
                        holds=row['holds'],questions=row.get('character_setup',{}).get('questions',[]),**common)
-    initial,ref,remaining = _setup(home,row,base)
+    initial,ref,remaining,setup_scope = _setup(home,row,base)
     private = False
     if project is None:
         current = initial
@@ -237,6 +241,15 @@ def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha2
     target = Path(out).absolute()
     need(target.is_dir() and target.resolve(strict=True)==target and target!=home and target.is_relative_to(home),
          'Expected an existing dedicated output inside this story project.')
+    if retake_request is not None:
+        from studio import typed_story_retake as RT
+        need(not private,'Retake reporting requires the original data setup.')
+        params = PC.strict(L.pinned(retake_request,retake_request_sha256,home)[1])
+        keys = {'scope','scope_sha256','config','config_sha256','head'}
+        need(type(params) is dict and keys<=params.keys()<=keys|{'artifact','stage','task_id'}
+             and PC.strict(L.pinned(params['scope'],params['scope_sha256'],home)[1])==setup_scope,
+             'Current setup scope and exact retake selectors required.')
+        return _result('Retake coordination only.',retake=RT.report(initial,home,ref,target,**params),**common)
     if not (target/'manifest.json').is_file():
         return _result('Current registered owner-signed source manifest required.',**common)
     if private:
@@ -277,7 +290,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('entry-spec','entry-sha256','report-sha256','project','project-sha256','out',
                  'authorization','authorization-sha256','tool-pins','tool-pins-sha256',
-                 'review-request','review-request-sha256'):
+                 'review-request','review-request-sha256','retake-request','retake-request-sha256'):
         parser.add_argument('--'+name,required=name.startswith('entry-'))
     args = parser.parse_args(argv)
     try:
