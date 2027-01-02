@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · Note 19 pose intake · `ea593c332c2fa21db4de3547ddadf6552a96db8a`
+Unsigned story stops at source approval. Private derived packet, actor slot, exact receipt, blind inputs and stale event refusals. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_pose_intake typed_pose_requests` passed 27/27.
+No live evaluator, media, signatures or production contract closure tested. 1,759 open. Next handle explicit C2 rejection, signed review terms and the public command.
+
 ## Stage 1 · Note 19 retry quotes · `d1a0b6c3321a68ae3da292cb85d3b3cc7d7e18d3`
 One unsigned story stops at source approval. Retry quote replay checks one rejection, original settlement and cumulative limits. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_retry_quote typed_cast_retake typed_design_rejection provider_quote_input provider_spending_envelope` passed 49/49.
 Held only. No live signing, reservations, provider or media tested. 1,759 open. Next integrate private pose packet declarations and explicit rejection handling.

@@ -125,6 +125,7 @@ DATA_ONLY_REVIEWED = frozenset({
     'typed_actor_intent.py',
     'typed_retry_quote.py',
     'typed_pose_intake.py',
+    'typed_rejection_submission.py',
     'typed_component_evidence.py',
     'typed_pose_requests.py',
     'typed_metric_integrity.py',

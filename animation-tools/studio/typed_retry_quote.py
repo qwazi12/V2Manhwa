@@ -99,6 +99,32 @@ def _scope(project,shared,before,after,envelope,published,journal,snapshot):
                 attempt_id=AD.attempt_id(digest,attempt))
 
 
+def review_terms(quote,project,shared,before,after,envelope,published,journal,snapshot,
+                 job,source,decision,now_ns):
+    """Construct unsigned, observation-specific terms for an independent reviewer.
+
+    This is never a reservation. Replay must still check the signature,
+    independent identities, embedded documents and live commercial limits.
+    """
+    from copy import deepcopy
+    binding = _scope(project,shared,before,after,envelope,published,journal,snapshot)
+    p = Q._shape(quote,job,source,now_ns)
+    need(quote['project']==binding['project'] and quote['envelope_event']==decision['event']
+         and quote['source_scope_sha256']==published['source_scope_sha256']
+         and G.canon(p['job_set'])==G.canon(published['job_set'])
+         and p['adapter']==published['adapter'] and p['jobs']==binding['jobs']
+         and p['attempt']==binding['attempt'] and p['source_event']==published['source_event']
+         and p['owner_art_event']==published['owner_art_event']
+         and p['envelope_sha256']==binding['envelope_sha256']
+         and p['store_head']==snapshot['head']==binding['store_head']
+         and G.canon(p['ledger'])==G.canon(snapshot['ledgers'][binding['budget_key']])
+         and snapshot['last']<=p['issued_ns'],'changed job, actor, approval or position')
+    value = deepcopy(dict(binding=binding,quote=quote))
+    item = dict(artifact=deepcopy(binding['observation']),gate=GATE,rule_version=RULES,
+                request_sha256=G.digest(value))
+    return item,[dict(rule=RULE,verdict='PASS',observed=OBSERVED,input=value)]
+
+
 def _check(binding,expected,published,envelope,body,budget,flight,snapshot,now_ns):
     """Pure comparison. The standard quote terms are never issued as an ordinary request."""
     need(G.canon(binding)==G.canon(expected) and binding['attempt_id'] not in snapshot['attempts']
@@ -156,7 +182,11 @@ def replay(m,project,shared,before,after,envelope,decision,published,journal,sna
          and len({d['event'] for d in (offer,rejection,original,flight,first['preflight'])})==5,
          'new budget, reused event or stale retry preflight')
     E._journal_stamp(journal,snapshot,snapshot['head'],envelope,decision)
-    expected = _scope(project,shared,before,after,envelope,published,journal,snapshot)
+    item,rows = review_terms(value['quote'],project,shared,before,after,envelope,published,
+                             journal,snapshot,job,source,decision,now)
+    need(G.canon(rows)==G.canon(offer['evidence']) and item['request_sha256']==G.digest(value),
+         'signed quote differs from the current scoped review request')
+    expected = rows[0]['input']['binding']
     budget,preflight = E._detached(m,source,packet['budget'],flight)
     scope = published['request']['scope']
     selected = [r['id'] for r in scope['source_refs']+scope['execution_refs']]

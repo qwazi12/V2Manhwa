@@ -77,6 +77,43 @@ class Tests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     Q.R.TD.subject(data['project'],data['shared'],binding['jobs'])
 
+    def test_quote_request_only_binds_the_observation(self):
+        from regress import provider_quote_input as original
+        from studio import independent_reviewer as reviewer
+        from types import SimpleNamespace
+        data = fixture(self,F.D.F.B)
+        b = data['body']
+        env = data['envelope']
+        source = F.F.fixture()[5]['source']
+        job = dict(b['job_set'],draft=False)
+        pos = b['position']
+        packet = F.F.terms(env,b)
+        packet.update(budget=original.document(data['budget'],'owner','label','budget'),
+                      preflight=original.document(data['flight'],'observer','other','flight'))
+        quote = dict(format=Q.Q.RULES,project=b['project'],source_scope_sha256=b['source_scope_sha256'],
+                     envelope_event='original-envelope',packet=packet)
+        args = {k:data[k] for k in ('project','shared','before','after','envelope','published',
+                                    'journal','snapshot','now_ns')}
+        args.update(job=job,source=source,decision=dict(event=quote['envelope_event']))
+        item,rows = Q.review_terms(quote,**args)
+        pin = scope(data)['observation']
+        self.assertEqual(item['artifact'],pin)
+        self.assertEqual(item['request_sha256'],G.digest(rows[0]['input']))
+        self.assertEqual(rows[0]['input']['binding'],scope(data))
+        m = SimpleNamespace(project=b['project'],d=dict(source=source,scope_id='test',
+                            artifacts={pin['id']:dict(pin,draft=False)}))
+        group = reviewer.groups(m,[item])
+        self.assertIn(dict(item,role='reviewer'),group['actions'][reviewer.REVIEW])
+        self.assertFalse(group['approved'] or group['release'] or group['provider_authorized'])
+        with self.assertRaises(ValueError):
+            reviewer.groups(m,[item,item])
+        for edit in (dict(attempt=1),dict(jobs=[G.digest('other')]),
+                     dict(store_head=G.digest('other')),dict(ledger=dict(pos['ledger'],rows=[]))):
+            with self.assertRaises(ValueError):
+                Q.review_terms(dict(quote,packet=dict(packet,**edit)),**args)
+        with self.assertRaises(ValueError):
+            Q.review_terms(dict(quote,envelope_event='different'),**args)
+
     def test_reject_swapped_missing_duplicate_and_stale(self):
         data = fixture(self,F.D.F.A)
         binding = scope(data)

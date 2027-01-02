@@ -145,42 +145,106 @@ def request(m,project_path,project_sha,i,phase):
         if phase=='packet':
             requirements=dict(format=TA.FORMAT,ordered_actors=actors,
                               entry_fields=['output_id','packet'],packet_requirements=requirements)
+        else:
+            requirements['rejection'] = dict(verdict='FAIL',submission_fields=['verdict','note'],
+                instructions='Describe the defect in this observation. Confirm rejection only. A rejection blocks the actor and grants no retry authority.')
     return dict(format=RULES,authority='UNSIGNED_MANUAL_INDEPENDENT_MEASUREMENT_OR_REVIEW_ONLY',phase=phase,mode=mode,project=m.project,project_sha256=project_sha,
         artifact=PC.pin(artifact),future_observation=i,stage_sha256=SG.digest(st),source_event=m.d['source']['event'],source_scope_sha256=SG.digest(m.source_scope()),
         selected=[PC.pin(rec[j][1]) for j in s],guards=[PC.pin(rec[j][1]) for j in g],technical_evidence_sha256=SG.digest(v),gate=gate,rule_version=version,
         units=x['units'],packet_info=packet_info,submission_requirements=requirements,provider_invoked=False,art_approved=False,release_authorized=False)
 
+def _observation_evidence(req,submission):
+    """One current observation. A negative decision is limited to shared C2."""
+    need(req['phase']=='observation' and type(submission) is dict
+         and (set(submission)=={'note'} or
+              (set(submission)=={'verdict','note'} and submission['verdict']=='FAIL')),
+         'exact observation note or explicit independent rejection required')
+    observation = req['packet_info']['observation']
+    rows = GO.observation_review_evidence(observation,submission['note'])
+    if 'verdict' not in submission:
+        return 'PASS',rows
+    from manifest import finding_id
+    from studio import typed_cast_retake_inputs as retakes
+    selected = {p['id']:p for p in req['selected']}
+    need(req['mode']==GO.C2 and req['artifact']['kind']==DA.OBS_KIND
+         and req['future_observation']==req['artifact']['id']
+         and (req['gate'],req['rule_version'])==(retakes.R.GATE,retakes.R.RULE)
+         and len(selected)==len(req['selected']) and retakes.TD.JOB in selected
+         and selected[retakes.TD.JOB]['kind']==DD.JOB_KIND and retakes.TR.PACK in selected
+         and selected[retakes.TR.PACK]['kind']==DR.PACK_KIND
+         and W.canon(selected[retakes.TR.PACK])==W.canon(observation['pack']),
+         'rejection requires one exact shared C2 observation and intake')
+    row, = rows
+    row['verdict'] = 'FAIL'
+    row['finding'] = finding_id(row)
+    retakes._failed_evidence(observation,rows)
+    return 'FAIL',rows
+
+
 def decision_for(req,submission):
-    return dict(approved=True,request_sha256=SG.digest(req),submission_sha256=SG.digest(submission),artifact=req['artifact'],gate=req['gate'])
+    need(req['phase']=='observation' or (req['phase']=='packet' and type(submission) is dict
+         and 'verdict' not in submission),'rejection is not a measurement submission')
+    reject = req['phase']=='observation' and _observation_evidence(req,submission)[0]=='FAIL'
+    result = dict(approved=not reject,request_sha256=SG.digest(req),submission_sha256=SG.digest(submission),
+                  artifact=copy.deepcopy(req['artifact']),gate=req['gate'])
+    if reject:
+        result['rejected'] = True
+    return result
+
+
+def decision_template(req,submission):
+    result = decision_for(req,submission)
+    result['approved'] = False
+    if 'rejected' in result:
+        result['rejected'] = False
+    return result
+
+
+def _check_decision(req,expected,submission,decision):
+    need(W.canon(req)==W.canon(expected) and W.canon(decision)==W.canon(decision_for(req,submission)),
+         'stale/foreign or missing exact independent reviewer decision')
+
 
 def submit(m,project_path,project_sha,i,phase,expected,submission,decision,reviewer):
     need(isinstance(reviewer,SG.Signer),'explicit existing enrolled independent reviewer signer required')
-    req=request(m,project_path,project_sha,i,phase);need(req==expected and decision==decision_for(req,submission),'stale/foreign or missing exact independent reviewer decision')
+    req=request(m,project_path,project_sha,i,phase);_check_decision(req,expected,submission,decision)
     p,raw,P,mode,st,e,required=target(m,project_path,project_sha,i);rec,s,g=current_scope(m,required,e);x=roles(m,rec,s,mode)
     from studio import typed_actor_requests as TA
     who=dict(by=reviewer.principal,key_id=reviewer.id);DI.independent_generated(m,who,rec,s,x['jobs_id'],sheet_id=x['sheet_id'])
     if phase=='packet':
         validated=TA.bundle(m,rec,s,submission) if TA.shared(s,mode) else check_packet(m,rec,x,mode,submission)
-        ev=GO.evidence(submission)
+        verdict,ev='PASS',GO.evidence(submission)
     else:
-        need(type(submission) is dict and set(submission)=={'note'},'explicit independent observation review note required')
         if TA.shared(s,mode):TA.independent(m,rec,who)
-        validated=req['packet_info']['validated_metadata'];ev=GO.observation_review_evidence(req['packet_info']['observation'],submission['note'])
+        validated=req['packet_info']['validated_metadata']
+        verdict,ev=_observation_evidence(req,submission)
+        need(verdict=='PASS' or TA.shared(s,mode),'only shared C2 rejection is supported')
     a=m.d['artifacts'][req['artifact']['id']];snap=copy.deepcopy(m.d)
     with m._tx():
-        need(m.d==snap and p.read_bytes()==raw and m.source_ok(),'current exact project/manifest/source changed before independent signature')
+        need(W.canon(m.d)==W.canon(snap) and p.read_bytes()==raw and m.source_ok(),'current exact project/manifest/source changed before independent signature')
         if phase=='observation' and TA.shared(s,mode):
             from studio import typed_cast_retake_inputs as retakes
             retakes.require_clear(m,i)
-        m._record(a['id'],req['gate'],'PASS',ev,req['rule_version'],'manual-native-independent-design-review',reviewer)
-        v=signed(m,a,req['gate'],req['rule_version'],'reviewer');DI.independent_generated(m,v,rec,s,x['jobs_id'],sheet_id=x['sheet_id'])
+        m._record(a['id'],req['gate'],verdict,ev,req['rule_version'],'manual-native-independent-design-review',reviewer)
+        if verdict=='FAIL':
+            v=m.verdict(i,req['gate'],req['rule_version'])
+            need(retakes._pending(m,i) and W.canon(v['evidence'])==W.canon(ev),
+                 'current signed independent rejection required')
+            retakes._failed_evidence(req['packet_info']['observation'],v['evidence'])
+        else:
+            v=signed(m,a,req['gate'],req['rule_version'],'reviewer')
+        DI.independent_generated(m,v,rec,s,x['jobs_id'],sheet_id=x['sheet_id'])
         if phase=='packet':
             observed=GO.signed_packet(m,rec,s,mode,output_id=i)[1]
             expected=TA.packet(m,rec,s,submission,i) if TA.shared(s,mode) else submission
             need(observed==expected and v['evidence']==GO.evidence(submission),'current signed measurement packet refused')
         else:
             if TA.shared(s,mode):TA.independent(m,rec,v)
-            GO.reviewed_observation(req['packet_info']['observation'],v)
+            if verdict=='PASS':GO.reviewed_observation(req['packet_info']['observation'],v)
+    if verdict=='FAIL':
+        return dict(format=RULES,status='HELD',verdict='FAIL',phase=phase,artifact=PC.pin(a),event=v['event'],
+                    provider_invoked=False,provider_authorized=False,execution_authorized=False,
+                    art_approved=False,release_authorized=False)
     return dict(format=RULES,status='SIGNED_INDEPENDENT_MEASUREMENT_OR_REVIEW_RECORDED_NATIVE_PIXEL_AND_GATE_REPLAY_REQUIRED',phase=phase,artifact=PC.pin(a),event=v['event'],
                 validated_metadata=validated,provider_invoked=False,art_approved=False,release_authorized=False)
 
@@ -206,7 +270,8 @@ def main(argv=None):
             else:
                 req=W.exact_json(LA.pinned(n.request,n.request_sha256,pf.parent)[1],'exact independent review request');submission=W.exact_json(LA.pinned(n.submission,n.submission_sha256,pf.parent)[1],'actual independent reviewer submission')
                 if n.action=='decision-template':
-                    need(req==request(m,pf,n.project_sha256,n.artifact,n.phase),'stale exact independent request');r=decision_for(req,submission);r['approved']=False
+                    need(W.canon(req)==W.canon(request(m,pf,n.project_sha256,n.artifact,n.phase)),'stale exact independent request')
+                    r=decision_template(req,submission)
                 else:
                     d=W.exact_json(LA.pinned(n.decision,n.decision_sha256,pf.parent)[1],'explicit independent reviewer decision')
                     r=submit(m,pf,n.project_sha256,n.artifact,n.phase,req,submission,d,SG.Signer(n.reviewer_key,n.reviewer_principal))

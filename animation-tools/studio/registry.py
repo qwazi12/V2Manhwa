@@ -246,6 +246,7 @@ SUITES = {
     'typed_actor_intent':'regress/typed_actor_intent.py',
     'typed_retry_quote':'regress/typed_retry_quote.py',
     'typed_pose_intake':'regress/typed_pose_intake.py',
+    'typed_rejection_submission':'regress/typed_rejection_submission.py',
     'typed_component_evidence':'regress/typed_component_evidence.py',
     'typed_pose_requests':'regress/typed_pose_requests.py',
     'typed_metric_integrity':'regress/typed_metric_integrity.py',
