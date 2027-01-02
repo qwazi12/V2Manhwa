@@ -1,6 +1,7 @@
 """Inert one-scene joins. No approval, runtime producer, media or release."""
 from copy import deepcopy
 from pathlib import Path
+from types import SimpleNamespace
 import sys
 import tempfile
 import unittest
@@ -44,7 +45,12 @@ def fixture(home):
         for child,items in source.items():
             if child in (z['rendered'],z['render_request']):
                 continue
-            target[owners[artifact(child)][0]] = {artifact(i):owners[artifact(i)] for i in items}
+            sid = owners[artifact(child)][0]
+            edges = {artifact(i):owners[artifact(i)] for i in items}
+            if target is selected and child == z['state_join']:
+                # Retain the native tracks, air and prop proof alongside the scene rigs.
+                edges = {**target[sid], **edges}
+            target[sid] = edges
     z.update(names)
     del z['cel_jobs'],z['preview_accepts']
     return doc,scene,ids,frames,outputs,graph,visual,(owners,selected,guards,z,visual)
@@ -102,6 +108,81 @@ class Tests(unittest.TestCase):
             guards[sid][z[parent]] = selected[sid].pop(z[parent])
             with self.subTest(edge=child),self.assertRaises(ValueError):
                 T._request(owners,selected,guards,z,v)
+
+    def test_exact_prop_raster_ancestry(self):
+        from studio import scene_production_roles as SPR
+        rq,ledger,raster,candidate,complete = (self.ids[k] for k in (0,4,5,6,7))
+        owners,selected,guards,_,_ = self.args
+        _,local = T._request(*self.args)
+        _,work,layer = selected[owners[raster][0]]
+        owners['implementation'] = ('implementation',dict(id='implementation',kind='code'))
+        selected[owners[work][0]]['implementation'] = owners['implementation']
+        guards[owners[layer][0]]['implementation'] = owners['implementation']
+        self.assertEqual(T._request(*self.args)[1],local)
+
+        def replay(args, stale=False):
+            # The registered checker sees current semantic pins, without stage IDs.
+            outputs,chosen,protected,_,_ = args
+            refs = {i:pin(i,o['kind'],PC.digest(i)) for i,(_,o) in outputs.items()}
+            def rows(table,sid):
+                return [dict(refs[i]) for i in reversed(table.get(sid,{}))]
+            records = {i:dict(refs[i],fps=o.get('fps'),parents=rows(chosen,sid),
+                              guard_parents=rows(protected,sid)) for i,(sid,o) in outputs.items()}
+            if stale:
+                records[work]['version'] += 1
+            m = SimpleNamespace(d={'artifacts':records})
+            return SC.check_links(local,{i:(None,o) for i,o in records.items()},
+                                  lambda i:list(SPR.semantic(m,i)),
+                                  lambda i:list(SPR.semantic(m,i,True)))
+
+        self.assertCountEqual(replay(self.args),local['clips'].values())
+        with self.assertRaises(ValueError):
+            replay(self.args,stale=True)
+        for child,parents in ((raster,[rq,work,layer]),(layer,[rq,work]),
+                              (work,[rq,'layout','prop','stage','tracks']),
+                              (ledger,[rq,raster,work,layer]),(candidate,[rq,raster,ledger]),
+                              (complete,[candidate,raster]),('join',['prop','tracks'])):
+            for parent in parents:
+                for change in ('absent','substitute','guard-only'):
+                    args = deepcopy(self.args)
+                    outputs,chosen,protected,_,_ = args
+                    sid = outputs[child][0]
+                    src,o = chosen[sid].pop(parent)
+                    if change == 'substitute':
+                        outputs['foreign'] = ('foreign',dict(o,id='foreign'))
+                        chosen['foreign'] = chosen[src].copy()
+                        protected['foreign'] = protected[src].copy()
+                        chosen[sid]['foreign'] = outputs['foreign']
+                    elif change == 'guard-only':
+                        protected[sid][parent] = outputs[parent]
+                    with self.subTest(child=child,parent=parent,change=change):
+                        with self.assertRaises(ValueError):
+                            T._request(*args)
+                        with self.assertRaises(ValueError):
+                            replay(args)
+        for child in (work,layer,raster,rq):
+            args = deepcopy(self.args)
+            args[2][owners[child][0]]['tracks'] = owners['tracks']
+            with self.subTest(hidden_guard=child),self.assertRaises(ValueError):
+                T._request(*args)
+            with self.subTest(hidden_registered_guard=child),self.assertRaises(ValueError):
+                replay(args)
+        for i in guards[owners[rq][0]]:
+            args = deepcopy(self.args)
+            del args[2][owners[rq][0]][i]
+            with self.subTest(missing_guard=i),self.assertRaises(ValueError):
+                T._request(*args)
+            with self.subTest(missing_registered_guard=i),self.assertRaises(ValueError):
+                replay(args)
+        request = owners[rq][0]
+        perf, = [i for i in guards[request] if owners[i][1]['kind']=='source-performance-requirements']
+        other, = [i for i,(_,o) in owners.items() if i!=perf and o['kind']==owners[perf][1]['kind']]
+        del guards[request][perf]
+        guards[request][other] = owners[other]
+        with self.assertRaises(ValueError):
+            T._request(*self.args)
+        with self.assertRaises(ValueError):
+            replay(self.args)
 
     def test_wrong_native_roster_and_changed_visual_receipt(self):
         ids,pins,v = self.ids,self.pins,self.visual

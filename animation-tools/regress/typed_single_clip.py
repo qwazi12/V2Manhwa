@@ -105,12 +105,16 @@ class Tests(unittest.TestCase):
         p,_,ids,_,_,groups = fixture(self.home)
         clips,_,(seq,),(job,),(review,),(result,) = groups
         _,owners,selected,guards = T.FR._graph(p,self.home)
-        z = dict(plan='projected',stage='stage',shot_plan='cuts',rendered=result['id'],
+        z = dict(plan='projected',stage='stage',shot_plan='cuts',rendered=result['id'],background_layout='layout',
                  render_request=ids[0],motion=ids[1],camera=ids[2],picture=ids[3])
         def replay():
             return SC.prop_links(z,owners,lambda i:list(selected[owners[i][0]]),
                                  lambda i:list(guards[owners[i][0]]))
         self.assertEqual(replay(),[c['id'] for c in clips])
+        z['background_layout'] = 'foreign-layout'
+        with self.assertRaises(ValueError):
+            replay()
+        z['background_layout'] = 'layout'
         for table,child,parent in [
             (guards,result['id'],review['id']),(guards,job['id'],seq['id']),
             (selected,review['id'],ids[6]),(selected,job['id'],'cuts'),

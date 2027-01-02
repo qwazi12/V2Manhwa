@@ -151,6 +151,68 @@ GUARDS.update(cel_jobs=('preview_accepts',),
               render_request=('state_join', 'native_obligation_intent', 'cel_returns', 'background_observation'))
 
 
+def _prop_raster_links(z, owners, direct, guarded, by):
+    """Reconcile the typed scene's empty-prop work with its guarded native request.
+
+    Registered semantic parents are unordered and omit implementation code.
+    Require the same exact data edges in the declaration, without relying on
+    stage IDs or replacing any of the independent ledger and raster checks.
+    """
+    from render import ordinary_prop_scene_bridge as SB
+    PR = SB.PR
+
+    def kind(i):
+        return owners[i][1]['kind']
+
+    def one(ids, role):
+        found = [i for i in ids if kind(i) == role]
+        need(len(found) == 1, 'missing or ambiguous native prop parent ' + role)
+        return found[0]
+
+    def parents(i):
+        need(all(kind(j) == 'code' for j in guarded(i)), 'hidden native prop guard')
+        return [j for j in direct(i) if kind(j) != 'code']
+
+    rq = z['render_request']
+    guards = [i for i in guarded(rq) if kind(i) != 'code']
+    required = [PR.PW.PPP.KIND, 'source-performance-requirements', 'source-reaction-scope',
+                *(TYPED_PROP[k] for k in GUARDS['render_request'])]
+    need(Counter(map(kind, guards)) == Counter(required)
+         and not set(guards).intersection(direct(rq)), 'wrong native render request guards')
+    proof = one(guards, PR.PW.PPP.KIND)
+    performance = one(guards, 'source-performance-requirements')
+    reaction = direct(one(guards, 'source-reaction-scope'))
+    observation = one(guards, TYPED_PROP['background_observation'])
+    layout = one(direct(observation), TYPED_PROP['background_layout'])
+    join = direct(one(guards, TYPED_PROP['state_join']))
+    physics = direct(proof)
+    tracks = one(physics, 'actor-state-tracks')
+    need(layout == z['background_layout'] and one(join, PR.PW.PPP.KIND) == proof
+         and one(join, 'actor-state-tracks') == tracks
+         and one(reaction, 'actor-state-tracks') == tracks
+         and one(reaction, 'source-performance-requirements') == performance
+         and one(direct(performance), TYPED_PROP['plan']) == z['plan']
+         and all(one(physics, TYPED_PROP[k]) == z[k] for k in ('plan', 'stage', 'motion', 'camera')),
+         'foreign native prop layout, physics or actor tracks')
+
+    raster, = by[PR.KIND]
+    selected = parents(raster)
+    work = one(selected, PR.PW.KIND)
+    layer = one(selected, PR.PLS.KIND)
+    need(Counter(selected) == Counter([rq, work, layer])
+         and Counter(parents(layer)) == Counter([rq, work])
+         and Counter(parents(work)) == Counter([rq, layout, proof, z['stage'], tracks]),
+         'foreign native prop raster request, layer scope or work')
+    ledger, = by[SB.LED.KIND]
+    candidate, = by[SB.PP.CANDIDATE]
+    complete, = by[SB.OPA.ALL]
+    for child, required in ((ledger, [rq, raster, work, layer]),
+                            (candidate, [rq, raster, ledger]), (complete, [candidate, raster])):
+        selected = parents(child)
+        need(all(one(selected, kind(i)) == i for i in required),
+             'different native prop scope in ledger, candidate or readback')
+
+
 def prop_links(z, owners, direct, guarded):
     """Only the exact native candidate, guarded visual review and independent clips."""
     from film import ordinary_prop_visual_video as VV
@@ -164,9 +226,7 @@ def prop_links(z, owners, direct, guarded):
         need(by[TYPED_PROP[k]] == [z[k]], 'different native scene ' + k)
     candidate, = by[SB.PP.CANDIDATE]
     complete, = by[SB.OPA.ALL]
-    need([i for i in direct(candidate) if kind(i)=='renderrequest']==[z['render_request']]
-         and [i for i in direct(complete) if kind(i)==SB.PP.CANDIDATE]==[candidate],
-         'foreign native scene candidate or incomplete readback')
+    _prop_raster_links(z, owners, direct, guarded, by)
     videos = by[VV.MODE]
     need(Counter(owners[i][1]['fps'] for i in videos)==Counter(RATES),
          'missing or repeated native scene clip rate')

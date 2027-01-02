@@ -19,13 +19,17 @@ PC, DB, V = C.PC, F.DB, P.V
 
 
 def fixture(test):
-    original = P.I.entry
+    from regress import design_work_inputs as inputs
+    original = inputs.entry
     def entry(home,*args,**kwargs):
-        spec = P.add(home,original(home,*args,**kwargs),(P.B,P.C))
+        spec,other = original(home,*args,**kwargs)
+        spec = P.add(home,spec,(P.B,P.C))
         spec['factory'][C.FIELD] = P.F.ref(home,'painter.json',dict(format=C.VR.PC.CEL.MODEL,
             provider='unsigned',model='fixture',version='test',adapter='inert'))
-        return spec
-    with patch.object(P.I,'entry',entry):
+        return spec,other
+    # Pin these test inputs at the first prepare, before any actor work.
+    # The subsequent relocation must preserve every original source hash.
+    with patch.object(inputs,'entry',entry):
         h,p,scope,orders = S.fixture(test)
     graph = S.graph_for(p,h)
     row, = scope[C.TP.FIELD]

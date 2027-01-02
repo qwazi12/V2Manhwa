@@ -94,6 +94,30 @@ def _review_request(m,project,z,work,row,origin,pins):
     return check_design
 
 
+def _render_guard(batch,row,z,roles,graph,scope):
+    """Match the observation artifact and independently replay its producer."""
+    by,owners = batch.by,batch.owners
+    rq, = [i for i,(_,o) in owners.items() if o['kind']==RP.KIND]
+    sid = owners[rq][0]
+    chosen,guards = batch.selected[sid],batch.guards[sid]
+    obs,plan = roles['background_observation'],roles['background_requests']
+    observed,artifact = owners[obs]
+    planned,request = owners[plan]
+    base = [*(z[k] for k in B.E.GEO),roles['background_catalog'],z['environment_art_work']]
+    need(RUN.coordinator_mode(by[sid])==RP.MODE and sid in scope['auxiliary']
+         and roles['render_request']==rq and not by[sid].get('diagnostic')
+         and list(chosen)[:2]==[row['motion'],row['camera']] and list(chosen)[3]==z['picture']
+         and guards.get(obs)==owners[obs] and artifact['kind']=='background-observation'
+         and request['kind']=='background-requests'
+         and RUN.coordinator_mode(by[observed])==B.E.BG.OBS
+         and RUN.coordinator_mode(by[planned])==B.E.BG.PLAN
+         and not any(by[s].get('diagnostic') or batch.guards[s] for s in (planned,observed))
+         and list(batch.selected[planned])==base and list(batch.selected[observed])==[*base,plan]
+         and owners[z['environment_art_work']][0] in graph[3][observed],
+         'current guarded render and matching native background observation required')
+    return rq,sid,obs
+
+
 def after_request(m,project,home,base_sha,stages,graph,scope,orders,roles):
     """Only after signed replay of the guarded native render request."""
     phase = 'Current signed typed scene and approved guarded render request required.'
@@ -107,15 +131,7 @@ def after_request(m,project,home,base_sha,stages,graph,scope,orders,roles):
         need(B.C.ST.global_batch(project,home,graph,scope,orders)==(project,[],[]),phase)
         batch = B.E._Batch(project,home)
         by,owners = batch.by,batch.owners
-        rq, = [i for i,(_,o) in owners.items() if o['kind']==RP.KIND]
-        sid = owners[rq][0]
-        chosen,guards = batch.selected[sid],batch.guards[sid]
-        obs = roles['background_observation']
-        need(RUN.coordinator_mode(by[sid])==RP.MODE and sid in scope['auxiliary']
-             and roles['render_request']==rq and not by[sid].get('diagnostic')
-             and list(chosen)[:2]==[row['motion'],row['camera']] and list(chosen)[3]==z['picture']
-             and obs in guards and guards[obs][1]['kind']==B.E.BG.OBS
-             and owners[z['environment_art_work']][0] in graph[3][owners[obs][0]],phase)
+        rq,sid,obs = _render_guard(batch,row,z,roles,graph,scope)
         phase = 'Exact layout, current typed source authority and local world evidence required.'
         z,work = _orders(batch,row,z)
         request,light = z['light_request'],z['light']

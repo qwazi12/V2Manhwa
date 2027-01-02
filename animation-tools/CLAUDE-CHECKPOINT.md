@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `ce4f9778878d4611349c5f80244cbe6c7ec7f1ff`
+One scene checks shared provider roles. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_actor_view_roles typed_cast_projection` passed 23/23.
+Unsigned source and private pose intake still block. No live approvals or media tested. 1,759 open. Next check linked scene and public resume.
+
 ## Stage 1 · `a5af5a15a11aa88367e8dc0222248489461cbe41`
 One scene refuses hidden actor failures and checks local retry scope. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_cast_retake typed_design_rejection typed_actor_requests typed_component_requests` passed 36/36.
 Unsigned source remains blocked. No live approval, retry dispatch or media tested. 1,759 open. Next classify the shared provider witnesses.

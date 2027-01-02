@@ -15,21 +15,14 @@ from studio import typed_state_requests as T
 F, G, RUN = E.F, W.R.graph_for, T.TW.RUN
 
 
-def source(h):
-    return F.ref(h,'native-prop-review.json',dict(format='state-test-only',approved=False))
-
-
 def fixture(test,base=None):
     h,p,scope,orders = base or W.fixture(test)
-    documents = []
-    def register(label,ref,department):
-        path = ref['path']
-        documents.append(dict(id='src-'+label,kind='data',department=department,files=[path],
-            assets={path:{'sha256':ref['sha256'],'is':'exact caller-pinned '+label}}))
-    T.attach({T.REVIEW:source(h)},register)
-    # These temporary graphs are unsigned. Production sources enter at prepare.
-    p = dict(p,stages=p['stages']+documents)
-    doc,requests,held = T.batch(p,h,G(p,h),W.repin(p,scope),orders)
+    graph = G(p,h)
+    sid, = T.roots(graph,h)[T.REVIEW]
+    original = F.load(dict(path=h/'setup-project.json'))
+    test.assertEqual(p['stages'][:len(original['stages'])],original['stages'])
+    test.assertIn(sid,{st['id'] for st in original['stages']})
+    doc,requests,held = T.batch(p,h,graph,scope,orders)
     test.assertEqual(held,[])
     test.assertEqual([q['mode'] for q in requests],[T.TW.state.PROP_PROOF,T.TW.state.STATE_JOIN])
     test.assertEqual(doc['stages'][:-2],p['stages'])
@@ -39,7 +32,7 @@ def fixture(test,base=None):
 class Tests(unittest.TestCase):
     def test_original_state_packet(self):
         h,spec = E.fixture(self)
-        ref = source(h)
+        ref = W.source(h)
         spec['factory'][T.FIELD] = {T.REVIEW:ref}
         report,args = F.Tests.prepare(self,h,spec)
         _,p,current = F.APP.prepared(*args)
@@ -66,8 +59,10 @@ class Tests(unittest.TestCase):
     def test_native_clock_proof_and_separate_plan(self):
         h,p,scope,orders = base = W.fixture(self)
         self.assertEqual(orders['scenes'][0]['props'],[])
-        doc,requests,held = T.batch(p,h,G(p,h),scope,orders)
-        self.assertEqual((doc,requests),(p,[]))
+        review, = T.roots(G(p,h),h)[T.REVIEW]
+        missing = dict(p,stages=[st for st in p['stages'] if st['id']!=review])
+        doc,requests,held = T.batch(missing,h,G(missing,h),W.repin(missing,scope),orders)
+        self.assertEqual((doc,requests),(missing,[]))
         self.assertIn(T.REVIEW,held[0]['reason'])
         h,p,scope,orders = fixture(self,base)
         path = F.ref(h,'state-graph.json',p)
@@ -84,7 +79,7 @@ class Tests(unittest.TestCase):
         for sid in (proof,join):
             self.assertFalse(guards[sid] or by[sid].get('diagnostic') or RUN.media_stage(by[sid]))
             self.assertIn(row['plan'],selected[sid])
-            self.assertNotIn(scope['bindings']['plan'][0],anc[sid])
+            W.assert_scene_lineage(self,p,scope,graph,sid)
         blocked = T.TW.scenes.CA.after_run(None,p,h,path['path'],path['sha256'],[])
         self.assertEqual((blocked['status'],blocked['next_project']),('HELD',None))
         self.assertFalse(blocked['executed_next_graph'] or blocked['release_authorized'])
@@ -92,7 +87,8 @@ class Tests(unittest.TestCase):
         for fault in ('duplicate-review','substituted-plan','truncated-clock','missing-review','wrong-props'):
             with self.subTest(fault=fault):
                 bad,work = deepcopy((p,orders))
-                packet,prop,state = bad['stages'][-3:]
+                packet, = [st for st in bad['stages'] if st['id']==review]
+                prop,state = bad['stages'][-2:]
                 if fault=='duplicate-review':
                     extra = F.ref(h,'duplicate.json',dict(format='second-test-only',approved=False))
                     label = packet['id']+'-0001'
@@ -111,6 +107,12 @@ class Tests(unittest.TestCase):
                     work['scenes'][0]['props'] = ['unrelated-prop']
                 with self.assertRaises((ValueError,RUN.Invalid)):
                     T.batch(bad,h,G(bad,h),W.repin(bad,scope),work)
+        args = W.intake_args(h)
+        Path(out[review][0]['path']).write_text('{}',encoding='utf8')
+        with self.assertRaises(ValueError):
+            F.APP.prepared(*args)
+        with self.assertRaises(ValueError):
+            T.batch(p,h,graph,scope,orders)
 
 
 if __name__=='__main__':

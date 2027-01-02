@@ -17,29 +17,27 @@ TP, S, F, PC = R.TP, R.S, R.F, R.PC
 
 
 def fixture(test):
-    h,history,_,packet,pins = TP.fixture(test,F.B)
+    """Use the full native actor history before continuing the prepared scene."""
+    from regress import typed_full_scene_scope as linked
+    h,project,scope,packet,pins = linked.fixture(test)
     report = F.load(dict(path=h/'setup-entry-report.json'))
     original = F.load(dict(path=h/'setup-project.json'))
-    scope = F.load(report['outputs']['production-scope.json'])
-    # Compose the real metadata branch before appending any private test
-    # declarations. The metadata front door must never load private history.
-    prepared = TP.S.Tests.compose(test,h,original,scope,128)
-    test.assertEqual(history['stages'][:len(original['stages'])],original['stages'])
-    extra = history['stages'][len(original['stages']):]
-    project = dict(prepared['project'],stages=prepared['project']['stages']+extra)
-    initial = prepared['scope']
-    scope = dict(initial,project_sha256=PC.digest(project),
-                 auxiliary=initial['auxiliary']+[s['id'] for s in extra])
-    result = TP.B.advance(project,h,packet,pins,scope=scope)
-    test.assertEqual(result['project'],TP.L.Tests.declared(test,h,project,packet,pins))
-    test.assertFalse(result['actual_source_grant_verified'] or result['can_execute']
-                     or result['media_authorized'] or result['production_release'])
-    return h,result['project'],result['scope'],packet,pins
+    basis = F.load(report['outputs']['production-scope.json'])
+    prepared = TP.S.Tests.compose(test,h,original,basis,128)
+    test.assertEqual(project['stages'][:len(original['stages'])],original['stages'])
+    # Pinned external inputs may be interleaved with the subsequent orders.
+    by = {st['id']:st for st in project['stages']}
+    test.assertEqual([by[st['id']] for st in prepared['project']['stages']],
+                     prepared['project']['stages'])
+    test.assertEqual(scope['bindings'],prepared['scope']['bindings'])
+    return h,project,scope,packet,pins
 
 
 class Tests(unittest.TestCase):
     def test_single_world_design_and_scene_remain_distinct(self):
         h,p,scope,packet,pins = fixture(self)
+        from regress.typed_public_scene_replay import public_checks
+        public_checks(self,h,p)
         rows = scope[TP.B.FIELD]
         row, = rows
         graph = R.graph_for(p,h)
