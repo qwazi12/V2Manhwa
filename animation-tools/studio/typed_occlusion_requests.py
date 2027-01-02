@@ -156,6 +156,80 @@ def _replay(project,home,graph,batches):
     return doc,pending,completed
 
 
+def held_shadow_plan(project,home,graph,z,scene,profile,package,batches,refs,groups,designs,F,
+                     pins,*,replay=None):
+    """Project the remaining directional-shadow obligations, never an executable recipe.
+
+    Only after_metrics supplies current signed pins. Even a matching replay here
+    cannot qualify an observer, measure transfer or authorize paint.
+    """
+    need(graph==PC.project_structure(project,R.RUN.PL.POLICY,PC.ROOT,home),
+         'changed shadow project graph')
+    by,out,_,_,selected,guards = graph
+    proposals,frames = _orders(graph,z,scene,profile,package,batches,refs,groups,designs,F)
+    visibility = _visibility_requests(graph,scene,frames)
+    proposals.append(visibility)
+    ordered = [q['id'] for batch in proposals for q in batch]
+    need(ordered and all(i in by for i in ordered),'missing native shadow stage')
+    doc,pending,complete = _replay(project,home,graph,proposals)
+    need(doc==project and not pending and complete==ordered,'incomplete shadow measurement graph')
+    owners,kinds = _owners(graph)
+
+    def pin(i):
+        p = A.D.SP.pin_shape(pins.get(i),kinds[i])
+        need(p['id']==i,'substituted shadow evidence')
+        return p
+
+    # Bind every measurement and selected source, including the actor references
+    # behind each physical light. No artifact body or private path is returned.
+    evidence = PC.digest([[pin(i),*[pin(j) for j in selected[i]]] for i in ordered])
+    pairs = {}
+    for clock,ask,proof in zip(frames,visibility[::2],visibility[1::2],strict=True):
+        parents = frames[clock]
+        request,aid = ask['id'],proof['id']
+        result = SSR._pair(project['stages'],parents,by[request]['makes'][0])
+        need(result==by[aid]['makes'][0] and list(selected[aid])==[*parents,request]
+             and [kinds[i] for i in selected[aid]]==SSV.NATIVE_ROLES,
+             'foreign or stale native shadow visibility pair')
+        pairs[clock] = (pin(parents[1]),pin(aid))
+
+    # The ordinary require_style consumer needs one NOC and one visibility
+    # proof per distinct rate of this exact design, including shared ticks.
+    targets,missing = R.S._targets(scene,groups,designs,F)
+    need(targets and not missing,'incomplete directional shadow designs')
+    bindings = []
+    seen = set()
+    for design_id,uses in targets.items():
+        sid = owners[design_id]
+        source, = out[sid]
+        design_pin = pin(design_id)
+        need(source.get('source') and source['kind']==R.S.OA.DESIGN
+             and source['hash']==design_pin['sha256'] and not selected[sid] and not guards[sid],
+             'original pinned shadow design required')
+        key = uses[0]['shot'],uses[0]['i'],uses[0]['layer']
+        layer,expected = groups[key]
+        i,design = designs[key]
+        need(i==design_id and PC.canon(expected)==PC.canon(uses)
+             and len({u['rate'] for u in uses})==len(uses),'wrong shadow source or shared clock')
+        design_scope = PC.digest([design_pin,design,layer])
+        rows = []
+        for u in uses:
+            clock = int(u['rate']),u['shot'],u['i']
+            need(clock in pairs and (design_id,clock) not in seen,'missing or repeated shadow use')
+            seen.add((design_id,clock))
+            depth,visibility_pin = pairs[clock]
+            rows.append(dict(fps=clock[0],frame=u['n'],i=u['i'],
+                             occlusion_pin_sha256=PC.digest(depth),
+                             visibility_pin_sha256=PC.digest(visibility_pin),
+                             binding_sha256=PC.digest([design_scope,u,depth,visibility_pin,evidence])))
+        bindings.append(dict(design_scope_sha256=design_scope,uses=rows))
+    need({clock for _,clock in seen}==pairs.keys(),'unassigned native shadow visibility')
+    held = dict(status='HELD',project_sha256=PC.digest(project),evidence_sha256=evidence,
+                bindings=bindings,qualified=False,paint_authorized=False,production_release=False)
+    need(replay is None or PC.canon(replay)==PC.canon(held),'changed shadow bindings or evidence')
+    return held
+
+
 def after_metrics(m,project,home,base_sha,stages,graph,scope,orders,z,F,groups,designs,
                   package,batches,refs,ids,pins,holds):
     """Inside the signed receiver continuation. No measurement, signing or painting."""
@@ -203,6 +277,11 @@ def after_metrics(m,project,home,base_sha,stages,graph,scope,orders,z,F,groups,d
         doc,pending,complete = _replay(project,home,graph,proposals)
         available = full.keys()|{q['id'] for q in pending}
         need(complete==existing and all(set(q['inputs'])<=available for q in pending),phase)
+        detail = {}
+        if not pending:
+            phase = 'Complete directional shadow design and current depth and visibility pairs required.'
+            detail['shadow_plan'] = held_shadow_plan(project,home,graph,z,scene,orders['profile'],
+                package,batches,refs,groups,designs,F,full)
         need(A._current(m,project,base_sha,stages,graph,required)==full,phase)
         A.MA.active(A.MODE)
         if pending:
@@ -211,7 +290,7 @@ def after_metrics(m,project,home,base_sha,stages,graph,scope,orders,z,F,groups,d
                 phase = 'Each native shadow request requires a signed visibility response and independent measurement.'
         else:
             phase = 'Qualified visibility, material, incident light and source shadow paint remain required.'
-        return doc,pending,[*holds,dict(scope=scene['scene'],reason=phase)]
+        return doc,pending,[*holds,dict(scope=scene['scene'],reason=phase,**detail)]
     except (ValueError,TypeError,IndexError,KeyError,AttributeError,OSError,A.D.Blocked,
             R.RUN.Invalid,A.D.CEL.Hold,A.MA.Refused):
         return project,[],[*holds,dict(scope='typed-occlusion',reason=phase)]

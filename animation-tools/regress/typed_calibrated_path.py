@@ -13,6 +13,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT),str(ROOT/'studio')]
 from regress import typed_calibrated_requests as C, typed_shadow_intent as I
+from regress.source_fixture_helpers import pin
 from series import original_source_record as OS
 from studio import typed_auxiliary_requests as AUX, typed_scene_clip_requests as V
 
@@ -109,7 +110,82 @@ def fixture(test,home):
         a['groups'],a['designs'],a['package'],batches,found,[],a['pins'],prior)
     test.assertEqual((saved,pending,held[:-1]),(p,[],prior))
     test.assertEqual(held[-1]['scope'],'typed-occlusion')
+    test.assertNotIn('shadow_plan',held[-1])
     return p,a,c,found,frames,visibility
+
+
+def held_checks(test,home,p,a,refs,frames,visibility):
+    """Only inert pin identities are supplied to the pure obligation projection."""
+    g = graph(p,home)
+    batches,_,found,holds = R._orders(g,**a)
+    test.assertEqual((found,holds),(refs,[]))
+    pins = dict(a['pins'])
+    for items in g[1].values():
+        for o in items:
+            digest = o.get('hash',PC.digest(['TEST ONLY',o]))
+            pins.setdefault(o['id'],pin(o['id'],o['kind'],digest))
+
+    def plan(project=p,current=pins,designs=a['designs'],replay=None):
+        return O.held_shadow_plan(project,home,graph(project,home),a['z'],a['scene'],a['profile'],
+            a['package'],batches,refs,a['groups'],designs,a['F'],current,replay=replay)
+
+    before = PC.digest(p)
+    held = plan()
+    test.assertEqual(held,plan(replay=held))
+    test.assertEqual(held['status'],'HELD')
+    for field in ('qualified','paint_authorized','production_release'):
+        test.assertIs(held[field],False)
+    test.assertNotIn(str(home).encode(),PC.canon(held))
+    test.assertNotIn(b'source_note',PC.canon(held))
+    proof = {clock:q['id'] for clock,q in zip(frames,visibility[1::2],strict=True)}
+    seen = set()
+    for key,row in zip(sorted(a['groups']),held['bindings'],strict=True):
+        layer,uses = a['groups'][key]
+        i,d = a['designs'][key]
+        test.assertEqual(row['design_scope_sha256'],PC.digest([pins[i],d,layer]))
+        for u,r in zip(uses,row['uses'],strict=True):
+            clock = int(u['rate']),u['shot'],u['i']
+            test.assertEqual((r['fps'],r['frame'],r['i']),(clock[0],u['n'],u['i']))
+            test.assertEqual(r['occlusion_pin_sha256'],PC.digest(pins[frames[clock][1]]))
+            test.assertEqual(r['visibility_pin_sha256'],PC.digest(pins[proof[clock]]))
+            test.assertNotIn(clock,seen)
+            seen.add(clock)
+    test.assertEqual(seen,set(frames))
+    k = next(iter(frames))
+    other = next(j for j in frames if j[1:]==k[1:] and j[0]!=k[0])
+    x,y = proof[k],proof[other]
+    design_id = next(iter(a['designs'].values()))[0]
+    for fault in ('missing','swap','duplicate','stale','wrong_depth','wrong_design'):
+        current = deepcopy(pins)
+        if fault=='missing':del current[x]
+        if fault=='swap':current[x],current[y] = current[y],current[x]
+        if fault=='duplicate':current[y] = current[x]
+        if fault=='stale':current[x]['version'] += 1
+        if fault=='wrong_depth':current[frames[k][1]]['fp'] = 'c'*64
+        if fault=='wrong_design':current[design_id]['sha256'] = 'f'*64
+        with test.subTest(fault=fault),test.assertRaises(ValueError):
+            plan(current=current,replay=held)
+    for fault in ('partial','foreign_native_tick','swapped_noc','repeated_visibility'):
+        bad = deepcopy(p)
+        by = {st['id']:st for st in bad['stages']}
+        if fault=='partial':bad['stages'].pop()
+        if fault=='foreign_native_tick':by[x]['makes'][0]['frames'] = [1,1]
+        if fault=='swapped_noc':
+            for field in ('needs','inputs'):
+                by[x][field][1] = frames[other][1]
+        if fault=='repeated_visibility':by[y]['makes'][0]['id'] = x
+        with test.subTest(fault=fault),test.assertRaises(ValueError):
+            plan(project=bad)
+    changed = deepcopy(a['designs'])
+    first,second = list(changed)[:2]
+    changed[first],changed[second] = changed[second],changed[first]
+    with test.assertRaises(ValueError):
+        plan(designs=changed)
+    changed = deepcopy(held)
+    changed['bindings'][0]['uses'].reverse()
+    with test.assertRaises(ValueError):
+        plan(replay=changed)
+    test.assertEqual(PC.digest(p),before)
 
 
 class Tests(unittest.TestCase):
@@ -117,6 +193,7 @@ class Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp).resolve()
             p,a,c,refs,frames,visibility = fixture(self,home)
+            held_checks(self,home,p,a,refs,frames,visibility)
             g = graph(p,home)
             by,selected = g[0],g[4]
             used = set()

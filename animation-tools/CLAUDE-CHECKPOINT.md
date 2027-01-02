@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `1b30d1125439b5d7c39b048db157e5e4b21bd108`
+Unsigned one scene waits for owner source permission. Public next-metadata and production audit both retain the unsigned actor holds. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_actor_view_inputs` 21/21.
+1,761 open. Live signatures, execution and media untested. Next validate frozen choice answers.
+
 ## Stage 1 · choice continuation drafts
 `e239a5e4439a21bdeec5a58916bce655a15d935b` `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_choice_resume typed_reader_roundtrip typed_story_advance typed_reader_private` 31/33. A generated filename exceeded the 64-character runner limit.
 `787f4c6e9816f1df849c2c3c2b49a575c7cacb25` `python3 regress/ci_source.py --only typed_choice_resume` 4/4 after preserving all digest bits with a shorter encoding. No live authorization.
