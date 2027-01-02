@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `9b726aff4905169ac6db2af94c97d45539d9b2de`
+One unsigned story stops at source approval. Private preview assignment, prior rejection and reply guards checked. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_preview_review typed_preview_acceptance typed_advance_guards typed_advance_problems typed_preview_receipt` passed 32/32.
+No live review, owner approval, media or release tested. 1,759 open. Next check independent pose evidence in the combined scene audit.
+
 ## Stage 1 · `d8720dee1df1b0e99599518ab36665d2aca05b99`
 One unsigned story stops at source approval. Public setup and resume with separate local plans checked. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_retake_scope typed_advance_problems typed_setup_frontier typed_multi_plan typed_multi_setup typed_multi_advance typed_multi_successor typed_setup_successor typed_story_advance typed_scene_discovery typed_stage_requests` passed 46/46.
 No live approvals, provider, media or release tested. 1,759 open. Next verify private preview review and drawing returns.

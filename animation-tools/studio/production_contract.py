@@ -1160,7 +1160,7 @@ def native_reference_request_links(by,selected,bound):
             issue('optical-actor-reference',j,'exact corresponding selected derived native reference request, not legacy or guard-only')
     return faults
 
-def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,current_manifest=None):
+def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,current_manifest=None,current_stages=None):
     """Pure static assertion. Actual project loader should also validate path
     rules/command lineage before running. Returns candidate preflight contract
     only for complete canonical stage mapping, with all known holds separate."""
@@ -1233,6 +1233,19 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
                 actor_report=AVR.checked(current_manifest,p,home,s,req)
             except (Exception,SystemExit):
                 issue('UNPROVEN_CAST_SETTLEMENT',AVR.TR.PACK,'Current signed actor evidence or complete cast settlement unavailable.')
+    if actor_report and any(st.get('run',[])[1:]==['studio/typed_pose_intake.py','typed-pose-amodal-intake'] for st in by.values()):
+        from studio import typed_pose_projection as TPP
+        try:
+            packets=TPP.checked(current_manifest,p,home,s,req,stages=current_stages,policy=policy)
+            need(not packets['roles'].keys() & (actor_report['roles'].keys()|bound.keys())
+                 and not packets['shared_producers'].keys() & actor_report['shared_producers'].keys(),
+                 'reused pose or design evidence')
+            actor_report=dict(actor_report,roles={**actor_report['roles'],**packets['roles']},
+                              shared_producers={**actor_report['shared_producers'],**packets['shared_producers']},
+                              pose_evidence=packets['evidence'])
+        except (Exception,SystemExit):
+            issue('UNPROVEN_TYPED_POSE_INTAKE','pose-amodal-packet',
+                  'Complete signed current pose declarations, events and independent receipts required.')
     resolved=actor_report['roles'] if actor_report else {}
     for role in req:
         if not bound.get(role) and role not in resolved and not req[role].optional:

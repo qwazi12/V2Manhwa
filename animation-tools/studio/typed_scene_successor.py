@@ -182,6 +182,18 @@ def after_scenes(m,project,home,project_path,base_sha,stages,graph,packet,succes
         phase = 'original typed profile, reader evidence or ordered local scope differs'
         scope,orders = rebuild(project,home,graph,packet,pins,successor,local_plans)
         TP.verify_scope(project,scope,home,graph,manifest=m)
+        if len(local_plans)==1 and any(st.get('run',[])[1:]==[RUN.TYPED_POSE_INTAKE_WORKER,
+                RUN.TYPED_POSE_INTAKE_MODE] for st in project['stages']):
+            from studio import typed_pose_projection as TPP
+            phase = 'Verified actor settlement and complete independently observed pose records required.'
+            raw,serialized = PC.canon(project),PC.canon(scope)
+            inventory = PC.examine(raw,serialized,PC.sha(serialized),policy=RUN.PL.POLICY,
+                                   routes=RUN.gateset.ROUTES,home=home,current_manifest=m,current_stages=stages)
+            actors = inventory['current_actor_design_scope']
+            need(actors and actors.get('pose_evidence') and not any(
+                row['code']=='UNPROVEN_TYPED_POSE_INTAKE' or row['role'].startswith(TPP.PREFIX)
+                for row in inventory['structural_faults']), phase)
+            MA.active(SP.M.MODE)
         phase = 'current local effects approval and plan replay required'
         for sid,items in graph[1].items():
             for o in items:
