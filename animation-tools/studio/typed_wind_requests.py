@@ -1,0 +1,211 @@
+"""One typed ordinary scene through the existing native world and wind recipe.
+
+Only declarations are derived. Documentary authoring, independent reviews,
+current source grants and worker releases remain the ordinary runner's job.
+"""
+from pathlib import Path
+
+from motion import worker as W
+from studio import chapter_state_requests as state, chapter_sound_requests as sound
+from studio import department_graph as DG, production_contract as PC, run as RUN
+from studio import typed_plan_bindings as TP, typed_single_design as SD
+from studio import typed_scene_successor as scenes
+
+need = PC.need
+FIELD = 'typed_wind_inputs'
+ROLES = dict(continuity_author_source='continuity-author-source',
+             continuity_author_review='continuity-author-review',
+             world_directive_source='world-directive-source',
+             world_directive_review='world-directive-review-packet',
+             world_directive_support='world-directive-support',
+             wind_authoring_source='wind-authoring-source',
+             wind_review='wind-transition-review-packet',
+             wind_support='wind-transition-support',
+             air_review_packet='air-model-review-packet',
+             air_field_reference='air-model-field-reference',
+             air_material_references='air-model-material-reference')
+MANY = {v for k,v in ROLES.items() if k in state.LISTS}
+OPTIONAL = {'world-directive-support','wind-transition-support'}
+WIND = tuple(k.replace('_','-') for k in sound.WIND)
+PRIOR = ('source-continuity-requirements','actor-visibility')
+KINDS = {*PRIOR,'approved-source-continuity','approved-continuity-authoring',
+         'approved-continuity-compile','world-source-evidence','world-directives',
+         'world-compile','actor-state-plan','actor-state-tracks','air-roster','air-spec',
+         *WIND,state.AIR_REQUEST,state.AIR_CALIBRATION,'air-tracks'}
+
+
+def _label(key,n):
+    return key+'-%04d'%(n+1) if key in MANY else key
+
+
+def attach(refs,source_stage):
+    """Declare only caller-supplied documents, before the original source grant."""
+    need(type(refs) is dict and refs and refs.keys()<=set(ROLES.values()),
+         'unknown or empty typed world source roles')
+    paths = set()
+    for key,value in sorted(refs.items()):
+        group = value if key in MANY else [value]
+        need(type(group) is list and group,'nonempty typed world input required for '+key)
+        for n,ref in enumerate(group):
+            need(type(ref) is dict and set(ref)=={'path','sha256'} and PC.hash_ok(ref['sha256'])
+                 and type(ref['path']) is str and Path(ref['path']).suffix=='.json'
+                 and ref['path'].casefold() not in paths,'ambiguous or malformed world source '+key)
+            paths.add(ref['path'].casefold())
+            source_stage(_label(key,n),ref,department='world')
+
+
+def roots(graph,home):
+    """Resolve exact ordered source identities, distinct from independent approval."""
+    by,out = graph[:2]
+    result,paths = {},set()
+    for key in ROLES.values():
+        prefix = 'src-'+key
+        ids = sorted(s for s in by if s==prefix or s.startswith(prefix+'-'))
+        if not ids:
+            continue
+        need(ids==['src-'+_label(key,n) for n in range(len(ids))],
+             'ambiguous or incomplete world input series '+key)
+        for sid in ids:
+            o, = out[sid]
+            f = o['path']
+            path = Path(f)
+            need(o.get('source') and o['kind']=='data' and PC.hash_ok(o['hash'])
+                 and path.suffix=='.json' and f.casefold() not in paths
+                 and by[sid]==dict(id=sid,department='world',kind='data',files=[f],
+                    assets={f:{'sha256':o['hash'],'is':'exact caller-pinned '+sid[4:]}}),
+                 'wrong or reused original world source '+key)
+            paths.add(f.casefold())
+            if home is not None:
+                need(path.is_relative_to(Path(home).resolve()) and path.resolve()==path
+                     and W.regular(f,key)[0]==o['hash'],'changed original world source '+key)
+        result[key] = ids
+    return result
+
+
+def _plan(graph,rows,inputs):
+    """Replay the chapter recipe with this projection and its selected actor geometry."""
+    by,out,_,_,selected,guards = graph
+    row, = rows
+    scene = row['scene']
+    original = SD._stages(by)
+    need(row['stages']['plan']!=original['plan'] and all(
+         RUN.coordinator_mode(by[row['stages'][k]])==TP.MODES[k]
+         and out[row['stages'][k]][0]['id']==row[k] for k in TP.LOCAL),
+         'missing ordinary local producers or original plan alias')
+    local = TP._geometry(row,graph,{})
+    def actor(role):
+        return [out[local[role+'@'+who][0]][0]['id'] for who in row['actors']]
+    owners = {o['id']:s for s,items in out.items() for o in items}
+    registered = {out[s][0]['id']:out[s][0] for group in inputs.values() for s in group}
+    evidence = {}
+    for field,key in ROLES.items():
+        if key in inputs:
+            items = [out[s][0] for s in inputs[key]]
+            evidence[field] = items if key in MANY else items[0]
+
+    def role(item,kind,source):
+        need(source and kind==item['kind']=='data' and item==registered.get(item['id']),
+             'foreign world evidence source')
+        return item['id']
+
+    requests,used = [],set()
+    def add(loc,label,mode,ids,guard,params):
+        need(loc==scene and params==dict(scoped=True) and len(ids)+len(guard)==len(set(ids+guard)),
+             'aliased or unscoped world inputs')
+        deps = [owners[i] for i in ids+guard]
+        need(len(set(deps))==len(deps) and all(len(out[s])==1 for s in deps if s in by),
+             'ambiguous world producer')
+        if mode in PRIOR:
+            sid, = [s for s in by if list(selected[s])==ids and set(guards[s])==set(guard)
+                    and any(o['kind']==mode for o in out[s])]
+        else:
+            sid = 'tw-'+PC.digest([row['plan'],scene,label,ids,guard])[:32]
+        params = dict(params,output_id=sid)
+        worker,dept,makes = DG.declaration(mode,sid,params)
+        need(len(makes)==1 and makes[0]['id']==sid and sid not in used,
+             'missing, duplicate or ambiguous world declaration')
+        if sid in by:
+            st = by[sid]
+            need(st['run'][1]==worker and st['department']==dept and st['makes']==makes
+                 and st.get('retries')==0 and (mode in DG.NATIVE_TRACK_MODES or RUN.coordinator_mode(st)==mode)
+                 and not st.get('diagnostic') and list(selected[sid])==ids
+                 and set(guards[sid])==set(guard) and st['needs']==deps
+                 and owners[sid]==sid,'different world producer, selection or guard '+mode)
+            used.add(sid)
+        else:
+            need(sid not in owners and mode not in PRIOR,'world identity collision or missing local predecessor')
+            owners[sid] = sid
+        if mode not in PRIOR:
+            requests.append(dict(id=sid,mode=mode,needs=deps,inputs=ids,params=params))
+        return sid
+
+    start,stop = row['native_range']
+    need(start==0 and stop>0,'one complete source clock required')
+    holds = []
+    result = state.continue_state(add,{k:row[k] for k in ('scene','plan','stage','motion','camera')},
+        scene,out['source-normalization'][0]['id'],out['reading-normalization'][0]['id'],
+        actor('skeleton'),actor('articulation'),evidence,stop,
+        lambda scope,reason: holds.append(dict(scope=scope,reason=reason)),role)
+    # Neither the world recipe's prop review nor its complete state admission
+    # is a wind prerequisite. Never turn a wind result into a state approval.
+    missing = [key for key in ROLES.values() if key not in OPTIONAL and key not in inputs]
+    winds = {k.replace('_','-'):[result[k]] for k in sound.WIND if k in result}
+    need((len(winds)==len(WIND))==(not missing),'incomplete or unauthorized wind recipe')
+    if missing:
+        need(holds,'missing independent world records must be reported')
+        waiting = [dict(scope=scene,reason='Current independent world inputs required: '+', '.join(missing))]
+    else:
+        waiting = []
+    inventory = {s for s,items in out.items() if any(o['kind'] in KINDS for o in items)}
+    need(inventory==used|{s for k,s in original.items() if k in KINDS},
+         'unrelated, repeated or hidden local world producer')
+    return requests,waiting,{scene:winds}
+
+
+def bindings(graph,rows):
+    """Resolve completed declarations only, with no grant or approval credit."""
+    requests,waiting,result = _plan(graph,rows,roots(graph,None))
+    need(not waiting and all(q['id'] in graph[0] for q in requests),
+         'complete current wind and calibrated air declarations required')
+    return result
+
+
+def batch(project,home,graph,scope,orders):
+    """Append the available world declarations, without running any worker."""
+    from studio import department_work_roster as DW
+    home = Path(home).resolve()
+    need(graph==PC.project_structure(project,RUN.PL.POLICY,PC.ROOT,home)
+         and len(scope[TP.FIELD])==len(orders['scenes'])==1,
+         'one exact typed scene graph required for wind')
+    _,pending,waiting = scenes.batch(project,home,graph,scope,orders)
+    if pending or waiting:
+        return project,[],waiting or [dict(scope=scope[TP.FIELD][0]['scene'],
+                                          reason='Current ordinary scene declarations required.')]
+    scene, = orders['scenes']
+    _,_,assembly = TP._original(project,home,graph,scope)
+    source_scene, = assembly['scenes']
+    plan = source_scene['plan']
+    need(source_scene['id']==scene['scene'] and plan['plan_sha256']==scene['source_plan_sha256']
+         and not DW.turn_owed(DW.turn_force_scope(plan)),
+         'current local source plan without an outstanding grounded turn required')
+    inputs = roots(graph,home)
+    for key in ROLES.values():
+        ids = inputs.get(key,[])
+        if key in scope['bindings']:
+            need(ids and scope['bindings'][key]==ids,'substituted world source '+key)
+        else:
+            need(set(ids)<=set(scope['auxiliary']),'unbound world source '+key)
+    proposals,waiting,_ = _plan(graph,scope[TP.FIELD],inputs)
+    existing = [q for q in proposals if q['id'] in graph[0]]
+    missing = [q for q in proposals if q['id'] not in graph[0]]
+    need(proposals==existing+missing,'missing earlier world producer')
+    if existing:
+        # Recreate every existing command through DG, including implicit
+        # selections and the distinct visibility and air track CLI layouts.
+        stages = project['stages']
+        at = next(i for i,s in enumerate(stages) if s['id']==existing[0]['id'])
+        original = dict(project,stages=stages[:at])
+        rebuilt = DG.extend(original,existing,home)['project']
+        need(rebuilt['stages']==stages[:at+len(existing)],'changed world command or declaration order')
+    doc = DG.extend(project,missing,home)['project'] if missing else project
+    return doc,missing,waiting

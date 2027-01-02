@@ -61,7 +61,10 @@ def _current(m, project, base_sha, stages, graph, ids):
     need(grant['project_sha256']==base_sha and m.source_ok()
          and D.Manifest(m.path,project=m.project,trust=m.trust).d==m.d,
          'changed preview grant, source or manifest')
-    required = set(ids).union(*(graph[3][i] for i in ids))
+    owners_by_id = {o['id']:sid for sid,outputs in graph[1].items() for o in outputs}
+    producers = {owners_by_id[i] for i in ids}
+    need(len(ids)==len(set(ids)), 'duplicate declared approval input')
+    required = producers.union(*(graph[3][s] for s in producers))
     D._roster(graph,required,stages,grant)
     pins, products, owners = D._records_for(graph,required,ids,m.d['artifacts'],m.d['source'])
     need(all(D.LN.proven(m,i,graph[0][owners[i][0]]) for i in products),
@@ -83,7 +86,7 @@ def _review(m, project, i, expected, pins):
          'wrong signed guide, plan, rate, pose or frame coverage')
 
 
-def after_previews(m,project,home,base_sha,stages,graph,scope,orders,batches):
+def after_previews(m,project,home,base_sha,stages,graph,scope,orders,batches,*,project_path=None):
     """Only from after_guides, after complete local preview graph replay."""
     phase = 'Current signed typed preview scope required.'
     try:
@@ -107,6 +110,34 @@ def after_previews(m,project,home,base_sha,stages,graph,scope,orders,batches):
         phase = 'Preview inputs or independent evidence changed during replay.'
         need(_current(m,project,base_sha,stages,graph,ids)==pins,phase)
         MA.active(MODE)
+        # Keep the existing multi-scene hold until every world input is
+        # separately scoped. The one-world contract has no shared roots.
+        if len(plans)!=1 or scope['audio_mode']!='wordless':
+            return D.CA.held('Exact world evidence for each original scene and audio mode required.')
+        from studio import typed_sound_requests as sound
+        phase = 'Current registered world sources, continuity, wind and sound plan approvals required.'
+        world = sound.TW.roots(graph,home)
+        existing = {s for s,items in graph[1].items()
+                    if any(o['kind'] in sound.TW.KINDS or o['kind']==sound.ROLE for o in items)}
+        existing.update(s for sources in world.values() for s in sources)
+        inputs = ids+[o['id'] for s in sorted(existing) for o in graph[1][s]]
+        before = _current(m,project,base_sha,stages,graph,inputs)
+        doc,requests,holds = sound.batch(project,home,graph,scope,orders)
+        need(_current(m,project,base_sha,stages,graph,inputs)==before,phase)
+        MA.active(MODE)
+        if requests:
+            phase = 'Only exact append-only world or sound declarations may follow preview acceptance.'
+            need(project_path and [s['id'] for s in doc['stages'][len(project['stages']):]]
+                 ==[q['id'] for q in requests] and not any(
+                 s.get('diagnostic') for s in doc['stages'][len(project['stages']):]),phase)
+            result = D.CA.store_next(project_path,doc,base_sha)
+            return dict(format=D.CA.FORMAT,status='NEXT_EXACT_GRAPH_PREPARED_NOT_EXECUTED',
+                request_count=len(requests),next_project=result,local_plans=plans,
+                holds=[*holds,dict(scope='typed-scenes',reason='Fresh exact authorization and independent checks required.')],
+                execution_authorized=False,media_authorized=False,provider_authorized=False,
+                production_ready=False,release_authorized=False,executed_next_graph=False)
+        if holds:
+            return dict(D.CA.held(phase),holds=holds)
         return D.CA.held('Current painter model and exact local cel work orders required after preview review.')
     except (ValueError,KeyError,TypeError,IndexError,AttributeError,OSError,D.Blocked,D.RUN.Invalid,D.CEL.Hold):
         return D.CA.held(phase)

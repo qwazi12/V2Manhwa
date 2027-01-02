@@ -1,5 +1,13 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `d01fbfb101133a6b365a832844bb86262256690b`
+One scene reaches preview guard selection across all delivery rates. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_preview_acceptance typed_preview_requests` passed 24/24.
+Unsigned or incomplete preview evidence holds. Live acceptance and media untested. 1,759 open.
+
+## Stage 1 · `5ab3ef0a94453a3eb9a77a685ea31735c0732b6c`
+One-scene metadata carries the same actor through adoption, layout, shot and guide declarations. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_single_layout typed_full_scene_scope typed_single_adoption` passed 23/23.
+Independent real actor and preview approvals remain required. Media untested. 1,759 open.
+
 ## Stage 1 · `e5ee05c153f0a1f3564e8f202961ad3b506d4c01`
 One scene with inert pose and layout history reaches shot, exposure and numerical guide declarations. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_pose_requests typed_metric_integrity typed_resume_scope typed_single_design` passed 25/25.
 Independent signed preview and actor evidence is still required. No media tested. 1,759 open.

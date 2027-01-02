@@ -60,7 +60,7 @@ def _stages(by):
     for key in FOLLOW:
         sid = 'auto-'+key
         hits = [s['id'] for s in by.values() if s.get('run',[None])[-1]==key
-                and (key!=CONTINUITY or plan['id'] in s['needs'])]
+                and (key not in (CONTINUITY,'approved-source-continuity') or plan['id'] in s['needs'])]
         need(hits==([sid] if sid in by else []),'duplicate or substituted original '+key)
         if hits:
             roles[key] = sid

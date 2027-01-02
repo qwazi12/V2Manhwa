@@ -247,7 +247,7 @@ def after_guides(m,project,home,project_path,base_sha,stages,graph,scope,orders)
              and len(planned)==len(existing)+len(pending),'unmatched preview stage')
         if not pending:
             from studio import typed_preview_acceptance as A
-            return A.after_previews(m,project,home,base_sha,stages,graph,scope,orders,batches)
+            return A.after_previews(m,project,home,base_sha,stages,graph,scope,orders,batches,project_path=project_path)
         phase = 'Conflicting, repeated or unscoped local preview declarations.'
         doc = DB.DG.extend(project,pending,home,render_mode=orders['profile']['render_mode'])['project']
         new = doc['stages'][len(project['stages']):]

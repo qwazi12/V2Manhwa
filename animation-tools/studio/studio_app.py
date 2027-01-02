@@ -196,7 +196,12 @@ def prepared(entry_spec_path,entry_spec_sha,report_path,report_sha):
     from studio import provider_tool_inputs as PTI
     PTI.verify_report(spec,ENTRY.parse(fs,'factory spec'))
     from studio import typed_preview_requests as TPV
-    TPV.verify_report(spec,ENTRY.parse(fs,'factory spec'))
+    from studio import typed_wind_requests as TW
+    factory_spec=ENTRY.parse(fs,'factory spec')
+    TPV.verify_report(spec,factory_spec)
+    need((TW.FIELD in spec['factory'])==(TW.FIELD in factory_spec)
+         and spec['factory'].get(TW.FIELD)==factory_spec.get(TW.FIELD),
+         'world sources differ from original entry')
     current=FACTORY.create(fs,sha(fs),home);need(current['production_blocking'] is True and current['project']==project,'prepared graph is not current factory output');verify_data_graph(project)
     if spec['mode']=='typed-text' and spec['factory'].get('typed_scene_source_authority') is True:
         from studio import character_setup as CS
