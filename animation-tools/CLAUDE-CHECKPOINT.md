@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `cf347d98e33554c8b986f617f1e4be606ed11987`
+One-scene advance-story assigns reader identity before replies and stops at owner source permission. Pre-pinned foreign commitments explicitly held. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_pose_approvals typed_pose_requests typed_reader_bootstrap typed_reader_resume typed_story_advance` and `python3 regress/ci_source.py --only typed_source_inventory typed_advance_guards typed_advance_problems` 46/46.
+No signed source, live reader work, accepted pair, actual pose approval, providers or media tested. 1,761 open. Next verify commitment proposals and read-only Manager history.
+
 ## Stage 1 · `f34cf79e1c7191eaf30d7937b852a68c78d2bbf4`
 One unsigned scene still holds at source permission. Catalog and assembly now follow job order. Setup audit 108 declared, 1 held, 6 refused, 938 unreached. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_catalog_projection typed_pose_projection typed_actor_view_roles typed_pose_requests typed_single_adoption` and `python3 regress/ci_source.py --only typed_evidence_projection typed_setup_census` 31/31.
 Signed pose replay, production observations, providers and media untested. 1,761 open. Next establish physical reader identity before requesting independent replies.

@@ -112,7 +112,10 @@ def reassignment_valid(plan,jobs,claims,c,b,now):
     need(sum(x['status']=='CLAIMED' and x['worker']==b['new_worker'] for x in claims.values())<w['slots'],'new worker quota busy')
 
 def event_hash(e):return digest({k:v for k,v in e.items() if k!='sha256'})
-def replay(d):
+def replay(d,*,typed_head=None):
+    history=()
+    if typed_head is not None:
+        need(hash_ok(typed_head) and d.get('head')==typed_head,'independent Manager history head required')
     exact_fields(d,'format events head','journal');need(d['format']==FORMAT and isinstance(d['events'],list) and d['events'],'invalid/empty manager journal')
     prev='0'*64;last=-1;plan=None;claims={};latest={};costs={};receipts={};ordinal={};rewitnesses={};begun_attempts=set()
     for n,e in enumerate(d['events']):
@@ -122,6 +125,14 @@ def replay(d):
         if n==0:
             exact_fields(b,'plan','initial event');need(typ=='INIT','first event must install plan');plan=b['plan'];jobs,closure=normalize_plan(plan)
             created=e['time_ns'];continue
+        if typ=='APPEND_TYPED':
+            # Structural inspection only. load() and append() deliberately
+            # keep using default replay until both live desks are verified.
+            need(typed_head is not None,'typed history requires a pinned read-only replay')
+            from studio import typed_retake_history as TH
+            plan,history=TH.replay(plan,claims,latest,receipts,ordinal,history,e,rewitnesses=rewitnesses)
+            jobs,closure=normalize_plan(plan)
+            continue
         need(typ in ('CLAIM','BEGIN','RENEW','FINISH','RECOVER','REWITNESS','REASSIGN'),'unknown manager event')
         i=b['claim_id'];sid=b['stage'];need(sid in jobs,'unknown claimed stage')
         if typ=='REWITNESS':
@@ -190,7 +201,7 @@ def replay(d):
                 costs[i]=b['cost']
                 if b.get('receipt') is not None:receipts[sid]=D.Receipt.from_dict(b['receipt'])
     need(d['head']==prev,'journal head does not match event chain')
-    return dict(plan=plan,jobs=jobs,closure=closure,created=created,last=last,claims=claims,latest=latest,costs=costs,receipts=receipts,rewitnesses=rewitnesses,ordinals=ordinal,head=prev)
+    return dict(plan=plan,jobs=jobs,closure=closure,created=created,last=last,claims=claims,latest=latest,costs=costs,receipts=receipts,rewitnesses=rewitnesses,ordinals=ordinal,head=prev,**(dict(typed_history=history) if history else {}))
 
 def fresh_ref(m,i):
     a=m.d['artifacts'].get(i);need(a is not None,'unregistered input '+i)

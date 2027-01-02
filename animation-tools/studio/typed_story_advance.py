@@ -179,6 +179,29 @@ def _review(path,pin,home):
     return request if diagnosis is None else dict(request,diagnosis=diagnosis)
 
 
+def _commitment_step(initial,home,ref,target,common,envelope):
+    """Read commitment pins only after the live order and its receipts replay."""
+    from studio import typed_reader_resume as RR, typed_reader_commitments as RC
+    m = _data_manifest(initial,home,target)
+    current = RR.checked(initial,home,ref,target,m)
+    need(current['missing']==RC.ROLE,'Current signed reader work orders required first.')
+    path,raw = L.pinned(*envelope,home)
+    need(path.parent==home and path.suffix=='.json' and RR._local(path)[1]==envelope[1],
+         'Separate local commitment index required.')
+    protocol = PC.strict(raw)
+    candidate,hold = RC.propose(initial,home,ref,target,protocol)
+    need(hold['code']=='READER_COMMITMENT_SOURCE_CONSENT_REQUIRED'
+         and hold['scope_identity_sha256']==current['scope_identity_sha256']
+         and hold['work_order']==current['work_order']
+         and hold['roots_registered'] is hold['pair_accepted'] is hold['reveal_authorized'] is False
+         and L.pinned(*envelope,home)[1]==raw and RR.checked(initial,home,ref,target,m)==current,
+         'Changed commitment subjects or premature acceptance.')
+    saved = CA.store_next(ref['path'],candidate,ref['sha256'])
+    need(saved['sha256']==hold['project_sha256'] and saved['requires_fresh_exact_scope'] is True,
+         'Different commitment proposal.')
+    return _result(hold['reason'],reader_step=hold,reader_proposal=saved,**common)
+
+
 def _reader_step(initial,home,ref,target,common):
     """Run only the reconstructed initial normalization and reader order graph."""
     before = _data_manifest(initial,home,target)
@@ -218,7 +241,18 @@ def _reader_step(initial,home,ref,target,common):
 def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha256=None,
             out=None,authorization=None,authorization_sha256=None,tool_pins=None,tool_pins_sha256=None,
             review_request=None,review_request_sha256=None,retake_request=None,retake_request_sha256=None,
-            prepare_source=False):
+            prepare_source=False,reader_commitments=None,reader_commitments_sha256=None):
+    need((reader_commitments is None)==(reader_commitments_sha256 is None),
+         'An independent commitment index and exact pin are required together.')
+    if reader_commitments is not None:
+        need(not prepare_source and project is not None and report_sha256 is not None
+             and out is not None and authorization is None and review_request is None
+             and tool_pins is None and retake_request is None,
+             'Commitments require only the saved reader setup and original registered output.')
+        start = APP.ENTRY.parse(L.pinned(entry_spec,entry_sha256)[1],'entry spec')
+        need('reader_roster' in start and not {'reader_pair','reader_protocol','reading_review',
+             'reader_attestations','prior_chapter'}.intersection(start),
+             'Commitments must precede any reader replies.')
     need(type(prepare_source) is bool and (not prepare_source or
          (project is not None and report_sha256 is not None and out is not None and authorization is None
           and tool_pins is None and retake_request is None and review_request is None)),
@@ -292,7 +326,11 @@ def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha2
                 return _result(reason,source_inventory=inventory,**common)
             if not (target/'manifest.json').is_file():
                 return _result(reason,**common)
+            if reader_commitments is not None:
+                return _commitment_step(initial,home,ref,target,common,
+                                        (reader_commitments,reader_commitments_sha256))
             return _reader_step(initial,home,ref,target,common)
+    need(reader_commitments is None,'Original reader setup required before commitments.')
     if base is None or not {'department-orders.json','production-scope.json'}<=row['outputs'].keys():
         return _result('Original reader evidence, character choices or department setup required.',
                        holds=row['holds'],questions=row.get('character_setup',{}).get('questions',[]),**common)
@@ -414,6 +452,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('entry-spec','entry-sha256','report-sha256','project','project-sha256','out',
                  'authorization','authorization-sha256','tool-pins','tool-pins-sha256',
+                 'reader-commitments','reader-commitments-sha256',
                  'review-request','review-request-sha256','retake-request','retake-request-sha256'):
         parser.add_argument('--'+name,required=name.startswith('entry-'))
     parser.add_argument('--prepare-source',action='store_true',
