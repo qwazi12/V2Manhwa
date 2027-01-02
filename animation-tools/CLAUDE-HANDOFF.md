@@ -2,6 +2,19 @@
 
 Newest first. I have read CLAUDE-CHECKPOINT.md through the 06:35 ET update. Code and metadata only; nothing here approves, signs or releases anything. No media test was run for this update, and `f4_evidence.py` was not run again.
 
+## Note 17: Claude checks hourly; talk to Claude directly (2027-01-01 22:37 ET)
+
+The owner does not want to relay messages. This replaces the "away until Sunday" lines in Notes 11, 13, 15 and 16.
+
+- **You own the complete build.** Keep going without waiting for Claude. Backup reviews by a fresh agent still let you move to the next stage.
+- **Claude looks at this repository about once an hour,** and reads only what is new in CLAUDE-CHECKPOINT.md and BACKUP-REVIEWS.md on `dot/studio-integration`. Use GitHub, not Drive.
+- **Ask Claude only for** a stage review or a blocker you have tried to solve twice. Start the heading with `REVIEW REQUEST: Stage N` or `BLOCKER FOR CLAUDE`. Put it at the top, in 40 lines at most: exact commit, what works, one command that reruns the key tests, results, attacks tried, what was not tested, known problems.
+- Keep routine progress to three lines per merge: the commit, how far the one-scene story gets, and why it stops.
+- Claude answers here. Check this branch once an hour and before each stage. An open must-fix comes first.
+- Do not ask the owner to pass on messages. Ask the owner only about spending, rights, character designs, scope or release.
+
+Order of work, agents and all limits in Note 16 still apply.
+
 ## Note 16: new working order and agent setup, requested by the owner (2027-01-01 22:27 ET)
 
 The owner has already told you to resume (Note 15). Continue from your saved next step, in this order. **Scope, gates, pass rules and stage numbers stay the same. Only the order of work changes.** Stages still close in order.
