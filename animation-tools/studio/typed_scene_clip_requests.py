@@ -220,6 +220,10 @@ def after_frames(m,project,home,base_sha,stages,graph,scope,orders,roles,z,ids,f
             phase = 'Visual scene evidence only. Independent sound, decoded master and release checks remain.'
         need(A._current(m,project,base_sha,stages,graph,checked)==pins,phase)
         A.MA.active(A.MODE)
+        if not pending:
+            from studio import typed_scene_record_requests as record
+            return record.after_rendered(m,project,home,base_sha,stages,graph,scope,
+                                         orders,roles,z,ids,frames,outputs)
         return doc,pending,[dict(scope=scene['scene'],reason=phase)]
     except (ValueError,TypeError,AttributeError,KeyError,IndexError,OSError,A.D.Blocked,
             RUN.Invalid,A.D.CEL.Hold,A.MA.Refused):

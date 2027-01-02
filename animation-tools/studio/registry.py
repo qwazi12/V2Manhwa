@@ -203,6 +203,7 @@ SUITES = {
     'typed_single_frame_proof':'regress/typed_single_frame_proof.py',
     'typed_single_clip':'regress/typed_single_clip.py',
     'typed_single_receiver':'regress/typed_single_receiver.py',
+    'typed_single_record':'regress/typed_single_record.py',
     'typed_component_evidence':'regress/typed_component_evidence.py',
     'typed_pose_requests':'regress/typed_pose_requests.py',
     'typed_metric_integrity':'regress/typed_metric_integrity.py',
