@@ -126,6 +126,67 @@ class Tests(unittest.TestCase):
             T.current(None,self.doc,self.home,PC.digest(self.doc),[],g,{},a['scene'],a['profile'],
                       a['z'],a['package'],a['parts'],a['actors'],[],{})
 
+    def test_original_prepare_declares_only_and_preserves_data_hold(self):
+        from regress import design_work_inputs as D
+        F = D.F
+        home = F.Tests.home(self)
+        spec,_ = D.entry(home)
+        # Nonexistent labels cannot be opened, approved or registered.
+        refs = [dict(path=str(home/(v+'.png')),sha256=PC.digest(v)) for v in ('left','right')]
+        spec['factory'][T.FIELD] = refs
+        report,_ = F.Tests.prepare(self,home,spec)
+        outputs = report['outputs']
+        factory = F.load(outputs['factory-spec.json'])
+        T.verify_report(spec,factory)
+        project = F.load(report['project'])
+        self.assertEqual(T.declarations(project,home),refs)
+        self.assertTrue(report['production_blocking'])
+        self.assertTrue(any(row['stage']==T.FIELD for row in report['factory_holds']))
+        g = graph(project,home)
+        roots,installed = T._inventory(g)
+        self.assertEqual([dict(path=o['path'],sha256=o['hash']) for o in roots.values()],refs)
+        self.assertFalse(installed)
+        scope = F.load(outputs['production-scope.json'])
+        self.assertNotIn(T.DELIVERY,scope['bindings'])
+        for st in project['stages'][-2:]:
+            self.assertIn(st['id'],scope['auxiliary'])
+            self.assertFalse(g[4][st['id']] or g[5][st['id']])
+        with self.assertRaises(F.APP.Held):
+            F.APP.verify_data_graph(project)
+        from unittest.mock import patch
+        with patch.object(F.APP.RUN,'load',side_effect=AssertionError('private delivery loaded')):
+            status,code = F.APP.RUN.run(report['project']['path'],quiet=True)
+        self.assertEqual(code,3)
+        self.assertEqual(status['stages'],[])
+        self.assertEqual(status['release']['problems'][0]['code'],'MEDIA_AUTHORITY_BLOCKED')
+        self.assertIn('calibrated deliveries',status['release']['problems'][0]['detail'])
+        self.assertFalse(list(home.rglob('manifest.json')))
+        for change in (refs[:1],refs[::-1],[refs[0],dict(refs[1],sha256='0'*64)]):
+            with self.assertRaises(ValueError):
+                T.verify_report(spec,dict(factory,**{T.FIELD:change}))
+        for fault in ('swap','extra','kind','origin','dependency'):
+            bad = deepcopy(project)
+            x,y = bad['stages'][-2:]
+            if fault=='swap':bad['stages'][-2:] = [y,x]
+            if fault=='extra':bad['stages'].append(dict(y,id='foreign'))
+            if fault=='kind':x['kind']='data'
+            if fault=='origin':bad['source']['origin']='foreign'
+            if fault=='dependency':x['needs']=[bad['stages'][0]['id']]
+            with self.subTest(fault=fault),self.assertRaises(ValueError):
+                T.declarations(bad,home)
+        self.assertFalse(list(home.glob('*.png')))
+
+    def test_no_invented_or_aliased_original_deliveries(self):
+        h = self.home
+        one = dict(path=str(h/'view.png'),sha256='a'*64)
+        two = dict(path=str(h/'other.png'),sha256='b'*64)
+        invalid = [dict(two,path=str(p)) for p in (h/'sub'/'VIEW.png',h/'..'/'far.png',
+                   h.parent/'far.png',h/'.store'/'worker.png',h/'given.json',Path('other.png'))]
+        invalid.extend([dict(two,sha256=one['sha256']),dict(two,sha256='bad'),dict(two,approved=True)])
+        for rows in [[],[one]]+[[one,bad] for bad in invalid]:
+            with self.assertRaises(ValueError):
+                T._refs(rows,h)
+
 
 if __name__=='__main__':
     unittest.main(verbosity=2)

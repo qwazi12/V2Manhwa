@@ -3551,6 +3551,12 @@ class DagFixture:
     def __init__(self,backend,clock=time.monotonic,sleep=time.sleep,budget_seconds=60,workers=1):
         self.backend=backend;self.clock=clock;self.sleep=sleep;self.budget_seconds=budget_seconds;self.workers=workers
 
+def _calibrated_sources(project):
+    return (isinstance(project,dict) and isinstance(project.get('stages'),list) and
+            any(isinstance(st,dict) and 'files' in st and st.get('kind')=='optical-calibrated-view-delivery'
+                for st in project['stages']))
+
+
 def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,mux_tools=None,media_authorization=None,expected_project_sha=None,*,_blank_inventory_scope=None,chapter_continuation=False,_character_inventory_scope=None,review_request=None,review_ref=None):
     """Scope ALL downstream witness/replay calls to the same exact codec policy.
     Default code-only runs never launch a codec through the soundtrack gate.
@@ -3581,6 +3587,9 @@ def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,
         try:
             private_raw=Path(project).read_bytes();private_graph=json.loads(private_raw)
         except (OSError,ValueError,TypeError):private_graph=None
+        if _calibrated_sources(private_graph) and (approved_media is not True or
+                not MA.ordinary_scene_stages(private_graph)):
+            raise MA.Refused('calibrated deliveries require a signed private scene before source intake')
         if review_request is not None or review_ref is not None:
             # Inspect the declaration before loading project inputs. A
             # foreign request cannot trigger a source or review read.
@@ -3697,6 +3706,10 @@ def _run(project,out=None,quiet=False,release=None,dag=None,approved_media=False
     def blocked(reason):
         return dict(project=P['name'],stages=[],released=None,release=dict(blocked=True,source_authorised=False,problems=[dict(code='DAG BLOCKED',artifact='project',gate=None,detail=reason)])),3
     from studio import implementation_tables as IT
+    from studio import media_authority as MA
+    if _calibrated_sources(P) and (approved_media is not True or not expected_project_sha or
+            not MA.ordinary_scene_stages(P)):
+        return blocked('private calibrated delivery source intake is not authorized')
     try: implementation_stages=IT.scope(P['stages'])
     except (ValueError,OSError) as exc:return blocked(str(exc))
     if implementation_stages and dag is not None:return blocked('typed setup requires the ordinary receipt runner')

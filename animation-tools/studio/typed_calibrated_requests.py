@@ -5,6 +5,7 @@ roots with current signed scopes may determine the requested view roster.
 These proposals never acquire, open or authorize a picture.
 """
 from pathlib import Path
+import re
 
 from studio import typed_cel_returns as C, typed_shadow_requests as S, typed_wind_requests as TW
 
@@ -27,6 +28,83 @@ GATES = {
 }
 MISSING = ('Original independently permitted calibrated pose deliveries with signed viewpoints '
            'are required for every present actor part. No late delivery or inferred viewpoint.')
+FIELD = 'typed_calibrated_deliveries'
+PREFIX = 'typed-calibrated-delivery-'
+
+
+def _refs(refs,home=None):
+    """Only proposed source identities. No bytes, image parsing or approval."""
+    need(type(refs) is list and len(refs)>=2,'at least two independent original views required')
+    names,hashes = set(),set()
+    for r in refs:
+        PC.exact(r,'path sha256','calibrated delivery')
+        need(type(r['path']) is str and PC.hash_ok(r['sha256']),'exact delivery path and digest required')
+        p = Path(r['path'])
+        need(p.is_absolute() and str(p)==r['path'] and '..' not in p.parts
+             and p.suffix=='.png' and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._ -]{0,63}',p.stem)
+             and p.stem.casefold() not in names and r['sha256'] not in hashes,
+             'foreign, duplicate or aliased calibrated delivery')
+        if home is not None:
+            need(p.is_relative_to(home) and p.resolve()==p and '.store' not in p.relative_to(home).parts,
+                 'independent original delivery must be project-local')
+        names.add(p.stem.casefold())
+        hashes.add(r['sha256'])
+
+
+def validate_spec(s,home=None):
+    if FIELD in s:
+        need(s.get('source',{}).get('format')=='typed-text' and s.get('typed_scene_pipeline') is True
+             and s.get('typed_scene_source_authority') is True and 'department_profile' in s
+             and 'typed_scene_design_profile' in s and s.get('fps')==[24,48,60],
+             'original typed scene with all native delivery clocks required')
+        _refs(s[FIELD],home)
+
+
+def verify_report(entry,spec):
+    original = entry['factory']
+    need((FIELD in original)==(FIELD in spec) and original.get(FIELD)==spec.get(FIELD),
+         'calibrated delivery roster differs from the pinned entry')
+    validate_spec(spec)
+
+
+def declarations(project,home):
+    """Replay only the factory's ordered declarations, never a supplied intent."""
+    refs = []
+    for st in project['stages']:
+        if not (st['id'].startswith('src-'+PREFIX) or st.get('kind')==CA.DELIVERY):
+            continue
+        label = PREFIX+'%06d'%(len(refs)+1)
+        need(type(st.get('files')) is list and len(st['files'])==1
+             and type(st.get('assets')) is dict,'expected a single original calibrated source')
+        path, = st['files']
+        need(type(path) is str and type(st['assets'].get(path)) is dict,
+             'missing exact calibrated source metadata')
+        digest = st['assets'][path].get('sha256')
+        need(st==dict(id='src-'+label,department='quality',kind=CA.DELIVERY,files=[path],
+                      assets={path:{'sha256':digest,'is':'exact caller-pinned '+label}}),
+             'foreign, reordered or derived calibrated delivery')
+        refs.append(dict(path=path,sha256=digest))
+    if refs:
+        from series import original_source_record as OS
+        need(project.get('source',{}).get('origin')==OS.ORIGIN and project.get('render_mode')=='ordinary-prop'
+             and project.get('fps')==[24,48,60],'wrong calibrated source origin or render profile')
+        _refs(refs,home)
+    return refs
+
+
+def attach(spec,project,home,orders,source_stage):
+    """Reserve original roots only. Actual scoped signed views are checked by current()."""
+    validate_spec(spec,home)
+    scene, = orders['scenes']
+    profile = orders['profile']
+    rule = DS.contract(scene,profile)[DELIVERY]
+    need(profile['source_mode']=='typed-text' and profile['render_mode']=='ordinary-prop'
+         and profile['character_mode']=='native-generated' and profile['rates']==[24,48,60]
+         and rule.mode=='supplied' and rule.many and rule.department=='quality'
+         and dict(rule.kinds)=={CA.DELIVERY:1},'wrong source-local calibrated delivery order')
+    for n,ref in enumerate(spec[FIELD],1):
+        source_stage(PREFIX+'%06d'%n,ref,CA.DELIVERY,given=True,department=rule.department)
+    need(declarations(project,home)==spec[FIELD],'incomplete calibrated delivery declarations')
 
 
 def _inventory(graph):
@@ -160,7 +238,8 @@ def current(m,project,home,base_sha,stages,graph,scope,scene,profile,z,package,p
          and graph==PC.project_structure(project,S.RUN.PL.POLICY,PC.ROOT,home),
          'current pinned typed project and registered inputs required')
     roots,installed = _inventory(graph)
-    need(roots and {s for s,items in graph[1].items() if any(o['kind'] in GATES for o in items)}
+    need(roots and declarations(project,home)==[dict(path=o['path'],sha256=o['hash']) for o in roots.values()]
+         and {s for s,items in graph[1].items() if any(o['kind'] in GATES for o in items)}
          <=set(scope['auxiliary']),MISSING)
     required = list(dict.fromkeys([*ids,*roots,*installed]))
     full = A._current(m,project,base_sha,stages,graph,required)

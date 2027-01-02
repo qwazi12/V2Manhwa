@@ -135,6 +135,8 @@ def create(spec_bytes,spec_sha256,home):
     from studio import typed_preview_requests as TPV, typed_wind_requests as TW
     from studio import typed_cel_requests as TCE, typed_state_requests as TST, typed_auxiliary_requests as TAX, typed_candidate_requests as TCA
     from studio import typed_layout_inputs as TLI, typed_prop_requests as TPR, typed_world_inputs as TWI
+    from studio import typed_calibrated_requests as TCAL
+    fields.add(TCAL.FIELD)
     fields.update({'reader_prefix',PTI.FIELD,TWI.FIELD,TLI.FIELD,TPR.FIELD,TPV.FIELD,TCO.FIELD,TW.FIELD,TCE.FIELD,TST.FIELD,TAX.FIELD,TCA.FIELD,'design_work_inputs','chapter_design_tools','typed_scene_design_profile','department_profile','preview_requests'})
     need('preview_requests' not in s or 'department_profile' in s,'preview requests require current department orders')
     need(type(s) is dict and set(s)<=fields and s.get('format')==FORMAT and isinstance(s.get('name'),str) and ID.fullmatch(s['name']),'invalid factory spec/name')
@@ -143,6 +145,7 @@ def create(spec_bytes,spec_sha256,home):
     TCE.validate_spec(s)
     TAX.validate_spec(s)
     TCA.validate_spec(s)
+    TCAL.validate_spec(s,home)
     TWI.validate_spec(s)
     if TW.FIELD in s or TST.FIELD in s:
         need(s.get('typed_scene_source_authority') is True and s.get('typed_scene_pipeline') is True
@@ -177,7 +180,14 @@ def create(spec_bytes,spec_sha256,home):
     def source_stage(label,r,kind='data',*,given=False,department='intake'):
         # Only hash the provider tool roots. Verification of their contents
         # belongs to the registered gates under the exact signed graph.
-        b=ref_bytes(r,home,label,capture=not given or kind=='audio-intent')
+        if kind==TCAL.CA.DELIVERY:
+            # Descriptor only. Never open a private delivery for data-only
+            # preparation. Signed private intake still owes every byte check.
+            need(given and department=='quality' and label.startswith(TCAL.PREFIX),
+                 'original calibrated delivery declaration required')
+            b=None
+        else:
+            b=ref_bytes(r,home,label,capture=not given or kind=='audio-intent')
         p=Path(r['path']);i='src:'+__import__('os').path.relpath(p,ROOT if inside(p,ROOT) else home)
         if given:
             need(kind in RUN.PL.POLICY['given'],'unregistered given source role')
@@ -511,6 +521,9 @@ def create(spec_bytes,spec_sha256,home):
                 stages[before:before] = roots
             TNR.attach(s,project,home,source_stage,inputs,hold,text,R)
             TPR.attach(s,project,home,source_stage,raws,hold,text,R)
+            if TCAL.FIELD in s:
+                TCAL.attach(s,project,home,prepared_orders,source_stage)
+                hold(TCAL.FIELD,'Calibrated deliveries declared only. Private intake and independent signed evidence required.')
             return dict(format='project-factory-report-1',spec_sha256=spec_sha256,production_blocking=True,status='DIAGNOSTIC_GRAPH_ONLY',project=project,department_orders_sha256=order_hash,capability=dict(authority='TYPED_SEPARATE_SCENE_SOURCE_PLANNING_ONLY',production_eligible=False,scene_count=len(scene_prediction['scenes']) if scene_prediction else None,all_rate_editorial_clock=scene_prediction['clock'] if scene_prediction else None,source_asset_requirements=asset_requirements,source_asset_binding_stage=AB.KIND if given_assets is not None else None,source_design_work_stage=SAS.WORK if source_authority else None),holds=holds,inputs=inputs,unapplied_inputs=unapplied,stage_ids=[r['id'] for r in stages])
     need((s.get('typed_scene_source_authority') is None or s.get('typed_scene_source_authority') is False) and s.get('typed_scene_design_choices') is None and s.get('typed_scene_design_dispatch') is None,'typed scene source authority only for exact source-local original story scene route')
     need(s.get('typed_scene_assets') is None,'typed scene assets only supported for independently compared original source scene route')

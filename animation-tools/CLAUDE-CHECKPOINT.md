@@ -1,5 +1,17 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `d024961e7972bad50346c435b42d52c983b01694`
+Unsigned one scene waits for owner source permission. Reconciled request and charge history for proposed paint positions. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_reserved_replay typed_settled_replay typed_paint_charges typed_paint_sequence` 39/39.
+1,761 open. Live signatures, execution and media untested. No reservations issued. Next check choice replay.
+
+## Stage 1 · `96c520392b211b4f57ebc21b3bc88cc02a7c6075`
+Unsigned one scene waits for owner source permission. Checked exact shared cast references and missing, guard-only or substituted producer inputs. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_actor_view_inputs typed_actor_view_roles typed_actor_projection` 24/24.
+1,761 open. Live signatures, execution and media untested. No unsigned role credit. Next check paint history.
+
+## Stage 1 · `d8fa6d32ece4d0e99e857b3aad9a09029124e61c`
+Unsigned one scene waits for owner source permission. Verified fixed table sources, lighting directives and deferred wind inputs through the air hold. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_single_light typed_light_guard chapter_light_requests typed_directive_intake typed_wind_intake typed_single_layout` 34/34.
+1,761 open. Live signatures, execution and media untested. Next preserve unanswered character setup questions.
+
 ## Stage 1 · `c59c82b46d655dbd598d0a8d9b637dda2363a5da`
 Unsigned one scene waits for owner source permission. Missing choices survive initial and reviewed setup holds without offering registration. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_story_advance typed_reader_roundtrip` 26/26.
 1,761 open. Live signatures, execution and media untested. Next preserve the original reading when submitting answers.

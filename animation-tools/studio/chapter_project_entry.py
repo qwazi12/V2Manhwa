@@ -143,7 +143,8 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
     from studio import typed_preview_requests as TPV, typed_wind_requests as TW
     from studio import typed_cel_requests as TCE, typed_state_requests as TST, typed_auxiliary_requests as TAX, typed_candidate_requests as TCA
     from studio import typed_layout_inputs as TLI, typed_prop_requests as TPR, typed_world_inputs as TWI
-    typed_inputs={TWI.FIELD,TLI.FIELD,TPR.FIELD,TPV.FIELD,TW.FIELD,TCE.FIELD,TST.FIELD,TAX.FIELD,TCA.FIELD,'provider_tool_inputs','typed_scene_design_choices','typed_scene_design_profile'}
+    from studio import typed_calibrated_requests as TCAL
+    typed_inputs={TCAL.FIELD,TWI.FIELD,TLI.FIELD,TPR.FIELD,TPV.FIELD,TW.FIELD,TCE.FIELD,TST.FIELD,TAX.FIELD,TCA.FIELD,'provider_tool_inputs','typed_scene_design_choices','typed_scene_design_profile'}
     allowed.update(typed_inputs|{'chapter_design_tools','department_profile'})
     need(type(f) is dict and set(f)<=allowed and 'fps' in f,'explicit factory options required; source/plan/reader overrides refused')
     authority=f.get('typed_scene_source_authority') is True
