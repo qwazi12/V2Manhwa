@@ -300,12 +300,18 @@ def _accountability_proposal(project,home,ref,target,initial,prefix_ref,common,d
     return _result(inventory['reason'],source_inventory=inventory,reader_proposal=saved,**common)
 
 
-def _setup_hold(project,remaining,common):
+def _setup_hold(project,remaining,common,entry):
     """Keep the registration offer and the resumed setup on the same boundary."""
     if TR.applies(project):
         return None
     missing = [{k:r[k] for k in ('role','status','blocker','detail','missing') if k in r}
                for r in remaining if r['role'].startswith(('scene-design','reader-','design-tool-'))]
+    # A declaration scope can exist without creative choices. Preserve the
+    # exact questions independently recomputed by APP.prepared on both routes.
+    questions = entry['character_setup']['questions']
+    if questions:
+        return _result('Character setup questions remain before design work can proceed.',
+                       questions=questions,holds=missing,**common)
     return _result('The shared design and provider setup is incomplete.',holds=missing,**common)
 
 
@@ -335,7 +341,7 @@ def _full_proposal(args,original,common,report_pin,proposal_pin,manifest_pin):
          'Reading changed during factory preparation.')
     if installing:
         need(saved['sha256']==proposal_pin,'Wrong full setup proposal.')
-    hold = _setup_hold(full,remaining,common)
+    hold = _setup_hold(full,remaining,common,row)
     if hold is not None:
         return hold
     common['reader_proposal'] = saved
@@ -720,7 +726,7 @@ def _resume_setup(home,row,base,common,project,project_sha256,path,raw,current,o
     else:
         from studio import typed_multi_setup as MS
         common['setup_layout_missing'] = MS.layout_missing(home,row,initial)
-    hold = _setup_hold(initial,remaining,common)
+    hold = _setup_hold(initial,remaining,common,row)
     if hold is not None:
         return hold
     if not private:

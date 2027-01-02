@@ -18,10 +18,12 @@ from studio import typed_reader_reveals as V, typed_reader_expansion as E
 from studio import typed_design_requests as TD
 
 class Tests(unittest.TestCase):
-    def _reviewed(self, *, tools=True):
+    def _reviewed(self, *, tools=True, choices=True):
         home, spec = S.fixture(self)
         if not tools:
             del spec['factory'][TD.PTI.FIELD]
+        if not choices:
+            del spec['factory']['typed_scene_design_choices']
         original = {k:v for k,v in spec.items() if k not in
                     ('reader_pair','reading_review','reader_attestations','reader_protocol')}
         entry = F.ref(home, 'original-entry.json', original)
@@ -65,7 +67,7 @@ class Tests(unittest.TestCase):
         project,_,remaining,_,_ = T._setup(home,row,base)
         E._extension(ready,ref,project)
         self.assertFalse(T.TR.applies(project))
-        hold = T._setup_hold(project,remaining,dict(project=ref,reviewed_report=saved))
+        hold = T._setup_hold(project,remaining,dict(project=ref,reviewed_report=saved),row)
         self.assertEqual(hold['status'],'HELD')
         self.assertEqual(hold['project'],ref)
         self.assertNotIn('reader_proposal',hold)
@@ -74,6 +76,38 @@ class Tests(unittest.TestCase):
         for k in TD.TOOLS:
             self.assertIn(k+'-input',request['missing'])
             self.assertIn(k,request['missing'])
+        self.assertFalse(hold['executed_next_graph'] or hold['provider_authorized'])
+        self.assertFalse(list(home.rglob('manifest.json')))
+
+    def test_character_questions_survive_both_setup_holds(self):
+        home,spec = S.fixture(self)
+        del spec['factory']['typed_scene_design_choices']
+        entry = F.ref(home,'no-choices.json',spec)
+        first = S.Tests.command(self,entry)
+        report = F.load(first['report'])
+        questions = report['character_setup']['questions']
+        self.assertTrue(questions)
+        self.assertEqual(first['questions'],questions)
+        self.assertNotIn('character-dispatch.json',report['outputs'])
+        self.assertNotIn('source_inventory',first)
+        again = S.Tests.command(self,entry,'--report-sha256',first['report']['sha256'],
+                                '--project',first['project']['path'],'--project-sha256',first['project']['sha256'])
+        self.assertEqual(again,first)
+        self.assertFalse(list(home.rglob('manifest.json')))
+
+        home,_,ready,ref,_,second = self._reviewed(choices=False,tools=False)
+        _,saved,row,base = T._entry(second['path'],second['sha256'],None,reviewed=True)
+        project,_,remaining,_,_ = T._setup(home,row,base)
+        E._extension(ready,ref,project)
+        self.assertFalse(T.TR.applies(project))
+        hold = T._setup_hold(project,remaining,dict(project=ref,reviewed_report=saved),row)
+        self.assertEqual(hold['status'],'HELD')
+        self.assertEqual(hold['questions'],row['character_setup']['questions'])
+        self.assertEqual(hold['questions'],questions)
+        self.assertEqual(hold['project'],ref)
+        self.assertNotIn('character-dispatch.json',row['outputs'])
+        self.assertNotIn('reader_proposal',hold)
+        self.assertNotIn('source_inventory',hold)
         self.assertFalse(hold['executed_next_graph'] or hold['provider_authorized'])
         self.assertFalse(list(home.rglob('manifest.json')))
 
@@ -119,7 +153,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(project['stages'][:15], ready['stages'])
         self.assertEqual(project['stages'][:len(base['stages'])], base['stages'])
         self.assertTrue(T.TR.applies(project))
-        self.assertIsNone(T._setup_hold(project,result[2],{}))
+        self.assertIsNone(T._setup_hold(project,result[2],{},row))
         self.assertTrue(APP.verify_data_graph(project))
         self.assertEqual(R.RS.prepared_bindings(project, home)['reading-comparison'], [R.RS.READ])
         read = R.stage(project, R.RS.READ)

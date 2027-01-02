@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · unmerged draft `a4cdfaa788f2c7744960ed8699015304b64f29d4`
+`python3 regress/ci_source.py --only typed_actor_view_inputs` failed 0/1 in the same layout fixture before actor checks.
+Next rerun on the corrected layout. No production signing, execution or media tested.
+
 ## Stage 1 · unmerged draft `8eaa34b9dd9852b2d894f1a4142e6c5ebb003117`
 `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_single_light typed_light_guard chapter_light_requests typed_directive_intake typed_wind_intake` failed in typed_wind_intake. Its layout fixture omitted four fixed implementation inputs.
 Retain every source assertion and verify the exact declared files before supplying their inert pins.
