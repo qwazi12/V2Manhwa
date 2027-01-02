@@ -76,6 +76,8 @@ DATA_ONLY_REVIEWED = frozenset({
     'typed_single_candidate.py',
     'typed_single_shadow.py',
     'typed_single_frame_proof.py',
+    'typed_single_clip.py',
+    'typed_single_receiver.py',
     'typed_component_evidence.py',
     'typed_pose_requests.py',
     'typed_metric_integrity.py',

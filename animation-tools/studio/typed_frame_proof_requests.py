@@ -229,7 +229,9 @@ def after_acquisitions(m,project,home,base_sha,stages,graph,scope,orders,roles,z
         need(A._current(m,project,base_sha,stages,graph,checked)==pins,phase)
         A.MA.active(A.MODE)
         if not pending:
-            phase = 'Independent actor semantics, visual story review and all-rate scene proof still required.'
+            from studio import typed_scene_clip_requests as clips
+            return clips.after_frames(m,project,home,base_sha,stages,graph,scope,
+                                      orders,roles,z,ids,frames,outputs)
         return doc,pending,[dict(scope=scene['scene'],reason=phase)]
     except P.Hold as error:
         if 'nonzero retained' in str(error):

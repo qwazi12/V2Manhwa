@@ -26,7 +26,8 @@ MANY = dict(rigs='skeleton', articulations='articulation', preview_accepts='nati
 TYPED = dict(ROLES, runtime_plan='approved-typed-scene-runtime-plan',
              actor_binding='approved-scene-ordinary-actor-binding',
              audio_intent='approved-scene-local-audio-intent')
-KEY = {v: k for table in (ROLES, TYPED, MANY) for k, v in table.items()}
+TYPED_PROP = dict(TYPED, rendered='ordinary-prop-rendered')
+KEY = {v: k for table in (ROLES, TYPED, TYPED_PROP, MANY) for k, v in table.items()}
 
 
 def need(ok, message):
@@ -43,7 +44,7 @@ def roles(kinds):
     n = count.pop(MANY['rigs'], 0)
     return (n > 0 and count.pop(MANY['articulations'], 0) == n
             and count.pop(MANY['preview_accepts'], 0) == 2 * len(RATES)
-            and count in (Counter(ROLES.values()), Counter(TYPED.values())))
+            and count in (Counter(ROLES.values()), Counter(TYPED.values()), Counter(TYPED_PROP.values())))
 
 
 def _group(ids, owners):
@@ -150,11 +151,54 @@ GUARDS.update(cel_jobs=('preview_accepts',),
               render_request=('state_join', 'native_obligation_intent', 'cel_returns', 'background_observation'))
 
 
+def prop_links(z, owners, direct, guarded):
+    """Only the exact native candidate, guarded visual review and independent clips."""
+    from film import ordinary_prop_visual_video as VV
+    from render import ordinary_prop_scene_bridge as SB, ordinary_prop_actor_semantics as AS
+    from render import ordinary_prop_visual_story_review as SR
+    def kind(i):
+        return owners[i][1]['kind']
+    observed = list(direct(z['rendered']))
+    by = SB.groups(owners, observed, SB.RENDERED)
+    for k in ('render_request','motion','camera','picture'):
+        need(by[TYPED_PROP[k]] == [z[k]], 'different native scene ' + k)
+    candidate, = by[SB.PP.CANDIDATE]
+    complete, = by[SB.OPA.ALL]
+    need([i for i in direct(candidate) if kind(i)=='renderrequest']==[z['render_request']]
+         and [i for i in direct(complete) if kind(i)==SB.PP.CANDIDATE]==[candidate],
+         'foreign native scene candidate or incomplete readback')
+    videos = by[VV.MODE]
+    need(Counter(owners[i][1]['fps'] for i in videos)==Counter(RATES),
+         'missing or repeated native scene clip rate')
+    for i in videos:
+        need(Counter(list(direct(i)))==Counter([candidate,complete,z['motion'],z['shot_plan']])
+             and not guarded(i), 'foreign native scene clip')
+    guards = list(guarded(z['rendered']))
+    need(Counter(map(kind,guards))==Counter([AS.SEQUENCE,SR.REVIEW]),'incomplete actor or visual review guards')
+    seq, = [i for i in guards if kind(i)==AS.SEQUENCE]
+    review, = [i for i in guards if kind(i)==SR.REVIEW]
+    jobs, = [i for i in direct(review) if kind(i)==SR.JOB]
+    need(Counter(list(direct(review)))==Counter([candidate,jobs])
+         and Counter(list(direct(jobs)))==Counter([*observed,z['plan'],z['shot_plan']])
+         and list(guarded(jobs))==[seq], 'visual review does not cover these frames and clips')
+    expected = [candidate,complete,z['plan'],z['stage'],z['motion'],z['camera'],z['picture']]
+    kinds = set(map(kind,expected))
+    need(Counter(i for i in direct(seq) if kind(i) in kinds)==Counter(expected),
+         'foreign actor sequence')
+    frames = by[SB.FRAME]
+    common = {i for i in observed if kind(i) in SB.COMMON}
+    need(all({i for i in direct(f) if kind(i) in SB.COMMON}==common for f in frames)
+         and {owners[i][1]['fps'] for i in frames}==set(RATES),
+         'frame proof missing native scene parents or rate')
+    return videos
+
+
 def check_links(z, owners, direct, guarded):
     """Apply identical identity checks to declared and registered edges."""
     from studio import chapter_visual_requests as V, chapter_global_source_scope as CG
     typed = owners[z['runtime_plan']][1]['kind'] == TYPED['runtime_plan']
-    schema = TYPED if typed else ROLES
+    prop = typed and owners[z['rendered']][1]['kind']==TYPED_PROP['rendered']
+    schema = TYPED_PROP if prop else TYPED if typed else ROLES
     need(all(owners[z[k]][1]['kind'] == v for k, v in schema.items()),
          'mixed chapter and typed story producers')
     dependencies = dict(EDGES, audio_intent=('runtime_plan',)) if typed else EDGES
@@ -180,6 +224,8 @@ def check_links(z, owners, direct, guarded):
              and {z['plan'], z['runtime_plan']} <= set(direct(chapter[0])),
              'sound and picture must share the same chapter and ordinary local runtime')
     V.preview_sources(z['preview_accepts'], z['guide'], owners, direct)
+    if prop:
+        return prop_links(z, owners, direct, guarded)
     observed = direct(z['rendered'])
     candidates = [i for i in observed if owners[i][1]['kind'] == V.EVIDENCE_ROLES['candidate']]
     need(len(candidates) == 1 and [i for i in direct(candidates[0])
@@ -235,9 +281,11 @@ def inputs(st, stages, chosen, home):
         return by[owners[i][0]].get('guard_inputs', [])
 
     clips = check_links(z, owners, direct, guarded)
+    clip_mode = ('ordinary-prop-visual-video' if owners[z['rendered']][1]['kind']==TYPED_PROP['rendered']
+                 else 'visual-video')
     for i in clips:
         producer = by[owners[i][0]]
-        need(not producer.get('diagnostic') and RUN.coordinator_mode(producer) == 'visual-video',
+        need(not producer.get('diagnostic') and RUN.coordinator_mode(producer) == clip_mode,
              'foreign local clip producer')
     return True
 
@@ -272,7 +320,8 @@ def _producers(chosen, owners, by, out):
             need(producer['run'] == audio.sound_plan_command(producer, out),
                  'foreign local sound plan worker')
         else:
-            allowed = V.PRODUCERS.get(key, (modes.get(key, o['kind']),))
+            allowed = ((TYPED_PROP['rendered'],) if o['kind']==TYPED_PROP['rendered']
+                       else V.PRODUCERS.get(key, (modes.get(key, o['kind']),)))
             need(RUN.coordinator_mode(producer) in allowed, 'wrong chapter scene producer for ' + key)
 
 
@@ -374,7 +423,9 @@ def derive(m, c, rec, selected, guards, declared):
          and set(scene['exports']) == set(obligations['rates']) == {str(r) for r in RATES}
          and all(obligations['rates'][r]['frames'] == b-a for r, (a, b) in scene['exports'].items()),
          'current local numerical obligations or export windows differ')
-    for i, gate in [(z['rendered'], 'rendered'), (z['effects_master'], 'scene-local-effects-master'),
+    prop = owners[z['rendered']][1]['kind']==TYPED_PROP['rendered']
+    need(prop==(c.project.get('render_mode')=='ordinary-prop'), 'foreign scene renderer profile')
+    for i, gate in [(z['rendered'], 'scene-rendered' if prop else 'rendered'), (z['effects_master'], 'scene-local-effects-master'),
                     (z['background_observation'], 'production-visual'), (z['cel_returns'], 'visual-art'),
                     (z['light'], 'physical-light'), *[(i, 'delivered') for i in clips]]:
         PC.wait(NRS.witness_default(m, i, gate), 'missing actual independent scene evidence for ' + gate)

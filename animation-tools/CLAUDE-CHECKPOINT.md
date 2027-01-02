@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `dd180c1c7ff1ec9704a2515ae5a113fa9ecfaa6c`
+One-scene fixtures reach shadow source, visible and amodal masks, plate and frame proof orders. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_single_shadow typed_single_frame_proof typed_single_frames typed_single_auxiliary typed_shadow_source typed_single_layers chapter_frame_requests` passed 44/44.
+Independent measurement, signed approval and media untested. 1,759 open. Next check calibrated receiver orders, guarded clips and the scene record.
+
 ## Stage 1 · `9fdf819ea5e6cad8e1477b2b6a45331a95740d56`
 One-scene metadata reaches ledger, candidate and independent frame observation orders. `python3 regress/ci_source.py --only finish_list weather_rule_identity chapter_frame_requests typed_single_candidate typed_single_frames typed_single_ledger typed_empty_readback typed_empty_amodal typed_shadow_source typed_single_layers typed_single_auxiliary typed_empty_prop_scope typed_prop_render_requests typed_wind_entry` passed 64/64.
 Live approvals, observers and media untested. 1,759 open. Next check shadow prerequisites and frame mask and proof orders.

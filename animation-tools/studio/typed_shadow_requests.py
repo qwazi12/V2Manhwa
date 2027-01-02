@@ -236,6 +236,10 @@ def after_base(m,project,home,base_sha,stages,graph,scope,orders,roles,z,F,specs
         doc,pending,_ = TW._replay(project,home,graph,proposals,[])
         need(A._current(m,project,base_sha,stages,graph,required)==full,phase)
         A.MA.active(A.MODE)
+        if existing:
+            from studio import typed_receiver_requests as TR
+            return TR.after_package(m,project,home,base_sha,stages,graph,scope,orders,roles,z,F,specs,
+                                    groups,current,required,full,existing[0],[*holds,*extra])
         return doc,pending,[*holds,*extra]
     except (ValueError,TypeError,IndexError,KeyError,AttributeError,OSError,A.D.Blocked,
             RUN.Invalid,A.D.CEL.Hold,A.MA.Refused):

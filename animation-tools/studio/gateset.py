@@ -1064,7 +1064,7 @@ _csco_code=[CSCO.WORKER,'studio/typed_scene_evidence.py','world/scene_global_sta
             'studio/native_role_selection.py','studio/scene_production_roles.py','studio/lineage.py',
             'studio/scene_runtime_receipts.py','studio/media_authority.py','studio/role_output.py',
             'studio/production_contract.py','studio/chapter_scene_ordinary.py']+_cgsa_code
-for _role in (*CSCO.ROLES.values(),*CSCO.TYPED.values(),*CSCO.MANY.values(),'video'):
+for _role in (*CSCO.ROLES.values(),*CSCO.TYPED.values(),*CSCO.MANY.values(),'video',CSCO.TYPED_PROP['rendered'],'ordinary-prop-visual-video'):
     for _fn,_deps in ROUTES.get(_role,{}).values():
         _csco_code.extend(_deps)
 _csco_code=list(dict.fromkeys(_csco_code))
