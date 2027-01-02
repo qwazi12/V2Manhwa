@@ -32,8 +32,17 @@ def fixture(test,story=F.A):
     test.assertEqual([q['mode'] for q in layout['requests']],list(SP.LM.MODES)*len(story))
     project = layout['project']
     graph = PC.project_structure(project,RUN.PL.POLICY,ROOT,home)
-    by,out = graph[:2]
-    for sid,items in out.items():
+    inputs = local_packet(graph,layout,packet,pins)
+    existing = {s['id'] for s in prepared['stages']}
+    scope['project_sha256'] = PC.digest(project)
+    scope['auxiliary'].extend(i for i in graph[0] if i not in existing)
+    return home,project,scope,inputs,pins
+
+
+def local_packet(graph,layout,packet,pins):
+    """Inert layout returns for the declared metric graph. No stage or grant is issued."""
+    out = graph[1]
+    for items in out.values():
         for o in items:
             if o.get('source'):
                 pins[o['id']] = pin(o['id'],o['kind'],o['hash'])
@@ -59,10 +68,7 @@ def fixture(test,story=F.A):
         i = row['metric_return']
         pins[i] = pin(i,SP.LM.RETURN,W.sha(raw))
         inputs['metric_returns'].append(dict(scene=row['scene'],record=dict(pin=deepcopy(pins[i]),raw=raw)))
-    existing = {s['id'] for s in prepared['stages']}
-    scope['project_sha256'] = PC.digest(project)
-    scope['auxiliary'].extend(i for i in by if i not in existing)
-    return home,project,scope,inputs,pins
+    return inputs
 
 
 class Tests(unittest.TestCase):

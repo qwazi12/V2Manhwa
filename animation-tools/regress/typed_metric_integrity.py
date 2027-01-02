@@ -19,18 +19,12 @@ from studio import typed_component_requests as TC
 AP, AO, PR, AMI = P.AP, P.AO, P.PR, P.AMI
 
 
-def actor_fixture(work, project, home, owners, pins, declarations, declare, subject, recipe, sheet, rig):
-    """Supply two distinct materialized component declarations per actor.
-
-    The component request retains the prepared source intent and one inert
-    reference view. From measurement onward the pose slots, multiplicities,
-    workers, selected dependencies and guards come from the native contract.
-    """
+def declaration_fixture(work, project, home, owners, pins, declarations, subject):
+    """Bind either the projected catalog or the legacy inert component rows."""
     who, actor = subject['source_entity'], subject['asset_actor']
     order = work['actors'][who]['order_sha256']
     suffix = '@' + who
     rules, rows = work['roles'], {}
-    units = [('C', 'body'), ('L', 'hand')]
 
     def record(key, i):
         rows.setdefault(key, []).append((owners[i], dict(id=i, kind=pins[i]['kind'])))
@@ -40,7 +34,10 @@ def actor_fixture(work, project, home, owners, pins, declarations, declare, subj
         rule = rules[key]
         parents = {k: rows[k] for k in rule['direct']}
         for k in rule['any_direct']:
-            parents[k] = rows[k] if member is None else [rows[k][member]]
+            if isinstance(member, list):
+                parents[k] = [rows[k][n] for n in member]
+            else:
+                parents[k] = rows[k] if member is None else [rows[k][member]]
         guards = {k: rows[k] for k in rule['guard_direct']}
         request = P._request(rule, order, parents, guards, params)
         i = request['id']
@@ -63,6 +60,56 @@ def actor_fixture(work, project, home, owners, pins, declarations, declare, subj
         owners[i] = sid
         pins[i] = pin(i, AMI.PACKET, digest)
         record(key, i)
+
+    def pose_declarations(assembly, component_jobs, units):
+        # Front and side returns of the same part are separate calibrations
+        # and belong to one layer in this inert assembly.
+        record('assembly-jobs' + suffix, assembly)
+        members = {}
+        for n, (job, unit) in enumerate(zip(component_jobs, units, strict=True)):
+            members.setdefault(unit, []).append(n)
+            emit('pose-calibration' + suffix, n, job=job)
+        evidence = []
+        for index, slot in enumerate(T.pose_slots()):
+            scope = suffix + f':{index:02d}'
+            job = T.PC.digest([order, slot])
+            groups = [dict(actor=actor, side=side, part=part, job=T.PC.digest([job, side, part]))
+                      for side, part in members]
+            emit('pose-plan' + scope, job=job)
+            for indices, group in zip(members.values(), groups, strict=True):
+                emit('pose-layer' + scope, indices, **group)
+            emit('pose-picture' + scope, job=job)
+            for n, group in enumerate(groups):
+                emit('pose-renderer-mask' + scope, n, **group)
+            emit('pose-observer-job' + scope, job=job)
+            emit('pose-observer-acquisition' + scope, job=job)
+            # Only the first unit is visible. Each requires independent amodal proof.
+            emit('pose-visible-mask' + scope, job=job, unit=P._unit(groups[0]))
+            emit('pose-observer-response' + scope, job=job)
+            emit('pose-observer-return' + scope, job=job)
+            for n, group in enumerate(groups):
+                independent_packet('pose-amodal-packet' + scope, group['job'])
+                for role in ('pose-amodal-source', 'pose-amodal-mask', 'pose-amodal-proof'):
+                    emit(role + scope, n, job=group['job'])
+            emit('pose-observation' + scope, job=job)
+            evidence.append(emit('pose-evidence' + scope, scoped=True))
+        return evidence
+
+    return record, emit, pose_declarations
+
+
+def actor_fixture(work, project, home, owners, pins, declarations, declare, subject, recipe, sheet, rig):
+    """Supply two distinct materialized component declarations per actor.
+
+    The component request retains the prepared source intent and one inert
+    reference view. From measurement onward the pose slots, multiplicities,
+    workers, selected dependencies and guards come from the native contract.
+    """
+    who, actor = subject['source_entity'], subject['asset_actor']
+    order = work['actors'][who]['order_sha256']
+    suffix = '@' + who
+    record, emit, poses = declaration_fixture(work, project, home, owners, pins, declarations, subject)
+    units = [('C', 'body'), ('L', 'hand')]
 
     record('character-sheet' + suffix, sheet)
     record('skeleton' + suffix, rig)
@@ -99,34 +146,7 @@ def actor_fixture(work, project, home, owners, pins, declarations, declare, subj
     views = emit('multiview' + suffix, scoped=True)
 
     def pose_declarations(assembly):
-        record('assembly-jobs' + suffix, assembly)
-        for n, job in enumerate(component_jobs):
-            emit('pose-calibration' + suffix, n, job=job)
-        evidence = []
-        for index, slot in enumerate(T.pose_slots()):
-            scope = suffix + f':{index:02d}'
-            job = T.PC.digest([order, slot])
-            groups = [dict(actor=actor, side=side, part=part, job=T.PC.digest([job, side, part]))
-                      for side, part in units]
-            emit('pose-plan' + scope, job=job)
-            for n, group in enumerate(groups):
-                emit('pose-layer' + scope, n, **group)
-            emit('pose-picture' + scope, job=job)
-            for n, group in enumerate(groups):
-                emit('pose-renderer-mask' + scope, n, **group)
-            emit('pose-observer-job' + scope, job=job)
-            emit('pose-observer-acquisition' + scope, job=job)
-            # Only the first unit is visible. Both require independent amodal proof.
-            emit('pose-visible-mask' + scope, job=job, unit=P._unit(groups[0]))
-            emit('pose-observer-response' + scope, job=job)
-            emit('pose-observer-return' + scope, job=job)
-            for n, group in enumerate(groups):
-                independent_packet('pose-amodal-packet' + scope, group['job'])
-                for role in ('pose-amodal-source', 'pose-amodal-mask', 'pose-amodal-proof'):
-                    emit(role + scope, n, job=group['job'])
-            emit('pose-observation' + scope, job=job)
-            evidence.append(emit('pose-evidence' + scope, scoped=True))
-        return evidence
+        return poses(assembly, component_jobs, units)
 
     return component, views, pose_declarations
 

@@ -19,7 +19,7 @@ from studio import typed_design_requests as TD
 DD,PC,PRQ,SAS,SI = TD.DD,TD.PC,TD.PRQ,TD.SAS,TD.SI
 
 
-def design_document(project,home,scope):
+def design_document(project,home,scope,*,with_inputs=False):
     """Build the candidate metadata from the exact source reading."""
     from studio import typed_single_design as TSD
     graph = PC.project_structure(project,S.RUN.PL.POLICY,ROOT,home)
@@ -35,8 +35,9 @@ def design_document(project,home,scope):
 
     raw = root(TD.STORY)
     scope = SAS.source_scope(src,reading,raw['sha256'])
-    common = dict(source=raw,normalized=pin('story-source','story-source',PC.digest(src)),
-                  reading=pin('story-reading','story-reading',PC.digest(reading)),source_event='fixture',
+    common = dict(source=raw,normalized=pin('story-source','story-source',PC.sha(PC.canon(src)+b'\n')),
+                  reading=pin('story-reading','story-reading',PC.sha(PC.canon(reading)+b'\n')),
+                  source_event='inert-event',
                   source_artwork=False,provider_authorized=False,art_approved=False,metric_calibrated=False,
                   production_release=False)
     source = dict(format=SAS.SOURCE_RULE,source_scope=scope,
@@ -51,8 +52,13 @@ def design_document(project,home,scope):
 
     owner = SI.compile_choices(work,source,A.auth(raw),A.auth(wp),A.auth(ap),
                                A.auth(root(TD.CHOICE)),data(TD.CHOICE))
-    return DD.scene_recipe(work,wp,owner,pin(SI.MODE,TD.OA.KIND,PC.digest(owner)),
-                           raw,data(TD.DISPATCH),root(TD.DISPATCH))
+    ip = pin(SI.MODE,TD.OA.KIND,PC.digest(owner))
+    jobs = DD.scene_recipe(work,wp,owner,ip,raw,data(TD.DISPATCH),root(TD.DISPATCH))
+    if with_inputs:
+        return jobs,dict(source_authority=dict(pin=ap,raw=PC.canon(source)),
+                         source_work=dict(pin=wp,raw=PC.canon(work)),
+                         owner_intent=dict(pin=ip,raw=PC.canon(owner)))
+    return jobs
 
 
 class Tests(unittest.TestCase):

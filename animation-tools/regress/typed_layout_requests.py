@@ -19,8 +19,8 @@ from studio import typed_layout_requests as T
 LM, SP, W, F, RUN = T.LM, T.SP, T.W, TM.F, T.RUN
 
 
-def fixture(test,home,scenes):
-    project, package, pins = TM.fixture(test,home,scenes)
+def fixture(test,home,scenes,*,metric=None):
+    project, package, pins = TM.fixture(test,home,scenes) if metric is None else metric
     prior = TM.T.continuation(project,home,package,pins)
     project = prior['project']
     _, design = SP.document(package['source_work'],T.SAS.WORK,pins)
@@ -45,8 +45,17 @@ def fixture(test,home,scenes):
                   reading=record('story-reading','story-reading',reading),
                   prop_binding=None,prop_geometry=None,metric_documents=[])
     rows = []
-    for n,(who,j) in enumerate(sorted(jobs.items())):
-        assets = {k:pins['actor-'+str(n)+'-'+('adopt' if k=='adoption' else k)] for k in T.A.ROLES}
+    # The metric planner supplies one ordered package per canonical actor.
+    # Discover it without relying on the short IDs of the original fixture.
+    actor_stage, = [st for st in project['stages'] if st['id']==prior['actor_binding']]
+    recipients = sorted(j['subject']['canonical_entity'] for j in jobs.values())
+    members = actor_stage['inputs'][3:]
+    width = len(T.A.ROLES)
+    test.assertEqual(len(members),width*len(recipients))
+    for who,j in sorted(jobs.items()):
+        start = width*recipients.index(j['subject']['canonical_entity'])
+        assets = {k:pins[i] for k,i in zip(T.A.ROLES,members[start:start+width],strict=True)}
+        test.assertEqual({k:p['kind'] for k,p in assets.items()},T.A.ROLES)
         subject = {k:v for k,v in j['subject'].items() if k!='kind'}
         rows.append(dict(**subject,source_work_job=j['job_id'],state=choices[who]['state'],
                          height_m=choices[who]['metric']['height_m'],source_geometry_sha256=assets['rig']['sha256'],

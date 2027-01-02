@@ -53,7 +53,12 @@ def projection(test,fps=24):
 def fixture(test,fps=24):
     """Beyond the live hold, derive static stages with the inert C2 fixtures."""
     returns = R.fixture(test,projection=projection(test,fps))
-    return C.fixture(test,returns=returns)
+    p,h,s,jobs,pack,pins,recipes = C.fixture(test,returns=returns)
+    # Carry the same source record through the C3 job basis and metric handoff.
+    rebuilt,inputs = R.F.design_document(p,h,s,with_inputs=True)
+    test.assertEqual(jobs,rebuilt)
+    pins[TA.SAS.SOURCE] = inputs['source_authority']['pin']
+    return p,h,s,jobs,pack,pins,recipes
 
 
 class Tests(unittest.TestCase):
