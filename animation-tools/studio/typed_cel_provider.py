@@ -3,6 +3,8 @@
 Only pending() consumes live work. Structural helpers cannot approve, issue,
 reserve, execute, settle, or replace a signed job or evidence record.
 """
+from contextvars import ContextVar
+
 from studio import typed_cel_returns as R, typed_component_evidence as E
 from studio import provider_tool_inputs as PTI
 
@@ -11,6 +13,7 @@ PRQ,A,P,C = TD.PRQ,R.A,R.P,R.C
 ROLE = 'art-provider-request'
 AUTH = 'art-authorization'
 TOOLS = PRQ.profile(ROLE).tools
+_FIRST = ContextVar('typed_paint_first_request',default=None)
 
 
 def _groups(req):
@@ -76,6 +79,35 @@ def _tools(project,scope,req,graph,home):
     return pending
 
 
+def _first_id(graph,jobs,pin,approved,rows):
+    """Only the first exact batch of this entire original approved roster."""
+    from studio import typed_paint_sequence as TPS
+    expected = TPS.sequence(jobs,pin,approved)
+    rid = expected[0]['request_id']
+    need(P.same(rows,expected) and
+         [sid for sid,st in graph[0].items() for o in st.get('makes',())
+          if o['kind']==PRQ.KIND and o.get('role')==ROLE]==[rid]
+         and graph[0][rid]['inputs'][0]==pin['id'],
+         'Expected the first exact batch of the original paint roster.')
+    return rid
+
+
+def _checked_context(m,project,scope,req,graph,home,base_sha,stages,jid,jobs,rows):
+    """Only a current signed job can supply the serial ID to TD.context."""
+    if rows is None or not any(o.get('role')==ROLE for st in project['stages'] for o in st.get('makes',())):
+        return TD.context(project,scope,req,graph,home)
+    pins = A._current(m,project,base_sha,stages,graph,[jid])
+    a = R.RI.current(m,jid,P.JOB_KIND)
+    need(P.same(jobs,R.RI.metadata(m,a)),'Changed signed drawing roster.')
+    R.job_inputs(jobs,a,m.d['artifacts'])
+    owner = P.dispatch_scope(m,a,jobs)
+    token = _FIRST.set((project,graph,jobs,pins[jid],owner['evidence'][0]['scope']['jobs'],rows))
+    try:
+        return TD.context(project,scope,req,graph,home)
+    finally:
+        _FIRST.reset(token)
+
+
 def context(project,scope,req,graph,home,mapped):
     """Validation only. Never bind these local declarations to global roles."""
     by,out = graph[:2]
@@ -106,7 +138,15 @@ def context(project,scope,req,graph,home,mapped):
          and not _tools(project,scope,req,graph,home),'hidden or aliased drawing inputs')
     bound = dict(mapped)
     bound[C.JOBS] = [jid]
-    q = PRQ.proposal(ROLE,req,bound,graph)
+    first = _FIRST.get()
+    if first is None:
+        q = PRQ.proposal(ROLE,req,bound,graph)
+    else:
+        original,exact,jobs,pin,approved,rows = first
+        need(original is project and exact is graph and pin['id']==jid
+             and _first_id(graph,jobs,pin,approved,rows)==rid,
+             'Foreign first paint request context.')
+        q = PRQ.proposal(ROLE,req,bound,graph,job_stage=jid,output_id=rid)
     proofs = sorted(out[bound[t][0]][0]['id'] for t in TOOLS)
     st = by[rid]
     need(rid==q['id'] and st==dict(id=rid,department='drawing',needs=q['needs'],
@@ -299,7 +339,7 @@ def pending(m,project,home,base_sha,stages,graph,scope,orders,jid,jobs,*,paint_r
         phase = 'Exact signed drawing job, complete owner paint scope and original provider tools required.'
         profile = {k:scope[k] for k in E.TA.CSR.CO.PROFILE_FIELDS}
         req = PC.requirements('typed-text',cast=scope['cast'],rates=scope['rates'],**profile)
-        checks,bound = TD.context(project,scope,req,graph,home)
+        checks,bound = _checked_context(m,project,scope,req,graph,home,base_sha,stages,jid,jobs,paint_rows)
         need(TD.ROLE in checks and C.JOBS not in scope['bindings'],phase)
         proofs = _tools(project,scope,checks,graph,home)
         E._validate(checks,bound,graph,home,scope)
@@ -328,7 +368,19 @@ def pending(m,project,home,base_sha,stages,graph,scope,orders,jid,jobs,*,paint_r
                 i, = bound[t]
                 witness, = R._witness(m,i,PTI.V.GATE,'PTV-01')
                 need(witness['units']==[i] and not witness.get('missing_units'),phase)
-        if paint_rows is not None:
+        if paint_rows is not None and ROLE in bound:
+            from studio import typed_paint_quote as quote
+            phase = 'Current first paint settlement and an independent next quote required.'
+            rid = _first_id(graph,jobs,pins[jid],approved,paint_rows)
+            need(not proofs and bound[ROLE]==[rid] and bound[C.JOBS]==[jid]
+                 and E._pending(_groups(checks),bound)==(None,()),phase)
+            proposal = quote.replay(m,project,graph,jid,jobs)
+            need(P.same(proposal['proposed_batch'],paint_rows[1])
+                 and proposal['status']=='HELD' and proposal['issuable'] is False,phase)
+            batch = []
+            held = dict(scope=scene['scene'],proposed_request=proposal,
+                        reason='Next drawing batch proposed only. No issuance or spending authorized.')
+        elif paint_rows is not None:
             phase = 'The current whole paint sequence and original tool validations are required.'
             batch,projection = _large(project,home,graph,scope,checks,bound,jobs,pins[jid],
                                       approved,paint_rows,pins)

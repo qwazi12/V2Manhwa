@@ -103,6 +103,37 @@ class Tests(unittest.TestCase):
         self.assertEqual(a['project'],before)
         self.assertFalse(any(o.get('role')==T.ROLE for st in before['stages'] for o in st.get('makes',())))
 
+    def test_serial_identity_is_only_the_first_exact_slot(self):
+        a = with_proofs(self.a,prepare(self.a)[0])
+        jid = a['pin']['id']
+        bound = {**a['scope']['bindings'],T.C.JOBS:[jid]}
+        def declared(rid):
+            req = T.PRQ.proposal(T.ROLE,a['req'],bound,a['graph'],job_stage=jid,output_id=rid)
+            doc = R.DG.extend(a['project'],[req],a['home'])['project']
+            scope = dict(a['scope'],project_sha256=PC.digest(doc),
+                         auxiliary=a['scope']['auxiliary']+[req['id']])
+            return doc,scope,T.E.TR._graph(doc,a['home'])
+        first = a['rows'][0]['request_id']
+        p,scope,g = declared(first)
+        args = [a['jobs'],a['pin'],a['approved'],a['rows']]
+        self.assertEqual(T._first_id(g,*args),first)
+        # Static declarations carry no signed roster. Neither those nor
+        # an unsigned continuation can opt into serial request recognition.
+        with self.assertRaises(ValueError):
+            T.context(p,scope,a['req'],g,a['home'],scope['bindings'])
+        reply = T.pending(None,p,a['home'],PC.digest(p),[],g,scope,{},jid,a['jobs'],paint_rows=a['rows'])
+        self.assertEqual(reply[:2],(p,[]))
+        self.assertNotIn('proposed_request',reply[2][0])
+        for rid in (a['rows'][1]['request_id'],None,'request-'+PC.digest('foreign')[:40]):
+            with self.subTest(rid=rid),self.assertRaises(ValueError):
+                T._first_id(declared(rid)[2],*args)
+        for index,value in ((1,dict(a['pin'],version=2)),(2,a['approved'][:-1]),
+                            (3,a['rows'][:-1]),(3,list(reversed(a['rows'])))):
+            changed = list(args)
+            changed[index] = value
+            with self.subTest(index=index),self.assertRaises(ValueError):
+                T._first_id(g,*changed)
+
     def test_exact_sequence_and_unaliased_inputs(self):
         a = self.a
         first,second,*rest = a['rows']

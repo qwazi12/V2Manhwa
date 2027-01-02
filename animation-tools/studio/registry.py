@@ -315,6 +315,7 @@ SUITES = {
     'typed_actor_view_inputs':'regress/typed_actor_view_inputs.py',
     'typed_calibrated_path':'regress/typed_calibrated_path.py',
     'typed_choice_resume':'regress/typed_choice_resume.py',
+    'typed_paint_quote':'regress/typed_paint_quote.py',
     'typed_component_evidence':'regress/typed_component_evidence.py',
     'typed_pose_requests':'regress/typed_pose_requests.py',
     'typed_metric_integrity':'regress/typed_metric_integrity.py',
