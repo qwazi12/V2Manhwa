@@ -8,6 +8,59 @@ KINDS={'story-source','story-reading','plan-2','stage','motion','shot-plan','aud
 EXTRA={'story-source','story-reading','plan-2','stage'}
 def need(ok,msg):
     if not ok:raise ValueError(msg)
+def attach_runtime_ancestry(snapshot,artifacts):
+    """Carry only the selected intermediate pins, never extra worker inputs.
+
+    The coordinator and registered report gates first replay LA.current_scope,
+    including the signed runtime and metric reviews. Reconstruct the links
+    independently from each current artifact tree, never from the report.
+    """
+    from motion import scene_runtime as RT
+    roots=[i for i,a in snapshot.items() if a['kind']==RT.PLAN]
+    if not roots:return snapshot
+    root,=roots
+    need('runtime_ancestry' not in snapshot[root],'unexpected supplied runtime ancestry')
+    def current(i):
+        a=artifacts.get(i)
+        need(a and a['id']==i and a['draft'] is False,'missing, foreign or draft runtime ancestor')
+        return a
+    def parents(i):
+        a=current(i)
+        refs=a['parents']
+        need(len({p['id'] for p in refs})==len(refs),'duplicate runtime parent')
+        need(all(current(p['id'])['kind']=='code' for p in a.get('guard_parents',[])),
+             'guard cannot supply typed runtime ancestry')
+        result=[]
+        for ref in refs:
+            E.W.parent_ref(ref,i)
+            parent=current(ref['id'])
+            need(all(parent[k]==ref[k] for k in ('version','fp','sha256')),'stale runtime parent')
+            if parent['kind']!='code':result.append(ref)
+        kinds=[artifacts[p['id']]['kind'] for p in result]
+        mode=a['kind']
+        valid=(RT.roles(mode,kinds) if mode in (RT.PLAN,RT.REVIEW)
+               else RT.L.roles(mode,kinds) if mode in (RT.L.RETURN,RT.L.REVIEW)
+               else mode==RT.M.KIND and RT.M.roles(kinds))
+        need(valid,'wrong typed runtime source roles')
+        return result
+    need(RT.PC.pin(current(root))==E.REC.pin(root,snapshot)
+         and current(root)['parents']==snapshot[root]['parents'],'different selected runtime plan')
+    links={}
+    previous=root
+    for kind in (RT.REVIEW,RT.L.RETURN,RT.L.REVIEW,RT.M.KIND):
+        ref,=[p for p in parents(previous) if artifacts[p['id']]['kind']==kind]
+        i=ref['id']
+        need(i not in snapshot and i not in links,'runtime ancestor cannot be a direct worker input')
+        if previous!=root:links[previous]['parents']=[dict(ref)]
+        links[i]=dict(kind=kind,version=ref['version'],fingerprint=ref['fp'],sha256=ref['sha256'])
+        previous=i
+    refs=[p for p in parents(previous) if artifacts[p['id']]['kind'] in ('story-source','story-reading')]
+    need(all(p['id'] in snapshot and E.W.ref_matches(p,p['id'],snapshot) and
+             snapshot[p['id']]['kind']==artifacts[p['id']]['kind'] for p in refs),
+         'runtime metric work uses a different normalized story or reading')
+    links[previous]['parents']=[dict(p) for p in refs]
+    return {**snapshot,root:dict(snapshot[root],runtime_ancestry=links)}
+
 def require_focused_contact(q,source_events):
     # Existing procedural profile applies no independently measured spatial
     # perspective. A different actor's contact cannot use it by default.
@@ -23,6 +76,9 @@ def preflight(snapshot):
     local_kinds=[r['kind'] for r in snapshot.values() if r['kind'] in LA.KINDS];need(len(local_kinds)<=1,'ambiguous local source audio intent');local=bool(local_kinds);kinds=KINDS-{'audio-intent'}|{local_kinds[0],LA.runtime_kind(local_kinds[0])} if local else KINDS
     need(not local or not any(r['kind']=='audio-intent' for r in snapshot.values()),'local effects-only scope cannot alias original intent')
     entries={i:r for i,r in snapshot.items() if r['kind'] in kinds}
+    if LA.KIND in local_kinds:
+        runtime=[a for a in entries.values() if a['kind']==RT.PLAN]
+        need(len(runtime)==1 and 'runtime_ancestry' in runtime[0],'registered typed runtime ancestry required')
     for kind in kinds-{'skeleton'}:
         need(sum(r['kind']==kind for r in entries.values())==1,'missing/ambiguous exact procedural source role '+kind)
     need(all(not r.get('draft') for r in entries.values()),'draft source evidence cannot authorize procedural sound')

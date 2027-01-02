@@ -48,6 +48,7 @@ DATA_ONLY_REVIEWED = frozenset({
     'typed_single_wind.py',
     'typed_single_sound.py',
     'typed_wind_entry.py',
+    'typed_sound_ancestry.py',
     'typed_component_evidence.py',
     'typed_pose_requests.py',
     'typed_metric_integrity.py',

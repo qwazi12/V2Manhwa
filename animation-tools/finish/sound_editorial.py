@@ -275,6 +275,36 @@ def build_ledger(source,plan,reading,stage,motion,shots,intent,sound,motion_sha,
 ROLES={'source':(('data','story-source'),('story-source-1',)),'reading':(('data','reading','story-reading'),('reading-1','readings-compared-1')),'plan':(('plan-2',),('plan-2',)),'stage':(('stage',),('stage-1',)),'motion':(('motion',),('motion-3',)),'shots':(('shot-plan',),('shots-1',)),'intent':(('audio-intent',),('audio-intent-1',)),'sound':(('sound-plan',),('sound-plan-2',)),'wind_source':(('wind-source',),('wind-1',)),'wind_contract':(('wind-contract',),(SP.WA.CONTRACT,)),'wind_pin':(('wind-pin',),('wind-adapter-pin-1',)),'wind_field':(('wind-field',),(None,))}
 WIND_ROLES=('wind_source','wind_contract','wind_pin','wind_field')
 OPTIONAL_ROLES={'reading',*WIND_ROLES}
+def runtime_ancestry(entries,ids,doc,intent):
+    """Verify each selected link without promoting review metadata to audio inputs."""
+    from motion import scene_runtime as RT
+    root=ids['runtime_plan']
+    links=entries[root]['runtime_ancestry']
+    need(type(links) is dict and len(links)==4 and not links.keys() & entries.keys(),
+         'incomplete, aliased or extra runtime links')
+    tree={**entries,**links}
+    pins={}
+    child=root
+    for kind in (RT.REVIEW,RT.L.RETURN,RT.L.REVIEW,RT.M.KIND):
+        i,=[i for i,a in links.items() if a['kind']==kind]
+        a=links[i]
+        need(set(a)=={'kind','version','fingerprint','sha256','parents'}
+             and type(a['parents']) is list and len(a['parents'])==(2 if kind==RT.M.KIND else 1),
+             'foreign typed runtime link shape')
+        refs=[r for r in tree[child]['parents'] if r['id']==i]
+        need(len(refs)==1 and W.ref_matches(refs[0],i,tree),'missing or stale selected runtime link')
+        pins[kind]=REC.pin(i,tree)
+        child=i
+    need({p['id'] for p in tree[child]['parents']}=={ids['source'],ids['reading']},
+         'different metric work source parents')
+    REC.require_ancestors(tree,root,[*links,ids['source'],ids['reading']])
+    scope=doc['scope']
+    need(doc['review']==pins[RT.REVIEW] and scope['metric_return']==pins[RT.L.RETURN]
+         and scope['work']==pins[RT.M.KIND] and scope['scene']==intent['scene']
+         and all(scope[k]==intent[k]==REC.pin(ids[k],entries) for k in ('source','reading')),
+         'different reviewed runtime source, metric or scene')
+    return pins
+
 def selected(entries):
     from finish import local_audio_scope as LA
     from motion import scene_runtime as RT
@@ -288,6 +318,7 @@ def selected(entries):
     # Absence is not a default calm field. An explicit but malformed/partial
     # selected wind role cannot disappear into the no-field diagnostic.
     need(all(r['kind'] not in ('wind-source','wind-contract','wind-pin','wind-field') or i in used for i,r in entries.items()),'malformed or foreign selected wind role')
+    chain=None
     def anc(child,*parents):REC.require_ancestors(entries,ids[child],[ids[p] for p in parents])
     if local:
         need('reading' in ids and not any(q['kind']=='audio-intent' for q in entries.values()),'local effects-only source requires one scoped original intent, no alias')
@@ -301,7 +332,12 @@ def selected(entries):
             r=q['scope'];need(q['origin']=='canonical-chapter-panels' if 'origin' in q else r['origin']=='canonical-chapter-panels','foreign runtime origin')
             need(intent['ordinary_plan']==REC.pin(ids['plan'],entries) and intent['normalized']==r['normalized']==REC.pin(ids['source'],entries) and intent['reading']==r['reading']==REC.pin(ids['reading'],entries) and intent['source']==r['source'] and docs['plan']==r['plan'] and intent['source_panels']==r['source_panels'],'foreign canonical chapter local source projection')
         else:
-            anc('runtime_plan','source','reading')
+            if 'runtime_ancestry' in entries[ids['runtime_plan']]:
+                chain=runtime_ancestry(entries,ids,q,intent)
+            else:
+                # Direct ancestry is still mandatory for isolated editorial
+                # snapshots. Typed procedural preflight requires the full chain.
+                anc('runtime_plan','source','reading')
             from studio import scene_ordinary_plan as OP
             need(docs['plan']==OP.scope(q,rp,docs['source'],docs['reading'],q['scope']['source_event']),'local source projection differs from canonical original source')
         docs['source']=q['scope']['projection_source'];docs['reading']=q['scope']['projected_reader']
@@ -333,6 +369,7 @@ def selected(entries):
         wind=dict(raw=raw,pin=p,contract=docs['wind_contract'])
         need(same(SP.wind_field(docs['motion'],wind),docs['wind_field']),'registered wind field differs from replay')
     data=build_ledger(**{k:docs.get(k) for k in ('source','plan','reading','stage','motion','shots','intent','sound')},motion_sha=entries[ids['motion']]['sha256'],wind=wind,skeletons=sk,weather=weather,ambient=ambient)
+    if chain is not None:data['runtime_ancestry']=chain
     data['parents']={i:REC.pin(i,entries) for i in sorted(used)}
     return data
 

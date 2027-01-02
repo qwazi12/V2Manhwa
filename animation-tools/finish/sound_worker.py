@@ -191,7 +191,8 @@ def _snapshot(c):
             parents.append(p)
     for p in parents:
         i=p['id'];a=A[i];need(all(a[k]==p[k] for k in ('sha256','version','fp')),'stale registered parent '+i);D[i]=dict(path=str(m.file(i).resolve()),sha256=a['sha256'],version=a['version'],fingerprint=a['fp'],kind=a['kind'],parents=a['parents'],guard_parents=a.get('guard_parents',[]),draft=a.get('draft',False),draws=a.get('draws'))
-    return D
+    from finish import procedural_sound_source as PS
+    return PS.attach_runtime_ancestry(D,A)
 
 def _f(rule,v,o):return dict(rule=rule,verdict=v,shot='all',frames=None,observed=o,expected='exact current source-event plan and deterministic actual PCM, draft only')
 def pcm_gate(c):

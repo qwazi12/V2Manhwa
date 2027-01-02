@@ -119,7 +119,9 @@ def code_inputs(rec,selected,guards,root):
     want={Path(root).resolve()/p for p in (COMMAND,'finish/sound_worker.py','finish/sound_master.py','finish/narrator_inputs.py','gates/soundtrack.py','finish/procedural_sound_source.py','finish/sound_editorial.py')}
     need(want<=paths,'exact sound coordinator/mixer/master/independent checker direct code required')
 def snap(rec,selected):
-    return {i:dict(path=str(rec[i][0]),kind=rec[i][1]['kind'],version=rec[i][1]['version'],fingerprint=rec[i][1]['fp'],sha256=rec[i][1]['sha256'],parents=rec[i][1]['parents'],guard_parents=rec[i][1].get('guard_parents',[]),draft=rec[i][1].get('draft',False),draws=rec[i][1].get('draws')) for i in selected}
+    from finish import procedural_sound_source as PS
+    data={i:dict(path=str(rec[i][0]),kind=rec[i][1]['kind'],version=rec[i][1]['version'],fingerprint=rec[i][1]['fp'],sha256=rec[i][1]['sha256'],parents=rec[i][1]['parents'],guard_parents=rec[i][1].get('guard_parents',[]),draft=rec[i][1].get('draft',False),draws=rec[i][1].get('draws')) for i in selected}
+    return PS.attach_runtime_ancestry(data,{i:a for i,(_,a) in rec.items()})
 def prepare(m,root,project,selected,guards,declared,mode):
     s,L=declaration(mode,project,declared)
     from finish import local_audio_scope as LA
