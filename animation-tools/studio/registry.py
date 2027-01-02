@@ -284,6 +284,8 @@ SUITES = {
     'typed_reader_reveals':'regress/typed_reader_reveals.py',
     'typed_reader_disclosure':'regress/typed_reader_disclosure.py',
     'typed_reader_accountability':'regress/typed_reader_accountability.py',
+    'typed_reader_entry':'regress/typed_reader_entry.py',
+    'typed_reader_expansion':'regress/typed_reader_expansion.py',
     'typed_component_evidence':'regress/typed_component_evidence.py',
     'typed_pose_requests':'regress/typed_pose_requests.py',
     'typed_metric_integrity':'regress/typed_metric_integrity.py',

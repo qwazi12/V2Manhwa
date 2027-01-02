@@ -283,6 +283,70 @@ def _accountability_proposal(project,home,ref,target,initial,prefix_ref,common,d
     return _result(inventory['reason'],source_inventory=inventory,reader_proposal=saved,**common)
 
 
+def _full_proposal(args,original,common,report_pin,proposal_pin,manifest_pin):
+    """Use the completed native reading on the same project. Never grant rights."""
+    from studio import typed_reader_entry as X, typed_reader_expansion as E
+    project,home,ref,target = args[:4]
+    checked = X.D.checked_prefix(*args)
+    X._ready(checked,ref)
+    stamp = X.R._local(target/X.SI.NAME)
+    installing = proposal_pin is not None
+    need(not installing or (report_pin and manifest_pin==stamp[1]),
+         'Registration needs the saved reviewed report and current manifest.')
+    entry = X.prepare(*args,**original)
+    folder,report,row,base = _entry(entry['path'],entry['sha256'],report_pin,reviewed=True)
+    need(folder==home and checked==X.D.checked_prefix(*args),
+         'Different original evidence after reader handoff.')
+    common.update(reviewed_entry=entry,reviewed_report=report)
+    if base is None or not {'department-orders.json','production-scope.json'}<=row['outputs'].keys():
+        return _result('Reviewed story still needs character or department inputs.',
+                       holds=row['holds'],questions=row.get('character_setup',{}).get('questions',[]),**common)
+    orders = PC.strict(APP.ref(row['outputs']['department-orders.json'],home))
+    need(len(orders['scenes'])==1,'Reviewed factory expansion requires one scene.')
+    full,saved,_,_,local = _setup(home,row,base,resume=installing)
+    E._extension(project,ref,full)
+    need(local is None and checked==X.D.checked_prefix(*args) and X.R._local(target/X.SI.NAME)==stamp,
+         'Reading changed during factory preparation.')
+    common['reader_proposal'] = saved
+    if not installing:
+        return _result('Register the full setup before renewing source permission.',
+                       prior_manifest_sha256=stamp[1],**common)
+    need(saved['sha256']==proposal_pin,'Wrong full setup proposal.')
+    registered,inventory = E.register(*args,entry_spec=entry['path'],entry_sha256=entry['sha256'],
+                    report_sha256=report_pin,proposal_sha256=proposal_pin,prior_manifest_sha256=manifest_pin)
+    need(PC.canon(registered)==PC.canon(full) and inventory['roots_registered'] is True
+         and inventory['expanded_source_authorized'] is False,'Different full setup registration.')
+    return _result(inventory['reason'],source_inventory=inventory,**common)
+
+
+def _full_resume(current,home,ref,target,initial,prefix_ref,spec,report_pin,common):
+    """Derive the completed entry pin without opening the raw response files."""
+    from studio import typed_reader_entry as X
+    reviewed,_ = X.D._marker(current,initial,home)
+    pair = dict(initial,stages=reviewed['stages'][:6])
+    pair_ref = CA.store_next(prefix_ref['path'],pair,prefix_ref['sha256'],existing_only=True)
+    args = current,home,ref,target,initial,prefix_ref,pair,pair_ref
+    register, = [s for s in current['stages'] if s['id']=='src-reader-register']
+    path, = register['files']
+    derived = X.expected(reviewed,home,spec,register['assets'][path]['sha256'])
+    need(path==derived['reader_pair']['register']['path'],'Expected the native register copy.')
+    entry = X._pin(home,'reader-entry-',PC.sha(APP.FACTORY.canon(derived)))
+    pins = dict(entry_spec=entry['path'],entry_sha256=entry['sha256'],report_sha256=report_pin)
+    checked = X.D.checked_expanded(*args,**pins,before=True)
+    need(checked['protocol_verified'] is True and checked['project_sha256']==ref['sha256']
+         and checked['missing']=='current-setup-replay','Current normalized reader history required.')
+    folder,report,row,base = _entry(entry['path'],entry['sha256'],report_pin,reviewed=True)
+    need(folder==home and base is not None,'Different reviewed project.')
+    common.update(reviewed_entry=entry,reviewed_report=report)
+    def recheck():
+        now = X.D.checked_expanded(*args,**pins)
+        need(now['owner_event_pending'] is False and all(PC.canon(now[k])==PC.canon(checked[k])
+             for k in ('work_order','commitment_set','pair_sha256','scope_identity_sha256',
+                       'source_scope_sha256','project_sha256','normalized_reading')),
+             'Changed reader evidence after full setup.')
+    return row,base,recheck
+
+
 def _accountability_step(project,home,ref,target,initial,prefix_ref,common):
     from studio import typed_reader_disclosure as D, typed_reader_registration as REG
     args = _reader_chain(project,home,ref,target,initial,prefix_ref)
@@ -431,7 +495,13 @@ def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha2
             prepare_source=False,reader_commitments=None,reader_commitments_sha256=None,
             register_reader_proposal_sha256=None,prior_manifest_sha256=None,
             reader_reveals=None,reader_reveals_sha256=None,
-            reader_evidence=None,reader_evidence_sha256=None):
+            reader_evidence=None,reader_evidence_sha256=None,reviewed_report_sha256=None):
+    reviewed = reviewed_report_sha256 is not None
+    if reviewed:
+        need(PC.hash_ok(reviewed_report_sha256) and project is not None and out is not None
+             and not prepare_source and all(x is None for x in (reader_commitments,reader_reveals,
+                 reader_evidence,authorization,review_request,retake_request,tool_pins)),
+             'Use the saved reviewed report only with the original reading or full setup.')
     need((reader_evidence is None)==(reader_evidence_sha256 is None)
          and (reader_evidence is None or (reader_commitments is None and reader_reveals is None
               and PC.hash_ok(reader_evidence_sha256))),
@@ -441,12 +511,12 @@ def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha2
          'Supply a pinned reveal index only in the separate disclosure phase.')
     reader_index = any(v is not None for v in (reader_commitments,reader_reveals,reader_evidence))
     need((register_reader_proposal_sha256 is None and prior_manifest_sha256 is None) or
-         (reader_index and PC.hash_ok(register_reader_proposal_sha256)
+         ((reader_index or reviewed) and PC.hash_ok(register_reader_proposal_sha256)
           and PC.hash_ok(prior_manifest_sha256)),
          'Registration requires the reader input and both proposal and prior manifest pins.')
     need((reader_commitments is None)==(reader_commitments_sha256 is None),
          'An independent commitment index and exact pin are required together.')
-    if reader_index:
+    if reader_index or reviewed:
         need(not prepare_source and project is not None and report_sha256 is not None
              and out is not None and authorization is None and review_request is None
              and tool_pins is None and retake_request is None,
@@ -502,6 +572,8 @@ def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha2
                     H.preview_frontier(current)
                     H.preview_grant(current,grant)
     home,report,row,base = _entry(entry_spec,entry_sha256,report_sha256)
+    need(not reviewed or (base is None and len(current['stages'])>=15),
+         'A reviewed report requires the complete original reader project.')
     common = dict(entry_sha256=entry_sha256,report=report)
     if base is None:
         spec = APP.ENTRY.parse(L.pinned(entry_spec,entry_sha256,home)[1],'entry spec')
@@ -517,6 +589,14 @@ def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha2
                 target = Path(out).absolute()
                 need(target.is_dir() and target.resolve(strict=True)==target and target!=home
                      and target.is_relative_to(home),'Expected the original reader output.')
+                if 'reader_prefix' in current:
+                    need(reviewed and not reader_index and register_reader_proposal_sha256 is None,
+                         'Use the reviewed report with the registered full setup.')
+                    full_ref = dict(path=str(path),sha256=project_sha256,requires_fresh_exact_scope=True)
+                    row,base,recheck = _full_resume(current,home,full_ref,target,initial,ref,spec,
+                                                   reviewed_report_sha256,common)
+                    return _resume_setup(home,row,base,common,project,project_sha256,path,raw,current,out,
+                                         recheck=recheck)
                 saved = CA.store_next(ref['path'],current,ref['sha256'],existing_only=True)
                 need(saved['path']==str(path) and saved['sha256']==project_sha256
                      and L.pinned(project,project_sha256,home)[1]==raw,'Changed reader proposal.')
@@ -529,7 +609,15 @@ def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha2
                                register_reader_proposal_sha256,prior_manifest_sha256)
                 if n in (13,15):
                     need(reader_reveals is None,'Disclosure phase already complete.')
-                    return _accountability_step(current,home,saved,target,initial,ref,common)
+                    if not reviewed:
+                        step = _accountability_step(current,home,saved,target,initial,ref,common)
+                        if n!=15 or step.get('reader_step',{}).get('missing')!='compile-plan':
+                            return step
+                        common['reader_step'] = step['reader_step']
+                        common['runner_exit'] = step['runner_exit']
+                    original = dict(entry_spec=entry_spec,entry_sha256=entry_sha256,report_sha256=report_sha256)
+                    return _full_proposal(_reader_chain(current,home,saved,target,initial,ref),original,
+                            common,reviewed_report_sha256,register_reader_proposal_sha256,prior_manifest_sha256)
                 if n==12:
                     need(reader_reveals is None,'No duplicate disclosure after registration.')
                     return _disclosure_step(current,home,saved,target,initial,ref,common)
@@ -567,6 +655,16 @@ def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha2
     if base is None or not {'department-orders.json','production-scope.json'}<=row['outputs'].keys():
         return _result('Original reader evidence, character choices or department setup required.',
                        holds=row['holds'],questions=row.get('character_setup',{}).get('questions',[]),**common)
+    if project is None:
+        path = raw = current = None
+    return _resume_setup(home,row,base,common,project,project_sha256,path,raw,current,out,authorization,
+                         authorization_sha256,tool_pins,tool_pins_sha256,request,retake_request,
+                         retake_request_sha256,prepare_source)
+
+
+def _resume_setup(home,row,base,common,project,project_sha256,path,raw,current,out,authorization=None,
+                  authorization_sha256=None,tool_pins=None,tool_pins_sha256=None,request=None,
+                  retake_request=None,retake_request_sha256=None,prepare_source=False,*,recheck=None):
     initial,ref,remaining,setup_scope,local = _setup(home,row,base,resume=project is not None)
     private = False
     if project is None:
@@ -645,7 +743,10 @@ def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha2
         replay = AE.advance(ref['path'],ref['sha256'],target,authorization,authorization_sha256,
                             tool_pins,tool_pins_sha256,**({'review_ref':request} if request is not None else {}))
         return _private_result(home,initial,current,common,replay,request)
-    return _finish(home,initial,current,common,*_data(current,home,ref,target))
+    data = _data(current,home,ref,target)
+    if recheck is not None:
+        recheck()
+    return _finish(home,initial,current,common,*data)
 
 
 def _private_result(home,initial,current,common,replay,request):
@@ -687,7 +788,7 @@ def main(argv=None):
                  'authorization','authorization-sha256','tool-pins','tool-pins-sha256',
                  'reader-commitments','reader-commitments-sha256',
                  'reader-reveals','reader-reveals-sha256','reader-evidence','reader-evidence-sha256',
-                 'register-reader-proposal-sha256','prior-manifest-sha256',
+                 'register-reader-proposal-sha256','prior-manifest-sha256','reviewed-report-sha256',
                  'review-request','review-request-sha256','retake-request','retake-request-sha256'):
         parser.add_argument('--'+name,required=name.startswith('entry-'))
     parser.add_argument('--prepare-source',action='store_true',

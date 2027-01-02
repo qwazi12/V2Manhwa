@@ -49,7 +49,25 @@ def _progress_after(artifacts,roots,extra,before):
     return _progress(set(artifacts)-{reading},roots,False)
 
 
-def _owner(m,project,before,extra=0):
+def _later(artifacts,roots,project):
+    """Only whole, declared groups may supplement the earned reading."""
+    prior = {R.SN.SOURCE,ORDER,PAIR,*PRODUCTS,R.SN.READING}
+    need(prior.isdisjoint(roots) and prior|set(roots)<=set(artifacts),
+         'Missing normalized reader evidence or changed root roles.')
+    found = set(artifacts)-prior-set(roots)
+    declared = set()
+    for stage in project['stages'][15:]:
+        if 'run' not in stage:continue
+        outputs = {o['id'] for o in stage['makes']}
+        need(outputs and outputs.isdisjoint(declared|prior|set(roots))
+             and (outputs<=found or outputs.isdisjoint(found)),
+             'Partial or aliased setup registration.')
+        declared.update(outputs)
+    need(found<=declared,'Foreign setup registration.')
+    return found
+
+
+def _owner(m,project,before,extra=0,expanded=None):
     # Verify only the existing signed declaration. No source_scope, source_ok
     # or path resolution for inputs until the independent seals replay.
     src,events = m.d['source'],m.d.get('events',{})
@@ -68,7 +86,11 @@ def _owner(m,project,before,extra=0):
     need(len(by)==len(roots)==len({V._name(r['path']) for r in roots})
          and all(os.path.abspath(m.file(i))==r['path'] for i,r in by.items()),
          'Duplicate signed sources.')
-    if extra:
+    if expanded is not None:
+        later = _later(m.d['artifacts'],by,expanded)
+        count = _progress_after(set(m.d['artifacts'])-later,by,extra,False)
+        allow = before and not later
+    elif extra:
         count = _progress_after(m.d['artifacts'],by,extra,before)
         allow = before and R.SN.READING not in m.d['artifacts']
     else:
@@ -188,7 +210,9 @@ def _seals(m,roots,home,reveals,responses,saved,count,extra=0):
         CR.freeze_slot(seen,pair,'reveal',SG.digest(doc),body['job_id'])
         need(CR.moment(doc['signed']['time']).replace(microsecond=0)<=
              CR.moment(A[i]['registered'])<=cutoff,'Disclosure registration or grant is stale.')
-    need(not count or seen==events,'Missing durable signed disclosure event.')
+    # _owner permits at most the independently verified renewal in memory.
+    # Replaying disclosures must add nothing at all to that exact ledger.
+    need(not count or seen==m.ledger(),'Missing durable signed disclosure event.')
     if count:
         _,receipt = _published(m,CR.REVEAL_SET,CR.PATHS[CR.REVEAL_SET],saved)
         need(events[CR.protocol_slot(pair,'reveal-pair')]==SG.digest(receipt)
@@ -223,7 +247,7 @@ def _native(m,project,ids,pin,pair,at,docs,count):
         return
     products = CR.revealed_pair(ctx,m,PAIR,ids[:2],ids[2:],accepted_at=at,
                                 checked_at=now,ledger=seen)
-    need(seen==m.d['events'] and products[0]['pair_sha256']==pair['pair_sha256']
+    need(seen==m.ledger() and products[0]['pair_sha256']==pair['pair_sha256']
          and sorted(docs,key=lambda d:d['job_id'])==[r['reveal'] for r in products[0]['reveals']],
          'Durable disclosure ledger or response pair differs.')
     previous = CR.moment(at).replace(microsecond=0)
@@ -265,7 +289,27 @@ def _extensions(project,home,target):
     return docs
 
 
-def _check(project,home,ref,target,initial,prefix_ref,pair_project,pair_ref,*,before,extensions=()):
+def _extension_paths(original,paths,codes,added,extensions):
+    # Only the exact closure computed for normalize-reading may enlarge the
+    # code roster. A reused worker normally introduces no additional files.
+    expected = dict(original)
+    need(len(added)==len(set(added))==len(extensions) and not set(added)&set(original),
+         'Aliased review or accountability root.')
+    for i,d in zip(added,extensions):
+        expected[i] = Path(d['path']),'data',d['sha256']
+    if len(extensions)==2:
+        for i in codes[V.RS.READ]:
+            p,kind,pin = paths[i]
+            need(kind=='code' and pin is None and p.suffix=='.py' and p.is_relative_to(RUN.R)
+                 and i=='src:'+str(p.relative_to(RUN.R)) and i not in added,
+                 'Foreign or substituted normalization implementation.')
+            if i not in expected:
+                expected[i] = paths[i]
+    need(paths==expected,'Changed or extra reader source or code root.')
+
+
+def _check(project,home,ref,target,initial,prefix_ref,pair_project,pair_ref,*,before,extensions=(),
+           expansion=None):
     from studio import typed_story_advance as T
     need(home.resolve(strict=True)==home and target.resolve(strict=True)==target
          and target.is_relative_to(home) and home!=target and target.is_dir(),
@@ -275,7 +319,8 @@ def _check(project,home,ref,target,initial,prefix_ref,pair_project,pair_ref,*,be
     path = target/SI.NAME
     saved,trust = {path:R._local(path)},SG.stamp(SG.PINNED)
     m = Manifest(path,project=project['name'],trust=SG.PINNED)
-    roots,pending,count = _owner(m,project,before,len(extensions))
+    expanded = expansion[0] if expansion else None
+    roots,pending,count = _owner(m,project,before,len(extensions),expanded)
     ids,pin,pair,at,docs = _seals(m,roots,home,reveals,responses,saved,count,len(extensions))
     def fresh():
         need(SG.stamp(SG.PINNED)==trust and all(R._local(p)==v for p,v in saved.items()),
@@ -308,43 +353,69 @@ def _check(project,home,ref,target,initial,prefix_ref,pair_project,pair_ref,*,be
         need(saved[Path(end['path'])][1]==end['sha256'],'Changed saved disclosure project.')
         start = end
     need(PC.canon(start)==PC.canon(ref),'Different saved disclosure project.')
-    live = T._data_manifest(project,home,target)
+    full,full_ref = project,ref
+    if expansion:
+        from studio import typed_reader_expansion as E
+        full,full_ref,intake,_ = E.rebuild(project,home,ref,target,**expansion[2])
+        need(PC.canon(full)==PC.canon(expanded) and PC.canon(full_ref)==PC.canon(expansion[1]),
+             'Different original factory, full setup or saved continuation.')
+        saved[Path(full_ref['path'])] = R._local(Path(full_ref['path']))
+        need(saved[Path(full_ref['path'])][1]==full_ref['sha256'],'Changed full setup.')
+    live = T._data_manifest(full,home,target)
     need(PC.canon(live.d)==PC.canon(m.d) and live.ledger()==m.ledger(),
          'Changed or unsigned disclosure scope.')
-    inputs = SI.PD.actual_paths(project,home)
+    inputs = SI.PD.actual_paths(full,home)
     _,codes,paths,issues = inputs
     need(not issues and not live.problems([*ids,*added],RUN.PL.POLICY),'Unverified reader inputs.')
     if extensions:
         _,_,original,faults = SI.PD.actual_paths(disclosure,home)
-        need(not faults and set(added).isdisjoint(original) and len(set(added))==len(extensions)
-             and paths=={**original,**{i:(Path(d['path']),'data',d['sha256'])
-                                       for i,d in zip(added,extensions)}},
-             'Only the exact independent review and accountability roots may be added.')
+        need(not faults,'Incomplete original implementation.')
+        subset = paths
+        if expansion:
+            _,prior_code,subset,issues = SI.PD.actual_paths(project,home)
+            need(not issues and all(codes[k]==v for k,v in prior_code.items())
+                 and all(paths.get(k)==v for k,v in subset.items())
+                 and intake[0]==paths and SI.collect(full,home,current=live,typed=True)==intake,
+                 'Changed reader implementation or full inventory.')
+        _extension_paths(original,subset,codes,added,extensions)
     R._inventory(live,paths,target)
     found = set(live.d['artifacts'])-set(paths)
+    if expansion:
+        later = _later(live.d['artifacts'],paths,full)
+        _later_records(live,full,home,full_ref,later,saved)
+        found -= later
     saved.update(R._records(live,project,found,codes))
     _native(live,project,ids,pin,pair,at,docs,count)
     if extensions:
-        next_hold,decisions = _review(live,project,disclosure,home,added,ids[2:])
+        next_hold,decisions = _review(live,project,disclosure,home,added,ids[2:],expanded)
         # A newly persisted reading event cannot replace an older consent.
         excluded = {live.d['source']['event'],*decisions,*(d['signed']['event'] for d in docs),
                     *(r['commitment']['signed']['event'] for r in pair['commitments'])}
         previous = set(live.d['events'])-excluded
-        need(sum(bool(CR.RA.HEX.fullmatch(k)) for k in previous)>=2+len(extensions),
+        need(sum(bool(CR.RA.HEX.fullmatch(k)) for k in previous)>=2+len(extensions)+bool(expansion),
              'Earlier reader grant history is incomplete.')
+    if expansion:
+        again = E.rebuild(project,home,ref,target,**expansion[2])
+        need(PC.canon(again[0])==PC.canon(full) and PC.canon(again[1])==PC.canon(full_ref)
+             and again[2]==intake,'Changed completed entry, report, setup or inventory.')
     need(live.source_ok() and live.ledger()==m.ledger()
-         and SI.PD.actual_paths(project,home)==inputs,'Reader ancestry changed.')
+         and SI.PD.actual_paths(full,home)==inputs,'Reader ancestry changed.')
     fresh()
     complete = count==len(PRODUCTS)
     missing = next_hold if extensions else ('reading-review' if complete else PRODUCTS[count])
-    return dict(status='HELD',missing=missing,reason='Current '+missing+' required.',
-                project_sha256=ref['sha256'],owner_event_pending=pending,
+    result = dict(status='HELD',missing=missing,reason='Current '+missing+' required.',
+                project_sha256=full_ref['sha256'],owner_event_pending=pending,
                 scope_identity_sha256=SG.digest(CR.RA.scope(live)),
                 source_scope_sha256=SG.digest(live.d['source']['scope']),
                 commitment_set=pin,pair_sha256=pair['pair_sha256'],work_order=pair['work_order'],
                 pair_accepted=True,reveal_accepted=count>0,protocol_verified=complete,
                 semantic_approved=False,provider_authorized=False,execution_authorized=False,
                 release_authorized=False,production_release=False)
+    if expansion:
+        result.update(missing='current-setup-replay',reason='Current setup runner checks required.',
+                      normalized_reading=CR.pin(live,R.SN.READING,R.SN.READING))
+        fresh()
+    return result
 
 
 def preflight(project,home,ref,target,initial,prefix_ref,pair_project,pair_ref):
@@ -366,7 +437,7 @@ def checked_prefix(project,home,ref,target,initial,prefix_ref,pair_project,pair_
                   before=before,extensions=extensions)
 
 
-def _review(m,project,disclosure,home,added,readers):
+def _review(m,project,disclosure,home,added,readers,expanded=None):
     from studio import typed_reader_accountability as A
     records = m.d['artifacts']
     approved = CR.moment(m.d['source']['time'])
@@ -401,10 +472,72 @@ def _review(m,project,disclosure,home,added,readers):
     sid = R.SN.READING
     if sid not in records:
         return V.RS.READ,events
-    c = Ctx(RUN.R,project,m.file(sid),m=m,id=sid)
+    ledger = dict(m.ledger())
+    c = Ctx(RUN.R,expanded or project,m.file(sid),m=m,id=sid)
     rows = R.SN.reading_gate(c)
+    clock = (registered(added[1])<=registered(sid)<=approved if expanded
+             else approved<=registered(sid)<=CR.moment(CR.now()))
     need([(r['rule'],r['verdict']) for r in rows]==[('SN-02','PASS'),('SN-03','PASS')]
-         and approved<=registered(sid)<=CR.moment(CR.now())
-         and events<=set(m.d['events']) and m.ledger()==m.d['events'],
+         and clock and events<=set(m.d['events']) and m.ledger()==ledger,
          'Missing durable normalized reading or current checks.')
     return 'compile-plan',events
+
+
+def _later_records(m,project,home,ref,later,saved):
+    """Never grant setup credit from the prefix. Check already registered
+    outputs against the actual runner sources, selected roles and receipts.
+    The ordinary runner still owns all stage gates and review holds.
+    """
+    if not later:return
+    loaded,base,target,expected,loose = R.LN.required(ref['path'],m.root)
+    need(base==home and target==m.root and PC.canon(loaded)==PC.canon(project),
+         'Different setup project or output.')
+    active = {expected[i]['stage'] for i in later}
+    need(not any(s in active for s,_,_ in loose),'Unresolved setup stage input.')
+    for i in later:
+        e,a = expected[i],m.d['artifacts'][i]
+        st = e['st']
+        out, = [o for o in st['makes'] if o['id']==i]
+        parts = Path(a['path']).parts
+        need(a['id']==i and a['kind']==e['kind'] and type(a['version']) is int
+             and a['version']>0 and type(a['draft']) is bool and e['file'] is None
+             and {r['id'] for r in a['parents']}==e['inputs']
+             and {r['id'] for r in a.get('guard_parents',())}==e['guards']
+             and len(parts)>=4 and parts[:2]==('.store',st['id'])
+             and parts[2].startswith(R.LN.key_of(st,a)+'-')
+             and parts[3:]==Path(out['path']).parts,
+             'Different setup publication, code or input roles.')
+        path = m.file(i)
+        receipt = m.root.joinpath(*parts[:3],R.LN.RECEIPT)
+        saved[path] = R._local(path)
+        saved[receipt] = R._local(receipt)
+    SI.PD.MG.read_tree(m,later)
+    need(not R.LN.unproven(m,later,project['stages']),'Stale or missing setup receipt.')
+
+
+def _marker(project,initial,home):
+    """Pure reconstruction from the already loaded original four stages."""
+    need(len(project['stages'])>15 and project['name']==initial['name'],
+         'Expected the complete setup for the original reader project.')
+    reviewed = dict(initial,stages=project['stages'][:15])
+    digest = PC.sha(V.RS.PF.canon(reviewed))
+    marker = dict(path=str(home/('project.next-'+digest+'.json')),sha256=digest)
+    need(project.get('reader_prefix')==marker,
+         'The expanded graph does not preserve the exact saved reading.')
+    return reviewed,dict(marker,requires_fresh_exact_scope=True)
+
+
+def checked_expanded(project,home,ref,target,initial,prefix_ref,pair_project,pair_ref,*,
+                     entry_spec,entry_sha256,report_sha256,before=False):
+    """Reconstruct the one-scene setup only after disclosure verification.
+
+    The entry and report belong to the completed story. Neither they nor the
+    additional assets may be opened before the original reader seals replay.
+    """
+    need(type(before) is bool and PC.hash_ok(entry_sha256) and PC.hash_ok(report_sha256),
+         'Pinned completed entry and report required.')
+    reviewed,record = _marker(project,initial,home)
+    docs = _extensions(reviewed,home,target)
+    entry = dict(entry_spec=entry_spec,entry_sha256=entry_sha256,report_sha256=report_sha256)
+    return _check(reviewed,home,record,target,initial,prefix_ref,pair_project,pair_ref,
+                  before=before,extensions=docs,expansion=(project,ref,entry))

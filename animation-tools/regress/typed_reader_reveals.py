@@ -159,6 +159,27 @@ class Tests(unittest.TestCase):
         reviewed_ref = T.CA.store_next(child['path'],reviewed,child['sha256'])
         final,_ = A._declarations(reviewed,self.home,bundle)
         final_ref = T.CA.store_next(reviewed_ref['path'],final,reviewed_ref['sha256'])
+        from studio import typed_reader_entry as E, typed_reader_expansion as X
+        extra = ['--reviewed-report-sha256','4'*64]
+        complete = E.expected(final,self.home,self.spec,'5'*64)
+        r = complete['reader_pair']['register']
+        root = dict(id='src-reader-register',files=[r['path']],assets={r['path']:dict(sha256=r['sha256'])})
+        full = dict(final,reader_prefix=complete['reader_prefix'],stages=final['stages']+[root])
+        path = F.B.A.F.ref(self.home,'inert-setup.json',T.APP.FACTORY.canon(full))
+        with patch.object(E,'prepare',side_effect=AssertionError('no handoff')), \
+             patch.object(X,'rebuild',side_effect=AssertionError('no full inventory read')), \
+             patch.object(X,'register',side_effect=AssertionError('no factory registration')), \
+             patch.object(V,'_read',side_effect=AssertionError('no unsealed response')):
+            self.assertIn('complete original reader',command(reviewed_ref,*extra)['reason'])
+            self.assertIn('registered full setup',command(path)['reason'])
+            for item in (path,final_ref):
+                result = command(item,*extra)
+                self.assertIn('unsigned disclosure scope',result['reason'])
+                self.assertNotIn('reviewed_entry',result)
+            pins = ['--register-reader-proposal-sha256',path['sha256'],'--prior-manifest-sha256',T.PC.sha(before)]
+            self.assertIn('unsigned disclosure scope',command(final_ref,*extra,*pins)['reason'])
+            self.assertIn('registered full setup',command(path,*extra,*pins)['reason'])
+            self.assertIn('saved reviewed report',command(final_ref,*extra,*opts(review))['reason'])
         with patch.object(T,'_data_manifest',side_effect=AssertionError('no unsigned inventory scan')), \
              patch.object(A,'propose',side_effect=AssertionError('no review before signed comparison')):
             self.assertIn('own phase',command(child,*opts(review)[:2])['reason'])

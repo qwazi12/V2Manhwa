@@ -10,6 +10,49 @@ from studio import typed_reader_disclosure as D
 
 
 class Tests(unittest.TestCase):
+    def test_additional_code_must_be_from_the_exact_normalizer(self):
+        extensions = [dict(path='/inert/'+x+'.json',sha256=D.PC.sha(x.encode()))
+                      for x in ('review','attest')]
+        ids = ['src:review.json','src:attest.json']
+        declared = {i:(Path(p['path']),'data',p['sha256']) for i,p in zip(ids,extensions)}
+        i = 'src:studio/source_normalization.py'
+        entry = D.RUN.R/'studio/source_normalization.py'
+        for selected,record in (([],(entry,'code',None)),([i],(entry,'data',None)),
+                                ([i],(entry.with_name('other.py'),'code',None)),
+                                ([i],(Path('/inert/source_normalization.py'),'code',None))):
+            with self.assertRaises(ValueError):
+                D._extension_paths({},dict(declared,**{i:record}),
+                                   {D.V.RS.READ:selected},ids,extensions)
+        with self.assertRaises(ValueError):
+            D._extension_paths({'old':(entry,'code',None)},declared,
+                               {D.V.RS.READ:[]},ids,extensions)
+
+    def test_no_substitute_marker_or_changed_original_graph(self):
+        home = Path('/inert')
+        initial = dict(name='inert',stages=[{}]*4)
+        prefix = dict(initial,stages=[dict(id=str(n)) for n in range(15)])
+        pin = D.PC.sha(D.V.RS.PF.canon(prefix))
+        marker = dict(path=str(home/('project.next-'+pin+'.json')),sha256=pin)
+        full = dict(initial,stages=prefix['stages']+[dict(id='later')],reader_prefix=marker)
+        with patch.object(Path,'read_bytes',side_effect=AssertionError('early entry read')):
+            for change in (dict(reader_prefix=dict(marker,path='/inert/other.json')),
+                           dict(reader_prefix=dict(marker,requires_fresh_exact_scope=True)),
+                           dict(stages=full['stages'][::-1]),dict(name='different')):
+                with self.assertRaises(ValueError):
+                    D._marker(dict(full,**change),initial,home)
+
+    def test_later_publication_requires_complete_earned_reader_history(self):
+        roots = {'input'}
+        base = roots|{D.R.SN.SOURCE,D.ORDER,D.PAIR,*D.PRODUCTS,D.R.SN.READING}
+        stage = dict(run=['worker'],makes=[dict(id='left'),dict(id='right')])
+        project = dict(stages=[{}]*15+[stage])
+        for found in (base|{'left'},base|{'unknown'},base-{'input'},
+                      base-{D.R.SN.READING},base-{D.PAIR}):
+            with self.assertRaises(ValueError):
+                D._later(found,roots,project)
+        with self.assertRaises(ValueError):
+            D._later(base,roots|{D.R.SN.READING},project)
+
     def test_expansion_cannot_replace_a_disclosure_or_reading(self):
         roots = {'input','review','bundle'}
         sid = D.R.SN.READING
