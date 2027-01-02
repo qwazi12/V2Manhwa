@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `c59c82b46d655dbd598d0a8d9b637dda2363a5da`
+Unsigned one scene waits for owner source permission. Missing choices survive initial and reviewed setup holds without offering registration. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_story_advance typed_reader_roundtrip` 26/26.
+1,761 open. Live signatures, execution and media untested. Next preserve the original reading when submitting answers.
+
 ## Stage 1 · unmerged draft `a4cdfaa788f2c7744960ed8699015304b64f29d4`
 `python3 regress/ci_source.py --only typed_actor_view_inputs` failed 0/1 in the same layout fixture before actor checks.
 Next rerun on the corrected layout. No production signing, execution or media tested.

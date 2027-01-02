@@ -13,7 +13,14 @@ PHASES = ('RESERVE', 'BEGIN', 'STARTED', 'TERMINAL', 'SETTLE')
 
 
 def _decisions(row, guards, auth, body, reserved_ns):
-    """Verify both guard records with their different decision-time deadlines."""
+    """The live producer still publishes only an explicitly signed empty ledger."""
+    need(body['position']['ledger']['rows'] == [], 'unexpected prior charge or counter')
+    _guard_pair(row,guards,auth,body,reserved_ns,dict(prior_spent_micro=0,
+                active_reserved_micro=0,active_attempts=0,prior_quota_units=0,prior_credit_units=0))
+
+
+def _guard_pair(row, guards, auth, body, reserved_ns, counters):
+    """Compare issued and reserved decisions against independently replayed costs."""
     q, budget = body['request'], auth['budget']
     issued, reserved = row['issued_decision'], row['provider_decision']
     timeout = q['timeout_ms'] * 10**6
@@ -39,15 +46,74 @@ def _decisions(row, guards, auth, body, reserved_ns):
          and all(issued[k] == budget[k] for k in ('preflight_sha256','readiness_sha256',
                                                   'signed_events','trust_sha256')),
          'guard decision differs from the authorized request')
-    # provider_position.payload only publishes an explicitly signed empty ledger.
-    need(body['position']['ledger']['rows'] == [] and
-         G.canon(issued['counters']) == G.canon(dict(prior_spent_micro=0, active_reserved_micro=0,
-              active_attempts=0, prior_quota_units=0, prior_credit_units=0)),
+    need(G.canon(issued['counters']) == G.canon(counters),
          'unexpected prior charge or counter')
     need(G.hash_ok(reserved[E.STAMP]) and
          G.canon({k:v for k,v in reserved.items() if k != E.STAMP})
          == G.canon(dict(issued, reservation=dict(issued['reservation'], deadline_ns=reserved_ns + timeout))),
          'conflicting issued and reserved guard decisions')
+
+
+def paint_history(project,jid,pins,jobs,approved,rows,*,requests,journal,scope_sha256,charge_ids,counters):
+    """Compare one pending paint position against every earlier settlement.
+
+    Metadata only. The caller must separately authenticate the signed request
+    inputs, original owner scope, journal head, guard pins and live receipts.
+    A matching history remains held and cannot enter the live reservation path.
+    """
+    from finish import art_execution as AE
+    from studio import typed_paint_charges as T
+    try:
+        need(type(rows) is list and rows and type(requests) is list and len(requests)==len(rows)+1,
+             'One pending request and every previous paint receipt required.')
+        rid,pending_body = requests[-1]
+        ledger = pending_body['position']['ledger']
+        held = T.checked(project,jid,pins,jobs,approved,rows,request_id=rid,
+                         ledger=ledger,charge_ids=charge_ids,counters=counters)
+        stages = [s for s in project['stages'] if any(T.C.applies(project,o) for o in s.get('makes',()))]
+        need(len(stages)==len(requests),'Unexpected future paint request.')
+        settlements = []
+        for n,((i,body),stage) in enumerate(zip(requests,stages,strict=True)):
+            q = body['request']
+            tools = T.C.TD.PRQ.TOOLS
+            ids = stage['inputs'][-len(tools):]
+            expected = [I.AD.ref(T.C._current_pin(pins,t,k)) for t,k in zip(ids,tools,strict=True)]
+            need(i==stage['id'] and pins[i]['sha256']==G.digest(q)
+                 and G.refs(q['scope']['execution_refs'],'paint tools')=={r['id']:r for r in expected}
+                 and G.canon(body['position']['ledger'])==G.canon(dict(ledger,rows=ledger['rows'][:n])),
+                 'Different request pin, tools or historical ledger position.')
+            if n<len(rows):
+                s = T.PBS._ids(T.S.ROLE,i)[T.PBS.SETTLEMENT]
+                settlements.append((pins[s],rows[n]['settlement']))
+        target = T.S.prefix(jobs,pins[jid],approved,requests,settlements,journal,
+                            project=project['name'],scope_sha256=scope_sha256)
+        need(target['request_id']==rid,'Different next drawing request.')
+        # Earlier unrelated completed work may precede the first quote.
+        # Each paint attempt itself must occupy one contiguous complete cut.
+        events = journal['events'][-len(PHASES)*len(rows):]
+        for n,(receipt,(_,body)) in enumerate(zip(rows,requests[:-1],strict=True)):
+            cut = events[n*len(PHASES):(n+1)*len(PHASES)]
+            event = cut[0]
+            record = event['body']
+            auth = receipt['authorization']
+            guards = record['guard_pins']
+            scope = body['request']['scope']
+            need(tuple(e['kind'] for e in cut)==PHASES
+                 and event['hash']==receipt['settlement']['reservation_event_sha256']
+                 and cut[-1]['hash']==receipt['settlement']['terminal_event_sha256']
+                 and all(e['body']['attempt_id']==auth['reservation']['attempt_id'] for e in cut[1:])
+                 and G.canon(record['authorization'])==G.canon(auth)
+                 and set(guards)==set(AE.GUARD_KINDS) and all(G.hash_ok(h) for h in guards.values())
+                 and all(auth[k]==scope[k] for k in ('executable_sha256','command_sha256')),
+                 'Different journal reservation, drawing authority or guards.')
+            if n==0:
+                _decisions(record,guards,auth,body,event['time_ns'])
+            else:
+                prior = T._account(project,pins,rows[:n],body['position']['ledger'],charge_ids[:n])
+                _guard_pair(record,guards,auth,body,event['time_ns'],prior)
+        return held
+    except (KeyError,IndexError,TypeError,AttributeError) as exc:
+        raise ValueError('Incomplete serial paint reservation history.') from exc
 
 
 def _cut(doc, current, body, auth, guards, *, cel=False, plate=False):
