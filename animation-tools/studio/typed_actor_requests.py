@@ -359,6 +359,14 @@ def _adoption_requests(work,who,rows):
     return requests
 
 
+def _component_order(inputs,recipe):
+    # Stage IDs are hashes. The approved multiview carries the actual job order.
+    ordered = list(inputs)
+    need(len(ordered)>1 and ordered[0]==recipe and len(set(ordered))==len(ordered),
+         'missing, repeated or misplaced component recipe or part')
+    return ordered[1:]
+
+
 def adoption(m,project,home,scope,stages,grant):
     """Continue only from actual approved C3 components. Never substitute
     C2 return views for independent directional component art.
@@ -402,7 +410,7 @@ def adoption(m,project,home,scope,stages,grant):
         cj = unique(edges(cr),DD.JOB_KIND,'design-art-jobs')
         cp = unique(edges(cr),DR.PACK_KIND,'design-candidate-pack')
         co = unique(edges(cr),A.CC.OBS_KIND,GO.C3)
-        parts = sorted(edges(multi)-{cr})
+        parts = _component_order(selected[owners[multi][0]],cr)
         raw = out[TD.STORY][0]['id']
         need(edges(cr)=={sh,rig,cj,cp,co} and edges(co)=={sh,rig,cj,cp}
              and {sh,rig,recipe,raw,SAS.SOURCE,SI.MODE}<=edges(cj)

@@ -56,6 +56,82 @@ def fragment(test):
 
 
 class Tests(unittest.TestCase):
+    def test_pose_declarations_are_distinct_from_packet_references(self):
+        # These fragments have no manifest or real receipts. Only exercise
+        # the internal indexing step, never claim that signed replay passed.
+        home,project,args = fragment(self)
+        _,_,scope,rules,graph,bound,_ = args
+        work = A.TA.CSR._current(scope,project['character_order_scope'])
+        pose,index = TP._index(work,graph)
+        packets = A._inventory(*args)
+        before = deepcopy((scope,bound,packets))
+        declared = A._declarations(scope,rules,graph,bound,index,packets)
+        self.assertEqual(before,(scope,bound,packets))
+        self.assertEqual(declared,{k:bound[k] for k in pose if not k.startswith(A.PREFIX)})
+        ids = [i for group in declared.values() for i in group]
+        self.assertEqual(len(set(ids)),len(ids))
+        self.assertFalse(set(ids) & packets['shared_producers'].keys())
+        self.assertEqual(set(ids) | packets['shared_producers'].keys(),index.keys())
+        self.assertFalse(packets['production_release'] or packets['execution_authorized'])
+        self.assertRaises(ValueError,A.checked,None,project,home,scope,rules,
+                          stages=[declared],policy=TP.RUN.PL.POLICY)
+        who, = scope['cast']
+        final, = declared['articulation@'+who]
+        keys = ['pose-evidence@'+who+f':{n:02d}' for n,_ in enumerate(TP.P.NC.pose_slots())]
+        evidence = [declared[k][0] for k in keys]
+        self.assertEqual(list(graph[4][final])[3:],evidence)
+        first = evidence[0]
+        actors = dict(roles={},shared_producers={})
+        data = dict(packets,declarations=declared)
+        args = (scope,rules,graph[0],{}, {},set(),actors,data)
+        view,workers,owners,report = PC._pose_audit(*args)
+        self.assertEqual(view['bindings'],{**scope['bindings'],**declared})
+        self.assertEqual(set(view['auxiliary']),packets['shared_producers'].keys())
+        self.assertEqual(workers,declared)
+        self.assertEqual(set(owners),set(ids))
+        self.assertEqual(report['roles'],packets['roles'])
+        for slot,bad in [(3,{keys[0]:[first]}),(4,{first:'foreign'}),(5,{first}),
+                         (6,dict(actors,shared_producers={first:'foreign'})),
+                         (7,dict(data,declarations={})),
+                         (0,dict(scope,auxiliary=scope['auxiliary']+[first]))]:
+            altered=list(args)
+            altered[slot]=bad
+            self.assertRaises(ValueError,PC._pose_audit,*altered)
+        self.assertEqual(before,(scope,bound,packets))
+        packet = next(iter(packets['shared_producers']))
+        for attack in ('omit','duplicate','swap','reordered input','missing guard',
+                       'hidden','alias','source','manual','extra','retry'):
+            s,g,b = deepcopy((scope,graph,bound))
+            by,out,_,_,selected,guards = g
+            if attack=='omit':
+                del b[keys[0]]
+            elif attack=='duplicate':
+                b[keys[0]].append(first)
+            elif attack=='swap':
+                b[keys[0]],b[keys[1]] = b[keys[1]],b[keys[0]]
+            elif attack=='reordered input':
+                # Preserve the dependency set while exchanging two pose slots.
+                for field in ('inputs','needs'):
+                    row = by[final][field]
+                    row[-2],row[-1] = row[-1],row[-2]
+                selected[final] = {i:selected[final][i] for i in by[final]['inputs']}
+            elif attack=='missing guard':
+                guards[first].clear()
+            elif attack=='hidden':
+                s['auxiliary'].remove(first)
+            elif attack=='alias':
+                b[keys[0]] = [packet]
+            elif attack=='source':
+                out[packet][0]['source'] = True
+            elif attack=='manual':
+                s['bindings'][keys[0]] = [first]
+            elif attack=='extra':
+                b['pose-evidence@'+who+':99'] = [first]
+            elif attack=='retry':
+                by[first]['retries'] = False
+            with self.subTest(attack=attack),self.assertRaises(ValueError):
+                A._declarations(s,rules,g,b,index,packets)
+
     def test_only_complete_current_slot_references(self):
         home,project,args = fragment(self)
         _,_,scope,rules,graph,bound,pins = args

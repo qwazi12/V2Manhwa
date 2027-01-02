@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `b9ebfa2b62e2018a00be60f1055c679125a89c2a`
+One unsigned scene still holds at owner source approval. Checked private retake scope and paired calibrated requests. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_review_desk typed_review_retake typed_advance_guards typed_advance_problems typed_preview_review typed_calibrated_requests typed_single_receiver typed_occlusion_requests typed_shadow_intent` 58/58. Earlier draft df998a42 deferred the desk suite. The fixture now writes canonical UTF-8 JSON and checks the bytes.
+No signed retake, physical delivery, provider or media tested. 1,761 open. Next check ordered catalog, guarded assembly and pose audit.
+
 ## Stage 1 · `89a0856ef2e80cf0a1053da85823ae414fe9a8a0`
 Unsigned story stops at owner source approval. Planning profile ownership and original audio replay checked. Census 103 declared, 1 held, 6 refused, 943 unreached. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_audio_intent typed_setup_census typed_story_advance typed_setup_successor` 30/30.
 No live approvals, production sound, provider or media tested. 1,761 open. Next verify current private review scope and calibrated view declarations.

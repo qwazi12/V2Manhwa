@@ -1,6 +1,6 @@
 """Inventory existing one-scene C3 declarations after typed_actor_projection.
 
-Only the ordered drawings declared in the graph can be reconstructed here.
+Only the ordered drawings and their declared package consumers are indexed.
 Job hashes, actual coverage, receipts, pixels and independent approvals still
 require the current signed typed_component_catalog.checked replay.
 """
@@ -10,6 +10,7 @@ from studio import typed_actor_projection as actors, typed_component_catalog as 
 
 R,TC,TA = catalog.returns,catalog.TC,catalog.TA
 TR,TP,PC,need = R.TR,actors.TP,actors.PC,actors.need
+PACKAGE = ('asset-catalog','asset-pack','multiview-link','design-adoption','assembly-jobs')
 
 
 def _direction(draw,intent):
@@ -90,16 +91,21 @@ def _catalog(work,who,graph,bound,roles,package):
     for stem in catalog.STEMS:
         roles[key(stem)] = [sid for sid,_ in rows[key(stem)]]
 
-    # Match the guard-only adoption and package without claiming those roles.
+    # Bind the same native requests replayed below, never a second producer
+    # inferred from output kind. Adoption remains a guard on assembly.
     downstream = TA._adoption_requests(work,who,rows)
     def one(stem):
         return R.CB._one(rows[key(stem)])[0]
     assembly = one('assembly-jobs')
-    need(all(q['id'] in by for q in downstream)
+    need([q['id'] for q in downstream]==[one(stem) for stem in PACKAGE]
+         and all(q['id'] in by for q in downstream)
          and package['pack']==one('asset-pack') and package['adoption']==one('design-adoption')
          and list(guards[assembly])==[package['adoption']]
          and one('multiview') in selected[assembly] and assembly in anc[package['articulation']],
          'different catalog, adoption or assembly in local scene')
+    for stem in PACKAGE:
+        need(key(stem) not in roles,'duplicate package role')
+        roles[key(stem)] = [one(stem)]
     return requests,downstream
 
 
@@ -140,15 +146,20 @@ def project(project,audit,home,graph,rules):
     used = local.union(*(set(ids) for ids in bound.values()))
     for name,ids in roles.items():
         rule = rules[name]
+        stem,_,who = name.partition('@')
+        protected = ('design-adoption@'+who,) if stem=='assembly-jobs' else ()
+        expected = [i for k in protected for i in roles[k]]
         need(name not in bound and not rule.optional and rule.mode=='production'
-             and ids and (rule.many or len(ids)==1),'wrong C3 role or multiplicity')
+             and rule.guard_direct==protected and ids and (rule.many or len(ids)==1),
+             'wrong C3 role, guard or multiplicity')
         actors.DS._bound_role(name,rule,ids,graph,audit)
         for sid in ids:
             st = by[sid]
             need(sid not in used and audit['auxiliary'].count(sid)==1
                  and type(st['retries']) is int and st['retries']==0
                  and len(out[sid])==1 and out[sid][0]['id']==sid
-                 and list(selected[sid])==st['inputs'] and not guards[sid] and not st['guard_inputs']
+                 and list(selected[sid])==st['inputs'] and list(guards[sid])==st['guard_inputs']==expected
+                 and selected[sid].keys().isdisjoint(expected)
                  and edges[sid]==set(st['needs']),'hidden or substituted C3 declaration')
             used.add(sid)
     return roles

@@ -1161,6 +1161,32 @@ def native_reference_request_links(by,selected,bound):
             issue('optical-actor-reference',j,'exact corresponding selected derived native reference request, not legacy or guard-only')
     return faults
 
+def _pose_audit(s,req,by,bound,mapped,local_ids,actors,packets):
+    """Partition replayed pose workers only in the current audit, never the project."""
+    extra=packets['declarations']
+    references=actors['roles'].keys()|packets['roles'].keys()
+    shared=actors['shared_producers'].keys()|packets['shared_producers'].keys()
+    need(extra and not extra.keys() & (references|bound.keys()|s['bindings'].keys())
+         and not packets['roles'].keys() & (actors['roles'].keys()|bound.keys())
+         and not packets['shared_producers'].keys() & actors['shared_producers'].keys(),
+         'reused pose or design evidence')
+    owners={}
+    aux=Counter(s['auxiliary'])
+    for k,ids in extra.items():
+        rule=req[k]
+        need(rule.id==k and rule.mode=='production' and not rule.optional and
+             isinstance(ids,list) and ids and (rule.many or len(ids)==1),'invalid pose role')
+        for i in ids:
+            need(i in by and aux[i]==1 and i not in owners and i not in mapped
+                 and i not in local_ids and i not in shared,'missing or reused pose worker')
+            owners[i]=k
+    view=dict(s,bindings={**s['bindings'],**extra},auxiliary=[i for i in s['auxiliary'] if i not in owners])
+    report=dict(actors,roles={**actors['roles'],**packets['roles']},
+                shared_producers={**actors['shared_producers'],**packets['shared_producers']},
+                pose_evidence=packets['evidence'])
+    return view,{**bound,**extra},{**mapped,**owners},report
+
+
 def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,current_manifest=None,current_stages=None):
     """Pure static assertion. Actual project loader should also validate path
     rules/command lineage before running. Returns candidate preflight contract
@@ -1238,12 +1264,7 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
         from studio import typed_pose_projection as TPP
         try:
             packets=TPP.checked(current_manifest,p,home,s,req,stages=current_stages,policy=policy)
-            need(not packets['roles'].keys() & (actor_report['roles'].keys()|bound.keys())
-                 and not packets['shared_producers'].keys() & actor_report['shared_producers'].keys(),
-                 'reused pose or design evidence')
-            actor_report=dict(actor_report,roles={**actor_report['roles'],**packets['roles']},
-                              shared_producers={**actor_report['shared_producers'],**packets['shared_producers']},
-                              pose_evidence=packets['evidence'])
+            s,bound,mapped,actor_report=_pose_audit(s,req,by,bound,mapped,local_ids,actor_report,packets)
         except (Exception,SystemExit):
             issue('UNPROVEN_TYPED_POSE_INTAKE','pose-amodal-packet',
                   'Complete signed current pose declarations, events and independent receipts required.')

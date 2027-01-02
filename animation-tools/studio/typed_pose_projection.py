@@ -1,7 +1,8 @@
 """Reference current typed pose intake evidence in a one-scene contract audit.
 
-Only checked() may return live references. Neither a serialized role map nor
-a completed graph proves a packet. No new source or executable role is bound.
+Only checked() may return live references. Keep the exact replayed worker
+declarations separate from independently verified packet references.
+Neither a serialized role map nor a completed graph proves a packet.
 """
 from collections import Counter
 from copy import deepcopy
@@ -91,6 +92,68 @@ def _inventory(name,event,scope,rules,graph,bound,pins):
                          execution_authorized=False,provider_authorized=False,production_release=False))
 
 
+def _declarations(scope,rules,graph,bound,index,packets):
+    """Partition an already replayed native roster. No evidence or approval here."""
+    by,out,_,_,selected,guards = graph
+    def names(rows):
+        return {k for k in rows if k.startswith(('pose-','articulation@'))}
+    expected = names(rules)
+    references = {k for k in expected if k.startswith(PREFIX)}
+    need(expected and names(bound)==expected and not expected & scope['bindings'].keys()
+         and references==packets['roles'].keys(),'missing, extra or pre-bound pose role')
+    owners = {sid:k for k in expected for sid in bound[k]}
+    used = {s for ids in scope['bindings'].values() for s in ids}
+    aux = Counter(scope['auxiliary'])
+    need(owners.keys()==index.keys() and list(index)==[sid for sid in by if sid in owners]
+         and len(owners)==sum(len(bound[k]) for k in expected)
+         and used.isdisjoint(owners) and all(aux[i]==1 for i in owners),
+         'hidden, missing or reused native pose producer')
+    ordered = {k:[] for k in expected}
+    for sid,stem in index.items():
+        key = owners[sid]
+        need(stem==key.partition('@')[0] and sid in by,'wrong native pose producer')
+        ordered[key].append(sid)
+    result = {}
+    for key,rule in rules.items():
+        if key not in expected:
+            continue
+        ids = ordered[key]
+        need(ids and ids==bound[key] and (rule.many or len(ids)==1)
+             and rule.id==key and rule.department==TA.TD.DEPT and not rule.optional,
+             'missing, reordered or repeated native pose group')
+        if key in references:
+            need(rule.mode=='source' and packets['roles'][key]['evidence']==ids
+                 and all(by[i].get('run')==['{py}',I.WORKER,I.MODE]
+                         and 'files' not in by[i] and not out[i][0].get('source')
+                         and packets['shared_producers'].get(i)==key for i in ids),
+                 'foreign or supplied packet in native pose replay')
+            continue
+        need(rule.mode=='production' and rule.workers and not set(ids) & packets['shared_producers'].keys(),
+             'packet or source cannot serve as a pose worker')
+        direct = [i for k in rule.direct for i in bound[k]]
+        protected = [i for k in rule.guard_direct for i in bound[k]]
+        for sid in ids:
+            st = by[sid]
+            # The signed planner chooses the calibrated members. Preserve
+            # their selection order within each role, never sort by stage ID.
+            parents = list(direct)
+            for parent in rule.any_direct:
+                members = [i for i in selected[sid] if i in bound[parent]]
+                need(members,'missing pose member')
+                parents.extend(members)
+            need(st.get('department')==rule.department and not st.get('diagnostic')
+                 and type(st.get('retries')) is int and st['retries']==0
+                 and st['run'][1] in rule.workers and TP.RUN.coordinator_mode(st)==TP.P.NC.MODES[index[sid]]
+                 and len(out[sid])==1 and out[sid][0]['id']==sid
+                 and rule.kinds==((out[sid][0]['kind'],1),)
+                 and list(selected[sid])==st['inputs']==parents
+                 and list(guards[sid])==protected and st['guard_inputs']==sorted(protected)
+                 and st['needs']==parents+protected,
+                 'different native pose stage, selected parent order or renderer guard')
+        result[key] = ids
+    return result
+
+
 def checked(m,project,home,scope,rules,*,stages=None,policy=None):
     """Inside the runner's signed scope, after its full pose replay only."""
     from manifest import Manifest
@@ -153,6 +216,10 @@ def checked(m,project,home,scope,rules,*,stages=None,policy=None):
          'different role in audit and live actor replay')
     pins = {i:TA.CEL.pin(m.d['artifacts'][i]) for i in index}
     report = _inventory(m.project,m.d['source']['event'],scope,rules,graph,bound,pins)
+    from studio import department_stage_requests as DS
+    report['declarations'] = _declarations(scope,rules,graph,bound,index,report)
+    for key,ids in report['declarations'].items():
+        DS._bound_role(key,rules[key],ids,graph,scope)
     TA.CEL.approved(None,m,list(pins))
     need(I.MA.require(m,project,I.MODE,first)==grant,'pose grant changed during replay')
     current()
