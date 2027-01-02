@@ -133,6 +133,10 @@ def receipts(project,request_id,selected,pins,jobs,auth,content,charge):
     jid = selected[0]
     parts = cel_work_orders.partition(jobs,jid,jid)
     paint = sorted(i for group in parts['paint_work_orders'] for i in group['jobs'])
+    return _files(project,request_id,selected,pins,jobs,auth,content,charge,paint)
+
+
+def _files(project,request_id,selected,pins,jobs,auth,content,charge,paint):
     rows = _metadata(project,request_id,selected,pins,jobs,auth,content,charge,paint)
     by_job = {j['id']:j for j in jobs['jobs']}
     for row in rows:
@@ -141,6 +145,42 @@ def receipts(project,request_id,selected,pins,jobs,auth,content,charge):
         need(CD.raw_want(decl,jobs,auth,content,charge)==(by_job[key],row),
              'wrong paint job or raw binding')
     return {r['job']:r for r in rows}
+
+
+def _first_files(project,request_id,selected,pins,jobs,auth,content,charge,approved):
+    """Compare the first slice. Only receipts() can return the complete delivery."""
+    jid = selected[0]
+    sequence = _pinned_sequence(jid,pins,jobs,approved)
+    first = sequence[0]
+    future = {i for q in sequence[1:] for i in PBS._ids(ROLE,q['request_id']).values()}
+    need(future.isdisjoint(pins) and all(p['id'] not in future for p in pins.values())
+         and all(st['id'] not in future and all(o['id'] not in future for o in st.get('makes',()))
+                 for st in project['stages']),'Future paint evidence in first receipt.')
+    stage, = _series(project,jid,jobs,[first])
+    need(request_id==stage['id']==first['request_id'] and stage['inputs']==selected,
+         'Different first serial drawing request.')
+    _current_pin(pins,request_id,TD.PRQ.KIND)
+    rows = _files(project,request_id,selected,pins,jobs,auth,content,charge,first['jobs'])
+    need(sorted(rows)==first['jobs'],'Incomplete first drawing receipt.')
+
+
+def _published_first(m,project,request_id,selected,pins,jobs,auth,content,charge):
+    from studio import typed_cel_returns as R
+    records = m.d['artifacts']
+    jid = selected[0]
+    a = records[jid]
+    need(P.same(P.pin(a),pins[jid]),'Different published drawing job set.')
+    R.job_inputs(jobs,a,records)
+    owner = P.dispatch_scope(m,a,jobs)
+    need(owner is not None,'Signed drawing roster required.')
+    # The runner adds implementation guards that are not stage outputs.
+    current = dict(pins)
+    for p in jobs['guard_inputs']:
+        i = p['id']
+        if p['kind']=='code':
+            need(P.same(current.setdefault(i,P.pin(records[i])),p),'Changed drawing guard.')
+    _first_files(project,request_id,selected,current,jobs,auth,content,charge,
+                 owner['evidence'][0]['scope']['jobs'])
 
 
 def _current_pin(pins,i,kind):
@@ -265,6 +305,16 @@ def _receipt_rows(project,jid,pins,jobs,sequence,stages,rows):
 
 
 def current(m,project,graph,jid,jobs):
+    """A complete single-request settlement, for the ordinary return path."""
+    return _current(m,project,graph,jid,jobs,first=False)
+
+
+def current_first(m,project,graph,jid,jobs):
+    """Historical readback for a successor quote only, never a return roster."""
+    return _current(m,project,graph,jid,jobs,first=True)
+
+
+def _current(m,project,graph,jid,jobs,*,first):
     """Reconcile immutable evidence inside the existing signed continuation."""
     from studio import typed_cel_requests as C, typed_cel_returns as R
     from studio import typed_component_lineage as L, typed_settled_replay as S
@@ -293,7 +343,11 @@ def current(m,project,graph,jid,jobs):
             evidence[name] = doc
         terminal,content,charge,settled = (evidence[k] for k in
             ('terminal_attestation','terminal_evidence','charge_evidence','settlement_attestation'))
-        receipts(project,rid,graph[0][rid]['inputs'],pins,jobs,auth,content,charge)
+        args = project,rid,graph[0][rid]['inputs'],pins,jobs,auth,content,charge
+        if first:
+            _published_first(m,*args)
+        else:
+            receipts(*args)
         head = TR._journal(m,auth,settled,charge,terminal,pins,ids)
         S.check_current(m,project,rid,head,actor=True)
         live,_,bundle,_ = AT.cel_delivery_context(m,auth,ids)

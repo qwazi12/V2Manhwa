@@ -344,7 +344,7 @@ def pending(m, project, job_id, selected, body, request_id, current):
              and G.canon({k:v for k,v in doc['events'][-1]['body'].items() if k != 'provider_ledger'})
                  == G.canon(dict(proof,budget_key=AT.budget_key(auth))),
              'different durable charge')
-        TSR._receipts(project,request_id,selected,pins,read(job_id),auth,read(ids[PBS.CONTENT]),charge,actor=actor)
+        TSR._receipts(project,request_id,selected,pins,read(job_id),auth,read(ids[PBS.CONTENT]),charge,actor=actor,manifest=m)
     need(AT.refs(m,roots) == refs and STORE.live_manifest(m).d == m.d and m.source_ok()
          and E.SG.stamp(m.trust) == stamp and I._journal(m,current['head']) == current,
          'changed source, authority, journal or evidence')

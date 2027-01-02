@@ -95,10 +95,14 @@ def _records(m,project,graph,roots,*,actor):
     return pins,refs
 
 
-def _receipts(project,rid,selected,pins,jobs,auth,content,charge,*,actor):
+def _receipts(project,rid,selected,pins,jobs,auth,content,charge,*,actor,manifest=None):
     if actor:
         from studio import typed_cel_settlement as TCS
         if TCS.is_request(project,rid):
+            from studio import typed_paint_sequence as paint
+            if manifest is not None and sum(j['disposition']==paint.C.PAINT for j in jobs['jobs'])>paint.LIMIT:
+                # Only a historical journal comparison, never a return roster.
+                return TCS._published_first(manifest,project,rid,selected,pins,jobs,auth,content,charge)
             return TCS.receipts(project,rid,selected,pins,jobs,auth,content,charge)
         from studio import typed_plate_settlement as TPS
         if TPS.is_request(project,rid):
@@ -161,7 +165,7 @@ def prefix(m,project,job_id,selected,body,request_id):
     need(type(entry) is dict and set(entry)=={'identity','backend'} and entry['identity']==terminal['backend']
          and entry['identity']['fixture'] is False and getattr(entry['backend'],'fixture',True) is False,
          'unavailable or different isolated executor')
-    _receipts(project,request_id,selected,pins,read(job_id),auth,read(ids['terminal_evidence']),charge,actor=actor)
+    _receipts(project,request_id,selected,pins,read(job_id),auth,read(ids['terminal_evidence']),charge,actor=actor,manifest=m)
     head = TR._journal(m,auth,settled,charge,terminal,pins,ids)
     need(head==current['head'],'journal changed during reconciliation')
     doc,_ = STORE.Store(m,'live')._load(head)

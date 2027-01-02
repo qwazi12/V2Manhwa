@@ -161,6 +161,36 @@ class Tests(unittest.TestCase):
                 S.receipts(*args)
 
 
+    def test_first_published_receipt_never_completes_the_roster(self):
+        project,jid,pins,jobs,approved,rows = serial(257)
+        partial = dict(project,stages=project['stages'][:3])
+        st = partial['stages'][-1]
+        first = rows[0]
+        def args(row=first,doc=partial):
+            return (doc,row['request_id'],st['inputs'],pins,jobs,
+                    row['authorization'],row['content'],row['charge'])
+        with self.assertRaises(ValueError):
+            S._first_files(*args(),approved)
+        for later in rows[1:]:
+            for i in S.PBS._ids(S.ROLE,later['request_id']).values():
+                pins.pop(i,None)
+        self.assertIsNone(S._first_files(*args(),approved))
+        with self.assertRaises(ValueError):
+            S.receipts(*args())
+        for row,doc,roster in ((first,project,approved),(first,partial,approved[:-1]),
+                              (rows[1],partial,approved),(first,partial,approved[::-1])):
+            with self.assertRaises(ValueError):
+                S._first_files(*args(row,doc),roster)
+        for key in ('authorization','content','charge'):
+            damaged = deepcopy(first)
+            damaged[key]['provider_request_sha256'] = '1'*64
+            with self.assertRaises(ValueError):
+                S._first_files(*args(damaged),approved)
+        stale = deepcopy(pins)
+        stale[jobs['selected_inputs'][0]['id']]['version'] += 1
+        with self.assertRaises(ValueError):
+            S._first_files(*args()[:3],stale,*args()[4:],approved)
+
     def test_serial_metadata_only(self):
         args = serial()
         before = deepcopy(args)

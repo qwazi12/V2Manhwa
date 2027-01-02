@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `bdc0c6258a2f0a94e8fcfe1ab7057f1b91a02fd4`
+Unsigned one scene waits for owner source permission. Held shadow plans bind source designs to per-rate visibility and occlusion pins. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_calibrated_path` 21/21.
+1,761 open. Live signatures, execution and media untested. No shadow measurement or paint authorized. Next check first-batch settlement.
+
 ## Stage 1 · `1b30d1125439b5d7c39b048db157e5e4b21bd108`
 Unsigned one scene waits for owner source permission. Public next-metadata and production audit both retain the unsigned actor holds. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_actor_view_inputs` 21/21.
 1,761 open. Live signatures, execution and media untested. Next validate frozen choice answers.
