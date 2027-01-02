@@ -140,6 +140,8 @@ def after_previews(m,project,home,base_sha,stages,graph,scope,orders,batches,*,p
         world.update(state.roots(graph,home))
         existing = {s for s,items in graph[1].items()
                     if any(o['kind'] in (sound.TW.KINDS | sound.MIX_KINDS | cels.KINDS | state.GLOBAL_KINDS | {sound.ROLE}) for o in items)}
+        from studio import typed_prop_intake as PI
+        existing.update(PI.stages(graph))
         existing.update(s for sources in world.values() for s in sources)
         if cels.ROOT in graph[0]:
             existing.add(cels.ROOT)
@@ -157,6 +159,7 @@ def after_previews(m,project,home,base_sha,stages,graph,scope,orders,batches,*,p
             sound.current_record(m,project,home,base_sha,stages,graph,scope,orders)
             phase = 'Current independent state evidence required for the same local plan.'
             doc,requests,holds = state.global_batch(project,home,graph,scope,orders)
+            doc,requests,holds = state.resume(m,project,home,graph,scope,orders,(doc,requests,holds))
         if not requests and not holds:
             phase = 'Current registered painter model, local visibility and preview evidence required.'
             doc,requests,holds = cels.batch(project,home,graph,scope,orders,batches)

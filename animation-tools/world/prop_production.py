@@ -16,6 +16,8 @@ from manifest import Manifest,guard,Blocked,dependency_refs
 from studio import signer as SG
 
 KIND='prop-continuity-production';FORMAT=KIND+'-2';RULES='prop-production-2'
+FIELDS={'format','project_identity','roles','measurements','art','author','author_statement','approval'}
+PRIVATE_FIELDS=FIELDS|{'source_event','source_scope_sha256'}
 MEAS='prop-calibration-evidence-1';OBS='prop-measurement-observation-1'
 ROLES={'plan':'plan-2','stage':'stage','motion':'motion','camera':'camera','actor_plan':'actor-state-plan','actor_tracks':'actor-state-tracks','visibility':'actor-visibility','air_roster':'air-roster','air_spec':'air-spec','air_tracks':'air-tracks','directives':'world-directives'}
 class Invalid(ValueError):pass
@@ -151,7 +153,9 @@ def observation(raw,observations):
 def author_facts(doc,project,record):
     """An accountable author signs the exact evidence payload before review.
     The two signatures cannot sign each other recursively: only the reviewer
-    signs the author's exact signed statement along with the payload."""
+    signs the author's exact signed statement along with the payload.
+    Private packets include the original event and source scope digest in
+    both signed payloads. Original root packets keep their exact fields."""
     return SG.facts(action='author-prop-production-evidence',project=project,artifact=record['id'],version=record['version'],fingerprint=record['fp'],sha256=record['sha256'],gate='prop-production',rule_version=RULES,unit='prop',units=sorted(doc['measurements']),decision='authored-source-measurement-roster',evidence=digest({k:v for k,v in doc.items() if k not in ('author_statement','approval')}))
 
 def facts(doc,project,record):
@@ -177,6 +181,84 @@ def verify_signers(doc,project,record,trust,ledger):
     return True
 
 
+def _review(c,m,rec,a,d):
+    """Current exact native scope. Only the final consumer records the events."""
+    from studio import typed_prop_intake as intake
+    private=a['kind']==intake.KIND or any(rec[r['id']][1]['kind']==intake.KIND for r in a['parents'])
+    wait(a.get('draft') is False,'draft prop production packet cannot authorize native work')
+    need(set(d)==(PRIVATE_FIELDS if private else FIELDS) and d['format']==FORMAT and isinstance(d['author'],str) and d['author'].strip(),'invalid prop production packet')
+    need(set(d['roles'])==set(ROLES),'incomplete exact native role roster')
+    need(same(d['project_identity'],m.source_scope()['identity']),'foreign cloned project review scope')
+    if private:
+        need(m.source_ok() and d['source_event']==m.d['source']['event']
+             and d['source_scope_sha256']==SG.digest(m.source_scope()),'foreign private prop grant')
+    if a['kind']==intake.KIND:
+        need(a['id'] not in rec and d['measurements']=={} and d['art']=={},
+             'only preflight for a new empty prop review is supported')
+        packets=[]
+    else:
+        need(a['kind']==KIND,'unknown prop review target')
+        packets=[r['id'] for r in a['parents'] if rec[r['id']][1]['kind'] in ('data',intake.KIND)
+                 and rec[r['id']][0].suffix=='.json' and CEL.read(rec[r['id']][0]).get('format')==FORMAT]
+        need(len(packets)==1 and same(CEL.read(rec[packets[0]][0]),d),'exact independent supplied review packet missing or changed')
+        if rec[packets[0]][1]['kind']==intake.KIND:
+            intake.require_packet(m,c,rec,a,packets[0],d)
+    ids={};vals={}
+    def exact(r,kinds):
+        p,b=SP.selected(rec,r,kinds,'prop production evidence');SP.require_direct(a,[b['id']],'prop production');return p,b
+    for role,kind in ROLES.items():
+        p,b=exact(d['roles'][role],{kind});ids[role]=b['id'];vals[role]=CEL.read(p)
+    require=[*ids.values(),*packets]
+    # Exact selected (not guard-only) typed roles, same canonical native ancestry.
+    for role,parents in [('stage',['plan']),('motion',['plan','stage']),('camera',['plan','stage','motion']),('actor_plan',['plan','stage','directives']),('actor_tracks',['actor_plan','motion','visibility']),('air_roster',['stage','directives']),('air_spec',['air_roster','directives']),('air_tracks',['motion','air_roster','air_spec'])]:
+        need({ids[x] for x in parents}<=m._upstream(ids[role]),'foreign exact native role ancestry '+role)
+    P,S,M=vals['plan'],vals['stage'],vals['motion']
+    numeric=PC.analyze(P,S,M,vals['actor_plan'],vals['actor_tracks'],vals['air_roster'],vals['air_spec'],vals['air_tracks'],vals['visibility'],vals['camera'])
+    need(a.get('shot') in (None,'all') and a.get('frames')==[0,numeric['samples_n']-1],'prop production native scope differs')
+    # Direct artifact cannot be a diagnostic PCW ancestor. All actual
+    # source/native/current witnesses and independent source grant required.
+    try:
+        from policy import POLICY
+        from gateset import witness
+        guard(m,require,POLICY,'release',witness(m))
+    except Blocked as e:raise Hold('upstream approved source/native witnesses incomplete: '+str(e)[:150])
+    semantic=prop_geometry(P,S,M,numeric);props=semantic['props']
+    need(set(d['measurements'])==set(d['art'])==set(props),'missing/extra prop calibration or design art')
+    for pid,row in props.items():
+        p,b=exact(d['measurements'][pid],{'data'});require.append(b['id']);raw=CEL.read(p);measurement(row,raw,pin(b))
+        # Raw observation source refs are exact separate direct artifacts,
+        # independent of the native output and the signed packet.
+        measured=[]
+        for r in raw['source_observations']:
+            ep,er=exact(r,{'data'})
+            need(er['id']!=b['id'] and ids['motion'] not in m._all_upstream(er['id']),'calibration observation derived from native result')
+            require.append(er['id']);measured.append(CEL.read(ep))
+        observation(raw,measured)
+        arts=d['art'][pid];wait(isinstance(arts,list) and arts,'missing exact visual source asset')
+        matched=False
+        for ar in arts:
+            ep,er=exact(ar,{'asset-pack','environment-prop-rgba'});require.append(er['id'])
+            if er['kind']=='asset-pack':
+                source=CEL.read(ep);rows=[p for p in source['props'] if p['id']==pid]
+                need(len(rows)==1,'asset pack names wrong prop');matched=True
+                if row['transport']:
+                    w=row['transport']['source_relation'];need(rows[0]['owner']==w['actor'] and rows[0]['side']==w['hand'][0],'asset source prop owner/side differs')
+            else:
+                from world import environment_art_returns as EAR
+                rr=EAR.native_prop_row(rec,er['id'],c,m)
+                need(rr['prop']['id']==pid and same(rr['prop']['shape'],row['shape']) and rr['prop']['material']==row['material'] and rr['parents']['motion']['id']==ids['motion'] and rr['parents']['camera']['id']==ids['camera'],'foreign exact environment prop art')
+                matched=True
+        wait(matched,'independent source visual prop asset missing')
+    # No unselected or invented role. Guard-only code remains separate.
+    used=set(require);actual={r['id'] for r in a['parents'] if rec[r['id']][1]['kind']!='code'}
+    need(used==actual,'undeclared/unused prop production evidence parent')
+    try:guard(m,[*used,*[r['id'] for r in a.get('guard_parents',[])]],POLICY,'release',witness(m))
+    except Blocked as e:raise Hold('approved calibration/art/source proof missing: '+str(e)[:150])
+    events=m.ledger()
+    verify_signers(d,m.d['project'],rec[ids['motion']][1],m.trust,events if packets else dict(events))
+    return props
+
+
 def gate(c):
     """Supplied signed evidence packet. Never accept draft ancestor as authority.
     The signed facts bind the current exact motion parent (no self hash cycle)."""
@@ -186,65 +268,12 @@ def gate(c):
     try:
         m=Manifest(c.m.path,project=c.m.project,trust=c.m.trust);rec=G.closure(m,c.id,G.declared_paths(c));a=rec[c.id][1];d=CEL.read(rec[c.id][0])
         need(a['kind']==KIND and rec[c.id][0]==Path(c.file).resolve() and all(c.m.d['artifacts'].get(i)==r for i,(_,r) in rec.items()),'stale registered prop production packet')
-        wait(a.get('draft') is False,'draft prop production packet cannot authorize native work')
-        need(set(d)=={'format','project_identity','roles','measurements','art','author','author_statement','approval'} and d['format']==FORMAT and isinstance(d['author'],str) and d['author'].strip(),'invalid prop production packet')
-        need(set(d['roles'])==set(ROLES),'incomplete exact native role roster')
-        need(same(d['project_identity'],m.source_scope()['identity']),'foreign cloned project review scope')
-        packets=[r['id'] for r in a['parents'] if rec[r['id']][1]['kind']=='data' and rec[r['id']][0].suffix=='.json' and CEL.read(rec[r['id']][0]).get('format')==FORMAT]
-        need(len(packets)==1 and same(CEL.read(rec[packets[0]][0]),d),'exact independent supplied review packet missing or changed')
-        ids={};vals={}
-        def exact(r,kinds):
-            p,b=SP.selected(rec,r,kinds,'prop production evidence');SP.require_direct(a,[b['id']],'prop production');return p,b
-        for role,kind in ROLES.items():
-            p,b=exact(d['roles'][role],{kind});ids[role]=b['id'];vals[role]=CEL.read(p)
-        require=[*ids.values(),*packets]
-        # Exact selected (not guard-only) typed roles, same canonical native ancestry.
-        for role,parents in [('stage',['plan']),('motion',['plan','stage']),('camera',['plan','stage','motion']),('actor_plan',['plan','stage','directives']),('actor_tracks',['actor_plan','motion','visibility']),('air_roster',['stage','directives']),('air_spec',['air_roster','directives']),('air_tracks',['motion','air_roster','air_spec'])]:
-            need({ids[x] for x in parents}<=m._upstream(ids[role]),'foreign exact native role ancestry '+role)
-        P,S,M=vals['plan'],vals['stage'],vals['motion']
-        numeric=PC.analyze(P,S,M,vals['actor_plan'],vals['actor_tracks'],vals['air_roster'],vals['air_spec'],vals['air_tracks'],vals['visibility'],vals['camera'])
-        need(a.get('shot') in (None,'all') and a.get('frames')==[0,numeric['samples_n']-1],'prop production native scope differs')
-        # Direct artifact cannot be a diagnostic PCW ancestor. All actual
-        # source/native/current witnesses and independent source grant required.
-        try:
-            from policy import POLICY
-            from gateset import witness
-            guard(m,require,POLICY,'release',witness(m))
-        except Blocked as e:raise Hold('upstream approved source/native witnesses incomplete: '+str(e)[:150])
-        semantic=prop_geometry(P,S,M,numeric);props=semantic['props']
-        need(set(d['measurements'])==set(d['art'])==set(props),'missing/extra prop calibration or design art')
-        for pid,row in props.items():
-            p,b=exact(d['measurements'][pid],{'data'});require.append(b['id']);raw=CEL.read(p);measurement(row,raw,pin(b))
-            # Raw observation source refs are exact separate direct artifacts,
-            # independent of the native output and the signed packet.
-            measured=[]
-            for r in raw['source_observations']:
-                ep,er=exact(r,{'data'})
-                need(er['id']!=b['id'] and ids['motion'] not in m._all_upstream(er['id']),'calibration observation derived from native result')
-                require.append(er['id']);measured.append(CEL.read(ep))
-            observation(raw,measured)
-            arts=d['art'][pid];wait(isinstance(arts,list) and arts,'missing exact visual source asset')
-            matched=False
-            for ar in arts:
-                ep,er=exact(ar,{'asset-pack','environment-prop-rgba'});require.append(er['id'])
-                if er['kind']=='asset-pack':
-                    source=CEL.read(ep);rows=[p for p in source['props'] if p['id']==pid]
-                    need(len(rows)==1,'asset pack names wrong prop');matched=True
-                    if row['transport']:
-                        w=row['transport']['source_relation'];need(rows[0]['owner']==w['actor'] and rows[0]['side']==w['hand'][0],'asset source prop owner/side differs')
-                else:
-                    from world import environment_art_returns as EAR
-                    rr=EAR.native_prop_row(rec,er['id'],c,m)
-                    need(rr['prop']['id']==pid and same(rr['prop']['shape'],row['shape']) and rr['prop']['material']==row['material'] and rr['parents']['motion']['id']==ids['motion'] and rr['parents']['camera']['id']==ids['camera'],'foreign exact environment prop art')
-                    matched=True
-            wait(matched,'independent source visual prop asset missing')
-        # No unselected or invented role. Guard-only code remains separate.
-        used=set(require);actual={r['id'] for r in a['parents'] if rec[r['id']][1]['kind']!='code'}
-        need(used==actual,'undeclared/unused prop production evidence parent')
-        try:guard(m,[*used,*[r['id'] for r in a.get('guard_parents',[])]],POLICY,'release',witness(m))
-        except Blocked as e:raise Hold('approved calibration/art/source proof missing: '+str(e)[:150])
-        verify_signers(d,m.d['project'],rec[ids['motion']][1],m.trust,m.ledger())
-        need(G.closure(Manifest(m.path,project=m.project,trust=m.trust),c.id,G.declared_paths(c))==rec,'source/native evidence changed during production admission')
+        props=_review(c,m,rec,a,d)
+        current=Manifest(m.path,project=m.project,trust=m.trust)
+        need(current.d==m.d and current.source_ok() and G.closure(current,c.id,G.declared_paths(c))==rec,
+             'source/native evidence changed during production admission')
+        from studio import source_normalization as SN
+        SN._merge_ledger(c,m)
         return line('PASS',f'{len(props)} exact source/native calibrated prop roles, full native scope; actual rendered visual/contact still mandatory downstream')
     except Hold as e:return line('NEEDS REVIEW',str(e)[:250])
     except (Exception,SystemExit) as e:return line('FAIL',str(e)[:250])
@@ -257,8 +286,14 @@ def build(entries):
     all current parents, not this worker's claims."""
     from motion import worker as W
     from world import record_worker as RW
-    i,d=RW.pick(entries,('data',),(FORMAT,))
-    need(isinstance(d,dict) and set(d)=={'format','project_identity','roles','measurements','art','author','author_statement','approval'} and set(d['roles'])==set(ROLES),'exact signed prop review packet roles missing')
+    from studio import typed_prop_intake as intake
+    i,d=RW.pick(entries,('data',intake.KIND),(FORMAT,))
+    fields=PRIVATE_FIELDS if entries[i]['kind']==intake.KIND else FIELDS
+    need(isinstance(d,dict) and set(d)==fields and set(d['roles'])==set(ROLES),'exact signed prop review packet roles missing')
+    if entries[i]['kind']==intake.KIND:
+        intake.envelope(d)
+        need(len([j for j,q in entries.items() if q['kind']!='code'])==len(ROLES)+1
+             and intake.identity_from_file(entries[i])==i,'wrong private prop review or selected evidence')
     used={i}
     def select(r,kinds):
         j=r['id'];need(j in entries and entries[j]['kind'] in kinds and same(RW.pin(j,entries),r),'stale/foreign selected prop proof input')

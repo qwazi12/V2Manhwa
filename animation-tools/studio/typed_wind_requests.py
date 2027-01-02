@@ -271,6 +271,17 @@ def _scene(graph,row,inputs,*,prop_count=None,reviews=()):
             items = [out[s][0] for s in inputs[key]]
             evidence[field] = items if key in MANY else items[0]
     derived,insert = {},{}
+    if prop_count is not None:
+        from studio import typed_prop_intake as PI
+        if PI.stages(graph):
+            need(prop_count==0 and PROP_REVIEW not in inputs,
+                 'private prop review requires exactly the empty local prop roster')
+            proposal = PI.replay(graph,PI.inputs(graph,row))
+            sid = proposal['id']
+            packet, = out[sid]
+            need(not packet.get('source') and packet['kind']==PI.KIND and packet['id']==sid,
+                 'foreign or unregistered private prop declaration')
+            derived[sid] = evidence['prop_review_packet'] = packet
     for r in reviews:
         if not r.proposal:
             continue

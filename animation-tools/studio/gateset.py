@@ -397,6 +397,10 @@ def typed_air_review_gate(c):
     from studio import typed_air_intake as AIR_INTAKE
     return AIR_INTAKE.gate(c)
 
+def typed_prop_review_gate(c):
+    from studio import typed_prop_intake as PROP_INTAKE
+    return PROP_INTAKE.gate(c)
+
 def typed_continuity_review_gate(c):
     from studio import typed_continuity_intake as TCI
     return TCI.gate(c)
@@ -407,11 +411,13 @@ REVIEW_INTAKE_CODE=list(dict.fromkeys(CONT_CODE+[
     'finish/production_cel_worker.py','studio/typed_plan_bindings.py','studio/typed_stage_requests.py',
     'world/source_proof.py','studio/typed_design_requests.py']))
 DIRECTIVE_INTAKE_CODE=list(dict.fromkeys(WSPCODE+REVIEW_INTAKE_CODE+['studio/typed_directive_intake.py']))
+PROP_INTAKE_CODE=list(dict.fromkeys(REVIEW_INTAKE_CODE+['studio/typed_prop_intake.py']+WSPCODE+ENVART+PRODUCTIONCEL+['world/prop_production.py','world/prop_continuity.py','motion/rectangular_props.py','world/prop_continuity_scope.py','world/source_fixed_support.py','world/prop_transport.py','gates/prop_transport_gate.py','gates/motion_camera.py','world/record_worker.py','world/actor_state.py','world/motion3_air.py','world/background_gate.py','world/background_plan.py','motion/stage.py','motion/place_scope.py','motion/locomotion_chain.py','motion/worker.py','plan/schema.py','character/skeleton.py','character/common.py','studio/signer.py','studio/manifest.py']))
 AIR_INTAKE_CODE=list(dict.fromkeys(REVIEW_INTAKE_CODE+['studio/typed_air_intake.py']+['world/air_model_qualification.py','world/approved_wind.py','world/approved_world_compile.py','world/source_proof.py','world/motion3_air.py','world/air_invariants.py','studio/signer.py','studio/manifest.py','grey3d/motion3_clock.py']+LOCAL_ENV_SOURCE_CODE))
 
 ROUTES={
  'typed-directive-review-intake':{'typed-directive-review-intake':(typed_directive_review_gate,DIRECTIVE_INTAKE_CODE)},
  'typed-air-review-intake':{'typed-air-review-intake':(typed_air_review_gate,AIR_INTAKE_CODE)},
+ 'typed-prop-review-intake':{'typed-prop-review-intake':(typed_prop_review_gate,PROP_INTAKE_CODE)},
  'typed-continuity-review-intake':{'typed-continuity-review-intake':(typed_continuity_review_gate,REVIEW_INTAKE_CODE)},
  'recurring-source-state-work':{'recurring-source-state-work':(recurring_state_work_gate,SNCODE+['studio/recurring_state_work_record.py','series/recurring_state_scope.py','studio/panel_state_work_record.py','series/panel_state_scope.py','plan/source_population_work.py','series/catalog.py','finish/production_cel_worker.py','finish/production_cels.py','studio/role_output.py'])},
  'chapter-panel-state-work':{'chapter-panel-state-work':(panel_state_work_gate,SNCODE+['studio/panel_state_work_record.py','series/panel_state_scope.py','plan/source_population_work.py','series/catalog.py','finish/production_cel_worker.py','finish/production_cels.py','studio/role_output.py'])},
@@ -750,7 +756,7 @@ ROUTES={
  SAR.KIND:{'ambient-response':(SAR.gate,['world/source_ambient_response.py','world/source_state_effects.py','world/motion3_air.py','world/wind_adapter.py','world/record_worker.py','world/background_gate.py','plan/story.py','plan/planner.py','motion/worker.py'])},
  'source-state-effects':{'source-state-effects':(SSE.gate,['world/source_weather_evidence.py','world/precipitation_exposure.py','world/precipitation_record.py','world/source_state_effects.py','world/record_worker.py','plan/planner.py','plan/schema.py','plan/story.py','world/actor_state.py','world/motion3_air.py','world/background_gate.py']),'physical-execution':(NCP.physical_execution,CONT_CODE+['world/native_continuity_proof.py','world/source_state_effects.py','world/actor_state.py','world/motion3_air.py','world/background_gate.py','world/source_weather_evidence.py','world/precipitation_exposure.py','world/precipitation_record.py'])},
  'prop-continuity':{'prop-continuity':(PCW.gate,['world/prop_continuity.py','motion/rectangular_props.py','world/prop_continuity_scope.py','world/source_fixed_support.py','gates/motion_camera.py','world/record_worker.py','world/actor_state.py','world/motion3_air.py','world/background_gate.py','world/background_plan.py','motion/stage.py','motion/place_scope.py','motion/locomotion_chain.py','plan/schema.py','character/skeleton.py'])},
- PPP.KIND:{'production':(PPP.gate,WSPCODE+ENVART+PRODUCTIONCEL+['world/prop_production.py','world/prop_continuity.py','motion/rectangular_props.py','world/prop_continuity_scope.py','world/source_fixed_support.py','world/prop_transport.py','gates/prop_transport_gate.py','gates/motion_camera.py','world/record_worker.py','world/actor_state.py','world/motion3_air.py','world/background_gate.py','world/background_plan.py','motion/stage.py','motion/place_scope.py','motion/locomotion_chain.py','motion/worker.py','plan/schema.py','character/skeleton.py','character/common.py','studio/signer.py','studio/manifest.py'])},
+ PPP.KIND:{'production':(PPP.gate,PROP_INTAKE_CODE)},
  'actor-state-tracks':{'actors':(WG.actors,['world/state_gate.py','world/source_actor_state_scope.py','motion/source_transition.py','world/plan_world.py','world/actor_review_handoff.py','world/actor_performance.py','world/source_proof.py','studio/manifest.py','studio/signer.py','studio/source_review_identity.py','plan/continuity_obligations.py','plan/schema.py','plan/planner.py','world/continuity_record.py','world/actor_state.py','motion/living_continuity.py','world/motion3_air.py','world/visibility_worker.py','grey3d/motion3_clock.py']),'actor-art':(APERF.gate,['world/actor_performance.py','world/actor_review_handoff.py','studio/source_review_identity.py','studio/signer.py','world/state_gate.py','world/actor_state.py','world/visibility_worker.py','world/source_proof.py','grey3d/motion3_clock.py','plan/schema.py'])},
  'air-tracks':{'air':(WG.air,['world/air_model_qualification.py','world/state_gate.py','world/actor_state.py','world/motion3_air.py','grey3d/motion3_clock.py']),'physical-air':(AINV.gate,['world/air_model_qualification.py','world/air_invariants.py','world/state_gate.py','world/motion3_air.py','world/source_proof.py','grey3d/motion3_clock.py'])},
  'background-layout':{'layout':(BGC.layout,ENVART+PRODUCTIONCEL+['world/background_contracts.py','world/background_gate.py','world/background_plan.py','grey3d/motion3_clock.py','character/common.py']),'source-proof':(WSP.gate,WSPCODE+ENVART+PRODUCTIONCEL)},

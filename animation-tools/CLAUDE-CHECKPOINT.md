@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `496359497bb957af243cd160c5e1b9d3f420142c`
+Unsigned one scene waits for owner source permission. World and wind reviews require fresh, ordered inputs bound to the grant. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_directive_intake typed_wind_intake` 26/26.
+Live signatures, observers and media untested. 1,761 open. Next verify AIR calibration and zero-prop intake with all four private guards.
+
 ## Stage 1 · `1cf466fc32004db836458cf543d239b0cd5ef901`
 Unsigned one scene waits for owner source permission. Continuity ledger now precedes private author and reviewer evidence. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_continuity_intake typed_wind_intake typed_visible_replay` 29/29.
 Live signatures, observer and media untested. 1,761 open. Next check world and wind review evidence after permission renewal.

@@ -907,6 +907,10 @@ def declaration(mode,sid,params):
         from studio import typed_air_intake as I
         need(set(params)=={'output_id','scope_sha256','packet_sha256'},'exact world subject and review digest required')
         return I.WORKER,'world',[I.declaration(params['output_id'],params['scope_sha256'],params['packet_sha256'])]
+    if mode==RUN.TYPED_PROP_MODE:
+        from studio import typed_prop_intake as I
+        need(set(params)=={'output_id','scope_sha256','packet_sha256'},'exact world subject and review digest required')
+        return I.WORKER,'world',[I.declaration(params['output_id'],params['scope_sha256'],params['packet_sha256'])]
     if mode==RUN.TYPED_CONTINUITY_MODE:
         from studio import typed_continuity_intake as I
         need(set(params)=={'output_id','scope_sha256','packet_sha256'},'exact continuity subject and review digest required')
@@ -1925,6 +1929,16 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
                  and not any(o['kind']==I.KIND
                              for n,items in out.items() for o in items),
                  'one private review required for the exact air input roster')
+        if mode==RUN.TYPED_PROP_MODE:
+            from studio import typed_prop_intake as I
+            need(I.dependencies(q['needs'],selected) and set(selected)==available
+                 and all(len(out[n])==1 and out[n][0]['id']==i
+                         for n,i in zip(q['needs'],selected,strict=True))
+                 and I.roles([out[n][0]['kind'] for n in q['needs']])
+                 and all(not out[n][0].get('source') for n in q['needs'])
+                 and not any(o['kind']==I.KIND
+                             for n,items in out.items() for o in items),
+                 'one private review required for the exact prop input roster')
         if mode==RUN.TYPED_CONTINUITY_MODE:
             from studio import typed_continuity_intake as I
             need(q['needs']==selected[:3]+['src-continuity-author-source'] and len(selected)==4
@@ -2012,7 +2026,16 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from world import prop_production as PPP
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};counts=Counter(kinds[i] for i in selected)
-            need(all(counts.pop(kind,0)==1 for kind in PPP.ROLES.values()) and counts.get('data',0)>=1 and set(counts)<={'data','asset-pack','environment-prop-rgba'} and set(selected)==available,'exact selected native roles and supplied review/calibration/art required')
+            if RUN.TYPED_PROP_MODE in counts:
+                from studio import typed_prop_intake as I
+                need(len(selected)==12 and set(selected)==available and kinds[selected[11]]==I.KIND,
+                     'exact private prop review roster required')
+                review,rest=selected[11],selected[:11]
+                need(review in by and RUN.coordinator_mode(by[review])==I.MODE
+                     and by[review]['inputs']==rest and I.roles([kinds[i] for i in rest]),
+                     'private prop review differs from selected inputs')
+            else:
+                need(all(counts.pop(kind,0)==1 for kind in PPP.ROLES.values()) and counts.get('data',0)>=1 and set(counts)<={'data','asset-pack','environment-prop-rgba'} and set(selected)==available,'exact selected native roles and supplied review/calibration/art required')
             st['run']=['{py}',worker,'--inputs','{inputs}','--output','{stage}']+(['--output-id',makes[0]['id']] if q['params'].get('scoped') else [])
 
         if mode==RUN.SEMANTIC_REVIEW_MODE:

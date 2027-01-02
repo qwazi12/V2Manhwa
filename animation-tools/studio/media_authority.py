@@ -98,6 +98,7 @@ _DESIGN_METADATA={'design-candidate-batch':'design-art-candidate-set',
 ORDINARY_SCENE_PRIVATE={
     'typed-directive-review-intake':('studio/typed_directive_intake.py','typed-directive-review-intake'),
     'typed-air-review-intake':('studio/typed_air_intake.py','typed-air-review-intake'),
+    'typed-prop-review-intake':('studio/typed_prop_intake.py','typed-prop-review-intake'),
     'typed-continuity-review-intake':('studio/typed_continuity_intake.py','typed-continuity-review-intake'),
     'typed-pose-amodal-intake':('studio/typed_pose_intake.py','articulation-amodal-review-packet'),
     'design-art-return-bytes':(_DESIGN_RETURN_WORKER,'design-art-return-bytes'),

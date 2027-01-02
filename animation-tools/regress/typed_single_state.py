@@ -64,6 +64,29 @@ class Tests(unittest.TestCase):
         doc,requests,held = T.batch(missing,h,G(missing,h),W.repin(missing,scope),orders)
         self.assertEqual((doc,requests),(missing,[]))
         self.assertIn(T.REVIEW,held[0]['reason'])
+        # Inert packet hashes declare an independent decision, never a witness.
+        from studio import typed_prop_intake as PI
+        graph = G(missing,h)
+        row, = scope[T.TW.TP.FIELD]
+        ids = PI.inputs(graph,row)
+        self.assertEqual(len(ids),11)
+        q = PI.proposal('4'*64,'5'*64,ids,graph)
+        draft = T.TW.DG.extend(missing,[q],h)['project']
+        graph = G(draft,h)
+        repinned = W.repin(draft,scope)
+        result = T.batch(draft,h,graph,repinned,orders)
+        alternate,proposals,holds = result
+        self.assertFalse(holds)
+        self.assertEqual([a['mode'] for a in proposals],[T.TW.state.PROP_PROOF,T.TW.state.STATE_JOIN])
+        self.assertEqual(proposals[0]['inputs'],[*ids,q['id']])
+        with self.assertRaises((ValueError,PI.MA.Refused)):
+            T.resume(None,draft,h,graph,repinned,orders,result)
+        ref = F.ref(h,'late-state-graph.json',alternate)
+        restored = RUN.load(ref['path'],None,expected_project_sha=ref['sha256'])[0]
+        self.assertEqual(T.batch(restored,h,G(restored,h),W.repin(restored,scope),orders),(alternate,[],[]))
+        conflict = dict(draft,stages=[*p['stages'],draft['stages'][-1]])
+        with self.assertRaises((ValueError,RUN.Invalid)):
+            T.batch(conflict,h,G(conflict,h),W.repin(conflict,scope),orders)
         h,p,scope,orders = fixture(self,base)
         path = F.ref(h,'state-graph.json',p)
         loaded,*_ = RUN.load(path['path'],None,expected_project_sha=path['sha256'])

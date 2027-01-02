@@ -683,6 +683,7 @@ def closure(nodes,edges):
 GATE_FLOOR={
  'typed-directive-review-intake':{'typed-directive-review-intake'},
  'typed-air-review-intake':{'typed-air-review-intake'},
+ 'typed-prop-review-intake':{'typed-prop-review-intake'},
  'typed-continuity-review-intake':{'typed-continuity-review-intake'},
  'typed-scene-asset-source-authority':{'source-context'},
  'typed-scene-design-work-orders':{'source-design-work'},

@@ -39,10 +39,40 @@ def roots(graph,home):
     return inputs
 
 
+def resume(m,project,home,graph,scope,orders,result):
+    """Only a witnessed local sound continuation can discover a late prop review."""
+    from studio import typed_prop_intake as PI
+    stages = PI.stages(graph)
+    if len(orders['scenes'])!=1 or orders['scenes'][0]['props'] or REVIEW in roots(graph,home):
+        need(not stages,'private prop review outside an empty local scene')
+        return result
+    row, = scope[TW.TP.FIELD]
+    parents = PI.inputs(graph,row)
+    proposal = PI.replay(graph,parents)
+    if proposal:
+        sid = proposal['id']
+        need(PI.verify_derived(m,project,parents,sid)==sid,'unwitnessed private prop proof')
+        return result
+    doc,requests,holds = result
+    need(doc==project and not requests and holds and REVIEW in holds[0]['reason']
+         and not stages,'expected the current missing prop review')
+    digest,q = PI.pending(m,project,parents)
+    need(TW.PC.hash_ok(digest),'exact current prop review subject required')
+    if q is None:
+        return project,[],[dict(holds[0],scope_sha256=digest),*holds[1:]]
+    need(q==PI.proposal(digest,q['params']['packet_sha256'],parents,graph)
+         and q['id'] not in graph[0],'changed private prop request')
+    return TW._replay(project,home,graph,[q],[])
+
+
 def batch(project,home,graph,scope,orders):
     """Replay wind first, then submit only the two ordinary state declarations."""
     home = Path(home).resolve()
+    from studio import typed_prop_intake as PI
+    private = PI.stages(graph)
     sources = roots(graph,home)
+    need(not private or (not sources and len(orders['scenes'])==1 and not orders['scenes'][0]['props']),
+         'mixed or unrelated private prop review')
     present = {sid for sid,items in graph[1].items() if any(o['kind'] in KINDS for o in items)}
     need(not KINDS.intersection(scope['bindings']) and present<=set(scope['auxiliary']),
          'state producers must belong to the local plan alone')
@@ -53,7 +83,7 @@ def batch(project,home,graph,scope,orders):
         need(set(sources.get(REVIEW,()))<=set(scope['auxiliary']),'unbound native prop review')
     doc,requests,waiting = TW.batch(project,home,graph,scope,orders)
     if requests or waiting:
-        need(not present,'state before required world and wind evidence')
+        need(not present and not private,'state before required world and wind evidence')
         return doc,requests,waiting
     # Wind already checked this exact prop list against the reconstructed
     # projected plan and the independent department order, including [].
@@ -67,6 +97,10 @@ def batch(project,home,graph,scope,orders):
     if state:
         positions = {sid:n for n,sid in enumerate(graph[0])}
         world_end = max(positions[q['id']] for q in proposals if q['mode'] not in KINDS)
+        if private:
+            sid, = private
+            need(world_end<positions[sid] and all(positions[i]>positions[sid] for i in present),
+                 'prop intake must follow the complete local world and precede state')
         need(all(positions[sid]>world_end for sid in present),
              'native admission declared before the world and wind batch')
     elif REVIEW not in sources:
