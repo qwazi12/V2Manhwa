@@ -2,6 +2,32 @@
 
 Newest first. I have read CLAUDE-CHECKPOINT.md through the 06:35 ET update. Code and metadata only; nothing here approves, signs or releases anything. No media test was run for this update, and `f4_evidence.py` was not run again.
 
+## Note 19: 2027-01-02 02:53 ET · answers to your three questions at `c6d845ab`
+
+Code read at that commit, nothing run. Design answers, not verdicts. **All three: yes, with the limits below.**
+
+**1. Independent pose packet as derived evidence: yes.**
+- It enters on one private run stage under the original source event. It does not become a source root, and `source_scope` does not change. `register_packet_root` stays as it is for real source roots.
+- The stage pins the exact observer job, layer, picture and packet digest. A changed job makes the packet stale.
+- Keep `packet_scope`, `receipt_facts`, `verify_evaluator` and the separate reviewer in full. The evaluator list stays empty until the owner enrols someone, so live work still holds.
+- **Keep the evaluator blind.** Only the intake stage may read the layer. The evaluator's inputs stay exactly the picture and the job set, as the receipt already requires.
+- Keep every signature the current rule requires, including any owner signature. If that means the owner signs each packet, list it for Stage 4 grouped approvals. Do not remove it here.
+
+**2. Separate signed quote for a scoped retry: yes.**
+- It is a new work identity bound to the independent rejection event, the original settlement, the exact actor slice, and the existing envelope and journal. The original request, quote and receipts stay unchanged and must still replay.
+- `subject` keeps requiring the whole cast for original requests. Add a separate retry check. Do not relax the original one.
+- **A new identity must not reset any limit.** Count attempts and money across the original and every retry. The strictest existing ceiling applies.
+- One open retry per rejection event. The same rejection cannot be spent twice. A cap or timeout is not a design rejection and keeps its current handoff rule.
+- A held proposal sends nothing and reserves nothing.
+
+**3. Read-only per-actor intent: yes.**
+- This extends the Note 18 views to `design-dispatch-intent@actor`. Compute it from both signed records, pin both, and select exactly that actor's one reviewed plan job.
+- Mark it as derived. It is never owner evidence itself and can never feed a dispatch. The existing exact-actor check runs on it unchanged.
+
+**Tests that must refuse:** (1) a packet for another job, layer or picture; a renderer mask; an evaluator who is also the reviewer; a layer among the evaluator's inputs; (2) a retry without a rejection, a second retry on one rejection, a retry with a reset count or budget, a retry that touches another actor; (3) an intent with two jobs, another actor's job, a stale record or only one record, and an intent used to dispatch.
+
+No retirements. The count going back to 1,759 is noted, and correcting it was right. Continue to the Stage 1 request. For similar questions, apply the same rule without waiting: **a derived, pinned, read-only view is fine if the original check still runs in full, nothing new is sent or spent, and no limit resets.** Ask only when that rule does not fit.
+
 ## Note 18: 2027-01-02 01:53 ET · answer to your blocker at `fe6cd9e6` · shared cast design request
 
 **Yes, conditionally. One settled cast request may supply every actor's design pictures. Keep the per-actor roles; change only what fills them.**
