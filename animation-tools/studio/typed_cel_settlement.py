@@ -103,9 +103,9 @@ def scope(project,request_id,*,settled=True):
     return graph,ids,{i:i for i in ids.values()}
 
 
-def receipts(project,request_id,selected,pins,jobs,auth,content,charge):
-    """Bind verified transport to every nonblank cel of this single attempt."""
-    from studio import provider_live_gates as PLG, cel_work_orders
+def _metadata(project,request_id,selected,pins,jobs,auth,content,charge,paint):
+    """Common field checks. Each caller must independently derive the roster."""
+    from studio import provider_live_gates as PLG
     P.auth_shape(auth)
     st, = [s for s in project['stages'] if s['id']==request_id]
     jid = selected[0]
@@ -116,8 +116,6 @@ def receipts(project,request_id,selected,pins,jobs,auth,content,charge):
          and P.same(auth['inputs'],jobs['selected_inputs'])
          and P.same(jobs['selected_inputs'],[pins[i] for i in sorted(selected[1:-len(TD.PRQ.TOOLS)])]),
          'different approved drawing request, inputs or job set')
-    parts = cel_work_orders.partition(jobs,jid,jid)
-    paint = sorted(i for group in parts['paint_work_orders'] for i in group['jobs'])
     terminal = PBS._ids(ROLE,request_id)[PBS.TERMINAL]
     AT.exact(charge,'format project budget_key authorization_sha256 provider_request_sha256 '
              'attempt_id status charged_micro charge_basis terminal_evidence_sha256')
@@ -126,7 +124,16 @@ def receipts(project,request_id,selected,pins,jobs,auth,content,charge):
          and charge['charge_basis'] in ('provider-ledger','observed-subscription-no-paid')
          and (charge['charge_basis']!='observed-subscription-no-paid' or charge['charged_micro']==0),
          'incomplete paint roster, unsupported batch or different terminal charge')
-    rows = PLG.delivery_schema(auth,jobs,content)
+    return PLG.delivery_schema(auth,jobs,content)
+
+
+def receipts(project,request_id,selected,pins,jobs,auth,content,charge):
+    """Bind verified transport to every nonblank cel of this single attempt."""
+    from studio import cel_work_orders
+    jid = selected[0]
+    parts = cel_work_orders.partition(jobs,jid,jid)
+    paint = sorted(i for group in parts['paint_work_orders'] for i in group['jobs'])
+    rows = _metadata(project,request_id,selected,pins,jobs,auth,content,charge,paint)
     by_job = {j['id']:j for j in jobs['jobs']}
     for row in rows:
         key = row['job']
@@ -134,6 +141,115 @@ def receipts(project,request_id,selected,pins,jobs,auth,content,charge):
         need(CD.raw_want(decl,jobs,auth,content,charge)==(by_job[key],row),
              'wrong paint job or raw binding')
     return {r['job']:r for r in rows}
+
+
+def _current_pin(pins,i,kind):
+    from studio import scene_pipeline_requests as SP
+    p = SP.pin_shape(pins.get(i),kind)
+    need(p['id']==i,'aliased paint metadata pin')
+    return p
+
+
+def _series(project,jid,jobs,sequence):
+    """Check the declared serial roster and input identity, not live authority."""
+    by = {s['id']:s for s in project['stages']}
+    need(len(by)==len(project['stages']) and jid in by and project.get('render_mode')=='ordinary-prop'
+         and PC.rates_of(project)==list(PC.RATES),'missing or repeated ordinary drawing producer')
+    job = by[jid]
+    # The runner registers its code closure only at execution. Those pins
+    # still belong to the immutable job recipe and are checked in history().
+    declared_guards = [p['id'] for p in jobs['guard_inputs'] if p['kind']!='code']
+    need([i for i,s in by.items() for o in s.get('makes',()) if o['kind']==P.JOB_KIND]==[jid]
+         and len(job['makes'])==1 and job['makes'][0]['id']==jid
+         and RUN.coordinator_mode(job)=='jobs' and job['department']=='drawing' and not job.get('diagnostic')
+         and sorted(job['inputs'])==[p['id'] for p in jobs['selected_inputs']]
+         and sorted(job['guard_inputs'])==declared_guards,
+         'different original paint job producer or dependencies')
+    requests = []
+    for s in by.values():
+        for o in s.get('makes',()):
+            if o['kind']==TD.PRQ.KIND and (o.get('role')==ROLE or jid in s.get('inputs',())):
+                need(applies(project,o) and s['makes']==[TD.PRQ.declaration(s['id'],ROLE)]
+                     and TD.PRQ.validate_stage(s)==TD.PRQ.MODE and type(s.get('retries')) is int
+                     and s['retries']==0 and s['inputs'][:-len(TD.PRQ.TOOLS)]==[jid,*job['inputs']]
+                     and s['needs'][0]==jid,'wrong paint request or original selected inputs')
+                requests.append(s)
+    need([s['id'] for s in requests]==[q['request_id'] for q in sequence]
+         and all(s[k]==requests[0][k] for s in requests for k in ('inputs','needs','guard_inputs')),
+         'foreign, repeated or reordered serial paint request')
+    return requests
+
+
+def history(project,jid,pins,jobs,approved,rows):
+    """Require one complete metadata history, never certify an attempt.
+
+    The caller must separately authenticate the source, owner, request bodies,
+    signed journal positions and actual witnesses. No prefix is consumable.
+    """
+    try:
+        return _history(project,jid,pins,jobs,approved,rows)
+    except (KeyError,TypeError,IndexError,AttributeError) as exc:
+        raise ValueError('Malformed paint history metadata.') from exc
+
+
+def _history(project,jid,pins,jobs,approved,rows):
+    from studio import typed_paint_sequence as series, cel_return_work_orders as returns
+    job_pin = _current_pin(pins,jid,P.JOB_KIND)
+    need(all(P.same(_current_pin(pins,p['id'],p['kind']),p)
+             for p in jobs['selected_inputs']+jobs['guard_inputs']),
+         'stale job set, selected input, preview or visibility pin')
+    sequence = series.sequence(jobs,job_pin,approved)
+    need(len(approved)>series.LIMIT and type(rows) is list and len(rows)==len(sequence)>1,
+         'complete serial paint history for more than 128 painted jobs required')
+    stages = _series(project,jid,jobs,sequence)
+    attempts,events,digests,artifacts,delivered = set(),set(),set(),set(),set()
+    identity = previous = None
+    for q,st,row in zip(sequence,stages,rows,strict=True):
+        AT.exact(row,'request_id work_order job_scope_sha256 authorization content charge settlement')
+        rid = st['id']
+        auth,content,charge,sw = (row[k] for k in ('authorization','content','charge','settlement'))
+        need(all(row[k]==q[k] for k in ('request_id','work_order','job_scope_sha256')),
+             'wrong batch order, job clock or work order')
+        chain = PBS._ids(ROLE,rid)
+        ids = {k:(jid if k=='job_set' else chain[kind]) for k,kind in CD.EVIDENCE.items()}
+        evidence = {k:_current_pin(pins,i,CD.EVIDENCE[k]) for k,i in ids.items()}
+        request = _current_pin(pins,rid,TD.PRQ.KIND)
+        names = {rid,*[i for k,i in ids.items() if k!='job_set']}
+        need(len(names)==len(ids) and jid not in names and artifacts.isdisjoint(names)
+             and all(evidence[k]['sha256']==PC.digest(doc) for k,doc in (
+                 ('authorization',auth),('terminal_evidence',content),
+                 ('charge_evidence',charge),('settlement_attestation',sw))),
+             'reused or changed paint evidence')
+        artifacts.update(names)
+        _metadata(project,rid,st['inputs'],pins,jobs,auth,content,charge,q['jobs'])
+        plan = returns.propose(jobs,auth,content,charge,sw,evidence,ids)
+        raw_ids = plan['bindings']['cel-raw']
+        need(len(set(raw_ids))==len(q['jobs']) and artifacts.isdisjoint(raw_ids),
+             'repeated or aliased raw paint declarations')
+        artifacts.update(raw_ids)
+        reservation = auth['reservation']
+        event_pair = {sw['reservation_event_sha256'],sw['terminal_event_sha256']}
+        hashes = {request['sha256'],evidence['terminal_attestation']['sha256']}
+        authority = {k:auth[k] for k in ('source_event','owner_art_event','closure_sha256',
+                     'scope_sha256','executable_sha256','command_sha256','adapter')}
+        same = PC.digest([sw['identity'],AT.budget_key(auth),auth['budget']['trust_sha256'],authority])
+        need((identity is None or identity==same) and reservation['attempt_id'] not in attempts
+             and len(event_pair)==2 and events.isdisjoint(event_pair)
+             and len(hashes)==2 and digests.isdisjoint(hashes)
+             and (previous is None or (auth['issued_ns']>previous['issued_ns']
+                  and reservation['ordinal']==previous['reservation']['ordinal']+1))
+             and plan['job_ids']==q['jobs'] and delivered.isdisjoint(plan['job_ids']),
+             'changed authority, repeated attempt, event, request, delivery or reversed chronology')
+        identity,previous = same,auth
+        attempts.add(reservation['attempt_id'])
+        events.update(event_pair)
+        digests.update(hashes)
+        delivered.update(plan['job_ids'])
+    need(sorted(delivered)==approved,'incomplete or substituted approved paint coverage')
+    return dict(status='HELD',reason='CURRENT_SIGNED_PAINT_HISTORY_REQUIRED',
+                work_orders=[q['work_order'] for q in sequence],jobs=sorted(delivered),
+                execution_authorized=False,provider_authorized=False,media_authorized=False,
+                spend_authorized=False,art_approved=False,release_authorized=False)
 
 
 def current(m,project,graph,jid,jobs):

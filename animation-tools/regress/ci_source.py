@@ -168,6 +168,8 @@ DATA_ONLY_REVIEWED = frozenset({
     'typed_reader_roundtrip.py',
     'typed_reader_private.py',
     'typed_setup_progress.py',
+    'typed_paint_sequence.py',
+    'typed_paint_route.py',
     'typed_component_evidence.py',
     'typed_pose_requests.py',
     'typed_metric_integrity.py',

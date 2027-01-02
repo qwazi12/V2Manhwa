@@ -45,7 +45,121 @@ def inspect(p,home,scope,req,jid):
     return T._next(p,home,g,scope,req,bound,jid,proofs,manifest=None),bound
 
 
+def partition_fixture(mixed=True):
+    """Inert two-actor, two-shot metadata with a second batch in the first shot."""
+    P,W = T.P,T.C.W
+    numeric,_,guards,*_ = F.E.data()
+    template, = numeric['jobs']
+    rates,actors = [24,48,60],['first','second']
+    scene = dict(scene='test-scene',source_plan_sha256=PC.digest('plan-only'),actors=actors,
+                 clock=dict(rates=rates,native_samples=361,editorial_offset_native=0),shots=[])
+    inputs = {k:F.E.pin(k,kind,PC.digest(k)) for k,kind in P.CEL.ROLES.items()}
+    numeric.update(inputs=inputs,shots=F.E.pin('shots','shot-plan'),jobs=[],
+                   packs={a:F.E.pin('pack-'+a,'asset-pack',PC.digest(a)) for a in actors})
+    picture = dict(format='picture-plan-2',size=[16,16],expected={str(r):[] for r in rates},
+                   shots=[],fps=[[r,1] for r in rates],
+                   actors={a:dict(parts=[dict(id='hand-'+a,name='hand',side='L')]) for a in actors},
+                   **{k:dict(sha256=inputs[k]['sha256']) for k in ('motion','camera','xsheet')})
+    for start,end,shot in ((0,340,'first-cut'),(340,360,'second-cut')):
+        picture['shots'].append(dict(id=shot,i=[start,end]))
+        scene['shots'].append(dict(id=shot,native_range=[start,end],editorial_native_range=[start,end],
+                              exports={str(r):[start//(240//r),end//(240//r)] for r in rates}))
+        for i in range(start,end):
+            uses = [dict(rate=str(r),frame=i//(240//r),i=i,shot=shot) for r in rates if i%(240//r)==0]
+            if not uses:
+                continue
+            parts = []
+            for actor in actors:
+                layer = 'hand-'+actor
+                j = dict(template,actor=actor,layer=layer,shot=shot,i=i,drawn_i=i,
+                         design=numeric['packs'][actor],uses=deepcopy(uses))
+                if mixed and i==start:
+                    j.update(disposition='TRANSPARENT_ONLY',state='absent',expected=None,
+                             drawing=None,drawn_i=None,geometry=None)
+                else:
+                    j['expected'] = dict(id=layer,actor=actor,name='hand',side='L',layer=layer,
+                                         state='visible',drawn_i=i)
+                    parts.append(j['expected'])
+                j['id'] = P.digest({k:v for k,v in j.items() if k not in ('id','uses')})
+                numeric['jobs'].append(j)
+            for u in uses:
+                picture['expected'][u['rate']].append(dict(n=u['frame'],i=i,shot=shot,parts=deepcopy(parts)))
+    inputs['plan']['sha256'] = W.sha(W.canon(picture)+b'\n')
+    selected = [*inputs.values(),numeric['shots'],numeric['painter_model'],*numeric['packs'].values()]
+    jobs = P.recipe(numeric,selected,guards)
+    pin = F.E.pin('typed-jobs',P.JOB_KIND,W.sha(W.canon(jobs)+b'\n'))
+    return scene,pin['id'],jobs,picture,pin
+
+
 class Tests(unittest.TestCase):
+    def test_large_paint_partitions_held(self):
+        for mixed in (True,False):
+            args = partition_fixture(mixed)
+            _,jid,jobs,_,_ = args
+            plan = T.partition_plan(*args)
+            self.assertEqual(plan['status'],'HELD')
+            for k in ('provider_authorized','spend_authorized','media_authorized',
+                      'execution_authorized','release_authorized','production_release'):
+                self.assertIs(plan[k],False)
+            self.assertEqual(plan['blank'],4 if mixed else 0)
+            self.assertEqual(plan['paint'],288-plan['blank'])
+            groups = plan['paint_work_orders']
+            self.assertEqual([len(q['jobs']) for q in groups],[128,7,128,7,7,7] if mixed else [128,8,128,8,8,8])
+            self.assertEqual(len({q['work_order'] for q in groups}),6)
+            for q in groups:
+                self.assertIs(q['provider_authorized'],False)
+                self.assertIs(q['spend_authorized'],False)
+            paint = sorted(i for q in groups for i in q['jobs'])
+            blanks = [q['params']['job']['id'] for q in plan['transparent_requests']]
+            self.assertEqual(sorted(paint+blanks),sorted(j['id'] for j in jobs['jobs']))
+            self.assertEqual(T.partition_plan(*args,replay=plan),plan)
+            with self.assertRaises(ValueError):
+                T._paint(jobs,jid,paint)
+
+    def test_partition_plan_tampering(self):
+        args = partition_fixture()
+        plan = T.partition_plan(*args)
+        for change in ('omit','duplicate','exchange','clock','actor','cut','blank','authority','pin'):
+            other = deepcopy(plan)
+            groups = other['paint_work_orders']
+            a,b = groups[0]['jobs'],groups[-1]['jobs']
+            if change=='omit': groups.pop()
+            if change=='duplicate': a[-1] = a[0]
+            if change=='exchange': a[0],b[0] = b[0],a[0]
+            if change=='clock': groups[0]['job_scope_sha256'] = PC.digest('other clock')
+            if change=='actor': groups[0]['actor'] = groups[-1]['actor']
+            if change=='cut': groups[0]['shot'] = groups[-1]['shot']
+            if change=='blank': other['transparent_requests'].pop()
+            if change=='authority': groups[-1]['provider_authorized'] = True
+            if change=='pin': other['job_set']['version'] += 1
+            with self.subTest(change=change),self.assertRaises(ValueError):
+                T.partition_plan(*args,replay=other)
+
+    def test_partition_scope_attacks(self):
+        P,W = T.P,T.C.W
+        scene,jid,jobs,picture,pin = partition_fixture()
+        with self.assertRaises(ValueError):
+            T.partition_plan(scene,jid,jobs,picture,dict(pin,sha256=PC.digest('stale')))
+        for change in ('omit','exchange','clock','rate','wrong-picture','wrong-shot','missing-blank'):
+            numeric = P.numeric_view(deepcopy(jobs))
+            roster = numeric['jobs']
+            j = next(j for j in roster if j['i']==20)
+            if change=='omit': roster.pop()
+            if change=='exchange': roster[2],roster[3] = roster[3],roster[2]
+            if change=='clock': j['uses'][0]['frame'] += 1
+            if change=='rate': j['uses'].pop()
+            if change=='wrong-picture': j['expected']['side'] = 'R'
+            if change=='wrong-shot': j['shot'] = 'second-cut'
+            if change=='missing-blank': roster.pop(0)
+            j['id'] = P.digest({k:v for k,v in j.items() if k not in ('id','uses')})
+            forged = P.recipe(numeric,jobs['selected_inputs'],jobs['guard_inputs'])
+            with self.subTest(change=change),self.assertRaises(ValueError):
+                T.partition_plan(scene,jid,forged,picture,dict(pin,sha256=W.sha(W.canon(forged)+b'\n')))
+        changed = deepcopy(scene)
+        changed['shots'][1]['exports']['60'][0] -= 1
+        with self.assertRaises(ValueError):
+            T.partition_plan(changed,jid,jobs,picture,pin)
+
     def test_paint_scope(self):
         _,_,jobs,ids = F.fixture()
         jid = ids['job_set']

@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `2fffb63c8ca1426d843af123c2faac8e4d66080d`
+Unsigned entry waits for source permission. `python3 regress/ci_source.py --only finish_list weather_rule_identity reader_stage_requests typed_setup_progress` 28/28. Symbolic poses and separate join declarations only.
+`python3 regress/ci_source.py --only typed_path_coverage typed_sound_record` review clocks passed, sound check pending at preparation. 1,761 open. No media or live approval tested. Next check held paint batches.
+
 ## Stage 1 · `afc4c3107f08c9fa71e8253c12faf75634a83906`
 Unsigned one scene waits at source permission. Private continuations refuse incomplete authorization before reviewed setup. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_reader_private typed_reader_disclosure typed_reader_reveals typed_reader_expansion typed_reader_entry` and `python3 regress/ci_source.py --only typed_advance_guards typed_advance_problems typed_story_advance` 58/58.
 Signed private replay, media, settlement and live review untested. 1,761 open. Simulations deferred at 667e2717 and bd9e223a. Next check isolated numeric helpers with text-only reader fixture writes.

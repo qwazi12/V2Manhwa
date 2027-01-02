@@ -134,6 +134,105 @@ def _paint(jobs,jid,approved):
     return ids
 
 
+def _partition_exposures(scene,jobs,picture):
+    """Check the signed caller's exact numeric roster against all picture exposures."""
+    clock,shots = scene['clock'],scene['shots']
+    rates = [24,48,60]
+    need(P.same(clock['rates'],rates) and type(clock['native_samples']) is int
+         and type(clock['editorial_offset_native']) is int and clock['editorial_offset_native']==0
+         and len(set(scene['actors']))==len(scene['actors'])
+         and shots and len({s['id'] for s in shots})==len(shots)
+         and all(type(s['id']) is str and s['id'] and
+                 all(type(t) is int for t in s['native_range']+s['editorial_native_range'])
+                 and set(s['exports'])==set(map(str,rates)) and
+                 all(type(n) is int for span in s['exports'].values() for n in span) for s in shots),
+         'one exact typed scene, actor roster and native cut clock required')
+    numeric = R.coverage(scene,jobs,picture)
+    inputs = numeric['inputs']
+    need(set(inputs)==set(P.CEL.ROLES) and picture['format']==P.CEL.LP.FORMAT
+         and P.same(picture['shots'],[dict(id=s['id'],i=s['native_range']) for s in shots])
+         and P.same(picture['fps'],[[r,1] for r in rates])
+         and set(picture['expected'])==set(map(str,rates))
+         and len({p['id'] for a in picture['actors'].values() for p in a['parts']})==
+             sum(len(a['parts']) for a in picture['actors'].values())
+         and all(inputs[k]['kind']==kind for k,kind in P.CEL.ROLES.items())
+         and inputs['plan']['sha256']==C.W.sha(C.W.canon(picture)+b'\n')
+         and all(picture[k]['sha256']==inputs[k]['sha256'] for k in ('motion','camera','xsheet')),
+         'changed typed shot picture or numeric production inputs')
+    direct = [*inputs.values(),numeric['shots'],numeric['painter_model'],*numeric['packs'].values()]
+    for pin in jobs['selected_inputs']+jobs['guard_inputs']:
+        C.TP.SP.pin_shape(pin)
+    need(numeric['shots']['kind']=='shot-plan' and numeric['painter_model']['kind']=='data'
+         and all(p['kind']=='asset-pack' for p in numeric['packs'].values())
+         and P.same(sorted(direct,key=lambda p:p['id']),[p for p in jobs['selected_inputs'] if p['kind']!='code']),
+         'different current drawing jobs, packs or shot inputs')
+
+    # Native recipes coalesce rates only for an identical layer at the same tick.
+    frames = {}
+    for r in rates:
+        rows = picture['expected'][str(r)]
+        need(len(rows)*(240//r)==clock['native_samples']-1,'incomplete native picture clock')
+        for n,row in enumerate(rows):
+            parts = {p['layer']:p for p in row['parts']}
+            need(len(parts)==len(row['parts']) and all(p['id']==p['layer'] for p in row['parts'])
+                 and type(row['n']) is type(row['i']) is int
+                 and row['n']==n and row['i']==n*(240//r),'duplicate layer or foreign picture frame')
+            frames[str(r),n] = row['shot'],parts
+    roster = numeric['jobs']
+    need(roster==sorted(roster,key=lambda j:(j['i'],j['actor'],j['part'])),
+         'changed numeric paint job order')
+    for j in roster:
+        need(j['uses']==sorted(j['uses'],key=lambda u:u['rate']) and P.same(j['canvas'],picture['size'])
+             and P.same(j['design'],numeric['packs'][j['actor']])
+             and P.same(j['painter_model'],numeric['painter_model']),
+             'wrong drawing canvas or unordered frame uses')
+        for u in j['uses']:
+            shot,parts = frames[u['rate'],u['frame']]
+            part = parts.pop(j['layer'],None)
+            need(shot==j['shot'] and P.same(part,j['expected']) and
+                 ((part is None and j['state']=='absent') or
+                  (part is not None and P.same(
+                      [part[k] for k in ('actor','name','side','state','drawn_i')],
+                      [j[k] for k in ('actor','part','side','state','drawn_i')]))),
+                 'picture exposure differs from the painted or transparent job')
+    need(not any(parts for _,parts in frames.values()),'unused native picture exposure')
+    return roster
+
+
+def partition_plan(scene,jid,jobs,picture,job_pin,*,replay=None):
+    """Read-only large paint roster. No dispatch, batch approval or settlement.
+
+    The signed caller retains all source, job, blank and grant checks. Never
+    treat a decision for one subset as permission for another work order.
+    """
+    C.TP.SP.pin_shape(job_pin,P.JOB_KIND)
+    need(job_pin['id']==jid and job_pin['sha256']==C.W.sha(C.W.canon(jobs)+b'\n')
+         and type(scene['scene']) is str and scene['scene'] and PC.hash_ok(scene['source_plan_sha256']),
+         'changed registered job set or scene identity')
+    roster = _partition_exposures(scene,jobs,picture)
+    parts = R.cel_work_orders.partition(jobs,jid,jid,batch_size=128)
+    paint = {j['id']:j for j in roster if j['disposition']==R.cel_work_orders.PAINT}
+    groups = parts['paint_work_orders']
+    need(len(paint)==parts['paint']>128 and parts['total']==len(roster)
+         and len(roster)==len(paint)+parts['blank']
+         and sorted(i for group in groups for i in group['jobs'])==sorted(paint),
+         'large paint plans require every painted job once and every blank separately')
+    for q in groups:
+        ids = q['jobs']
+        need(0<len(ids)<=128 and q['source_job_set']==jid
+             and q['provider_authorized'] is q['spend_authorized'] is False
+             and all((paint[i]['shot'],paint[i]['actor'])==(q['shot'],q['actor']) for i in ids)
+             and q['job_scope_sha256']==P.digest([dict(id=i,uses=paint[i]['uses']) for i in ids]),
+             'foreign paint batch, actor, shot or use roster')
+    result = dict(parts,status='HELD',authority='UNEXECUTED_DRAWING_PARTITIONS_ONLY',
+                  scene=scene['scene'],source_plan_sha256=scene['source_plan_sha256'],
+                  clock_sha256=PC.digest([scene['clock'],scene['shots']]),job_set=dict(job_pin),
+                  provider_authorized=False,spend_authorized=False,production_release=False,
+                  reason='Each paint work order requires separate authorization, settlement and return evidence.')
+    need(replay is None or P.same(replay,result),'stale or changed paint partition plan')
+    return result
+
+
 def _next(project,home,graph,scope,req,bound,jid,proofs,*,manifest):
     """Stage builders only. None as manifest is structural inspection, never a live offer."""
     if proofs:

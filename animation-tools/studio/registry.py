@@ -289,6 +289,8 @@ SUITES = {
     'typed_reader_roundtrip':'regress/typed_reader_roundtrip.py',
     'typed_reader_private':'regress/typed_reader_private.py',
     'typed_setup_progress':'regress/typed_setup_progress.py',
+    'typed_paint_sequence':'regress/typed_paint_sequence.py',
+    'typed_paint_route':'regress/typed_paint_route.py',
     'typed_component_evidence':'regress/typed_component_evidence.py',
     'typed_pose_requests':'regress/typed_pose_requests.py',
     'typed_metric_integrity':'regress/typed_metric_integrity.py',

@@ -1,0 +1,172 @@
+"""Data-only routing of oversized job sets. No grant, signing, dispatch or pixels.
+
+The graph, drawing inputs, metadata hashes, witness unit comparison, transparent
+declarations and partition sequence are real. Test-only stand-ins isolate the
+earlier signed runner context. Nothing here is a private-run acceptance test.
+"""
+from copy import deepcopy
+from pathlib import Path
+from types import SimpleNamespace
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT),str(ROOT/'studio'),str(ROOT/'regress')]
+from regress import typed_cel_provider as F
+from studio import typed_cel_returns as R, typed_paint_sequence as S
+
+P,W,T = R.P,R.C.W,F.T
+
+
+class TestOnlyMetadata:
+    """Temporary JSON only. Deliberately has no signing, execution or ledger API."""
+    def __init__(self,home,project):
+        self.home,self.project = home,project
+        self.trust = home/'inert-test-only'
+        self.d = dict(artifacts={})
+
+    def file(self,i):
+        return self.home/(i+'.json')
+
+    def store(self,pin,doc,parents=(),guards=()):
+        def refs(pins):
+            return [{k:p[k] for k in ('id','version','fp','sha256')} for p in pins]
+        raw = W.canon(doc)+b'\n'
+        self.file(pin['id']).write_text(raw.decode('utf-8'),encoding='utf-8')
+        a = dict(pin,sha256=W.sha(raw),draft=False,parents=refs(parents),guard_parents=refs(guards))
+        a['fp'] = R.RI.record_fingerprint(a)
+        self.d['artifacts'][a['id']] = a
+        return P.pin(a)
+
+
+def fixture(home):
+    scene,jid,jobs,picture,pin = F.partition_fixture()
+    project = dict(name='inert-test',fps=[24,48,60],render_mode='ordinary-prop',stages=[])
+    m = TestOnlyMetadata(home,project['name'])
+    # Use real bounded RI.metadata and RI.current over two temporary JSON files.
+    layer = m.store(jobs['inputs']['plan'],picture)
+    numeric = P.numeric_view(jobs)
+    numeric['inputs']['plan'] = layer
+    selected = [layer if p['id']==layer['id'] else p for p in jobs['selected_inputs']]
+    guards = jobs['guard_inputs']
+    jobs = P.recipe(numeric,selected,guards)
+    pin = m.store(pin,jobs,selected,guards)
+    for p in selected+guards:
+        i = p['id']
+        m.d['artifacts'].setdefault(i,deepcopy(p))
+        project['stages'].append(dict(id=i,department='drawing',needs=[],inputs=[],
+            run=['{py}','inert-test-only.py'],makes=[dict(id=i,kind=p['kind'],path=i+'.json')]))
+    req = dict(id=jid,mode='jobs',needs=[p['id'] for p in selected+guards],
+               inputs=[p['id'] for p in selected],params=dict(output_id=jid,scoped=True))
+    project = R.DG.extend(project,[req],home)['project']
+    graph = R.PC.project_structure(project,R.RUN.PL.POLICY,ROOT,home)
+    project,blanks,_ = R.blank_batch(project,home,graph,scene,jid,jobs,picture)
+    graph = R.PC.project_structure(project,R.RUN.PL.POLICY,ROOT,home)
+    args = (m,project,home,R.PC.digest(project),project['stages'],graph,{},dict(scenes=[scene]),[])
+    return args,jobs,picture,pin,blanks
+
+
+class Tests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.args,self.jobs,self.picture,self.pin,self.blanks = fixture(Path(tmp.name).resolve())
+        self.m,self.project = self.args[:2]
+        self.scene, = self.args[7]['scenes']
+        self.units = [j['id'] for j in self.jobs['jobs']]
+        self.paint = sorted(j['id'] for j in self.jobs['jobs'] if j['disposition']==S.C.PAINT)
+        self.assertEqual((len(self.units),len(self.paint),len(self.blanks)),(288,284,4))
+
+    def route(self,approved,*,fault=None):
+        # Test-local adapters on the continuation only. No live grant,
+        # dispatch or provider API may be entered by this test.
+        jid = self.pin['id']
+        pins = {i:P.pin(a) for i,a in self.m.d['artifacts'].items()}
+        seen = []
+        def active(mode):
+            self.assertEqual(mode,R.A.MODE)
+            seen.append('active')
+            if fault=='grant' and seen.count('active')>1:
+                raise ValueError('test-only expired grant')
+        def current(m,project,base_sha,stages,graph,ids):
+            self.assertIs(m,self.m)
+            self.assertEqual(base_sha,R.PC.digest(project))
+            self.assertEqual(set(ids),{jid,*(q['id'] for q in self.blanks)})
+            seen.append('pins')
+            result = deepcopy(pins)
+            if fault=='changed' and seen.count('pins')>1:
+                result[jid]['version'] += 1
+            if fault=='changed-picture' and seen.count('pins')>1:
+                self.m.file(self.jobs['inputs']['plan']['id']).write_text('{}\n',encoding='utf-8')
+            return result
+        def witness(m,i,gate,rule):
+            self.assertEqual((m,i,gate,rule),(self.m,jid,'cel-jobs','PCR-01'))
+            return [dict(rule=rule,units=self.units[:-1] if fault=='units' else self.units)]
+        def dispatch(m,record,jobs):
+            self.assertEqual((m,P.pin(record),jobs),(self.m,self.pin,self.jobs))
+            seen.append('dispatch')
+            if approved is None:
+                raise ValueError('missing test-only roster')
+            if fault=='changed-owner' and seen.count('dispatch')>1:
+                return dict(evidence=[dict(scope=dict(jobs=approved[:-1]))])
+            return dict(evidence=[dict(scope=dict(jobs=approved))])
+        a = SimpleNamespace(MODE=R.A.MODE,_current=current,
+            D=SimpleNamespace(Manifest=TestOnlyMetadata,Blocked=R.A.D.Blocked),
+            MA=SimpleNamespace(active=active,SG=SimpleNamespace(PINNED=self.m.trust)))
+        c = SimpleNamespace(KINDS=R.C.KINDS,DS=R.C.DS,batch=lambda *args:(self.project,[],[]))
+        p = SimpleNamespace(**dict(vars(P),dispatch_scope=dispatch))
+        old = deepcopy(self.project)
+        with patch.object(R,'A',a),patch.object(R,'C',c),patch.object(R,'P',p), \
+                patch.object(R,'_witness',witness),patch.object(T,'pending',side_effect=AssertionError), \
+                patch.object(R,'_painted',side_effect=AssertionError),patch.object(R,'_evidence',side_effect=AssertionError):
+            doc,requests,holds = R.after_jobs(*self.args)
+        self.assertEqual((doc,self.project,requests),(old,old,[]))
+        hold, = holds
+        if 'paint_plan' in hold:
+            self.assertGreaterEqual(seen.count('active'),2)
+            self.assertGreaterEqual(seen.count('pins'),2)
+            self.assertGreaterEqual(seen.count('dispatch'),2)
+        return hold
+
+    def test_full_and_partial_roster_stay_held(self):
+        plan = T.partition_plan(self.scene,self.pin['id'],self.jobs,self.picture,self.pin)
+        self.assertEqual(plan['transparent_requests'],self.blanks)
+        full = self.route(self.paint)
+        self.assertEqual(full['paint_plan'],plan)
+        self.assertEqual(plan['status'],'HELD')
+        self.assertFalse(any(plan[k] for k in ('execution_authorized','media_authorized',
+                         'spend_authorized','provider_authorized','release_authorized','production_release')))
+        rows = S.sequence(self.jobs,self.pin,self.paint)
+        self.assertEqual(full['request_plan'],rows)
+        self.assertEqual(len(rows),6)
+        self.assertEqual(sorted(i for row in rows for i in row['jobs']),self.paint)
+        partial = self.route(rows[0]['jobs'])
+        self.assertEqual(partial['paint_plan'],plan)
+        self.assertNotIn('request_plan',partial)
+
+    def test_unsigned_and_changed_inputs_do_not_propose(self):
+        # No adapters here. This object cannot enter a live signed continuation.
+        doc,requests,holds = R.after_jobs(*self.args)
+        self.assertEqual((doc,requests),(self.project,[]))
+        self.assertIn('signed',holds[0]['reason'])
+        self.assertNotIn('paint_plan',holds[0])
+        self.assertNotIn('request_plan',holds[0])
+        for fault in ('units','changed','grant','missing-dispatch','changed-owner','guard','changed-picture','missing-jobs'):
+            with self.subTest(fault=fault):
+                if fault=='guard':
+                    self.m.d['artifacts'][self.jobs['guard_inputs'][0]['id']]['version'] += 1
+                if fault=='missing-jobs':
+                    self.m.file(self.pin['id']).unlink()
+                hold = self.route(None if fault=='missing-dispatch' else self.paint,fault=fault)
+                self.assertNotIn('paint_plan',hold)
+                self.assertNotIn('request_plan',hold)
+                if fault=='guard':
+                    self.m.d['artifacts'][self.jobs['guard_inputs'][0]['id']]['version'] -= 1
+                if fault=='changed-picture':
+                    self.m.file(self.jobs['inputs']['plan']['id']).write_text(W.canon(self.picture).decode('utf-8')+'\n',encoding='utf-8')
+
+
+if __name__=='__main__':
+    unittest.main()

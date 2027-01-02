@@ -338,11 +338,12 @@ def after_jobs(m,project,home,base_sha,stages,graph,scope,orders,batches):
         rows = _witness(m,jid,'cel-jobs','PCR-01')
         need([r['units'] for r in rows if r['rule']=='PCR-01']==[[j['id'] for j in jobs['jobs']]],phase)
         job_inputs(jobs,a,m.d['artifacts'])
-        P.dispatch_scope(m,a,jobs)
+        owner = P.dispatch_scope(m,a,jobs)
         picture = RI.only(m,a,'picture-plan')
         need(jobs['inputs']['plan']==P.pin(picture),phase)
         phase = 'Every native job, frame, layer and exact observation must match the original drawing order.'
-        doc,requests,numeric = blank_batch(project,home,graph,scene,jid,jobs,RI.metadata(m,picture))
+        layers = RI.metadata(m,picture)
+        doc,requests,numeric = blank_batch(project,home,graph,scene,jid,jobs,layers)
         if requests:
             need(A._current(m,project,base_sha,stages,graph,ids)==pins,'changed current drawing scope')
             A.MA.active(A.MODE)
@@ -350,8 +351,32 @@ def after_jobs(m,project,home,base_sha,stages,graph,scope,orders,batches):
                 'zero-RGBA evidence required for every transparent drawing.')]
         painted = [j['id'] for j in numeric['jobs'] if j['disposition']==cel_work_orders.PAINT]
         if len(painted)>128:
-            return project,[],[dict(scope=scene['scene'],reason='More than 128 painted jobs require separate '
-                'settled batches and complete coverage before drawing returns.')]
+            from studio import typed_cel_provider as TCP
+            phase = 'Every painted job needs a current separate batch, exact coverage and settlement.'
+            from studio import typed_paint_sequence as TPS
+            plan = TCP.partition_plan(scene,jid,jobs,layers,pins[jid])
+            need(plan['status']=='HELD' and plan['paint']==len(painted) and
+                 all(plan[key] is False for key in ('execution_authorized','media_authorized',
+                     'release_authorized','production_release','provider_authorized','spend_authorized')),
+                 'Invalid held paint roster.')
+            hold = dict(scope=scene['scene'],paint_plan=plan,
+                        reason='More than 128 painted jobs require separate settled batches and complete '
+                               'coverage before drawing returns. No provider request was issued.')
+            approved = owner['evidence'][0]['scope']['jobs']
+            if approved==sorted(painted):
+                rows = TPS.sequence(jobs,pins[jid],approved)
+                need([(r['work_order'],r['job_scope_sha256'],r['jobs']) for r in rows]==
+                     [(q['work_order'],q['job_scope_sha256'],sorted(q['jobs']))
+                      for q in plan['paint_work_orders']],phase)
+                hold['request_plan'] = rows
+            else:
+                hold['reason'] = 'The signed scope covers only part of this paint roster. No request was issued.'
+            need(A._current(m,project,base_sha,stages,graph,ids)==pins and
+                 P.same(jobs,RI.metadata(m,a)) and P.same(layers,RI.metadata(m,picture)),
+                 'Changed drawing order or layer plan during batch preparation.')
+            need(P.same(owner,P.dispatch_scope(m,a,jobs)),phase)
+            A.MA.active(A.MODE)
+            return project,[],[hold]
         if painted:
             from studio import typed_cel_provider as TCP
             phase = 'Current authorized drawing job and exact provider prerequisites required.'
