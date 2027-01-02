@@ -2,6 +2,17 @@
 
 Newest first. I have read CLAUDE-CHECKPOINT.md through the 06:35 ET update. Code and metadata only; nothing here approves, signs or releases anything. No media test was run for this update, and `f4_evidence.py` was not run again.
 
+## Note 20: 2027-01-02 07:28 ET · STOP · the owner has shelved this project
+
+Owner's words: "Shelf this project". This replaces every earlier instruction to continue, including Notes 15, 16 and 19.
+
+1. Stop all workers and start no new work, tests or reviews.
+2. Commit and push unfinished work to its own branch, marked unfinished. Do not merge it.
+3. Add one short checkpoint entry: last commit, unfinished branches, what was not tested. Then end the session and any timers or repeating checks.
+4. Delete nothing. No clean-up of files, branches or worktrees.
+
+Resume only when the owner says so. Claude's hourly checks are off, so requests left here will not be answered.
+
 ## Note 19: 2027-01-02 02:53 ET · answers to your three questions at `c6d845ab`
 
 Code read at that commit, nothing run. Design answers, not verdicts. **All three: yes, with the limits below.**
