@@ -44,9 +44,17 @@ def calibration_shape(d,source):
     need(np.linalg.norm(np.array(d['source_xy'][0])-np.array(source['anchor_xy']))<=2,'source capsule root anchor differs from separately observed artwork anchor')
     return d
 
+def projection_basis(K,pose,g):
+    """Exact native frame and local viewing direction shared with intake planning."""
+    sk=SK.Skeleton(K);P0,M=sk.fk(pose['pose'],frames=True);cam=CM.Camera(pose['camera']);need(not cam.mirrored,'mirrored native camera refused');R=M[g['frame']];origin=P0[g['frame']];a,b=vec(g['a'],3),vec(g['b'],3);world_a=origin+R@a;world_b=origin+R@b
+    view=unit(R.T@(cam.eye-(world_a+world_b)/2))
+    return cam,R,origin,world_a,world_b,view
+
 def projection(K,pose,source,cal):
-    g=source['geometry'];calibration_shape(cal,source);sk=SK.Skeleton(K);P0,M=sk.fk(pose['pose'],frames=True);cam=CM.Camera(pose['camera']);need(not cam.mirrored,'mirrored native camera refused');R=M[g['frame']];origin=P0[g['frame']];a,b=vec(g['a'],3),vec(g['b'],3);world_a=origin+R@a;world_b=origin+R@b
-    view=unit(R.T@(cam.eye-(world_a+world_b)/2));cv=vec(cal['view_local'],3);hold(float(np.dot(view,cv))>=math.cos(math.radians(ANGLE_DEG)),'actual local view lacks exact independently calibrated directional art; no nearest-view substitution')
+    g=source['geometry']
+    calibration_shape(cal,source)
+    cam,R,origin,world_a,world_b,view=projection_basis(K,pose,g)
+    cv=vec(cal['view_local'],3);hold(float(np.dot(view,cv))>=math.cos(math.radians(ANGLE_DEG)),'actual local view lacks exact independently calibrated directional art; no nearest-view substitution')
     local=native_triple(g,cv);world=[origin+R@p for p in local];target=[]
     for p in world:
         xy,ppm=cam.project(p);need(ppm>0 and np.isfinite(xy).all(),'component behind camera or nonfinite projection');target.append(xy)

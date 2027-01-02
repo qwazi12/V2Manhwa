@@ -569,11 +569,17 @@ def after_run(m,project,home,project_path,base_sha,stages):
         if not result['requests']:
             if not any(o['kind']==A.CC.MULTI_KIND for v in out.values() for o in v):
                 return D.CA.held('approved C2 sheets, exact component intent and independent directional returns required')
-            from studio import typed_pose_requests as TP
+            from studio import typed_pose_requests as TP, typed_pose_requirements as PRQ
             phase = ('approved C3 adoption and assembly, exact pose groups, renderer guards '
                      'and independent observation packets required')
             try:
                 result = TP.checked(m,project,home,scope,stages,current())
+            except PRQ.PendingSources as hold:
+                current()
+                need(hold.orders,'missing pose source orders')
+                return dict(D.CA.held('Exact calibrated directional components required for current pose geometry.'),
+                            pending_source_count=len(hold.orders),pending_amodal_count=len(hold.pending_amodal),
+                            execution_authorized=False,provider_authorized=False,media_authorized=False)
             except TP.PendingAmodal as hold:
                 current()
                 need(hold.orders,'missing independent amodal work orders')
@@ -581,7 +587,7 @@ def after_run(m,project,home,project_path,base_sha,stages):
                             pending_amodal_count=len(hold.orders),execution_authorized=False,
                             provider_authorized=False,media_authorized=False)
             if not result['requests']:
-                need(not result.get('pending_amodal'),'incomplete independent pose evidence')
+                need(not result.get('pending_amodal') and not result.get('pending_sources'),'incomplete independent pose evidence')
                 return None
         phase = 'source or declaration changed while preparing typed actor requests'
         current()
@@ -589,6 +595,7 @@ def after_run(m,project,home,project_path,base_sha,stages):
         return dict(format=D.CA.FORMAT,status='NEXT_EXACT_GRAPH_PREPARED_NOT_EXECUTED',
                     holds=[dict(scope='typed-actors',reason=reason) for reason in result['holds']],
                     request_count=len(result['requests']),next_project=successor,
+                    **({'pending_source_count':len(result['pending_sources'])} if result.get('pending_sources') else {}),
                     **({'pending_amodal_count':len(result['pending_amodal'])} if result.get('pending_amodal') else {}),
                     provider_authorized=False,production_ready=False,release_authorized=False,media_authorized=False,
                     executed_next_graph=False)

@@ -297,6 +297,8 @@ def checked(m,project,home,scope,stages,grant):
              'incomplete native pose order')
         blocked,offers = P._propose(who,ordered,bound,live,'Current approved assembly required.')
         need(not blocked.keys() & bound.keys(),'unverified or foreign bound pose evidence')
+        from studio import typed_pose_requirements as R
+        live.pending_sources = R.pending(live,ordered,blocked)
         for rule in ordered:
             key = rule['id']
             if key.startswith('pose-amodal-packet@') and key not in bound:
@@ -315,10 +317,14 @@ def checked(m,project,home,scope,stages,grant):
         live.fresh()
     TA.CEL.approved(None,m,ids)
     waiting = [q for live in snapshots for q in live.pending_amodal]
+    sources = [q for live in snapshots for q in live.pending_sources]
+    if sources and not missing:
+        from studio import typed_pose_requirements as R
+        raise R.PendingSources(sources,waiting)
     if waiting and not missing:
         raise PendingAmodal(waiting)
     need(missing or (not pending and rules.keys()<=bound.keys()),
          'independent calibration, observer and complete amodal evidence required')
-    return dict(plan,project=doc,requests=missing,actor_stages=bound,pending_amodal=waiting,
+    return dict(plan,project=doc,requests=missing,actor_stages=bound,pending_amodal=waiting,pending_sources=sources,
                 holds=['Current signed pose checks and independent visible and amodal evidence required.']
                       if missing else [])

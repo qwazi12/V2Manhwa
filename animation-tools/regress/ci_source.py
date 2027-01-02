@@ -183,6 +183,7 @@ DATA_ONLY_REVIEWED = frozenset({
     'typed_prop_intake.py',
     'typed_pending_amodal.py',
     'typed_continuity_proposals.py',
+    'typed_pose_requirements.py',
     'typed_component_evidence.py',
     'typed_pose_requests.py',
     'typed_metric_integrity.py',

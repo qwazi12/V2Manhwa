@@ -1,5 +1,17 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `4da942a66fecd01ed62c4bda09a3d12fe935bc2b`
+Unsigned one scene waits for owner source permission. Pending amodal units and unresolved continuity choices. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_pending_amodal typed_continuity_proposals typed_actor_requests` 31/31.
+Live review, grant, media and observer untested. 1,761 open. Next verify directional source requirements.
+
+## Stage 1 · `9a0532c4cde57e49818e326d6307fb38a03d6223`
+Unsigned one scene waits for owner source permission. Empty props still require both decisions on 11 current inputs. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_prop_intake typed_single_state` 27/27.
+Private stage membership checked for all four review routes. Live approvals and media untested. 1,761 open. Next expose unresolved evidence needs.
+
+## Stage 1 · `0a4c20ddfaabfd1d2bff4e65f9424b4af7d34ec2`
+Unsigned one scene waits for owner source permission. AIR review binds original material evidence and current source permission. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_air_intake` 24/24.
+Renewed, substituted or reordered inputs require current review. Live approvals and media untested. 1,761 open. Next verify private prop intake.
+
 ## Stage 1 · `496359497bb957af243cd160c5e1b9d3f420142c`
 Unsigned one scene waits for owner source permission. World and wind reviews require fresh, ordered inputs bound to the grant. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_directive_intake typed_wind_intake` 26/26.
 Live signatures, observers and media untested. 1,761 open. Next verify AIR calibration and zero-prop intake with all four private guards.
