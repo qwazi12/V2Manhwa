@@ -5,6 +5,7 @@ absence, returned art, approved layout, production work or a usable plate.
 """
 from copy import deepcopy
 from pathlib import Path
+from types import SimpleNamespace
 import sys
 import unittest
 
@@ -54,13 +55,10 @@ def fixture(test):
     jid = requests[-1]['id']
     scene, = orders['scenes']
     jobs,picture = standins(G(p,h),scene,jid)
-    numeric = R.coverage(scene,jobs,picture)
-    blank = []
-    for n,j in enumerate(numeric['jobs']):
-        sid = 'inert-blank-'+str(n)
-        blank.append(dict(id=sid,mode=R.CD.TRANSPARENT,needs=[jid],inputs=[jid],
-                          params=dict(output_id=sid,job=j)))
-    p = DG.extend(p,blank,h)['project']
+    p,blank,numeric = R.blank_batch(p,h,G(p,h),scene,jid,jobs,picture)
+    test.assertEqual([q['params']['job']['id'] for q in blank],[j['id'] for j in jobs['jobs']])
+    test.assertTrue(all(q['mode']==R.CD.TRANSPARENT and q['needs']==q['inputs']==[jid]
+                        and q['id']=='blank-'+q['params']['job']['id'][:40] for q in blank))
     for mode in (R.IO.SEQ,'returns'):
         graph = G(p,h)
         request = R.next_request(graph,scene,R.selection(graph,jid,numeric))
@@ -70,8 +68,74 @@ def fixture(test):
 
 
 class Tests(unittest.TestCase):
+    def check_blanks(self,h,p,scope,orders,batches,jobs,picture):
+        scene, = orders['scenes']
+        by,out,*_ = G(p,h)
+        jid, = [s for s,items in out.items() if any(o['kind']==P.JOB_KIND for o in items)]
+        first = list(by).index(jid)+1
+        base = dict(p,stages=p['stages'][:first])
+        blanks = dict(p,stages=p['stages'][:-2])
+        def propose(doc,drawings=jobs):
+            return R.blank_batch(doc,h,G(doc,h),scene,jid,drawings,picture)
+        self.assertEqual(propose(blanks)[:2],(blanks,[]))
+        self.assertEqual(propose(p)[:2],(p,[]))
+        saved,extra,held = R.after_jobs(None,base,h,R.PC.digest(base),[],G(base,h),
+                                        S.W.repin(base,scope),orders,batches)
+        self.assertEqual((saved,extra),(base,[]))
+        self.assertIn('signed',held[0]['reason'])
+        # Mere declarations without a current in-process witness cannot
+        # authorize either a transparent worker or a return sequence.
+        cel = blanks['stages'][-1]['id']
+        empty = SimpleNamespace(path=h/'no-witness.json',d=dict(artifacts={
+            jid:J.F.pin(jid,P.JOB_KIND),cel:J.F.pin(cel,P.CEL_KIND)}))
+        for i,gate,rule in ((jid,'cel-jobs','PCR-01'),(cel,'visual-art','CELV-01')):
+            with self.assertRaisesRegex(ValueError,'current drawing evidence'):
+                R._witness(empty,i,gate,rule)
+        for fault in ('wrong-parent','swap','missing','stale','guard','duplicate'):
+            bad = deepcopy(blanks)
+            stages = bad['stages']
+            if fault=='wrong-parent':
+                stages[-1]['needs'] = stages[-1]['inputs'] = [stages[first-2]['id']]
+            elif fault=='swap':
+                stages[-2],stages[-1] = stages[-1],stages[-2]
+            elif fault=='missing':
+                stages.pop()
+            elif fault=='stale':
+                stages[-1]['makes'][0]['frames'] = [0,1]
+            elif fault=='guard':
+                stages[first-1]['guard_inputs'].pop()
+            else:
+                stages.append(deepcopy(stages[-1]))
+            with self.subTest(fault=fault),self.assertRaises((ValueError,T.RUN.Invalid)):
+                propose(bad)
+
+        refs = dict(parents=jobs['selected_inputs'],guard_parents=jobs['guard_inputs'])
+        records = {v['id']:v for pins in refs.values() for v in pins}
+        R.job_inputs(jobs,refs,records)
+        for key in refs:
+            i = refs[key][0]['id']
+            with self.assertRaises(ValueError):
+                R.job_inputs(jobs,refs,{**records,i:dict(records[i],version=2)})
+            with self.assertRaises(ValueError):
+                R.job_inputs(jobs,{**refs,key:refs[key][1:]},records)
+
+        # Even a single painted exposure prevents a blank-only return set.
+        mixed = deepcopy(P.numeric_view(jobs))
+        j = mixed['jobs'][0]
+        j.update(state='visible',disposition=R.cel_work_orders.PAINT)
+        j['id'] = P.digest({k:v for k,v in j.items() if k not in ('id','uses')})
+        work = P.recipe(mixed,jobs['selected_inputs'],jobs['guard_inputs'])
+        partial,requests,_ = propose(base,work)
+        self.assertEqual([q['params']['job']['id'] for q in requests],
+                         [b['id'] for b in mixed['jobs'][1:]])
+        with self.assertRaises(ValueError):
+            R.selection(G(partial,h),jid,mixed)
+        with self.assertRaises(ValueError):
+            propose(blanks,work)
+
     def test_environment_orders_require_complete_current_scope(self):
         h,p,scope,orders,batches,jobs,picture = fixture(self)
+        self.check_blanks(h,p,scope,orders,batches,jobs,picture)
         def propose(doc,drawings=jobs):
             return T.batch(doc,h,G(doc,h),S.W.repin(doc,scope),orders,batches,drawings,picture)
         doc,requests,holds = propose(p)

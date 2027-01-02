@@ -50,10 +50,10 @@ def _decisions(row, guards, auth, body, reserved_ns):
          'conflicting issued and reserved guard decisions')
 
 
-def _cut(doc, current, body, auth, guards):
+def _cut(doc, current, body, auth, guards, *, cel=False):
     """Exact unbroken suffix starting at the quoted head. No later work allowed."""
     from finish import art_authority_shape as AS, art_execution as AE
-    AS.check(auth, expected_kind='design-art-job-set')
+    AS.check(auth, expected_kind=I.CEL.JOB_KIND if cel else 'design-art-job-set')
     q, pos = body['request'], body['position']
     aid = q['attempt_id']
     need(doc['mode'] == 'live' and doc['identity']['project'] == body['project']
@@ -152,9 +152,11 @@ def pending(m, project, job_id, selected, body, request_id, current):
     records = m.d['artifacts']
     actor = job_id != TD.JOB
     role = TD.ROLE
+    from studio import typed_cel_settlement as TCS
+    cel = actor and TCS.is_request(project,request_id)
     if actor:
         from studio import typed_component_lineage as TCL
-        graph,pair,_ = TCL.scope(project,request_id,settled=False)
+        graph,pair,_ = (TCS if cel else TCL).scope(project,request_id,settled=False)
         role = graph[0][request_id]['makes'][0]['role']
         need(pair['job_set']==job_id and graph[0][request_id]['inputs']==selected,
              'foreign actor job or parents')
@@ -183,7 +185,7 @@ def pending(m, project, job_id, selected, body, request_id, current):
     need(snapshot == current, 'reservation changed during readback')
     attempt = current['attempts'][body['request']['attempt_id']]
     auth = attempt['authorization']
-    prior, phase = _cut(doc,current,body,auth,guards)
+    prior, phase = _cut(doc,current,body,auth,guards,cel=cel)
     if phase in ('RESERVE','BEGIN'):
         need(time.time_ns() < auth['reservation']['deadline_ns'],
              'expired pending reservation requires independent reconciliation')

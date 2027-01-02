@@ -13,6 +13,7 @@ from finish import production_cels as PC,production_cel_delivery as CD
 from motion import worker as W
 from manifest import Manifest
 RULES='cel-dynamic-work-orders-1'
+PAINT='PAINT_CANDIDATE'
 def need(ok,msg):
     if not ok:raise ValueError(msg)
 def partition(jobset,jobset_id,producer,*,batch_size=12):
@@ -21,7 +22,7 @@ def partition(jobset,jobset_id,producer,*,batch_size=12):
     proposals=[];groups={};seen=set()
     for j in jobs:
         need(j['id']==PC.digest({k:v for k,v in j.items() if k not in ('id','uses')}),'stale exact current numeric job')
-        need(j['disposition'] in ('TRANSPARENT_ONLY','PAINT_CANDIDATE'),'unrecognized current art disposition')
+        need(j['disposition'] in ('TRANSPARENT_ONLY',PAINT),'unrecognized current art disposition')
         if j['disposition']=='TRANSPARENT_ONLY':
             need(j['state'] in ('absent','out'),'no implicit blank for visible/occluded actor')
             sid='blank-'+j['id'][:40];need(sid not in seen,'duplicate derived transparent stage');seen.add(sid)

@@ -8,7 +8,7 @@ from gateset import witness_rows
 from finish import production_cels as P, production_cel_delivery as CD
 from finish import cel_independent_observer as IO, cel_review_identity as RI
 from finish import production_cel_join as J
-from studio import typed_cel_requests as C
+from studio import cel_work_orders, cel_return_work_orders, typed_cel_requests as C, typed_wind_requests as TW
 
 A, PC, DG, RUN, need = C.A, C.PC, C.DG, C.RUN, C.need
 KINDS = {P.RAW_KIND,P.DELIVERY_KIND,IO.OBS,P.CEL_KIND,IO.SEQ,P.RETURN_KIND}
@@ -45,6 +45,42 @@ def coverage(scene, jobs, picture):
         seen.add((a,n,t))
     need(len(seen)==len(clock)*len(parts),'missing drawing layer or frame')
     return numeric
+
+
+def job_inputs(jobs,record,records):
+    """Compare the recipe with all actual direct pins, including runner code."""
+    for key,ids in (('selected_inputs',P.selected(record)),('guard_inputs',P.guarded(record))):
+        need(P.same(jobs[key],[P.pin(records[i]) for i in sorted(ids)]),
+             'changed selected or guarded drawing job inputs')
+
+
+def blank_batch(project,home,graph,scene,jid,jobs,picture):
+    """Declare only explicit transparent jobs. A declaration proves no pixels."""
+    by,out,_,_,selected,guards = graph
+    owner, = [s for s,items in out.items() for o in items if o['kind']==P.JOB_KIND]
+    artifact, = out[owner]
+    need(list(by.values())==project['stages'] and artifact['id']==jid
+         and not by[owner].get('diagnostic') and RUN.coordinator_mode(by[owner])=='jobs',
+         'wrong native job producer')
+    for key,parents in (('selected_inputs',selected[owner]),('guard_inputs',guards[owner])):
+        need({p['id']:p['kind'] for p in jobs[key] if p['kind']!='code'}==
+             {i:o['kind'] for i,(_,o) in parents.items() if o['kind']!='code'},
+             'different drawing input or guard roster')
+    numeric = coverage(scene,jobs,picture)
+    proposals = cel_work_orders.partition(jobs,jid,owner)['transparent_requests']
+    planned = [q['id'] for q in proposals]
+    existing = [s for s,items in out.items() if any(o['kind']==P.CEL_KIND for o in items)
+                and RUN.coordinator_mode(by[s])==CD.TRANSPARENT]
+    need(existing==planned or (not existing and not any(
+         o['kind'] in KINDS for items in out.values() for o in items)),
+         'missing, foreign, premature or reordered transparent drawing returns')
+    need([s for s in planned if s in by]==existing,'transparent drawing stage collision')
+    doc,requests,_ = TW._replay(project,home,graph,proposals,[])
+    for st in doc['stages'][len(project['stages']):]:
+        need(RUN.coordinator_mode(st)==CD.TRANSPARENT and RUN.media_stage(st)
+             and not st.get('diagnostic') and not st.get('guard_inputs'),
+             'wrong transparent drawing stage')
+    return doc,requests,numeric
 
 
 def selection(graph, job_id, numeric):
@@ -116,6 +152,80 @@ def selection(graph, job_id, numeric):
             need(set(stage(i,'returns'))=={job_id,*cells,s},'wrong production return set selection')
     return dict(cels=cels,observed=obs,raw=raw,deliveries=deliveries,sequence=next(iter(seq),None),
                 returns=next(iter(ret),None),sequence_inputs=sequence)
+
+
+def observer_source(graph,scope):
+    from studio import typed_candidate_requests as CA
+    key = 'cel-observer-capability'
+    cap = CA._roots(graph,scope).get(key)
+    need(cap,'one pinned original independent drawing observer required')
+    return cap,CA.PREFIX+key
+
+
+def painted_batch(project,home,graph,scope,jid,jobs,pins,auth,content,charge,settled):
+    """Replay the existing settled-return planner. No authority is inferred here."""
+    from studio import typed_cel_settlement as TCS
+    ids = TCS.selection(graph,home,jid)
+    cap,cp = observer_source(graph,scope)
+    by,out = graph[:2]
+    owners = {o['id']:s for s,items in out.items() for o in items}
+    producers = {k:owners[i] for k,i in ids.items()}
+    evidence = {k:pins[i] for k,i in ids.items()}
+    paint = sorted(j['id'] for j in jobs['jobs'] if j['disposition']==cel_work_orders.PAINT)
+    need(list(by.values())==project['stages'] and ids['job_set']==jid and paint==auth['jobs']
+         and project['name']==auth['project'] and P.same(auth['inputs'],jobs['selected_inputs'])
+         and all(evidence[k]['id']==i for k,i in ids.items())
+         and pins[cap]['id']==cap and pins[cap]['sha256']==out[cp][0]['hash'],
+         'foreign job set, observer, selected inputs or incomplete paint scope')
+    plan = cel_return_work_orders.propose(jobs,auth,content,charge,settled,evidence,producers,
+                                          observer=(pins[cap],cp))
+    proposals = plan['requests']
+    n = len(paint)
+    need(not plan['observer_followup_required'] and not any(plan[k] for k in
+         ('execution_authorized','media_authorized','art_approved','release_authorized'))
+         and [q['mode'] for q in proposals]==[CD.RAW]*n+[CD.DELIVERY]+[IO.OBS]*n+[CD.PAINT]*n,
+         'incomplete or authorized drawing proposal')
+    # A prior capture may end at a complete delivery or observation group.
+    # Never repair a partial set or replace an existing drawing silently.
+    existing = [s for s,items in out.items() if any(o['kind'] in (P.RAW_KIND,P.DELIVERY_KIND,IO.OBS)
+                or (o['kind']==P.CEL_KIND and RUN.coordinator_mode(by[s])==CD.PAINT) for o in items)]
+    need(len(existing) in (0,n+1,2*n+1,3*n+1) and existing==[q['id'] for q in proposals if q['id'] in by],
+         'missing, exchanged or foreign native paint declarations')
+    doc,requests,_ = TW._replay(project,home,graph,proposals,[])
+    final = PC.project_structure(doc,RUN.PL.POLICY,PC.ROOT,home) if requests else graph
+    found = selection(final,jid,P.numeric_view(jobs))
+    need(not requests or not found['sequence'],'premature drawing sequence')
+    need(all(RUN.media_stage(final[0][q['id']]) for q in proposals),
+         'native cel returns require separate private stage permissions')
+    return doc,requests,found
+
+
+def _painted(m,project,home,base_sha,stages,graph,scope,jid,jobs,ids,before):
+    from studio import typed_cel_settlement as TCS
+    sources = TCS.selection(graph,home,jid)
+    cap,_ = observer_source(graph,scope)
+    required = [*ids,sources['settlement_attestation'],cap]
+    pins = A._current(m,project,base_sha,stages,graph,required)
+    need(all(pins[i]==p for i,p in before.items()),'drawing ancestry changed before settlement')
+    a = RI.current(m,cap,IO.CAP)
+    _witness(m,cap,'cel-observer-capability','CCO-03')
+    IO.cap_scope(m,{cap:(m.file(cap),a)},cap)
+    need(TCS.current(m,project,graph,jid,jobs)==sources,'foreign current drawing settlement')
+    def read(role):
+        return RI.metadata(m,RI.current(m,sources[role],CD.EVIDENCE[role]))
+    doc,requests,found = painted_batch(project,home,graph,scope,jid,jobs,pins,read('authorization'),
+        read('terminal_evidence'),read('charge_evidence'),read('settlement_attestation'))
+    if requests and requests[0]['mode']!=CD.RAW:
+        _receipts(m,project,jobs,pins,found)
+        for i in found['raw'].values():
+            _witness(m,i,'raw-delivery','PCR-05')
+            need(A.NRS.witness_default(m,i,'live-delivery'),'current raw delivery required')
+        if requests[0]['mode']==CD.PAINT:
+            for i in found['observed'].values():
+                _witness(m,i,'cel-picture-observation','CCO-04')
+    need(A._current(m,project,base_sha,stages,graph,required)==pins,'changed drawing settlement or observer')
+    A.MA.active(A.MODE)
+    return doc,requests,found
 
 
 def _witness(m,i,gate,rule):
@@ -221,20 +331,40 @@ def after_jobs(m,project,home,base_sha,stages,graph,scope,orders,batches):
         outputs = [o for items in graph[1].values() for o in items]
         jid, = [o['id'] for o in outputs if o['kind']==P.JOB_KIND]
         ids = [o['id'] for o in outputs if o['kind'] in KINDS|C.KINDS]
-        if not any(o['kind']==P.CEL_KIND for o in outputs):
-            return project,[],[dict(scope=scene['scene'],reason='Complete current drawing returns, '
-                'independent picture observations and durable receipts for painted jobs required.')]
         phase = 'Fresh grants, receipts and independent witnesses required for every drawing.'
         pins = A._current(m,project,base_sha,stages,graph,ids)
         a = RI.current(m,jid,P.JOB_KIND)
         jobs = RI.metadata(m,a)
-        _witness(m,jid,'cel-jobs','PCR-01')
+        rows = _witness(m,jid,'cel-jobs','PCR-01')
+        need([r['units'] for r in rows if r['rule']=='PCR-01']==[[j['id'] for j in jobs['jobs']]],phase)
+        job_inputs(jobs,a,m.d['artifacts'])
         P.dispatch_scope(m,a,jobs)
         picture = RI.only(m,a,'picture-plan')
         need(jobs['inputs']['plan']==P.pin(picture),phase)
         phase = 'Every native job, frame, layer and exact observation must match the original drawing order.'
-        numeric = coverage(scene,jobs,RI.metadata(m,picture))
-        found = selection(graph,jid,numeric)
+        doc,requests,numeric = blank_batch(project,home,graph,scene,jid,jobs,RI.metadata(m,picture))
+        if requests:
+            need(A._current(m,project,base_sha,stages,graph,ids)==pins,'changed current drawing scope')
+            A.MA.active(A.MODE)
+            return doc,requests,[dict(scope=scene['scene'],reason='Fresh authorization and independent '
+                'zero-RGBA evidence required for every transparent drawing.')]
+        painted = [j['id'] for j in numeric['jobs'] if j['disposition']==cel_work_orders.PAINT]
+        if len(painted)>128:
+            return project,[],[dict(scope=scene['scene'],reason='More than 128 painted jobs require separate '
+                'settled batches and complete coverage before drawing returns.')]
+        if painted:
+            from studio import typed_cel_provider as TCP
+            phase = 'Current authorized drawing job and exact provider prerequisites required.'
+            pending = TCP.pending(m,project,home,base_sha,stages,graph,scope,orders,jid,jobs)
+            if pending is not None:
+                return pending
+            phase = 'Complete settled drawing delivery and a current independently reviewed cel observer required.'
+            doc,requests,found = _painted(m,project,home,base_sha,stages,graph,scope,jid,jobs,ids,pins)
+            if requests:
+                return doc,requests,[dict(scope=scene['scene'],reason='Fresh private authorization, actual '
+                    'returned bytes and independent picture witnesses required before joining drawings.')]
+        else:
+            found = selection(graph,jid,numeric)
         phase = 'Current independent picture, sequence, delivery and complete drawing join PASS required.'
         _evidence(m,project,jid,jobs,pins,found)
         q = next_request(graph,scene,found)

@@ -280,9 +280,10 @@ def continuation(project,home,scope,jobs,pack,current_pins):
     graph = PC.project_structure(project,RUN.PL.POLICY,PC.ROOT,home)
     by,out,_,_,selected,guards = graph
     TR.validate(project,home,jobs)
-    checks,_ = TD.context(project,scope,{},graph,home)
-    need(TD.ROLE in checks,'shared original scene dispatch required')
     work = CSR._current(scope,project['character_order_scope'])
+    rules = PC.requirements('typed-text',cast=scope['cast'],rates=scope['rates'],**work['profile'])
+    checks,_ = TD.context(project,scope,rules,graph,home)
+    need(TD.ROLE in checks,'shared original scene dispatch required')
     need(not CSR._typed(project,home,work,by,out,selected,guards), 'incomplete character orders')
     TD.subject(project,jobs,[j['id'] for j in jobs['jobs']])
     authority = SP.pin_shape(current_pins.get(SAS.SOURCE),SAS.SOURCE)

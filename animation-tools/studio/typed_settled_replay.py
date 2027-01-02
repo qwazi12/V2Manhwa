@@ -56,6 +56,9 @@ def _cut(doc,current,body,auth,guards,settled):
 
 def _scope(project,request_id,*,actor):
     if actor:
+        from studio import typed_cel_settlement as TCS
+        if TCS.is_request(project,request_id):
+            return TCS.scope(project,request_id,settled=True)
         from studio import typed_component_lineage as TCL
         return TCL.scope(project,request_id)
     from studio import typed_return_requests as TR
@@ -91,6 +94,9 @@ def _records(m,project,graph,roots,*,actor):
 
 def _receipts(project,rid,selected,pins,jobs,auth,content,charge,*,actor):
     if actor:
+        from studio import typed_cel_settlement as TCS
+        if TCS.is_request(project,rid):
+            return TCS.receipts(project,rid,selected,pins,jobs,auth,content,charge)
         from studio import typed_component_lineage as TCL
         return TCL.receipts(project,rid,selected,pins,jobs,auth,content,charge)
     from studio import typed_return_requests as TR
@@ -102,9 +108,11 @@ def prefix(m,project,job_id,selected,body,request_id):
     from finish import art_execution as AE
     from studio import typed_return_requests as TR, art_terminal_verifier as AT
     TD = TR.TD
+    from studio import typed_cel_settlement as TCS
     actor = job_id!=TD.JOB
     need(job_id==body['id'] and request_id in m.d['artifacts']
-         and (not actor or TD.SAS.SOURCE in selected),'published original design request required')
+         and (not actor or TD.SAS.SOURCE in selected or TCS.is_request(project,request_id)),
+         'published original design or drawing request required')
     current = I._journal(m,None)
     if body['position']['store_head']==current['head']:
         return current

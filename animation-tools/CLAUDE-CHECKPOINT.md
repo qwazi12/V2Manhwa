@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `d0a275b309b426d1835048973fca9f37da064bbb`
+One scene stops at owner source approval. Original drawing observer descriptor, input digests and unsigned preparation checked. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_source_inventory typed_single_candidate` passed 27/27.
+No live observer, signatures, provider or media tested. 1,759 open. Next verify exact blank and settled drawing handoffs through the scene record.
+
 ## Stage 1 · `96d7d22b4d68d2dd8e7b5c7e7387fb025576e17e`
 One unsigned scene stops at source approval. Pose audit checks every packet slot, independent policy, exact parents and current consumer edges. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_pose_projection typed_pose_intake typed_pose_requests typed_actor_view_roles typed_scene_discovery` passed 34/34.
 No real evaluator, live approvals, media or release tested. 1,759 open. Next verify the original drawing observer source and provider declarations.

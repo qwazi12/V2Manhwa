@@ -288,7 +288,9 @@ def context(project,scope,req,graph,home):
     from studio import typed_component_transport as TCT
     from studio import typed_component_evidence as TCE
     mapped = TCT.context(project,scope,checks,graph,home,mapped)
-    return checks,TCE.context(scope,checks,graph,mapped)
+    mapped = TCE.context(scope,checks,graph,mapped)
+    from studio import typed_cel_provider as TCP
+    return checks,TCP.context(project,scope,checks,graph,home,mapped)
 
 
 def offers(project,scope,req,bound,graph,home,*,manifest=None):

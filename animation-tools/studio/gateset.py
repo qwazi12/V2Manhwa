@@ -1011,7 +1011,7 @@ for _checks in ROUTES.values():
             _checks[_gate]=(_fn,_files)
         if _fn in (PRQ.gate,PAT.gate,PPF.gate,PRD.gate):
             _checks[_gate]=(_fn,list(dict.fromkeys([*_files,'studio/typed_settled_replay.py',
-                'studio/typed_reserved_replay.py','studio/typed_component_lineage.py',
+                'studio/typed_reserved_replay.py','studio/typed_component_lineage.py','studio/typed_cel_settlement.py','studio/typed_cel_provider.py',
                 'studio/typed_component_returns.py','studio/typed_component_inputs.py',
                 'studio/typed_component_transport.py','studio/typed_component_requests.py',
                 'studio/typed_component_evidence.py','studio/typed_design_requests.py',
