@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT),str(ROOT/'studio')]
 from regress.source_fixture_helpers import pin
 from regress import character_setup as F
-from studio import chapter_frame_requests as FR
+from studio import chapter_frame_requests as FR, typed_layer_requests as layers
 from studio import production_contract as PC, department_graph as DG, run as RUN
 from render import ordinary_prop_scene_bridge as SB
 
@@ -43,7 +43,9 @@ def fixture(home,s):
         pins[i] = pin(i,'renderrequest' if mode==FR.RP.MODE else mode)
     f = str(home/'observer.json')
     raw = PC.canon(dict(fixture='inert'))
-    Path(f).write_bytes(raw)
+    Path(f).write_text(raw.decode('utf8'),encoding='utf8',newline='')
+    if Path(f).read_bytes()!=raw:
+        raise ValueError('observer fixture changed')
     source = dict(id='source',department='intake',kind=SB.NRA.CAP,files=[f],
                   assets={f:{'sha256':PC.sha(raw),'is':'inert JSON'}})
     stages.append(source)
@@ -62,7 +64,7 @@ def fixture(home,s):
     parent('chapter','approved-chapter-global-source-scope')
     stage('request',FR.RP.MODE,['motion','camera','xsheet','picture','pack'],
           [*FR.GUARDS,'chapter'],scoped=True)
-    for i,k in [('work',SB.PR.PW.KIND),('layers',SB.PR.PLS.KIND),('base','bloodshot-raster'),
+    for i,k in [('work',SB.PR.PW.KIND),('layers',SB.PR.PLS.KIND),('base',layers.RASTER),
                 ('prop','prop-layer-rgba'),('backend',SB.RT.KIND),('job',SB.OPA.JOB),
                 ('capture',SB.OPA.ACQ),('force',SB.OPA.NF.KIND)]:
         parent(i,k)
@@ -83,14 +85,14 @@ def fixture(home,s):
     q = dict(format=SB.RQ.FORMAT,version=SB.RQ.VERSION,inputs=inputs,size=[64,48],rates=rates)
     q['id'] = SB.RQ.digest(q)[:24]
     refs = dict(request=pins['request'],work=pins['work'],layer_scope=pins['layers'])
-    raster = dict(format=SB.PR.RULES,profile='bloodshot',production_release=False,
+    raster = dict(format=SB.PR.RULES,profile=SB.PR.request_profile(dict(render_mode='ordinary-prop')),production_release=False,
                   provider_authorized=False,inputs=refs,frames=[])
     common = dict(request=pins['request'],prop_requests=pins['raster'],size=q['size'])
     ledger = dict(format=SB.LED.FORMAT,version=SB.LED.RULES,inputs=inputs,
                   rates={},production_release=False,**common)
     candidate = dict(format=SB.PP.RULES,kind=SB.PP.CANDIDATE,ledger=pins['ledger'],
                      scene=pins['recipe'],backend=pins['backend'],rates=SB.PP.native_roster(q),
-                     authority='ACTUAL_ISOLATED_PROP_CANDIDATE_NOT_VISUAL_OR_RELEASE',**common)
+                     authority=SB.RT.AUTHORITY,**common)
     complete = dict(format=SB.OPA.RULES,kind=SB.OPA.ALL,candidate=pins['candidate'],
                     force_proof=pins['force'],holds=[],production_release=False,units=[])
     proofs = []

@@ -141,9 +141,9 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
     need(spec.get('mode') in ('typed-text','chapter'),'mode must be typed-text or chapter')
     f=spec.get('factory');allowed={'fps','width','height','sensor_width_mm','metric_constraints','metric_layout','adaptive_layout','scene_native_metrics','scene_native_world','scene_native_transition','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','population_work_orders','panel_state_work_orders','recurring_state_work_orders','typed_scene_pipeline','typed_scene_source_authority','chapter_scene_pipeline','chapter_scene_source_authority'}
     from studio import typed_preview_requests as TPV, typed_wind_requests as TW
-    from studio import typed_cel_requests as TCE, typed_state_requests as TST
+    from studio import typed_cel_requests as TCE, typed_state_requests as TST, typed_auxiliary_requests as TAX, typed_candidate_requests as TCA
     from studio import typed_layout_inputs as TLI, typed_prop_requests as TPR
-    typed_inputs={TLI.FIELD,TPR.FIELD,TPV.FIELD,TW.FIELD,TCE.FIELD,TST.FIELD,'provider_tool_inputs','typed_scene_design_choices','typed_scene_design_profile'}
+    typed_inputs={TLI.FIELD,TPR.FIELD,TPV.FIELD,TW.FIELD,TCE.FIELD,TST.FIELD,TAX.FIELD,TCA.FIELD,'provider_tool_inputs','typed_scene_design_choices','typed_scene_design_profile'}
     allowed.update(typed_inputs|{'chapter_design_tools','department_profile'})
     need(type(f) is dict and set(f)<=allowed and 'fps' in f,'explicit factory options required; source/plan/reader overrides refused')
     authority=f.get('typed_scene_source_authority') is True

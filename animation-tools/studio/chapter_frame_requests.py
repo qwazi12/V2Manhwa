@@ -22,7 +22,7 @@ def _graph(project,home):
     return by,owners,selected,guards
 
 
-def _parents(graph,z,chapter,capability,pins,records):
+def _parents(graph,z,chapter,capability,pins,records,*,typed_scene=None):
     """A shared pack, guard or observer cannot identify a scene."""
     by,owners,selected,guards = graph
     def current(i,kind):
@@ -39,11 +39,21 @@ def _parents(graph,z,chapter,capability,pins,records):
              and (kind=='renderrequest' or not guards[sid]),'foreign or guard-only '+kind)
         return current(i,kind),sid
 
-    need(type(z['prop_count']) is int and z['prop_count']>0,'actual local source props required')
+    if typed_scene is None:
+        need(type(z['prop_count']) is int and z['prop_count']>0,'actual local source props required')
+    else:
+        need(chapter is None and typed_scene['scene']==z['scene'] and typed_scene['props']==[]
+             and type(z['prop_count']) is int and z['prop_count']==0
+             and not any(o['kind'] in ('approved-chapter-global-source-scope','approved-chapter-coverage')
+                         for _,o in owners.values()),'original empty typed scene required')
     m,c,x,p = (current(z[key],kind) for key,kind in
                zip(('motion','camera','xsheet','picture'),('motion','camera','xsheet','picture-plan')))
     qi,qs = find('renderrequest',[m,c,x,p],RP.MODE)
-    required = [z[k] for k in GUARDS]+[chapter]
+    required = [z[k] for k in GUARDS]
+    if typed_scene is None:
+        required.append(chapter)
+    else:
+        need(qi==z['render_request'],'wrong original request')
     need(list(selected[qs])==[m,c,x,p,*z['packs']] and len(set(required))==len(required)
          and set(guards[qs])==set(required),'wrong current render inputs or guards')
     # Replay the existing selected/guard kind rules against actual records.
@@ -116,7 +126,17 @@ def _check_frames(scene,q,ledger,raster,candidate,complete):
                  all(scope[key]==value for key,value in raster['inputs'].items()),
                  'duplicate or foreign prop unit')
             owed[k] = dict(clock=clock,logical=k[2],scope_sha256=h)
-    need(owed and PC.canon([{k:u[k] for k in ('clock','logical','scope_sha256')}
+    if not owed:
+        need(scene.get('props')==[] and complete.get('units')==[] and complete.get('force_coverage')==[]
+             and raster.get('declarations')==[] and ledger.get('prop_measurements')==[]
+             and all(f['props']==f['ordinary_holds']==f['ordinary_deferred_auxiliary']==[]
+                     for f in raster['frames'])
+             and PC.canon(complete.get('empty_scope',{}).get('frame_counts'))==PC.canon(
+                 {r:len(group) for r,group in expected.items()}),
+             'empty prop evidence must cover every scene clock')
+    else:
+        need('empty_scope' not in complete,'empty proof cannot cover a prop use')
+    need(PC.canon([{k:u[k] for k in ('clock','logical','scope_sha256')}
                             for u in complete['units']])==PC.canon([owed[k] for k in sorted(owed)]),
          'missing or wrong independent prop use')
     return frames
@@ -146,15 +166,17 @@ def _packets(scene,graph,ids,stages,pins,documents):
          and set(selected[rs])=={qi,pin(refs['work'],SB.PR.PW.KIND),
                                     pin(refs['layer_scope'],SB.PR.PLS.KIND)},
          'current exact ordinary raster request required')
+    empty = 'empty_scope' in complete
+    layer_kinds = {'renderrequest',SB.PR.KIND,'bloodshot-raster'}
+    layer_kinds.update({SB.PR.PW.KIND,SB.PR.PLS.KIND} if empty else {SB.PR.ORDINARY_RAW})
     need(ledger['format']==SB.LED.FORMAT and ledger['version']==SB.LED.RULES
          and ledger['production_release'] is False and ledger['inputs']==actual
          and ledger['request']==pins[qi] and ledger['prop_requests']==pins[ri]
          and {qi,ri}<=set(selected[ls]) and ledger['size']==q['size']
-         and {o['kind'] for _,o in selected[ls].values()}==
-             {'renderrequest',SB.PR.KIND,'bloodshot-raster',SB.PR.ORDINARY_RAW},
+         and {o['kind'] for _,o in selected[ls].values()}==layer_kinds,
          'foreign ordinary prop ledger')
     need(candidate['format']==SB.PP.RULES and candidate['kind']==SB.PP.CANDIDATE
-         and candidate['authority']=='ACTUAL_ISOLATED_PROP_CANDIDATE_NOT_VISUAL_OR_RELEASE'
+         and candidate['authority']==SB.RT.AUTHORITY
          and candidate['size']==q['size'] and candidate['request']==pins[qi]
          and candidate['prop_requests']==pins[ri] and candidate['ledger']==pins[li]
          and set(selected[cs])=={qi,ri,li,pin(candidate['scene'],SB.PP.SCENE),
@@ -164,6 +186,19 @@ def _packets(scene,graph,ids,stages,pins,documents):
          and complete['candidate']==pins[ai] and complete['holds']==[]
          and complete['production_release'] is False,'missing independent prop proof')
     children = [ai,ri,pin(complete['force_proof'],SB.OPA.NF.KIND)]
+    if empty:
+        e = complete['empty_scope']
+        need(set(e)=={'request','ledger','prop_requests','readback','capability','frame_counts'}
+             and e['request']==pins[qi] and e['ledger']==pins[li] and e['prop_requests']==pins[ri]
+             and complete['units']==[] and scene.get('props')==[]
+             and {i for i,(_,o) in selected[ls].items() if o['kind']!='bloodshot-raster'}==set(selected[rs])|{ri},
+             'foreign empty ledger or scope')
+        vi = pin(e['readback'],SB.PP.PROOF)
+        vs = owners[vi][0]
+        need(RUN.coordinator_mode(by[vs])==SB.PP.PROOF and not graph[3][vs]
+             and set(selected[vs])=={qi,ri,li,candidate['scene']['id'],ai,ids[-1]}
+             and not by[vs].get('diagnostic'),'candidate or independent observer changed')
+        children.extend([li,vi,pin(e['capability'],SB.OPA.CAP)])
     for u in complete['units']:
         i = pin(u['proof'],SB.OPA.PROOF)
         st = by[owners[i][0]]

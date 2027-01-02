@@ -11,6 +11,7 @@ from motion import worker as W
 from manifest import Manifest
 KIND='ordinary-prop-backend'
 MODE=PP.CANDIDATE
+AUTHORITY='ACTUAL_ISOLATED_PROP_CANDIDATE_NOT_VISUAL_OR_RELEASE'
 RULES='ordinary-prop-runtime-1'
 REVIEW='prop-isolation-review';OWNER='prop-render-owner';REVIEW_RULE=REVIEW+'-1';OWNER_RULE=OWNER+'-1'
 WORKER='render/ordinary_prop_runtime.py'
@@ -116,7 +117,7 @@ def run_candidate(supervisor,m,destination,*,timeout=RW.MAX_TIME):
                     total+=v['bytes'];need(total<=RW.MAX_OUTPUT,'total candidate output limit');f='f'+str(v['n'])+'.png';os.replace(out/f,target/f);v['path']=r+'/'+f;rates[r].append(v)
         job.chmod(0o700)
         supervisor.verify_current(m,d['request']['id'],d['ledger']['id'],supervisor.exe,d['executable']['sha256'])
-        candidate=dict(format=PP.RULES,kind=MODE,request=d['request'],ledger=d['ledger'],prop_requests=d['prop_requests'],scene=d['scene'],backend=PC.pin(m.d['artifacts'][supervisor.c.id]),size=q['size'],rates=rates,batches=receipts,invocations=supervisor.invocations,authority='ACTUAL_ISOLATED_PROP_CANDIDATE_NOT_VISUAL_OR_RELEASE')
+        candidate=dict(format=PP.RULES,kind=MODE,request=d['request'],ledger=d['ledger'],prop_requests=d['prop_requests'],scene=d['scene'],backend=PC.pin(m.d['artifacts'][supervisor.c.id]),size=q['size'],rates=rates,batches=receipts,invocations=supervisor.invocations,authority=AUTHORITY)
         def source(z):return RPV.decode_image(RPV.stable(supervisor.records,z['id'],RPV.P.MAX_PNG),q['size'],'raster')
         def final(z):
             b,a=RW.read_png(result/z['path'],*q['size']);return W.sha(b),a

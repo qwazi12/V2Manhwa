@@ -7,6 +7,7 @@ must be separately tested/enrolled; no enrollment or mock is production.
 Visual contact is not measurement of force.
 """
 import json,os,platform,signal,subprocess,sys,tempfile,time
+from collections import Counter
 from pathlib import Path
 from types import MappingProxyType,SimpleNamespace as NS
 import numpy as np
@@ -438,7 +439,116 @@ def proof(m,c,rec,selected,guards,o):
     SRI.apart(v['key_id'],d['capability_reviewer_key'],d['source_owner_key'])
     return dict(format=RULES,kind=PROOF,job=d['job'],acquisition=PC.pin(a),candidate=d['candidate'],clock=d['clock'],logical=d['logical'],scope_sha256=d['scope_sha256'],measurement=d['measurement'],review=dict(event=v['event'],key_id=v['key_id'],evidence_sha256=PC.digest(v['evidence'])),authority='INDEPENDENTLY_REVIEWED_ACTUAL_VISIBLE_AMODAL_DEPTH_CONTACT_NOT_FORCE',production_release=False)
 
-def completeness(req,candidate,proof_rows,force=None,force_pin=None):
+def complete_roles(c):
+    """A proof for each use, or a separately witnessed empty scope."""
+    base=Counter((PP.CANDIDATE,PR.KIND,NF.KIND))
+    if c.get(PROOF,0)>0:
+        return c==base+Counter({PROOF:c[PROOF]})
+    return c==base+Counter((PP.LED.KIND,PP.PROOF,CAP))
+
+
+def _complete_read_scope(m,project,selected):
+    """Check signed private reader permissions before opening ancestors."""
+    by={}
+    for i in selected:
+        by.setdefault(m.d['artifacts'].get(i,{}).get('kind'),[]).append(i)
+    need(complete_roles(Counter({k:len(v) for k,v in by.items()}))
+         and len(set(selected))==len(selected),'exact selected prop evidence and force roster required')
+    HA.require_read_scope(m,project,by[NF.KIND][0],NF.WORKER,NF.MODE)
+    if PROOF not in by:
+        li=by[PP.LED.KIND][0];vi=by[PP.PROOF][0]
+        need(HA.require_read_scope(m,project,li,PP.LED.WORKER,PP.LED.MODE)==PP.LED.declaration(li)
+             and HA.require_read_scope(m,project,vi,PP.WORKER,PP.PROOF)==PP.declaration(PP.PROOF,vi),
+             'foreign ledger or independent prop readback producer')
+
+
+def _empty_scope(req,candidate,force,*,pins,q,ledger,receipt,visible,amodal):
+    """Numeric cross-check after live ledger, capability and observer replay."""
+    kinds=dict(request='renderrequest',prop_requests=PR.KIND,ledger=PP.LED.KIND,
+               readback=PP.PROOF,capability=CAP)
+    need(set(pins)==set(kinds) and all(pins[k]['kind']==v for k,v in kinds.items())
+         and candidate['kind']==PP.CANDIDATE and receipt['kind']==PP.CANDIDATE
+         and receipt['format']==PP.RULES and visible['candidate']==candidate
+         and receipt['ledger']==pins['ledger'] and req['inputs']['request']==pins['request']
+         and all(ledger[k]==receipt[k]==pins[k] for k in ('request','prop_requests')),
+         'foreign candidate, ledger, request, readback or amodal capability')
+    need(ledger['format']==PP.LED.FORMAT and ledger['version']==PP.LED.RULES
+         and ledger['prop_measurements']==req['declarations']==[]
+         and all(f['props']==f['ordinary_holds']==f['ordinary_deferred_auxiliary']==[]
+                 for f in req['frames']),'unresolved or nonempty prop evidence')
+    need(force['scope']['props']=={} and force['force']==[],
+         'native force obligations cannot be discharged by an empty visual roster')
+    clock=force['scope']['clock']
+    native=NF.ACT.MotionClock(clock['hz'],clock['samples_n'])
+    roster=PP.native_roster(q)
+    need(native.hz==240 and clock['terminal_i']==native.terminal_i
+         and set(roster)==set(ledger['rates'])==set(receipt['rates'])=={'24','48','60'},
+         'wrong empty native force or export clock')
+    clocks=[];counts={}
+    for r in sorted(roster,key=int):
+        ticks=native.full_export(int(r));counts[r]=len(ticks)
+        frames=[dict(rate=r,**e) for e in q['rates'][r]['frames']]
+        need([e['i'] for e in frames]==list(ticks)
+             and same(frames,[e['clock'] for e in ledger['rates'][r]])
+             and same(roster[r],[{k:e[k] for k in ('n','i','shot','time','t_ns')}
+                                 for e in receipt['rates'][r]]),
+             'missing or wrong empty native ledger or candidate frame')
+        clocks.extend(frames)
+    need(same(clocks,[f['clock'] for f in req['frames']]),'wrong empty request clock')
+    VIS.empty_readback(req,visible,candidate)
+    for e,v in zip(clocks,visible['frames']):
+        z=receipt['rates'][e['rate']][e['n']]
+        need(all(v['bound_to'][k]==receipt[k] for k in ('request','ledger','prop_requests','scene'))
+             and v['image']['sha256']==z['image_sha256'] and v['pixels_sha256']==z['decoded_bgr_sha256'],
+             'empty observation belongs to another candidate frame or scene')
+    wait(all(v['observed']['observer']['name']!=amodal['name'] for v in visible['frames']),
+         'amodal evaluator must differ from the independent visible observer')
+    return dict(pins,frame_counts=counts)
+
+
+def _empty_current(m,c,rec,by,req,receipt,technical,force):
+    """Reconstruct from selected current evidence. Zero per-use jobs alone
+    never discharges hidden, offscreen or unresolved prop obligations.
+    """
+    from studio import lineage
+    from policy import POLICY
+    from gateset import witness_rows
+    def pin(i):return PC.pin(rec[i][1])
+    def measured(i,gate,version,rule):
+        a=rec[i][1]
+        need(POLICY['gates'][a['kind']][gate]==version,'foreign empty evidence gate')
+        rows=witness_rows(m,i,a['version'],a['fp'],gate,version)
+        wait(rows and len(rows)==1 and rows[0]['rule']==rule and rows[0]['verdict']=='PASS'
+             and rows[0]['evidence']['kind']=='measured',
+             'current independent '+gate+' witness required for empty prop scope')
+        stages=[s for s in c.project['stages'] if any(o['id']==i for o in s.get('makes',[]))]
+        wait(len(stages)==1 and lineage.proven(m,i,stages[0]),
+             'current '+gate+' registered producer receipt required')
+    li,vi,ai,ri=(by[k][0] for k in (PP.LED.KIND,PP.PROOF,CAP,PR.KIND))
+    need(technical==[] and receipt['ledger']==pin(li),'nonempty technical scope or unselected ledger')
+    measured(li,'prop-layer-ledger',PP.LED.RULES,'OPL-01')
+    measured(vi,'prop-independent-readback',PP.RULES,'OPPV-01')
+    amodal,reviewer=cap_current(m,rec,ai)
+    SRI.apart(reviewer,m.d['source']['key_id'])
+    selected=PC.selected(rec[li][1])
+    qi,q,F=PP.LED.NW.request_scope(m,c,rec,selected)
+    wi=req['inputs']['work']['id'];si=req['inputs']['layer_scope']['id']
+    ledger=RPV.jd(rec,li);bases=ledger['base_measurements']
+    need(bases and Counter(selected)==Counter([qi,ri,wi,si,*bases])
+         and pin(wi)['kind']==PW.KIND and pin(si)['kind']==PR.PLS.KIND
+         and all(pin(i)['kind']=='bloodshot-raster' and z['artifact']==pin(i)
+                 for i,z in bases.items()),'wrong empty ledger direct work, layer scope or base raster')
+    PP.LED.require_empty(m,c,rec,qi,ri,wi,si,q,F,req)
+    need(same(ledger,PP.LED.combine(q,F,req,pin(qi),pin(ri),ledger['base'],bases,[])),
+         'edited or nonempty current layer ledger')
+    physics=RPV.jd(rec,force['roles'][NF.PPP.KIND]['id'])
+    need(physics['roles']['plan']==force['roles']['plan-2'],'foreign native force plan')
+    visible=VIS.replay(NS(m=m,project=c.project,root=c.root,id=vi,file=rec[vi][0]))
+    pins=dict(request=pin(qi),prop_requests=pin(ri),ledger=pin(li),readback=pin(vi),capability=pin(ai))
+    return dict(pins=pins,q=q,ledger=ledger,receipt=receipt,visible=visible,amodal=amodal)
+
+
+def completeness(req,candidate,proof_rows,force=None,force_pin=None,*,empty=None):
     need(req['format']==PR.RULES and req['profile']=='bloodshot','foreign prop request profile')
     owed={(f['clock']['rate'],f['clock']['n'],u['logical']):(f['clock'],u['scope_sha256']) for f in req['frames'] for u in f['props']}
     need(len(owed)==sum(len(f['props']) for f in req['frames']),'duplicate current source prop use')
@@ -448,6 +558,9 @@ def completeness(req,candidate,proof_rows,force=None,force_pin=None):
         key=(d['clock']['rate'],d['clock']['n'],d['logical']);need(key not in actual and owed.get(key)==(d['clock'],d['scope_sha256']),'duplicate/foreign prop per-frame proof')
         actual[key]=pin
     wait(set(owed)==set(actual),'missing exact all-rate per-use independent prop evidence')
+    need((bool(owed) and empty is None) or
+         (not owed and empty is not None and force is not None),
+         'empty prop roster requires exact current ledger, independent readback, capability and force')
     holds=[];checked=[]
     if force is None:holds.append('current independently qualified native prop contact/load transfer proof missing; 2D pictures cannot measure newtons')
     else:
@@ -464,7 +577,9 @@ def completeness(req,candidate,proof_rows,force=None,force_pin=None):
                     need(d['authority']=='CURRENT_INDEPENDENT_SOURCE_CALIBRATED_NUMERICAL_WRENCH_FEASIBILITY_NOT_OBSERVED_TISSUE_PRESSURE','visual pressure substituted for independent calibrated force')
                 else:need(row['mode']=='PASSIVE_REST_NO_ACTOR_CONTACT_FORCE_OWED' and not row['contact_spans'] and not active and k not in qualified,'actor-contact prop falsely exempted as passive')
                 checked.append(dict(rate=f['clock']['rate'],n=f['clock']['n'],prop=k,actor_force_owed=row['unmeasured_actor_force']))
-    return dict(format=RULES,kind=ALL,candidate=candidate,units=[dict(clock=owed[k][0],logical=k[2],scope_sha256=owed[k][1],proof=actual[k]) for k in sorted(actual)],force_proof=force_pin,force_coverage=checked,authority='COMPLETE_INDEPENDENT_PROP_VISUAL_AND_REQUIRED_NATIVE_FORCE_SCOPE_NOT_WHOLE_FILM',holds=holds,whole_final_semantic_review_required=True,production_release=False)
+    out=dict(format=RULES,kind=ALL,candidate=candidate,units=[dict(clock=owed[k][0],logical=k[2],scope_sha256=owed[k][1],proof=actual[k]) for k in sorted(actual)],force_proof=force_pin,force_coverage=checked,authority='COMPLETE_INDEPENDENT_PROP_VISUAL_AND_REQUIRED_NATIVE_FORCE_SCOPE_NOT_WHOLE_FILM',holds=holds,whole_final_semantic_review_required=True,production_release=False)
+    if empty is not None:out['empty_scope']=_empty_scope(req,candidate,force,**empty)
+    return out
 
 def derive(m,c,rec,selected,guards,o,mode,*,record=None):
     need(o==declaration(mode,o['id'],None if mode==ALL else clock_of(o),o.get('logical')),'foreign prop evidence declaration')
@@ -473,10 +588,10 @@ def derive(m,c,rec,selected,guards,o,mode,*,record=None):
     if mode==PROOF:return proof(m,c,rec,selected,guards,o)
     by={}
     for i in selected:by.setdefault(rec[i][1]['kind'],[]).append(i)
-    need(set(by)=={PP.CANDIDATE,PR.KIND,PROOF,NF.KIND} and all(len(by[k])==1 for k in (PP.CANDIDATE,PR.KIND,NF.KIND)) and by[PROOF],'exact complete prop candidate/request, native force and independently reviewed proof roster')
-    PC.approved(c,m,[*selected,*guards]);ci,ri=(by[k][0] for k in (PP.CANDIDATE,PR.KIND));candidate,_=RT.read_current(c,m,rec,ci);need(candidate['prop_requests']==PC.pin(rec[ri][1]),'foreign prop completeness request')
+    need(complete_roles(Counter(rec[i][1]['kind'] for i in selected)) and len(selected)==len(set(selected)),'exact complete prop candidate/request, native force and independently reviewed proof roster')
+    PC.approved(c,m,[*selected,*guards]);ci,ri=(by[k][0] for k in (PP.CANDIDATE,PR.KIND));candidate,technical=RT.read_current(c,m,rec,ci);need(candidate['prop_requests']==PC.pin(rec[ri][1]),'foreign prop completeness request')
     rows=[]
-    for i in by[PROOF]:
+    for i in by.get(PROOF,[]):
         a=rec[i][1];d=proof(m,c,rec,PC.selected(a),PC.guarded(a),declared(NS(m=m,project=c.project),i,PROOF));need(same(d,RPV.jd(rec,i)),'stale actual independently reviewed per-use prop proof');rows.append((PC.pin(a),d))
     fi=by[NF.KIND][0];a=rec[fi][1];HA.require_read_scope(m,c.project,fi,NF.WORKER,NF.MODE)
     from policy import POLICY
@@ -486,12 +601,12 @@ def derive(m,c,rec,selected,guards,o,mode,*,record=None):
     force=RPV.jd(rec,fi);req=RPV.jd(rec,ri);wi=req['inputs']['work']['id'];need(wi in m._upstream(ri),'foreign native prop work')
     work=RPV.jd(rec,wi)
     need(all(force['roles'][k]==work['inputs'][j] for k,j in [('motion','motion'),('stage','stage'),('actor-state-tracks','tracks'),(NF.PPP.KIND,'physics')]),'native force source motion/prop physics differs from actual visual candidate')
-    return completeness(req,PC.pin(rec[ci][1]),rows,force,PC.pin(a))
+    empty=None if PROOF in by else _empty_current(m,c,rec,by,req,candidate,technical,force)
+    return completeness(req,PC.pin(rec[ci][1]),rows,force,PC.pin(a),empty=empty)
 
 def stage(m,root,project,selected,guards,output,declared,*,mode,approved_media=False):
     need(approved_media is True,'explicit signed exact private prop amodal source/evidence scope required');MA.active(mode);MA.require(m,project,mode,declared)
-    if mode==ALL:
-        fs=[i for i in selected if m.d['artifacts'].get(i,{}).get('kind')==NF.KIND];need(len(fs)==1,'exact selected native prop force proof required');HA.require_read_scope(m,project,fs[0],NF.WORKER,NF.MODE)
+    if mode==ALL:_complete_read_scope(m,project,selected)
     p=CW.attempt_folder(m,output);live,c,rec=CW.selected_tree(m,root,project,selected,guards);d=derive(live,c,rec,selected,guards,declared,mode);CW.snapshot_same(live,c,rec,selected,guards)
     raw=W.canon(d)+b'\n';need(len(raw)<=MAX_PACKET,'bounded exact private independent amodal evidence packet');W.atomic_output(p,{declared['path']:raw});f=p/declared['path']
     try:CW.snapshot_same(live,c,rec,selected,guards);need(f.read_bytes()==raw,'actual independent evidence changed')
@@ -511,8 +626,7 @@ def gate(c):
             rec=PC.exact(c.m,c,c.id);need(not a['draft'] and not PC.selected(a) and not PC.guarded(a),'exact given independent capability record');capability(RPV.jd(rec,c.id))
         else:
             MA.active(mode);o=declared(c,c.id,mode)
-            if mode==ALL:
-                fs=[i for i in PC.selected(a) if c.m.d['artifacts'].get(i,{}).get('kind')==NF.KIND];need(len(fs)==1,'exact selected native prop force proof required');HA.require_read_scope(c.m,c.project,fs[0],NF.WORKER,NF.MODE)
+            if mode==ALL:_complete_read_scope(c.m,c.project,PC.selected(a))
             rec=PC.exact(c.m,c,c.id);record=RPV.jd(rec,c.id)
             d=derive(c.m,c,rec,PC.selected(a),PC.guarded(a),o,mode,record=record if mode==ACQ else None)
             need(same(d,record) and PC.exact(c.m,c,c.id)==rec,'edited/stale actual current prop independent evidence')
@@ -524,4 +638,4 @@ def gate(c):
         from render.native_render_acquisition import Hold as VisibleHold
         return [finding(c,rule,'NEEDS REVIEW' if isinstance(e,VisibleHold) else 'FAIL',e)]
 
-REGISTRY=[dict(id=r,family='ordinary-prop-amodal',department='render',purpose=p,applies_to=['prop','frame','contact'],checker=WORKER+':gate',inputs=[JOB,CAP,ACQ,PROOF,ALL,PP.CANDIDATE,PP.PROOF,PR.KIND,NF.KIND],unit='prop-amodal-contact',tolerance='exact native identity/source and full silhouette/depth; no unknown hidden or contact/force pass',tolerance_source='independent actual observer, approved original source geometry, actual current frame and independent reviewer',severity='blocking',controls=[],no_control_reason='no actual enrolled observer/production source/media or independently qualified native force in code-only build',faults=['f_ordinary_prop_amodal:test_hidden_depth_and_unknown','f_ordinary_prop_amodal:test_contact_wrong_actor_hand_and_missing_fingers','f_ordinary_prop_amodal:test_owner_region_rivals_across_two_contexts', 'f_ordinary_prop_amodal:test_whole_grip_numeric_topology_and_hidden_contact','f_ordinary_prop_amodal:test_source_alpha_and_no_enrollment','f_ordinary_prop_amodal:test_all_rate_completeness']) for r,p in [('OPA-00','actual independently enrolled full prop amodal/contact observer qualification'),('OPA-01','independent actual anonymous source-view job exact native frame scope'),('OPA-02','independently captured whole silhouette/depth/contact actual local observation'),('OPA-03','separate independent current reviewer approval of exact actual capture'),('OPA-04','exact all-rate complete independently observed prop scope'),('OPL-02','complete actual prop visual contact and independently qualified required native force, or explicit HOLD')]]
+REGISTRY=[dict(id=r,family='ordinary-prop-amodal',department='render',purpose=p,applies_to=['prop','frame','contact'],checker=WORKER+':gate',inputs=[JOB,CAP,ACQ,PROOF,ALL,PP.CANDIDATE,PP.PROOF,PP.LED.KIND,PR.KIND,NF.KIND],unit='prop-amodal-contact',tolerance='exact native identity/source and full silhouette/depth; no unknown hidden or contact/force pass',tolerance_source='independent actual observer, approved original source geometry, actual current frame and independent reviewer',severity='blocking',controls=[],no_control_reason='no actual enrolled observer/production source/media or independently qualified native force in code-only build',faults=['f_ordinary_prop_amodal:test_hidden_depth_and_unknown','f_ordinary_prop_amodal:test_contact_wrong_actor_hand_and_missing_fingers','f_ordinary_prop_amodal:test_owner_region_rivals_across_two_contexts', 'f_ordinary_prop_amodal:test_whole_grip_numeric_topology_and_hidden_contact','f_ordinary_prop_amodal:test_source_alpha_and_no_enrollment','f_ordinary_prop_amodal:test_all_rate_completeness']) for r,p in [('OPA-00','actual independently enrolled full prop amodal/contact observer qualification'),('OPA-01','independent actual anonymous source-view job exact native frame scope'),('OPA-02','independently captured whole silhouette/depth/contact actual local observation'),('OPA-03','separate independent current reviewer approval of exact actual capture'),('OPA-04','exact all-rate complete independently observed prop scope'),('OPL-02','complete actual prop visual contact and independently qualified required native force, or explicit HOLD')]]

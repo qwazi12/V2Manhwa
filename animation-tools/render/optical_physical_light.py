@@ -207,7 +207,13 @@ def assess_shared_field(p,g,actors,state,src):
     joint=ELC.joint_irradiance(dict(light=p['light'],materials=p['materials'],receivers=p['receivers']),state,g,samples)
     return samples,joint
 
-def qualify(m,c,rec,ids,o):
+def response_for(m,c,rec,ids,o):
+    """Replay the selected response for both light and shadow consumers.
+
+    A native request stores the frame scope only. Its response is bound by
+    current signatures on that request. Neither route certifies the instrument.
+    """
+    roles([rec[i][1]['kind'] for i in ids])
     j=ids[-1];pin=lambda x:PC.pin(rec[x][1]);read=lambda x:RPV.jd(rec,x)
     if rec[j][1]['kind']==REQUEST:
         from render import optical_light_request as R
@@ -220,8 +226,12 @@ def qualify(m,c,rec,ids,o):
     # Enrollment is intentionally empty: no provided numbers, signed prose,
     # image observer or renderer may masquerade as radiometric instrument.
     cap=CAPABILITIES.get(d['capability']);PC.wait(cap is not None,'actual independent calibrated radiometric/material instrument not enrolled')
+    PC.keys(d['measurement'],'light materials receivers instrument_receipt','calibrated independent physical sample measurement')
+    return d
+
+def qualify(m,c,rec,ids,o):
+    p=response_for(m,c,rec,ids,o)['measurement']
     g,actors,state,src=exact_frame_sources(m,c,rec,ids,o)
-    p=d['measurement'];PC.keys(p,'light materials receivers instrument_receipt','calibrated independent physical sample measurement')
     assess_shared_field(p,g,actors,state,src)
     # Independent instrument readback/enrollment is a separate unavailable
     # real capability. A numerical match never confers physical approval.

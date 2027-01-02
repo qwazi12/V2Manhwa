@@ -97,7 +97,7 @@ def recipes(scene,qref,q,F,jobs,returned,ret,plates,props):
     return [NW.spec(qref,plan['materializations'][h],uses[h]) for h in sorted(uses)],blocked
 
 
-def _batch(project,home,graph,specs):
+def _batch(project,home,graph,specs,*,auxiliary=frozenset()):
     by,out,_,_,selected,guards = graph
     owners = {o['id']:(s,o) for s,items in out.items() for o in items}
     expected = {}
@@ -112,9 +112,10 @@ def _batch(project,home,graph,specs):
             and (i not in owners or owners[i][0]==sid),'wrong native layer sources')
         expected[sid] = dict(id=sid,mode='raster',inputs=ids,needs=deps,params=dict(output_id=i))
     existing = {s for s,items in out.items() if any(o['kind'] in (RASTER,PR.ORDINARY_RAW) for o in items)}
-    need(existing==set(expected).intersection(by) and all(
+    need(auxiliary<=existing and auxiliary.isdisjoint(expected)
+         and existing-auxiliary==set(expected).intersection(by) and all(
          list(selected[s])==expected[s]['inputs'] and not guards[s]
-         and RUN.coordinator_mode(by[s])=='raster' for s in existing),
+         and RUN.coordinator_mode(by[s])=='raster' for s in existing-auxiliary),
          'foreign, repeated or unguarded layer raster')
     return TW._replay(project,home,graph,list(expected.values()),[])
 
@@ -186,14 +187,18 @@ def after_props(m,project,home,base_sha,stages,graph,scope,orders,roles,z):
         plates = _plates(scene,z,roles,pins,metadata(roles['background_catalog']))
         specs,debt = recipes(scene,pins[qi],q,F,jobs,returned,pins[ret],plates,props)
         phase = 'Current native plate and drawing raster declarations and independent observations required.'
-        doc,pending,_ = _batch(project,home,graph,specs)
+        from studio import typed_auxiliary_requests as aux
+        other = aux.raster_stages(graph,scope)
+        doc,pending,_ = _batch(project,home,graph,specs,auxiliary=other)
+        need(not (pending and other),'premature auxiliary raster')
         need(A._current(m,project,base_sha,stages,graph,ids)==pins,phase)
         A.MA.active(A.MODE)
+        if not pending:
+            return aux.after_layers(m,project,home,base_sha,stages,graph,scope,orders,
+                                    roles,z,q,F,specs,debt)
         if debt:
             kinds = ', '.join(sorted({d['kind'] for d in debt}))
             phase = f'Independent approved auxiliary artwork required for {len(debt)} layer uses ({kinds}).'
-        elif not pending:
-            phase = 'Complete measured native layers and independently verified empty prop ledger required.'
         return doc,pending,[dict(scope=scene['scene'],reason=phase)]
     except (ValueError,TypeError,IndexError,KeyError,AttributeError,OSError,A.D.Blocked,
             RUN.Invalid,A.D.CEL.Hold,A.MA.Refused):

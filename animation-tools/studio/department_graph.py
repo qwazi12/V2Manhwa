@@ -1547,7 +1547,7 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             if mode==PA.JOB:ok=c['panel']>0 and c==base+Counter({'panel':c['panel']})
             elif mode==PA.ACQ:ok=c==Counter({PA.JOB:1,PA.CAP:1})
             elif mode==PA.PROOF:ok=c==Counter({PA.JOB:1,PA.ACQ:1})
-            else:ok=c[PA.PROOF]>0 and c==Counter({PA.PROOF:c[PA.PROOF],'ordinary-prop-render-candidate':1,'prop-raster-request-set':1,'native-prop-contact-force-proof':1})
+            else:ok=PA.complete_roles(c)
             need(ok and set(selected)==available,'exact independently authorized prop amodal and source input roster')
             rates=doc.get('fps',24);rates=rates if isinstance(rates,list) else [rates]
             if mode!=PA.ALL:need(makes[0]['fps'] in rates,'native prop evidence rate not in project')

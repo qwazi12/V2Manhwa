@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `56e2bb2857ad50f075e8b6c62213f9cac2262911`
+One-scene declarations reach background, performance, light, prop and native layers. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_empty_prop_scope typed_native_plan_scope typed_prop_render_requests typed_single_composite typed_single_layers typed_single_light typed_single_performance typed_single_plates typed_single_render_request typed_cel_returns` passed 51/51.
+Live work still requires signed sources, calibration, shadow and layer evidence. No media tested. 1,759 open. Next verify the guarded ledger, candidate and independent frame orders.
+
 ## Stage 1 · `0be175f1f8841c60adfab6abec4e7d71c90c8537`
 One-scene metadata reaches sound package, state and drawing returns. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_single_sound typed_single_stems typed_sound_record typed_runner_fence typed_single_state typed_global_state` passed 28/28. `python3 regress/ci_source.py --only typed_single_cels typed_cel_returns production_cels typed_wind_entry typed_single_wind typed_preview_acceptance` passed 30/30.
 Unsigned production remains held for independent review. No media tested. 1,759 open. Next check the background, performance, lighting, prop and native layer declarations.

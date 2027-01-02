@@ -176,8 +176,9 @@ def registered_geometry(m,c,rec,ids,o):
     need(pids[0]==qi and pids[3]==ni,'physical light uses another native receiver/actor source')
     light_o=L.declaration(next(x for s in c.project['stages'] for x in s.get('makes',[]) if x['id']==li))
     need((light_o['fps'],light_o['shot'],light_o['frames'])==(o['fps'],o['shot'],o['frames']),'physical light proof not same native rate/tick')
+    payload=L.response_for(m,c,rec,pids,light_o)['measurement']
     g,refs,state,sources=L.exact_frame_sources(m,c,rec,pids,light_o)
-    payload=RPV.jd(rec,pids[-1])['measurement'];u,du,_,_=L.illumination(payload['light'],state['toward_world'])
+    u,du,_,_=L.illumination(payload['light'],state['toward_world'])
     need(set(payload['materials'])==set(sources),'unmeasured source actor costume/world material')
     for k,src in sources.items():L.material(payload['materials'][k],src)
     q,F=Q.D.verified_request(m,c,rec,qi);rate=str(o['fps']);i=o['frames'][0];shot=o['shot'];entries=M.frame_entries(q,F,o)
