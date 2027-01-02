@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `0694a5ed5f07233b3ae2fcac3f73dcce64842564`
+One-scene shared request history now checks reserved and settled positions separately from fresh spending. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_reserved_replay typed_settled_replay provider_request_stage provider_request_input provider_quote_input provider_spending_envelope provider_attestation provider_preflight_stage provider_readiness_stage` passed 83/83.
+No signed history, executor or media tested. Source permission and design return remain blocked. 1,759 open. Next prepare unsigned intake.
+
 ## Stage 1 · `d4de47bc146b5cc3968ac6758db6b4e02c1012db`
 One-scene edit and motion timing checked on inert data. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_edit_coverage typed_motion_coverage` passed 28/28.
 Unsigned intake and live design return still blocked. No media, signed replay or execution tested. 1,759 open. Next check durable request history.

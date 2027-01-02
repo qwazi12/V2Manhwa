@@ -169,7 +169,12 @@ def _review(path,pin,home):
 
 def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha256=None,
             out=None,authorization=None,authorization_sha256=None,tool_pins=None,tool_pins_sha256=None,
-            review_request=None,review_request_sha256=None,retake_request=None,retake_request_sha256=None):
+            review_request=None,review_request_sha256=None,retake_request=None,retake_request_sha256=None,
+            prepare_source=False):
+    need(type(prepare_source) is bool and (not prepare_source or
+         (project is not None and report_sha256 is not None and out is not None and authorization is None
+          and tool_pins is None and retake_request is None and review_request is None)),
+         'Source preparation requires the original setup, saved report and dedicated output only.')
     need((retake_request is None)==(retake_request_sha256 is None)
          and (retake_request is None or (project is not None and out is not None and authorization is None
              and review_request is None and tool_pins is None)),
@@ -241,6 +246,11 @@ def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha2
     target = Path(out).absolute()
     need(target.is_dir() and target.resolve(strict=True)==target and target!=home and target.is_relative_to(home),
          'Expected an existing dedicated output inside this story project.')
+    if prepare_source:
+        from studio import typed_source_inventory
+        need(not private,'Only the original metadata setup can prepare source rights.')
+        return _result('Current owner-signed source permission required.',
+                       source_inventory=typed_source_inventory.prepare(initial,home,ref,target),**common)
     if retake_request is not None:
         from studio import typed_story_retake as RT
         need(not private,'Retake reporting requires the original data setup.')
@@ -292,6 +302,8 @@ def main(argv=None):
                  'authorization','authorization-sha256','tool-pins','tool-pins-sha256',
                  'review-request','review-request-sha256','retake-request','retake-request-sha256'):
         parser.add_argument('--'+name,required=name.startswith('entry-'))
+    parser.add_argument('--prepare-source',action='store_true',
+                        help='Prepare the unsigned source inventory for the selected original setup.')
     args = parser.parse_args(argv)
     try:
         result = advance(**vars(args))

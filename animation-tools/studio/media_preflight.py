@@ -17,33 +17,9 @@ def prepare(project_file,project_sha,out,stage_ids):
     need(MA.sha(raw)==project_sha,'project bytes differ from independently supplied pin')
     P,home,target=R.load(p,out)
     requested=MA.roster(P,stage_ids,R.coordinator_mode,R.MEDIA_MODES)
-    src,codes,paths,issues=PD.actual_paths(P,home)
-    # Arbitrary or unresolved command cannot be included in a ready scope.
-    need(not issues,'graph has unresolved executable code, cannot prepare media scope')
+    from studio import typed_source_inventory
     current=Manifest(target/'manifest.json',project=P['name'])
-    # Prepare metadata only. Existing source input media are not copied or
-    # decoded; permission and individual source/art gates remain separate.
-    input_meta={}
-    for st in P['stages']:
-        if 'files' not in st:continue
-        for f in st['files']:
-            q=(R.R/f).resolve()
-            ids=[i for i in src[st['id']] if paths[i][0]==q]
-            need(len(ids)==1,'ambiguous local source registration')
-            i=ids[0];kind=paths[i][1];draft=False;draws=None
-            if kind in R.PL.POLICY.get('given',[]):
-                try:draft=json.loads(q.read_text()).get('fixture') is True
-                except (ValueError,AttributeError,OSError,UnicodeError):draft=False
-                draws=(st.get('assets',{}).get(f) or {}).get('draws')
-            input_meta[i]=(draft,draws)
-    # Validate all before mutating manifest; paths and bytes pinned to current
-    # file identities before any signing template can be prepared.
-    h={}
-    for i,(q,kind,pin) in paths.items():
-        need(q.is_file() and q.resolve()==q and not q.is_symlink(),'missing or unsafe local source/code')
-        h[i]=sha(q);need(pin is None or h[i]==pin,'declared source bytes differ')
-        if i in current.d['artifacts']:
-            a=current.d['artifacts'][i];need(a['kind']==kind and current.file(i).resolve()==q,'existing registered input identity differs')
+    paths,input_meta,h,_=typed_source_inventory.collect(P,home,current=current)
     target.mkdir(parents=True,exist_ok=True)
     for i,(q,kind,pin) in sorted(paths.items()):
         need(sha(q)==h[i],'source/code changed during metadata preflight')
