@@ -97,8 +97,14 @@ def _groups(project,jobs,ids,owners):
     """Only the declaration projection. No current receipt or signature is implied."""
     units = [j['id'] for j in jobs['jobs']]
     TD.subject(project,jobs,units)
-    need(ids['job_set']==TD.JOB and ids.keys()==DR.EVIDENCE.keys()
-         and len(set(ids.values()))==len(ids),'wrong shared return inputs')
+    need(ids['job_set']==TD.JOB,'wrong shared return inputs')
+    return return_groups(jobs,ids,owners)
+
+
+def return_groups(jobs,ids,owners,*,source=SOURCE,raw_name=raw_id,batch_id=BATCH,pack_id=PACK):
+    """Project one complete, already selected job set without granting authority."""
+    need(ids.keys()==DR.EVIDENCE.keys() and len(set(ids.values()))==len(ids),
+         'wrong return inputs')
     direct = [ids[k] for k in DR.EVIDENCE]
     producers = dict(owners)
 
@@ -109,15 +115,15 @@ def _groups(project,jobs,ids,owners):
         producers[i] = i
         return dict(id=i,mode=mode,inputs=inputs,needs=deps,params=dict(output_id=i,**params))
 
-    source,raw = [],[]
+    sources,raw = [],[]
     for j in jobs['jobs']:
         draws = DR.draws(j)
-        orig = SOURCE+'-'+j['id'][:32]
-        source.append(q(DR.SOURCE_KIND,orig,direct,draws=draws))
-        raw.append(q(DD.RAW_KIND,raw_id(j['id']),[*direct,orig],draws=draws))
-    batch = q('design-candidate-batch',BATCH,[*direct,*(r['id'] for r in raw)],scoped=True)
-    pack = q('design-candidate-pack',PACK,[TD.JOB,BATCH],scoped=True)
-    return {SOURCE:source,RAW:raw,BATCH:[batch],PACK:[pack]}
+        orig = source+'-'+j['id'][:32]
+        sources.append(q(DR.SOURCE_KIND,orig,direct,draws=draws))
+        raw.append(q(DD.RAW_KIND,raw_name(j['id']),[*direct,orig],draws=draws))
+    batch = q('design-candidate-batch',batch_id,[*direct,*(r['id'] for r in raw)],scoped=True)
+    pack = q('design-candidate-pack',pack_id,[ids['job_set'],batch_id],scoped=True)
+    return {SOURCE:sources,RAW:raw,BATCH:[batch],PACK:[pack]}
 
 
 def _declared(graph):
@@ -128,9 +134,14 @@ def _declared(graph):
 
 
 def _next(graph,groups):
+    return next_group(graph,groups,_declared(graph))
+
+
+def next_group(graph,groups,declared):
     """An existing phase must match in full before the next one can be planned."""
     by = graph[0]
-    current = _declared(graph)
+    current = set(declared)
+    need(len(current)==len(declared),'duplicate declared return')
     for name,rows in groups.items():
         if not current:
             return name,rows
@@ -156,11 +167,16 @@ def validate(project,home,jobs):
 
 def _receipts(project,jobs,auth,content,charge):
     """Match every required source job, view, canvas and charge to one delivery."""
-    from studio import provider_live_gates as PLG
     DR.AS.check(auth,expected_kind=DD.JOB_KIND)
     need(auth['project']==project['name'] and auth['job_set']['id']==TD.JOB
          and 'work_claims' not in auth,'foreign authorization')
     TD.subject(project,jobs,auth['jobs'])
+    return delivery_rows(jobs,auth,content,charge)
+
+
+def delivery_rows(jobs,auth,content,charge):
+    """Match bytes, job identity, charge and terminal receipt for one batch."""
+    from studio import provider_live_gates as PLG
     rows = PLG.delivery_schema(auth,jobs,content)
     need(len({r['sha256'] for r in rows})==len(rows),'reused candidate bytes for different jobs')
     for row in rows:
@@ -198,22 +214,22 @@ def _journal(m,auth,settled,charge,terminal,pins,ids):
     return record['head']
 
 
-def _approved(m,wanted,packet):
+def _approved(m,wanted,packet,*,pack_id=PACK):
     from manifest import dependency_refs
-    if PACK in wanted:
+    if pack_id in wanted:
         from studio import design_independent_review_work_order as review
-        a = m.d['artifacts'][PACK]
+        a = m.d['artifacts'][pack_id]
         v = review.machine(m,a,'design-candidate-pack',DR.PACK_FORMAT,'DCP-01',
                            review.GS.CSR.design_candidate_pack_gate)
-        need(review.GS.witness_rows(m,PACK,a['version'],a['fp'],'design-candidate-pack',
+        need(review.GS.witness_rows(m,pack_id,a['version'],a['fp'],'design-candidate-pack',
                                     DR.PACK_FORMAT)==v['evidence'],'current DCP-01 witness required')
         # Only a request for the missing independent packet may precede it.
         # All pack dependencies, including implementation guards, remain owed.
-        if packet and m.verdict(PACK,review.GO.GATE) is None:
+        if packet and m.verdict(pack_id,review.GO.GATE) is None:
             need(review.PL.POLICY['gates'][DR.PACK_KIND]=={
                 'design-candidate-pack':DR.PACK_FORMAT,review.GO.GATE:review.GO.RULES}
                 and review.PL.POLICY['human'][review.GO.GATE]=='reviewer','changed review policy')
-            wanted = sorted((set(wanted)-{PACK})|{r['id'] for r in dependency_refs(a)})
+            wanted = sorted((set(wanted)-{pack_id})|{r['id'] for r in dependency_refs(a)})
     CEL.approved(None,m,wanted)
 
 

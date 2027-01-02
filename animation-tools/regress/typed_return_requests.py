@@ -36,8 +36,8 @@ def _prepared_projection(test):
     return home,result
 
 
-def _base(test):
-    home,result = _prepared_projection(test)
+def _base(test,projection=None):
+    home,result = _prepared_projection(test) if projection is None else projection
     p,s = result['project'],result['scope']
     jobs = F.design_document(p,home,s)
     added = {d['role']:d['stage'] for d in result['added']}
@@ -62,9 +62,9 @@ def _base(test):
     return home,p,s,jobs
 
 
-def fixture(test):
+def fixture(test,*,projection=None):
     """A full declaration graph only, usable by later observation planner controls."""
-    home,p,s,jobs = _base(test)
+    home,p,s,jobs = _base(test,projection)
     ids,owners,_ = T._selection(p,T._graph(p,home))
     groups = T._groups(p,jobs,ids,owners)
     for name,batch in groups.items():

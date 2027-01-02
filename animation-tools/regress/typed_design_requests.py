@@ -20,7 +20,8 @@ DD,PC,PRQ,SAS,SI = TD.DD,TD.PC,TD.PRQ,TD.SAS,TD.SI
 
 
 def design_document(project,home,scope):
-    """Build the actual candidate metadata from this fixture's two-location text."""
+    """Build the candidate metadata from the exact source reading."""
+    from studio import typed_single_design as TSD
     graph = PC.project_structure(project,S.RUN.PL.POLICY,ROOT,home)
     src,reading = S.TS._scene_required(project,scope,home,graph,documents=True)
     by,out = graph[:2]
@@ -39,7 +40,7 @@ def design_document(project,home,scope):
                   source_artwork=False,provider_authorized=False,art_approved=False,metric_calibrated=False,
                   production_release=False)
     source = dict(format=SAS.SOURCE_RULE,source_scope=scope,
-                  authority='ORIGINAL_TYPED_MULTISCENE_SOURCE_IDENTITY_AUTHORITY_ONLY',**common)
+                  authority=TSD.MULTI if SAS.SA.requires_scene_assembly(reading) else TSD.SINGLE,**common)
     ap = pin(SAS.SOURCE,SAS.SOURCE,PC.digest(source))
     work = dict(format=SAS.WORK_RULE,source_authority=ap,jobs=SAS.design_jobs(scope),
                 authority='SOURCE_BOUND_DESIGN_WORK_ORDERS_ONLY_NO_CURRENT_ART_OR_INTRINSIC_CALIBRATION',**common)

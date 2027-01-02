@@ -19,8 +19,8 @@ PC,TD,TA,TR = T.PC,T.TD,T.TA,T.TR
 entry = F.D.F
 
 
-def fixture(test):
-    h,p,s,jobs = F.F.fixture(test)
+def fixture(test,*,returns=None):
+    h,p,s,jobs = F.F.fixture(test) if returns is None else returns
     pack,pins = F._data(jobs)
     plan = TA.continuation(p,h,s,jobs,pack,pins)
     p,roles = plan['project'],plan['actor_stages']

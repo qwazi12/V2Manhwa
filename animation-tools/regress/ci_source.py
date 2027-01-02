@@ -34,6 +34,11 @@ MAGIC = (b'\x89PNG', b'IHDR', b'IDAT', b'RIFF', b'WAVEfmt', b'ftyp', b'moov')
 MEDIA_EXT = re.compile(r'(?i)\.(png|jpe?g|webp|gif|exr|tiff?|bmp|mp4|mov|mkv|webm|avi|m4v|wav|mp3|aac|m4a|flac|ogg)(?![a-z0-9])')
 DATA_ONLY_REVIEWED = frozenset({
     'typed_prop_requests.py',
+    'typed_component_catalog.py',
+    'typed_component_returns.py',
+    'typed_component_integrity.py',
+    'typed_single_actor_setup.py',
+    'typed_single_catalog.py',
     'typed_component_evidence.py',
     'typed_component_transport.py',
     'typed_cast_integrity.py',
