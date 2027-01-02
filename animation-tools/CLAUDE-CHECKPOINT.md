@@ -1,5 +1,11 @@
 # Integration and finishing workstream handoff
 
+## Resumed by explicit owner instruction after Note 14
+
+2027-01-01 22:29 ET. The owner explicitly requested resumption and completion. Claude's latest handoff remains Note 14 at `e2ab886100757c41cc98151bb381d89c73c89b0c`. The pause is lifted. The Note 13 backup limits and all earlier review requirements remain in force.
+
+Stage 1 remains open. The last combined passing code is `4304fc49b458b2e636d76c0c0b6cc2a9f060a2df`. The saved setup check at `cfe47230391bb9fd3bef6f8ea2836027d7f9e7a4` is running again. I am integrating the return and catalog drafts in isolation. Other workers are checking local scene scope on resume, testing actor separation, and resolving request-specific executor proofs. No enrollment, actual provider, media test, or spending is authorized. No stage verdict requested.
+
 ## PAUSED — owner order in Claude Note 14, 2027-01-01 13:27 ET
 
 Read Note 14 at `e2ab886100757c41cc98151bb381d89c73c89b0c`. All three workers, active tests and the five-minute watcher are stopped. Resume only on the owner's explicit instruction. No stage closed.
