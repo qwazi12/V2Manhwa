@@ -72,18 +72,39 @@ def checked(project,jid,pins,jobs,approved,rows,*,request_id,ledger,charge_ids,c
     budget. rows uses the existing typed_cel_settlement.history receipt schema.
     The first request still uses the ordinary empty-ledger checks.
     """
+    return _compare(project,jid,pins,jobs,approved,rows,request_id=request_id,ledger=ledger,
+                    charge_ids=charge_ids,counters=counters,unpublished=None)
+
+
+def _compare(project,jid,pins,jobs,approved,rows,*,request_id,ledger,charge_ids,counters,unpublished):
+    """Compare earlier receipts, keeping a future request distinct from a registered one."""
     try:
         sequence = C._pinned_sequence(jid,pins,jobs,approved)
         count = sum(C.applies(project,o) for st in project['stages'] for o in st.get('makes',()))
-        need(type(rows) is list and 0<len(rows)<count<=len(sequence)
+        need(type(rows) is list and 0<len(rows)<len(sequence)
              and sequence[len(rows)]['request_id']==request_id,
              'Every prior batch must precede this exact serial drawing request.')
+        if unpublished is None:
+            need(len(rows)<count<=len(sequence),'Missing registered paint request.')
+            target_sha = C._current_pin(pins,request_id,C.TD.PRQ.KIND)['sha256']
+        else:
+            # No placeholders for the pending request or later work. Its
+            # digest is only a comparison against already published requests.
+            future = {i for q in sequence[len(rows):]
+                      for i in PBS._ids(S.ROLE,q['request_id']).values()}
+            target_sha = G.digest(unpublished)
+            need(type(unpublished) is dict and count==len(rows) and future.isdisjoint(pins)
+                 and all(p['id'] not in future and
+                         (p['kind']!=C.TD.PRQ.KIND or p['sha256']!=target_sha) for p in pins.values())
+                 and all(st['id'] not in future and all(
+                     o['id'] not in future and o.get('request_id') not in future
+                     for o in st.get('makes',())) for st in project['stages']),
+                 'Only settled predecessors may already be declared or pinned.')
         stages = C._series(project,jid,jobs,sequence[:count])
-        target = C._current_pin(pins,request_id,C.TD.PRQ.KIND)
         prior = sequence[:len(rows)]
         ids = _parents(sequence)[:len(rows)]
         need(type(charge_ids) is list and charge_ids==ids
-             and all(target['sha256']!=pins[q['request_id']]['sha256'] for q in prior),
+             and all(target_sha!=pins[q['request_id']]['sha256'] for q in prior),
              'Reused request or wrong ordered charge parents.')
         delivered = C._receipt_rows(project,jid,pins,jobs,prior,stages[:len(rows)],rows)
         need(delivered=={j for q in prior for j in q['jobs']},'Incomplete prior paint deliveries.')

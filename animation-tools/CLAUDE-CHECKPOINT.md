@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `0f2d337c378f2036d37c2fc075d43e59ec024b7b`
+Unsigned one scene waits for owner source permission. Inert receiver and actor declarations reached independent shadow visibility requests at 24, 48 and 60 fps. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_calibrated_path` 21/21.
+1,761 open. Live signatures, execution and media untested. Visible shadow measurements and paint remain held. Next compare paint proposals.
+
 ## Stage 1 · `970969ad136427f813e4f52c06997368ce916631`
 Unsigned one scene waits for owner source permission. Original calibrated views are declarations only. The unsigned runner refused before opening source files. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_calibrated_requests` 26/26.
 1,761 open. Live signatures, execution and media untested. Signed intake untested. Next link the present actor through visibility.

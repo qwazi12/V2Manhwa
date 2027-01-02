@@ -333,6 +333,21 @@ def pending(m,project,home,base_sha,stages,graph,scope,orders,jid,jobs,*,paint_r
             batch,projection = _large(project,home,graph,scope,checks,bound,jobs,pins[jid],
                                       approved,paint_rows,pins)
             need(P.same(batch,proofs),phase)
+            if not batch:
+                from studio import typed_paint_route as route
+                held = dict(scope=scene['scene'],request_projection=projection)
+                q = PRQ.proposal(ROLE,checks,{**bound,C.JOBS:[jid]},graph,
+                                 job_stage=jid,output_id=paint_rows[0]['request_id'])
+                try:
+                    proposal = route.pending(m,project,q['inputs'],jobs,pins[jid],owner)
+                except (ValueError,KeyError,TypeError,IndexError,AttributeError,OSError,A.D.Blocked,R.RUN.Invalid):
+                    held['reason'] = ('A current signed first batch and matching private journal are required. '
+                                      'Prior drawing attempts require complete settlement history.')
+                else:
+                    need(P.same(proposal['proposed_batch'],paint_rows[0]) and proposal['issuable'] is False,
+                         'Changed first paint proposal.')
+                    held.update(proposed_request=proposal,
+                        reason='First drawing batch proposed only. Separate checks and settlement required.')
         else:
             if not proofs and ROLE not in bound:
                 q = PRQ.proposal(ROLE,checks,{**bound,C.JOBS:[jid]},graph)
@@ -359,8 +374,7 @@ def pending(m,project,home,base_sha,stages,graph,scope,orders,jid,jobs,*,paint_r
             return doc,batch,[dict(scope=scene['scene'],reason='Current independent checks required for '+
                                    batch[0]['mode']+'. No launch, billing or release authorized.')]
         if paint_rows is not None:
-            return project,[],[dict(scope=scene['scene'],request_projection=projection,
-                reason='Drawing batches remain held for separate signed requests and settlements.')]
+            return project,[],[held]
         need(E.PBS.roles(ROLE)[-1] in bound,'incomplete paint declaration chain')
         return None
     except (ValueError,KeyError,TypeError,IndexError,AttributeError,OSError,A.D.Blocked,R.RUN.Invalid):

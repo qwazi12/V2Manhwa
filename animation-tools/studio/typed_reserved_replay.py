@@ -61,6 +61,22 @@ def paint_history(project,jid,pins,jobs,approved,rows,*,requests,journal,scope_s
     inputs, original owner scope, journal head, guard pins and live receipts.
     A matching history remains held and cannot enter the live reservation path.
     """
+    return _paint_history(project,jid,pins,jobs,approved,rows,requests=requests,journal=journal,
+                          scope_sha256=scope_sha256,charge_ids=charge_ids,counters=counters,published=True)
+
+
+def paint_proposal(project,jid,pins,jobs,approved,rows,*,requests,journal,scope_sha256,charge_ids,counters):
+    """Data-only comparison before the next request exists in the project.
+
+    The pending body is the last entry in requests. The caller must authenticate
+    that input and all historical evidence independently, as for paint_history.
+    """
+    return _paint_history(project,jid,pins,jobs,approved,rows,requests=requests,journal=journal,
+                          scope_sha256=scope_sha256,charge_ids=charge_ids,counters=counters,published=False)
+
+
+def _paint_history(project,jid,pins,jobs,approved,rows,*,requests,journal,scope_sha256,charge_ids,
+                   counters,published):
     from finish import art_execution as AE
     from studio import typed_paint_charges as T
     try:
@@ -68,20 +84,29 @@ def paint_history(project,jid,pins,jobs,approved,rows,*,requests,journal,scope_s
              'One pending request and every previous paint receipt required.')
         rid,pending_body = requests[-1]
         ledger = pending_body['position']['ledger']
-        held = T.checked(project,jid,pins,jobs,approved,rows,request_id=rid,
-                         ledger=ledger,charge_ids=charge_ids,counters=counters)
+        if published:
+            held = T.checked(project,jid,pins,jobs,approved,rows,request_id=rid,
+                             ledger=ledger,charge_ids=charge_ids,counters=counters)
+        else:
+            need(type(pending_body['request']) is dict,'A complete proposed request is required.')
+            held = T._compare(project,jid,pins,jobs,approved,rows,request_id=rid,
+                              ledger=ledger,charge_ids=charge_ids,counters=counters,
+                              unpublished=pending_body['request'])
         stages = [s for s in project['stages'] if any(T.C.applies(project,o) for o in s.get('makes',()))]
-        need(len(stages)==len(requests),'Unexpected future paint request.')
+        need(len(stages)==(len(requests) if published else len(rows)),'Unexpected future paint request.')
         settlements = []
-        for n,((i,body),stage) in enumerate(zip(requests,stages,strict=True)):
+        # _series requires identical ordered tool inputs on all predecessors.
+        # The proposed body must select that very same current tool roster.
+        tools = T.C.TD.PRQ.TOOLS
+        ids = stages[0]['inputs'][-len(tools):]
+        expected = [I.AD.ref(T.C._current_pin(pins,t,k)) for t,k in zip(ids,tools,strict=True)]
+        for n,(i,body) in enumerate(requests):
             q = body['request']
-            tools = T.C.TD.PRQ.TOOLS
-            ids = stage['inputs'][-len(tools):]
-            expected = [I.AD.ref(T.C._current_pin(pins,t,k)) for t,k in zip(ids,tools,strict=True)]
-            need(i==stage['id'] and pins[i]['sha256']==G.digest(q)
-                 and G.refs(q['scope']['execution_refs'],'paint tools')=={r['id']:r for r in expected}
+            if n<len(stages):
+                need(i==stages[n]['id'] and pins[i]['sha256']==G.digest(q),'Different paint request pin.')
+            need(G.refs(q['scope']['execution_refs'],'paint tools')=={r['id']:r for r in expected}
                  and G.canon(body['position']['ledger'])==G.canon(dict(ledger,rows=ledger['rows'][:n])),
-                 'Different request pin, tools or historical ledger position.')
+                 'Different tools or historical ledger position.')
             if n<len(rows):
                 s = T.PBS._ids(T.S.ROLE,i)[T.PBS.SETTLEMENT]
                 settlements.append((pins[s],rows[n]['settlement']))

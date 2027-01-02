@@ -173,5 +173,135 @@ class Tests(unittest.TestCase):
                     self.m.file(self.jobs['inputs']['plan']['id']).write_text(W.canon(self.picture).decode('utf-8')+'\n',encoding='utf-8')
 
 
+class HeldPositions(unittest.TestCase):
+    """Unsigned request bodies and in-memory records only. No live store."""
+    def setUp(self):
+        from regress import typed_reserved_replay as fixture
+        from studio import typed_paint_route
+        self.route = typed_paint_route
+        self.data = fixture.paint_history()
+        a = self.data
+        self.slots = S.sequence(a['jobs'],a['pins'][a['jid']],a['approved'])
+
+    def check_held(self,held,n):
+        self.assertEqual(held['status'],'HELD')
+        self.assertEqual(held['proposed_batch'],self.slots[n])
+        for key in ('issuable','execution_authorized','provider_authorized','media_authorized',
+                    'spend_authorized','release_authorized','art_approved','production_release'):
+            self.assertIs(held[key],False)
+
+    def test_exact_successor_requires_every_paid_predecessor(self):
+        before = deepcopy(self.data)
+        held = self.route.proposed(**self.data)
+        self.check_held(held,2)
+        self.assertEqual(len(held['proposed_batch']['jobs']),1)
+        self.assertEqual(held['request_sha256'],S.G.digest(self.data['requests'][-1][1]['request']))
+        self.assertEqual(before,self.data)
+        for fault in ('empty','partial','reordered','charges','counter','other-body'):
+            with self.subTest(fault=fault):
+                a = deepcopy(self.data)
+                if fault=='empty':
+                    a.update(rows=[],requests=a['requests'][:1],charge_ids=[])
+                elif fault=='partial':
+                    a['rows'].pop()
+                    a['requests'].pop()
+                    a['charge_ids'].pop()
+                elif fault=='reordered':
+                    a['rows'].reverse()
+                elif fault=='charges':
+                    a['charge_ids'].reverse()
+                elif fault=='counter':
+                    a['counters']['prior_spent_micro'] += 1
+                else:
+                    a['requests'][-1] = a['requests'][0]
+                with self.assertRaises(ValueError):
+                    self.route.proposed(**a)
+
+    def test_before_publication_has_no_target_stage_or_pin(self):
+        a = deepcopy(self.data)
+        target = a['requests'][-1][0]
+        with self.assertRaises(ValueError):
+            self.route.before_publication(**a)
+        stage = a['project']['stages'].pop()
+        self.assertEqual(stage['id'],target)
+        with self.assertRaises(ValueError):
+            self.route.before_publication(**a)
+        pin = a['pins'].pop(target)
+        before = deepcopy(a)
+        held = self.route.before_publication(**a)
+        self.assertEqual(before,a)
+        self.check_held(held,2)
+        self.assertEqual(held['request_sha256'],pin['sha256'])
+        with self.assertRaises(ValueError):
+            self.route.proposed(**a)
+        a['project']['stages'].append(stage)
+        with self.assertRaises(ValueError):
+            self.route.before_publication(**a)
+        with self.assertRaises(ValueError):
+            self.route.proposed(**a)
+
+    def test_prepublication_must_replay_tools_charges_and_complete_journal(self):
+        for fault in ('tool','ledger','guard','head','charges','counter','jobs','alias',
+                      'settlement','missing-pin','historical-request','prior-stage','approval','hidden'):
+            a = deepcopy(self.data)
+            stage = a['project']['stages'].pop()
+            pin = a['pins'].pop(stage['id'])
+            body = a['requests'][-1][1]
+            if fault=='tool':
+                a['pins'][stage['inputs'][-1]]['version'] += 1
+            elif fault=='ledger':
+                body['position']['ledger']['rows'].pop()
+            elif fault=='guard':
+                a['journal']['events'][5]['body']['issued_decision']['counters']['prior_spent_micro'] += 1
+            elif fault=='head':
+                body['position']['store_head'] = a['requests'][0][1]['position']['store_head']
+            elif fault=='charges':
+                a['charge_ids'].reverse()
+            elif fault=='counter':
+                a['counters']['prior_spent_micro'] += 1
+            elif fault=='jobs':
+                body['jobs'] = a['requests'][0][1]['jobs']
+            elif fault=='alias':
+                a['pins']['other'] = pin
+            elif fault=='hidden':
+                a['pins']['other'] = dict(pin,id='other')
+            elif fault=='settlement':
+                a['rows'][0]['settlement']['terminal_event_sha256'] = S.G.digest('changed')
+            elif fault=='missing-pin':
+                del a['pins'][a['charge_ids'][0]]
+            elif fault=='historical-request':
+                a['pins'][a['requests'][0][0]]['sha256'] = pin['sha256']
+            elif fault=='prior-stage':
+                a['project']['stages'].pop()
+            else:
+                a['approved'].pop()
+            with self.subTest(fault=fault),self.assertRaises(ValueError):
+                self.route.before_publication(**a)
+
+    def test_empty_ledger_cannot_hide_a_paid_job_or_registered_request(self):
+        a = self.data
+        p = dict(a['project'],stages=a['project']['stages'][:2])
+        jid = a['jid']
+        pin = a['pins'][jid]
+        body = a['requests'][0][1]
+        empty = dict(a['journal'],events=[],head=body['position']['store_head'])
+        args = dict(project=p,records={jid:pin},jobs=a['jobs'],pin=pin,approved=a['approved'],
+                    body=body,journal=empty,scope_sha256=a['scope_sha256'])
+        self.check_held(self.route._first(**args),0)
+        # Use the current full journal head and an apparently empty ledger
+        # on a different budget. The original paid jobs still block.
+        changed = deepcopy(body)
+        changed['position']['store_head'] = a['journal']['head']
+        changed['position']['ledger']['budget_id'] = 'another-budget'
+        with self.assertRaisesRegex(ValueError,'paint reservation'):
+            self.route._first(**dict(args,body=changed,journal=a['journal']))
+        for changes in (dict(project=a['project']),dict(records=a['pins']),
+                        dict(scope_sha256=body['source_scope_sha256']),
+                        dict(scope_sha256=body['owner_art_sha256']),
+                        dict(body=a['requests'][1][1]),dict(approved=a['approved'][1:])):
+            with self.assertRaises(ValueError):
+                self.route._first(**dict(args,**changes))
+
+
 if __name__=='__main__':
     unittest.main()
