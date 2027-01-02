@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `6000ec31441f264f8d0aa5acbd7c45baa8b8d014`
+One scene prepares and rechecks a pinned unsigned inventory. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_source_continuity typed_source_inventory typed_story_advance media_preflight` passed 27/27.
+No signed approval, live executor or media tested. 1,758 open. Next close private review pre-read gap.
+
 ## Stage 1 · `0694a5ed5f07233b3ae2fcac3f73dcce64842564`
 One-scene shared request history now checks reserved and settled positions separately from fresh spending. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_reserved_replay typed_settled_replay provider_request_stage provider_request_input provider_quote_input provider_spending_envelope provider_attestation provider_preflight_stage provider_readiness_stage` passed 83/83.
 No signed history, executor or media tested. Source permission and design return remain blocked. 1,759 open. Next prepare unsigned intake.

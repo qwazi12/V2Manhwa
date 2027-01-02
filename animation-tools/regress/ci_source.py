@@ -100,6 +100,8 @@ DATA_ONLY_REVIEWED = frozenset({
     'typed_source_inventory.py',
     'typed_source_continuity.py',
     'media_preflight.py',
+    'typed_command_guards.py',
+    'ordinary_scene_read_fence.py',
     'typed_component_evidence.py',
     'typed_pose_requests.py',
     'typed_metric_integrity.py',

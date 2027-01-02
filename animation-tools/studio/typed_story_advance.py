@@ -54,7 +54,7 @@ def _entry(path,pin,report_pin):
     return home,ref,row,base
 
 
-def _setup(home,row,base):
+def _setup(home,row,base,*,resume=False):
     refs = row['outputs']
     orders = PC.strict(APP.ref(refs['department-orders.json'],home))
     need(len(orders['scenes'])==1 and orders['production_blocking'] is True and
@@ -76,7 +76,7 @@ def _setup(home,row,base):
     APP.verify_data_graph(project)
     need(not any(RUN.media_stage(s) for s in project['stages'] if 'run' in s),
          'A private stage cannot be run as story setup.')
-    path = CA.store_next(row['project']['path'],project,row['project']['sha256'])
+    path = CA.store_next(row['project']['path'],project,row['project']['sha256'],existing_only=resume)
     return project,path,result['remaining'],dict(result['scope'],project_sha256=path['sha256'])
 
 
@@ -200,7 +200,7 @@ def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha2
         need(path.parent==directory and raw==APP.FACTORY.canon(current),
              'Expected exact saved project bytes.')
         if review_request is not None:
-            request = _review(review_request,review_request_sha256,directory)
+            request = (review_request,review_request_sha256)
             need(RUN.coordinator_mode(current['stages'][-1]) in
                  (RUN.GLOBAL_VISUAL_MODES[2],RUN.GLOBAL_FINAL_PLAYBACK_MODES[0]),
                  'Independent review requires the exact pending visual or playback stage.')
@@ -210,13 +210,14 @@ def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha2
                 return _result('Fresh exact owner authorization and dedicated output required before private work.')
             auth = PC.strict(L.pinned(authorization,authorization_sha256,directory)[1])
             tools = PC.strict(L.pinned(tool_pins,tool_pins_sha256,directory)[1]) if tool_pins else None
-            MA.ordinary_scene_graph_before_read(current,raw,auth,tools,RUN.coordinator_mode,RUN.MEDIA_MODES)
+            grant = MA.ordinary_scene_graph_before_read(current,raw,auth,tools,RUN.coordinator_mode,RUN.MEDIA_MODES)
+            need(grant is not None,'Missing signed original design return before private setup.')
     home,report,row,base = _entry(entry_spec,entry_sha256,report_sha256)
     common = dict(entry_sha256=entry_sha256,report=report)
     if base is None or not {'department-orders.json','production-scope.json'}<=row['outputs'].keys():
         return _result('Original reader evidence, character choices or department setup required.',
                        holds=row['holds'],questions=row.get('character_setup',{}).get('questions',[]),**common)
-    initial,ref,remaining,setup_scope = _setup(home,row,base)
+    initial,ref,remaining,setup_scope = _setup(home,row,base,resume=project is not None)
     private = False
     if project is None:
         current = initial
@@ -266,7 +267,7 @@ def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha2
         # The ordinary signed runner retains its pre-read fences, tools,
         # stage roster, source checks, approvals and independent witnesses.
         replay = AE.advance(ref['path'],ref['sha256'],target,authorization,authorization_sha256,
-                            tool_pins,tool_pins_sha256,**({'review_request':request} if request is not None else {}))
+                            tool_pins,tool_pins_sha256,**({'review_ref':request} if request is not None else {}))
         code,next_step = replay['runner_exit'],replay['continuation']
         if next_step is None:
             return _result('Private runner held before continuation.',runner_exit=code,

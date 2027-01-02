@@ -3427,7 +3427,7 @@ class DagFixture:
     def __init__(self,backend,clock=time.monotonic,sleep=time.sleep,budget_seconds=60,workers=1):
         self.backend=backend;self.clock=clock;self.sleep=sleep;self.budget_seconds=budget_seconds;self.workers=workers
 
-def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,mux_tools=None,media_authorization=None,expected_project_sha=None,*,_blank_inventory_scope=None,chapter_continuation=False,_character_inventory_scope=None,review_request=None):
+def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,mux_tools=None,media_authorization=None,expected_project_sha=None,*,_blank_inventory_scope=None,chapter_continuation=False,_character_inventory_scope=None,review_request=None,review_ref=None):
     """Scope ALL downstream witness/replay calls to the same exact codec policy.
     Default code-only runs never launch a codec through the soundtrack gate.
     An authorized media run with pins has one bounded 30-minute codec scope;
@@ -3439,6 +3439,9 @@ def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,
     from studio import signer as SG
     authctx=nullcontext();blank_frontier=None
     try:
+        if review_ref is not None and (chapter_continuation is not True or review_request is not None
+                or type(review_ref) is not tuple or len(review_ref)!=2 or not all(isinstance(x,str) and x for x in review_ref)):
+            raise MA.Refused('review requires one pinned assignment path and exclusive authorized continuation')
         if review_request is not None and (chapter_continuation is not True or type(review_request) is not dict
                 or set(review_request)!={'proof','reply'} or type(review_request['proof']) is not dict
                 or (review_request['reply'] is not None and type(review_request['reply']) is not dict)):
@@ -3454,6 +3457,16 @@ def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,
         try:
             private_raw=Path(project).read_bytes();private_graph=json.loads(private_raw)
         except (OSError,ValueError,TypeError):private_graph=None
+        if review_request is not None or review_ref is not None:
+            # Inspect the declaration before loading project inputs. A
+            # foreign request cannot trigger a source or review read.
+            from studio import typed_review_handoff as H
+            try:
+                H._last(private_graph,Path(project).absolute().parent)
+                if not MA.ordinary_scene_stages(private_graph):
+                    raise MA.Refused('missing private review')
+            except (ValueError,KeyError,TypeError,AttributeError,IndexError,Invalid) as exc:
+                raise MA.Refused('review requires an exact pending visual or playback stage') from exc
         if MA.ordinary_scene_stages(private_graph):
             if approved_media is not True:raise MA.Refused('code-only: private ordinary scene graph blocked before any source read')
             if expected_project_sha is not None and hashlib.sha256(private_raw).hexdigest()!=expected_project_sha:raise MA.Refused('private ordinary scene project changed before authorization')
@@ -3484,6 +3497,12 @@ def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,
             raw=Path(project).read_bytes()
             live=Manifest(mp,project=P['name'],trust=SG.PINNED)
             grant=MA.verify(live,P,raw,media_authorization,mux_tools,coordinator_mode,MEDIA_MODES)
+            if review_ref is not None:
+                from studio import typed_story_advance as T
+                try:
+                    review_request=T._review(*review_ref,home)
+                except (OSError,ValueError,KeyError,TypeError,AttributeError,IndexError) as exc:
+                    raise MA.Refused('missing, malformed or changed review request') from exc
             if _blank_inventory_scope is not None:
                 from studio import blank_cel_contract as BC
                 try:

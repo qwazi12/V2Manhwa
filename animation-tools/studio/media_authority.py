@@ -90,7 +90,14 @@ def chapter_scene_graph_before_read(project,project_raw,doc,tools,mode_fn,media_
 # source-derived geometry/metric reviews, and private audio intent. These
 # workers share a pre-registration fence; normal legacy plan/layout/motion
 # output kinds alone do not opt a project into this private source profile.
+# A return may be the first private stage, before a scene exists.
+# The same worker also has two metadata-only modes.
+_DESIGN_RETURN_WORKER='assets/design_returns.py'
+_DESIGN_METADATA={'design-candidate-batch':'design-art-candidate-set',
+                  'design-candidate-pack':'design-art-candidate-pack'}
 ORDINARY_SCENE_PRIVATE={
+    'design-art-return-bytes':(_DESIGN_RETURN_WORKER,'design-art-return-bytes'),
+    'design-art-raw':(_DESIGN_RETURN_WORKER,'design-art-raw'),
     'approved-chapter-scene-completion':('studio/chapter_scene_completion.py','approved-chapter-scene-completion'),
     'approved-chapter-global-state-admission':('world/chapter_global_state_admission.py','approved-chapter-global-state-admission'),
     'approved-scene-global-final-playback-review':('film/scene_global_final_review.py','approved-scene-global-final-playback-review'),
@@ -123,6 +130,12 @@ def ordinary_scene_stages(project):
         cmd=st.get('run');makes=st.get('makes')
         named=type(cmd) is list and ((len(cmd)>1 and isinstance(cmd[1],str) and cmd[1] in workers) or (len(cmd)>2 and isinstance(cmd[2],str) and cmd[2] in ORDINARY_SCENE_PRIVATE))
         typed=isinstance(makes,list) and any(isinstance(o,dict) and isinstance(o.get('kind'),str) and o['kind'] in unique_kinds for o in makes)
+        if named and len(cmd)==3 and cmd[1]==_DESIGN_RETURN_WORKER and isinstance(cmd[2],str) and cmd[2] in _DESIGN_METADATA:
+            # Only the two exact metadata declarations are exempt from
+            # worker detection. A private mode or output still needs a grant.
+            kind=_DESIGN_METADATA[cmd[2]]
+            named=not (cmd[0]=='{py}' and type(makes) is list and len(makes)==1
+                       and type(makes[0]) is dict and makes[0].get('kind')==kind)
         if named or typed:out.append(st)
     return out
 

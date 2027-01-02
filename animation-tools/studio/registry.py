@@ -222,6 +222,7 @@ SUITES = {
     'typed_source_inventory':'regress/typed_source_inventory.py',
     'typed_source_continuity':'regress/typed_source_continuity.py',
     'media_preflight':'regress/media_preflight.py',
+    'typed_command_guards':'regress/typed_command_guards.py',
     'typed_component_evidence':'regress/typed_component_evidence.py',
     'typed_pose_requests':'regress/typed_pose_requests.py',
     'typed_metric_integrity':'regress/typed_metric_integrity.py',

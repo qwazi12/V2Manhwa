@@ -24,13 +24,22 @@ class Tests(unittest.TestCase):
         args=['advance-chapter','--project',str(self.path),'--project-sha256',self.sha,
               '--authorization',str(auth),'--authorization-sha256',A.digest(auth.read_bytes()),
               '--out',str(self.out),'--review-request',str(request)]
+        from studio import typed_story_advance as T
+        with self.assertRaisesRegex(ValueError,'pin mismatch'):
+            T._review(request,'0'*64,self.home)
+        request_pin=A.digest(request.read_bytes())
+        request.unlink()
         with patch.object(R,'_run',side_effect=AssertionError('no production execution')), \
              patch.object(R,'load',side_effect=AssertionError('no private source read')), \
              redirect_stdout(io.StringIO()) as stdout,redirect_stderr(io.StringIO()):
             self.assertEqual(APP.main(args),3)
             self.assertEqual(APP.main(args+['--review-request-sha256','0'*64]),3)
-            self.assertEqual(stdout.getvalue(),'')
-            self.assertEqual(APP.main(args+['--review-request-sha256',A.digest(request.read_bytes())]),3)
+            blocked=json.loads(stdout.getvalue())
+            self.assertIsNone(blocked['continuation'])
+            self.assertEqual(blocked['release']['problems'][0]['code'],'MEDIA_AUTHORITY_BLOCKED')
+            stdout.seek(0)
+            stdout.truncate()
+            self.assertEqual(APP.main(args+['--review-request-sha256',request_pin]),3)
             row=json.loads(stdout.getvalue())
             self.assertIsNone(row['continuation'])
             self.assertFalse(row['release_authorized'])

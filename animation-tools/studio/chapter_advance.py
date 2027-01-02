@@ -17,7 +17,7 @@ def held(reason):
 
 def digest(b):return hashlib.sha256(b).hexdigest()
 
-def store_next(path,project,base_sha):
+def store_next(path,project,base_sha,*,existing_only=False):
     path=Path(path).resolve(strict=True);original=path.read_bytes()
     if digest(original)!=base_sha:raise ValueError('current declared project changed')
     base=W.exact_json(original,'current declared project')
@@ -34,6 +34,8 @@ def store_next(path,project,base_sha):
     if target.is_symlink():raise ValueError('next project path is a symlink')
     if target.exists():
         if not target.is_file() or target.read_bytes()!=raw:raise ValueError('next project digest path already has different bytes')
+    elif existing_only:
+        raise ValueError('Missing saved setup. Resume from the pinned entry report first.')
     else:
         tmp=None
         try:

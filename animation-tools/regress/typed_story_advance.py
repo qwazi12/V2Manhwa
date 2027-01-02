@@ -70,8 +70,13 @@ class Tests(unittest.TestCase):
         self.assertIn('Independent review',self.command(entry,*args,*review)['reason'])
         self.assertIn('Independent review',self.command(entry,*args,*review[:2])['reason'])
         auth = ['--authorization',bad['path'],'--authorization-sha256',bad['sha256']]
-        self.assertIn('review fields',self.command(entry,*args,*auth,*review)['reason'])
-        self.assertIn('pin mismatch',self.command(entry,*args,*auth,*review[:3],'0'*64)['reason'])
+        with self.assertRaisesRegex(ValueError,'review fields'):
+            T._review(bad['path'],bad['sha256'],home)
+        with self.assertRaisesRegex(ValueError,'pin mismatch'):
+            T._review(bad['path'],'0'*64,home)
+        with patch.object(T,'_review',side_effect=AssertionError('review opened without a pending stage')):
+            for pin in (bad['sha256'],'0'*64):
+                self.assertIn('pending visual or playback',self.command(entry,*args,*auth,*review[:3],pin)['reason'])
         self.assertIn('Resume',self.command(entry)['reason'])
         self.assertNotIn('project',self.command(entry,'--report-sha256','0'*64))
 
