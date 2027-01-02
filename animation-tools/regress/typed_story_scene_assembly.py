@@ -6,46 +6,9 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT/'studio'),str(ROOT/'regress'),str(ROOT)]
 from plan import readings as RD,story,schema as X,planner as PP,story_scene_assembly as SA
 from motion import layout_requirements as Q,worker as W,stage as ST,solve as SOL
-from regress.layout_requirements import fixture
-T='2027-01-01T06:00:00Z'
-A='In a greenhouse, Nia waits. Nia looks at a terrarium. In the greenhouse, Sol waits. Sol nods. In a workshop, Oren waits. Oren nods.'
-B='In a conservatory, Ivo waits. Ivo looks at a clock. In a library, Ivo waits. Ivo looks at a lamp.'
-UNKNOWN='In a greenhouse, Nia waits. Oren nods. In a workshop, Sol waits.'
-MULTI='Nia waits in a greenhouse and Sol nods. In a workshop, Oren waits.'
-def pair(text):
-    def rows(p):
-        a=[]
-        def put(i,k,u,q,**kw):a.append(dict(id=p+i,type=k,unit=f'000_{u:03d}',quote=q,**kw))
-        def ent(i,u,q,k,n):put(i,'entity',u,q,what=k,name=n)
-        def ref(j,u,q,i):put(j,'reference',u,q,means=[p+i],among=[p+i])
-        def ev(i,u,q,v,actor,places=(),target=None):put(i,'event',u,q,verb=v,actor=p+actor,places=[[w,p+x] for w,x in places],**({'target':p+target} if target else {}))
-        if text==A:
-            ent('green',1,'a greenhouse','place','greenhouse');ent('nia',1,'Nia','person','Nia');ev('wait1',1,'waits','wait','nia',[['in','green']])
-            ref('n2',2,'Nia','nia');ent('terrarium',2,'a terrarium','thing','terrarium');ev('look',2,'looks','look','nia',[['at','terrarium']],'terrarium')
-            ref('g3',3,'the greenhouse','green');ent('sol',3,'Sol','person','Sol');ev('wait2',3,'waits','wait','sol',[['in','green']])
-            ref('s4',4,'Sol','sol');ev('nod1',4,'nods','nod','sol')
-            ent('work',5,'a workshop','place','workshop');ent('oren',5,'Oren','person','Oren');ev('wait3',5,'waits','wait','oren',[['in','work']])
-            ref('o6',6,'Oren','oren');ev('nod2',6,'nods','nod','oren')
-        elif text==B:
-            ent('con',1,'a conservatory','place','conservatory');ent('ivo',1,'Ivo','person','Ivo');ev('wait1',1,'waits','wait','ivo',[['in','con']])
-            ref('i2',2,'Ivo','ivo');ent('clock',2,'a clock','thing','clock');ev('look1',2,'looks','look','ivo',[['at','clock']],'clock')
-            ent('lib',3,'a library','place','library');ref('i3',3,'Ivo','ivo');ev('wait2',3,'waits','wait','ivo',[['in','lib']])
-            ref('i4',4,'Ivo','ivo');ent('lamp',4,'a lamp','thing','lamp');ev('look2',4,'looks','look','ivo',[['at','lamp']],'lamp')
-        elif text==MULTI:
-            ent('nia',1,'Nia','person','Nia');ent('green',1,'a greenhouse','place','greenhouse');ev('wait1',1,'waits','wait','nia',[['in','green']])
-            ent('sol',1,'Sol','person','Sol');ev('nod',1,'nods','nod','sol');put('join','order',1,'and',first=p+'wait1',second=p+'nod',relation='together')
-            ent('work',2,'a workshop','place','workshop');ent('oren',2,'Oren','person','Oren');ev('wait2',2,'waits','wait','oren',[['in','work']])
-        else:
-            ent('green',1,'a greenhouse','place','greenhouse');ent('nia',1,'Nia','person','Nia');ev('wait1',1,'waits','wait','nia',[['in','green']])
-            ent('oren',2,'Oren','person','Oren');ev('nod',2,'nods','nod','oren')
-            ent('work',3,'a workshop','place','workshop');ent('sol',3,'Sol','person','Sol');ev('wait2',3,'waits','wait','sol',[['in','work']])
-        return a
-    reg=RD.new_register(text);files=[]
-    for p in 'ab':
-        raw=W.canon(dict(format=RD.FORMAT,reader='reader-'+p,kind='person',recorded_as='live',made_at=T,source_sha256=W.sha(text.encode()),records=rows(p)))
-        RD.register(reg,raw,text,T);files.append(raw)
-    C=RD.compare(text,files,reg)
-    return story.text_source(text,'typed story'),C['reading'],C,files,reg
+from regress.typed_scene_fixture import T,A,B,UNKNOWN,MULTI,pair,metric_fixture as fixture
+from regress.source_fixture_helpers import write_text
+
 def exit_pair(name,loc,dest,other,*,explicit=False):
     middle=f'In a {dest}, {name} waits. In the {dest}, {other} waits.' if explicit else f'{name} waits. In a {dest}, {other} waits.'
     text=f'In a {loc}, {name} waits. {name} leaves the {loc}. '+middle
@@ -92,7 +55,7 @@ class Tests(unittest.TestCase):
                 h=self.h/f'{ix}-{j}';h.mkdir();K,B0,Pr,ss=fixture(p,h);sr,pr=W.canon(s['source']),W.canon(p);req=Q.request(sr,pr)
                 self.assertFalse(req['holds'],req['holds']);out,C,L=Q.compare_candidate(req,sr,pr,W.canon(K),W.canon(B0),W.canon(Pr),ss)
                 stage=ST.from_plan(p,L['layout']);self.assertFalse(ST.problems(stage));paths={}
-                for i,b in ss.items():path=h/(i+'.json');path.write_bytes(b);paths[i]=path
+                for i,b in ss.items():path=h/(i+'.json');write_text(path,b);paths[i]=path
                 motion,cam,why=SOL.solve_bundle(stage,paths,width=160,height=120);self.assertIsNotNone(motion,why);self.assertIsNotNone(cam,why)
                 self.assertEqual(set(motion['samples'][0]['actors']),{c['id'] for c in p['characters']});self.assertTrue(cam['diagnostic_only'])
     def test_explicit_departure_disables_inherited_scene_location(self):

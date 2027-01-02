@@ -518,15 +518,19 @@ def chapter_prop_intrinsic_inputs(st,stages,chosen,home):
         roles.append(expected)
     if len(roles)!=len(chosen) or not A.roles(mode,roles):raise ValueError('exact complete current chapter prop intrinsic calibration roles required')
     return True
-def global_visual_successor_inputs(st,stages,chosen):
+def global_visual_successor_inputs(st,stages,chosen,profile=None):
     from film import scene_global_visual_master as G,scene_global_visual_review as Q
     mode=coordinator_mode(st);by={q['id']:q for q in stages if isinstance(q,dict) and 'id' in q};roles=[];rate=st['makes'][0]['fps']
-    expected={G.V.KIND:G.V.MODE,'video':'visual-video',G.CLIP:G.CLIP,G.MASTER:G.MASTER}
+    expected={G.V.KIND:G.V.MODE,'video':'visual-video',G.V.PROP_VIDEO:PROP_VISUAL_MODE,G.CLIP:G.CLIP,G.MASTER:G.MASTER}
     for sid in st.get('needs',[]):
         q=by[sid];mk=q.get('makes',[])
         if q.get('diagnostic') or len(mk)!=1 or mk[0]['id'] not in chosen or mk[0]['kind'] not in expected or coordinator_mode(q)!=expected[mk[0]['kind']] or mk[0]['kind']!=G.V.KIND and mk[0].get('fps')!=rate:raise ValueError('whole-source visual successor rejects generic, foreign rate, draft or guard-only predecessor')
         roles.append(mk[0]['kind'])
     if len(roles)!=len(chosen) or not (Q.roles(roles) if mode==Q.MODE else G.roles(mode,roles)):raise ValueError('exact current whole-source per-rate visual successor roles required')
+    if mode==G.CLIP:
+        if profile is not None and (G.V.PROP_VIDEO in roles)!=(profile=='ordinary-prop'):
+            raise ValueError('global visual clip does not match renderer profile')
+        if G.V.PROP_VIDEO in roles:G.prop_clip_inputs(stages,chosen,rate)
     return True
 def global_final_playback_inputs(st,stages,chosen):
     from film import scene_global_final_review as A
@@ -561,7 +565,7 @@ def scene_global_mux_inputs(st,stages,chosen):
         if len(state)!=1 or state!=av or state!=au or coordinator_mode(outputs[state[0]][1])!=CG.MODE:raise ValueError('foreign exact chapter AV and state source cohort')
     elif av or au:raise ValueError('typed global state cannot accompany chapter-origin AV')
     return True
-def scene_global_visual_admission_inputs(st,stages,chosen):
+def scene_global_visual_admission_inputs(st,stages,chosen,profile=None):
     from film import scene_global_visual_admission as A
     by={q['id']:q for q in stages if isinstance(q,dict) and 'id' in q};roles=[]
     # Every local visual role is a distinct current exact production stage.
@@ -570,6 +574,7 @@ def scene_global_visual_admission_inputs(st,stages,chosen):
     from studio import chapter_scene_ordinary as COP
     chapter=any(o['kind']==A.CG.KIND and o['id'] in chosen for q in stages for o in q.get('makes',[]))
     allowed={(A.CG.KIND if chapter else A.M.KIND):(A.CG.MODE if chapter else A.M.MODE),'plan-2':COP.PLAN if chapter else A.OP.MODE,'motion':SCENE_ORDINARY_MOTION_MODES[0],'camera':SCENE_ORDINARY_MOTION_MODES[1],A.NOI.KIND:A.NOI.KIND,'rendered':'observed-render','video':'visual-video'}
+    if not chapter:allowed.update({A.PROP_RENDERED:A.PROP_RENDERED,A.PROP_VIDEO:PROP_VISUAL_MODE})
     for sid in st.get('needs',[]):
         q=by[sid];mk=q.get('makes',[])
         if q.get('diagnostic') or len(mk)!=1 or mk[0]['id'] not in chosen:raise ValueError('whole-source visual admission rejects generic, draft, multi-output or guard-only source')
@@ -578,7 +583,7 @@ def scene_global_visual_admission_inputs(st,stages,chosen):
             if not isinstance(q.get('run'),list) or q['run'][:2]!=['{py}','finish/shot_plan.py']:raise ValueError('exact ordinary shot compiler required')
         elif k not in allowed or coordinator_mode(q)!=allowed[k]:raise ValueError('exact ordinary source-local visual producer required')
         roles.append(k)
-    if len(roles)!=len(chosen) or not A.roles(roles):raise ValueError('complete exact whole-source visual role roster required')
+    if len(roles)!=len(chosen) or not A.roles(roles,profile):raise ValueError('complete exact whole-source visual role roster required')
     return True
 def scene_ordinary_actor_inputs(st,stages,chosen):
     from assets import scene_ordinary_actor_binding as A
@@ -3353,8 +3358,8 @@ def load(project,out,expected_project_sha=None):
                 if coordinator_mode(st)==CHAPTER_INTRINSIC_METRIC_MODE:chapter_intrinsic_metric_inputs(st,S,chosen)
                 if coordinator_mode(st) in CHAPTER_ENV_INTRINSIC_MODES:chapter_environment_intrinsic_inputs(st,S,chosen,home)
                 if coordinator_mode(st) in CHAPTER_PROP_INTRINSIC_MODES:chapter_prop_intrinsic_inputs(st,S,chosen,home)
-                if coordinator_mode(st) in GLOBAL_VISUAL_MODES:global_visual_successor_inputs(st,S,chosen)
-                if coordinator_mode(st)==SCENE_GLOBAL_VISUAL_ADMISSION_MODE:scene_global_visual_admission_inputs(st,S,chosen)
+                if coordinator_mode(st) in GLOBAL_VISUAL_MODES:global_visual_successor_inputs(st,S,chosen,P.get('render_mode'))
+                if coordinator_mode(st)==SCENE_GLOBAL_VISUAL_ADMISSION_MODE:scene_global_visual_admission_inputs(st,S,chosen,P.get('render_mode'))
                 if coordinator_mode(st)in GLOBAL_FINAL_PLAYBACK_MODES:global_final_playback_inputs(st,S,chosen)
                 if coordinator_mode(st)in GLOBAL_MUX_MODES:scene_global_mux_inputs(st,S,chosen)
                 if coordinator_mode(st) in SCENE_ORDINARY_MOTION_MODES:chapter_ordinary_motion_inputs(st,S,chosen,home)

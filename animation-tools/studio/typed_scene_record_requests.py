@@ -171,6 +171,10 @@ def after_rendered(m,project,home,base_sha,stages,graph,scope,orders,roles,z,ids
             phase = 'Signed whole-story visual admission, continuity and audiovisual reviews remain required.'
         need(A._current(m,project,base_sha,stages,graph,checked)==pins,phase)
         A.MA.active(A.MODE)
+        if not pending:
+            from studio import typed_global_visual_requests as global_picture
+            return global_picture.after_record(m,project,home,base_sha,stages,graph,scope,orders,
+                                               roles,z,ids,frames,outputs,local,sound)
         return doc,pending,[dict(scope=scene['scene'],reason=phase)]
     except (ValueError,TypeError,AttributeError,KeyError,IndexError,OSError,A.D.Blocked,
             RUN.Invalid,A.D.CEL.Hold,A.MA.Refused):

@@ -97,6 +97,9 @@ def scope(rate,refs,v,vm,vr,state,a,am,source_review=None):
     """Pure current metadata cross-contract; no media access/approval."""
     need(type(rate) is int and rate in (24,48,60) and set(refs)==set(BASE),'wrong exact whole-source selected visual/audio roles')
     chapter=refs['state_admission']['kind']==CHAPTER_STATE
+    need(all('visual_profile' not in x for x in (v,vm,vr))
+         or (not chapter and all(x.get('visual_profile')=='ordinary-prop' for x in (v,vm,vr))),
+         'mixed whole-source visual profiles')
     for k,t in BASE.items():G.pin_shape(refs[k],CHAPTER_STATE if chapter and k=='state_admission' else t)
     need(len({p['id'] for p in refs.values()})==len(refs),'aliased whole-source visual/audio roles')
     from film import scene_global_visual_admission as V

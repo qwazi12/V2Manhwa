@@ -13,6 +13,7 @@ from studio import media_authority as MA,role_output as RO
 from world import precipitation_coordinator as TREE
 from finish import production_cels as PC,production_cel_worker as CW
 WORKER='motion/scene_runtime_motion.py';KIND=MODE='typed-scene-runtime-motion-candidate';RULES=KIND+'-1'
+NUMERIC_CANDIDATE='NUMERIC_CANDIDATE'
 need=PC.need
 def declaration(i):
     need(PC.AD.ident(i),'invalid local native motion candidate id')
@@ -67,7 +68,7 @@ def scope(plan,pp,stage,sp,metric,mp,rigs,model):
     # cleared physical or ordinary source-reviewed native action qualification.
     holds=['INDEPENDENT_CONTINUOUS_BODY_WORLD_AND_CONTACT_CALIBRATION','INDEPENDENT_SOURCE_PERFORMANCE_AND_VISUAL_REVIEW','UNVERIFIED_NATIVE_PHYSICAL_AUTHORITY']
     if M.get('unknown') or W.canon(M.get('declared',[]))!=W.canon(S.get('declared',[])):holds.append('UNREVIEWED_SOLVER_PERFORMANCE_DECLARATIONS')
-    return dict(d,status='NUMERIC_CANDIDATE',motion=M,refusals=[],checks=checks,source_transition=transitions,holds=holds)
+    return dict(d,status=NUMERIC_CANDIDATE,motion=M,refusals=[],checks=checks,source_transition=transitions,holds=holds)
 
 def derive(m,c,rec,s,g):
     MA.active(MODE);ids=[i for i in s if rec[i][1]['kind']!='code']

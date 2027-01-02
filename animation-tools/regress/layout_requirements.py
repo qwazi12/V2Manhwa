@@ -9,7 +9,8 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT/'regress'),str(ROOT/'studio'),str(ROOT)]
 from plan import readings as RD,planner as PP,story
 from motion import layout_requirements as Q,layout_approved as A,worker as W,stage as ST
-from f6_motion import numeric_skeleton
+from regress.typed_scene_fixture import numeric_skeleton,metric_fixture as fixture,rect
+from regress.source_fixture_helpers import write_text
 from unseen_reader_routes import TEXT,pure_compare,T
 import keys
 
@@ -45,27 +46,6 @@ def plan(text):
     C=pure_compare(text) if text==TEXT else pair(text)
     src=story.text_source(text,'typed story');P=PP.make(src,reading=C['reading'],delivery_rates=(24,48,60));return src,P,C
 
-def rect(x,z,w=.2,h=.2):return [[x-w,z-h],[x+w,z-h],[x+w,z+h],[x-w,z+h]]
-
-def fixture(P,home):
-    s=P['places'][0]['surfaces'][0]['id'];n=len(P['characters']);anchors={};bind={};ss={}
-    for i,a in enumerate(P['characters']):
-        key='tall' if i%2==0 else 'small'
-        # Actual numeric skeleton schema; copy with explicit distinct fixture
-        # character identity rather than silently swapping same-shape actors.
-        if key not in ss:raw=Path(numeric_skeleton(home,key)).read_bytes()
-        else:raw=ss[key]
-        d=W.exact_json(raw,'numeric fixture rig');d['character']='fixture-'+a['id'];k='rig'+str(i)
-        ss[k]=W.canon(d);bind[a['id']]=k
-        anchors['actor-'+str(i)]=dict(surface=s,polygon_xz=rect(-2+i*2,0),role='entry',source='synthetic independently provided exact placement region')
-    props={}
-    for i,p in enumerate(P['props']):
-        anchors['prop-'+str(i)]=dict(surface=s,polygon_xz=rect(i*2,3),role='prop placement',source='synthetic independently provided exact region')
-        is_dim=p['name']=='obelisk';props[p['id']]=dict(shape=dict(kind='box',size=[.4,2.,.4] if is_dim else [.4,.6,.4]),mass=dict(value=15. if is_dim else 3.,source='synthetic independent measurement only'),source='synthetic disposable fixture shape',material=dict(id='steel' if is_dim else 'glass',source='synthetic material fixture',sha256='1'*64))
-    K=dict(format=A.LA.FORMAT,source='synthetic exact enclosure/regions fixture only',clearance_m=.03,objects=[dict(id='fixture-floor',static=True,p=[0,0,0],q=[1,0,0,0])],surfaces={s:dict(object='fixture-floor',local=[[-7,0,-7],[-7,0,7],[7,0,7],[7,0,-7]],friction=dict(value=.8,source='synthetic calibration only'),source='synthetic finite support')},anchors=anchors,routes={},default_facing={i:dict(bearing_deg=0.) for i in anchors if i.startswith('actor-')},action_bindings={})
-    B=dict(format=A.LR.FORMAT,bindings=bind,rig_sha256={k:W.sha(v) for k,v in ss.items()});Pr=dict(format='metric-prop-geometry-1',props=props)
-    return K,B,Pr,ss
-
 class Tests(unittest.TestCase):
     def setUp(self):
         t=tempfile.TemporaryDirectory();self.addCleanup(t.cleanup);self.h=Path(t.name)
@@ -94,7 +74,7 @@ class Tests(unittest.TestCase):
             from motion import solve as SOL
             paths={}
             for k,b in ss.items():
-                f=path/(k+'.json');f.write_bytes(b);paths[k]=f
+                f=path/(k+'.json');write_text(f,b);paths[k]=f
             motion,cam,why=SOL.solve_bundle(stage,paths,width=160,height=120)
             self.assertIsNotNone(motion,why);self.assertIsNotNone(cam,why);self.assertEqual(set(motion['samples'][0]['actors']),{x['id'] for x in P['characters']});self.assertEqual(set(motion['samples'][-1]['actors']),{x['id'] for x in P['characters']});self.assertTrue(cam['diagnostic_only'])
 
@@ -149,8 +129,8 @@ class Tests(unittest.TestCase):
             self.assertEqual(X.reviewed(P),('test-reviewer',''))
         from manifest import Manifest
         project_dir=self.h/'project';project_dir.mkdir();m=Manifest(project_dir/'manifest.json',project='layout-source-disposable-fixture',trust=trust)
-        (project_dir/'story.json').write_bytes(W.canon(S));m.register('story','story-source','story.json',draft=True)
-        (project_dir/'plan.json').write_bytes(W.canon(P));m.register('plan','plan-2','plan.json',parents=['story'],draft=True)
+        write_text(project_dir/'story.json',W.canon(S));m.register('story','story-source','story.json',draft=True)
+        write_text(project_dir/'plan.json',W.canon(P));m.register('plan','plan-2','plan.json',parents=['story'],draft=True)
         J=Q.request(m.file('story').read_bytes(),m.file('plan').read_bytes())
         self.assertEqual(J['source_sha256'],m.d['artifacts']['story']['sha256']);self.assertEqual(J['plan_sha256'],m.d['artifacts']['plan']['sha256'])
         self.assertFalse(J['production_eligible'])

@@ -945,7 +945,7 @@ ROUTES[CLAI.KIND]={'chapter-local-audio-intent':(CLAI.gate,_clai_code)}
 for _k,_g in (('shot-plan','shots'),('sound-master','sound-master'),('approved-scene-local-effects-master','scene-local-effects-master'),('sound-worker-pcm','sound-worker-pcm'),('sound-worker-report','sound-worker-report'),('soundtrack','soundtrack')):
     if _k in ROUTES and _g in ROUTES[_k]:
         _fn,_files=ROUTES[_k][_g];ROUTES[_k][_g]=(_fn,list(dict.fromkeys(_files+_clai_code)))
-_tsgva_code=list(dict.fromkeys(_tsgva_code+_cgss_code+['assets/chapter_scene_ordinary_actor_binding.py']))
+_tsgva_code=list(dict.fromkeys(_tsgva_code+ROUTES[TSGVA.PROP_RENDERED]['scene-rendered'][1]+ROUTES[TSGVA.PROP_VIDEO]['delivered'][1]+_cgss_code+['assets/chapter_scene_ordinary_actor_binding.py']))
 ROUTES[TSGVA.KIND]={'global-visual-admission':(TSGVA.gate,_tsgva_code)}
 for _kind,_gate_key in (('plan-2','plan'),('metric-layout','layout'),('stage','stage')):
     _fn,_files=ROUTES[_kind][_gate_key]

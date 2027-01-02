@@ -212,7 +212,7 @@ def current_pcm_package(m,files,D,st,si,gi,wit,require_lineage):
     return True
 
 
-def whole_source_admission(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage,plan_decls):
+def whole_source_admission(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage,plan_decls,*,profile=None):
     """Selected whole-source constructor must bind all canonical scene
     lanes, not a subset or a local plan hidden in a guard. Actual global
     admission/physical/visual/audio approval remains each real gate's job."""
@@ -229,6 +229,8 @@ def whole_source_admission(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require
     need(not any(m.d['artifacts'][j]['kind'] in (CH.MW.KIND,CH.RT.PLAN,CH.RT.STAGE,CAB.KIND,'approved-chapter-global-source-scope') for j in ancestry),'canonical chapter source cannot be relabeled as typed-original whole-source admission')
     origin=whole_source_origin(m,files,D,si,wit,require_lineage)
     need(origin['source']==work['source'] and origin['reading']==work['reading'] and origin['source_event']==work['source_event'] and origin['canonical_scenes']==ordered and origin['clock']==assembly['clock'],'foreign whole-source selected source/reader/canonical clock')
+    from film import scene_global_visual_admission as VA
+    visual,video=(VA.PROP_RENDERED,VA.PROP_VIDEO) if profile=='ordinary-prop' else ('rendered','video')
     selected_by_scene={s:[] for s in ordered};shared=[]
     for i in sorted(si):
         scope=({i}|actual_ancestors(m,i))&expected
@@ -261,9 +263,9 @@ def whole_source_admission(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require
         need(Counter(x['kind'] for x in shared)==Counter({MW.KIND:1}),'foreign whole-source state metric work role')
     elif q=='approved-scene-global-visual-admission':
         for s in ordered:
-            local=selected_by_scene[s];want=Counter({'plan-2':1,'motion':1,'camera':1,'shot-plan':1,'native-obligation-intent':1,'rendered':1,'video':3})
+            local=selected_by_scene[s];want=Counter({'plan-2':1,'motion':1,'camera':1,'shot-plan':1,'native-obligation-intent':1,visual:1,video:3})
             need(Counter(x['kind'] for x in local)==want,'missing/mixed exact canonical local all-rate visual scope '+s)
-            need({D[x['id']][1].get('fps') for x in local if x['kind']=='video'}=={24,48,60},'missing or duplicate exact local delivery rate '+s)
+            need({D[x['id']][1].get('fps') for x in local if x['kind']==video}=={24,48,60},'missing or duplicate exact local delivery rate '+s)
 
     elif q in ('scene-global-visual-clip','approved-scene-global-visual-master','approved-scene-global-visual-review'):
         from film import scene_global_visual_master as VM,scene_global_visual_review as VR,scene_global_visual_admission as VA
@@ -277,7 +279,7 @@ def whole_source_admission(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require
         if q==VM.CLIP:
             for s in ordered:
                 local=selected_by_scene[s]
-                need(Counter(x['kind'] for x in local)==Counter({'video':1}) and D[local[0]['id']][1].get('fps')==rate,'missing/mixed exact local scene video at requested global rate '+s)
+                need(Counter(x['kind'] for x in local)==Counter({video:1}) and D[local[0]['id']][1].get('fps')==rate,'missing/mixed exact local scene video at requested global rate '+s)
         else:need(not any(selected_by_scene.values()),'whole-source visual master/review must select shared exact predecessors only')
     elif q in ('approved-scene-global-mux-admission','approved-scene-global-mux-output','approved-scene-global-mux-decoded'):
         from film import scene_global_mux as GM
@@ -874,7 +876,7 @@ def select(m,project,files,*,witness=None,inputs=None,guards=None,construction=N
                 out['global_constructor']=chapter_whole_delivery(m,project,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage,chapter_audio)
             else:
                 need(origin!=CH.ORIGIN,'whole-source actual chapter-origin admission requires dedicated canonical panel/source verification; no original typed relabel')
-                out['global_constructor']=whole_source_admission(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage,plan_decls)
+                out['global_constructor']=whole_source_admission(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage,plan_decls,profile=project.get('render_mode'))
             out['scope']='whole-source-construction';out['constructor']=st['id']
             # Do not waive local legacy obligations or require a fictitious
             # singleton. Separate exact all-lane coverage and actual global
@@ -945,7 +947,7 @@ def final_playback_current(m,project,files,D,lanes,work,assembly,wit,require_lin
         p=exact_current(m,files,D,i,wit,'global-final-playback-complete',require_lineage)
         si=semantic(m,i);gi=semantic(m,i,True);pd={j for x in si for j in ({x}|actual_ancestors(m,x)) if j in plan_decls}
         chapter=assembly.get('origin')==CH.ORIGIN
-        whole=chapter_whole_delivery(m,project,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage,chapter_audio) if chapter else whole_source_admission(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage,plan_decls)
+        whole=chapter_whole_delivery(m,project,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage,chapter_audio) if chapter else whole_source_admission(m,files,D,st,si,gi,pd,lanes,work,assembly,wit,require_lineage,plan_decls,profile=project.get('render_mode'))
         doc=read(m,i);N=assembly['clock']['new_plan_frames']*10 if chapter else assembly['clock']['native_samples']-1
         need(doc['format']==F.rules(F.COMPLETE) and doc['authority']=='CURRENT_ALL_RATE_INDEPENDENT_WHOLE_SOURCE_AV_PLAYBACK_REVIEW_ONLY_NO_RELEASE' and doc['all_rates_independently_reviewed'] is True and doc['owner_release_required'] is True and doc['production_release'] is False,'foreign final complete playback authority')
         need(doc['source']==work['source'] and doc['reading']==work['reading'] and doc['source_event']==m.d['source']['event'] and doc['source_scope_sha256']==SG.digest(m.source_scope()) and doc['source_work']==(whole['source']['chapter_scope'] if chapter else next(iter(lanes.values()))['metric_work']) and doc['global_native_range']==[0,N] and doc['global_samples']==[0,N*200],'foreign canonical complete source or global clock')
