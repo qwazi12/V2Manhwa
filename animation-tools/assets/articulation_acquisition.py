@@ -129,6 +129,84 @@ def exact_record(job,pin,doc):
     need(set(rows)==set(want) and doc==record(job,pin,obs,want),'unexpected/stale private acquisition record')
     return want
 
+def _identity(st,a,out,parents):
+    """Metadata only. A logical receipt name never authorizes a file read."""
+    from studio import lineage,run
+    import re
+    expect=[{k:p[k] for k in ('id','version','fp','sha256')} for p in parents]
+    need(a['kind']==out['kind'] and a['id']==out['id'] and a['draft'] is False
+         and W.ishex(a['sha256']) and run.coordinator_mode(st)==out['kind']
+         and st['makes']==[out] and st['inputs']==[p['id'] for p in parents]
+         and not st.get('guard_inputs') and PC.same(a['parents'],expect),
+         'wrong acquisition producer, selected parent pin or declaration')
+    path=Path(a['path'])
+    need(path.as_posix()==a['path'] and len(path.parts)==4 and path.parts[:2]==('.store',st['id'])
+         and path.name==out['path'] and re.fullmatch(lineage.key_of(st,a)+r'-[a-f0-9]{12}-[1-9][0-9]*',path.parts[2]),
+         'wrong published acquisition identity')
+
+def _visible_map(job,refs,observer,acquisition,rows):
+    """One published output per independently reported unit. Never edit refs."""
+    need(observer['kind']==AO.JOB and acquisition['kind']==ACQUIRE
+         and observer['id']!=acquisition['id'] and len(rows)==len(refs),
+         'wrong observer, acquisition or visible roster')
+    owed={mask_path(job,u):u for u in refs}
+    need(len(owed)==len(refs),'ambiguous logical visible name')
+    paths={};seen=set();stages=set()
+    for st,a in rows:
+        logical=Path(a['path']).name
+        unit=owed.pop(logical,None)
+        need(unit is not None and a['id'] not in seen and st['id'] not in stages
+             and refs[unit]==dict(path=logical,sha256=a['sha256']),
+             'missing, repeated or changed acquired visible mask')
+        _identity(st,a,declaration(AO.VISIBLE,a['id'],job,unit),[observer,acquisition])
+        paths[unit]=dict(path=a['path'],sha256=a['sha256'])
+        seen.add(a['id']);stages.add(st['id'])
+    need(not owed,'unused actual visible mask')
+    return paths
+
+def visible_paths(m,c,rec,ji,ai,J,refs,masks,*,response=None):
+    """Resolve logical units only through the current verified publication.
+
+    The response gate replays the original acquisition. Later consumers must
+    additionally prove that exact response selected these same mask versions.
+    """
+    from studio import lineage
+    pi=J['picture']['id']
+    observer,acquisition,picture=(PC.pin(rec[i][1]) for i in (ji,ai,pi))
+    need(PC.same(picture,J['picture']) and picture['kind']==AO.AP.PICTURE
+         and pi in m._upstream(ji) and len(masks)==len(set(masks)),
+         'foreign observer picture or duplicate mask')
+    wanted={ji,pi,ai,*masks}
+    if response is not None:wanted.add(response)
+    producers={}
+    for st in c.project['stages']:
+        for o in st.get('makes',[]):
+            i=o['id']
+            if i in wanted:
+                need(i not in producers,'duplicate acquisition producer')
+                producers[i]=st
+    need(set(producers)==wanted and len({st['id'] for st in producers.values()})==len(wanted),
+         'missing or shared acquisition producer')
+    def current(i,gate):
+        st=producers[i];p,a=rec[i]
+        need(all(x in producers for x in PC.selected(a))
+             and st.get('needs')==[producers[x]['id'] for x in PC.selected(a)]
+             and a['id']==i and a==m.d['artifacts'][i] and p==resolve(m.root,a['path'])
+             and all(rec[g][1]['kind']=='code' for g in PC.guarded(a))
+             and DA.approved_live(m,i,gate) and lineage.proven(m,i,st),
+             'unverified or stale acquisition publication')
+        return st,a
+    _identity(*current(ai,'acquisition'),declaration(ACQUIRE,ai,J['job']),[observer,picture])
+    rows=[]
+    for i in masks:
+        need({ai,ji,pi}<=m._upstream(i),'wrong acquired visible mask ancestry')
+        rows.append(current(i,'visible-acquisition'))
+    paths=_visible_map(J['job'],refs,observer,acquisition,rows)
+    if response is not None:
+        _identity(*current(response,'response-acquisition'),declaration(AO.RETURN_SOURCE,response,J['job']),
+                  [observer,acquisition,*[PC.pin(a) for st,a in rows]])
+    return paths
+
 def roles(m,c,rec,selected,guards,mode):
     ids=[i for i in selected if rec[i][1]['kind']!='code'];ji=DA._role(rec,ids,AO.JOB)
     need(DA.approved_live(m,ji,'observer-job'),'exact live observer job not accepted')
@@ -143,12 +221,7 @@ def roles(m,c,rec,selected,guards,mode):
         need(set(ids)=={ji,ai},'wrong visible acquisition role set')
     else:
         masks=[i for i in ids if rec[i][1]['kind']==AO.VISIBLE];need(set(ids)=={ji,ai,*masks},'wrong response acquisition role set')
-        need(len(masks)==len(V),'visible roster incomplete')
-        expected={x['ref']['path']:x['ref']['sha256'] for x in V.values()}
-        for i in masks:
-            a=rec[i][1];p=rec[i][0];rel=p.relative_to(m.root).as_posix()
-            need(ai in m._upstream(i) and ji in m._upstream(i) and DA.approved_live(m,i,'visible-acquisition') and expected.pop(rel,None)==a['sha256'],'wrong exact acquired visible mask')
-        need(not expected,'unused actual visible mask')
+        visible_paths(m,c,rec,ji,ai,J,{u:x['ref'] for u,x in V.items()},masks)
     return ji,J,pin,ai,D,V
 
 def derive(m,c,rec,selected,guards,declared,mode):

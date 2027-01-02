@@ -174,6 +174,7 @@ DATA_ONLY_REVIEWED = frozenset({
     'typed_component_calibration.py',
     'typed_world_inputs.py',
     'typed_multi_wind.py',
+    'typed_visible_identity.py',
     'typed_component_evidence.py',
     'typed_pose_requests.py',
     'typed_metric_integrity.py',

@@ -47,16 +47,41 @@ def receipt_scope(job,observed):
     for x in observed['parts']:need(x.get('amodal') is None,'raw image-only observer receipt cannot carry invented amodal evidence')
     return True
 
-def return_scope(m,c,rec,selected,guards,raw):
+def return_scope(m,c,rec,selected,guards,raw,*,resolved=None):
+    from assets import articulation_acquisition as ACQ
     ids=[i for i in selected if rec[i][1]['kind']!='code'];ji=DA._role(rec,ids,JOB);src=DA._role(rec,ids,RETURN_SOURCE);masks=[i for i in ids if rec[i][1]['kind']==VISIBLE];need(set(ids)=={ji,src,*masks} and len(ids)==len(set(ids)) and DA.approved_live(m,ji,'observer-job'),'exact current observer job and actual response source required');PC.approved(c,m,[*selected,*guards]);J=DA._read(rec,ji)
     need(raw==DA._read(rec,src) and set(raw)=={'format','job','observed'} and raw['format']=='articulation-observer-response-source-1' and raw['job']==PC.pin(rec[ji][1]) and ji in m._upstream(src),'raw independent source reply does not name exact job');receipt_scope(J,raw['observed']);observed=raw['observed'];used=set();partids=set()
+    refs={}
     for x in observed['parts']:
         id=x['id'];need(id in J['units'] and id not in partids,'foreign/duplicate observed part identity');partids.add(id)
         ref=x.get('visible')
         if ref is None:continue
+        refs[id]=ref
+    ai=DA._role(rec,PC.selected(rec[src][1]),ACQ.ACQUIRE)
+    paths=ACQ.visible_paths(m,c,rec,ji,ai,J,refs,masks,response=src)
+    for ref in paths.values():
         p=resolve(m.root,ref['path']);hits=[i for i in masks if rec[i][0]==p and rec[i][1]['sha256']==ref['sha256']];need(len(hits)==1 and hits[0] not in used and ji in m._upstream(hits[0]) and J['picture']['id'] in m._upstream(hits[0]) and hits[0] in m._upstream(src),'visible mask not exact independently acquired selected observer source');used.add(hits[0])
     need(used==set(masks),'unused/extra actual typed visible mask bytes')
+    if resolved is not None:resolved.update(paths)
     return dict(format=RETURN_RULE,job=PC.pin(rec[ji][1]),response_source=PC.pin(rec[src][1]),picture=J['picture'],visible_masks=[PC.pin(rec[i][1]) for i in sorted(masks)],observed=observed,authority='ACTUAL_IN_PROCESS_INDEPENDENT_VISIBLE_OBSERVATION_ONLY',production_release=False)
+
+def evidence_paths(m,c,rec,oi,observation,assembly,picture,masks):
+    """Replay the exact witnessed return without putting physical paths in it."""
+    parents=PC.selected(rec[oi][1])
+    ji=DA._role(rec,parents,JOB);ri=DA._role(rec,parents,RETURN)
+    job=DA._read(rec,ji);a=rec[ri][1];selected=PC.selected(a)
+    src=DA._role(rec,selected,RETURN_SOURCE)
+    need(PC.same(observation['observer_job'],PC.pin(rec[ji][1]))
+         and PC.same(observation['observer_return'],PC.pin(a))
+         and job['job']==observation['job'] and PC.same(job['job_set'],assembly)
+         and PC.same(job['picture'],picture) and PC.noncode(a,rec)==[ji,src,*masks]
+         and DA.approved_live(m,ri,'observer-return'),'wrong visible observation ancestry')
+    paths={}
+    expected=return_scope(m,c,rec,selected,PC.guarded(a),DA._read(rec,src),resolved=paths)
+    need(PC.same(DA._read(rec,ri),expected)
+         and PC.same(expected['observed'],observation['evidence']['observed']),
+         'changed visible return or independent observation')
+    return paths
 
 # Conservative engineering thresholds, not independently calibrated anime quality.
 SHAPE_LIMITS=dict(min_iou=.90,max_missing=.05,max_excess=.05)
