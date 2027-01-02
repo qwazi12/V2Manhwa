@@ -24,8 +24,16 @@ class Tests(unittest.TestCase):
         before = deepcopy(s)
         rules,audit = I.project(p,s,home,graph,req)
         self.assertEqual(s,before)
-        self.assertEqual({k:rules[k] for k in req},req)
         who, = s['cast']
+        from dataclasses import replace
+        from collections import Counter
+        for k,rule in req.items():
+            if k in ('design-observation@'+who,'design-recipe@'+who):
+                counts = Counter(dict(rule.exact_parent_kinds))
+                counts.update([TA.SAS.SOURCE,TA.OA.KIND])
+                rule = replace(rule,direct=(*rule.direct,TA.SAS.SOURCE,TA.SI.MODE),
+                               exact_parent_kinds=tuple(sorted(counts.items())))
+            self.assertEqual(rules[k],rule)
         def key(stem):
             return stem+'@'+who
         def stages(stem):
@@ -73,7 +81,16 @@ class Tests(unittest.TestCase):
         for stem in ('design-art-jobs','design-provider-request','design-raw','design-pack'):
             self.assertIn(key(stem),missing)
         for stem in ('design-observation','design-recipe'):
-            self.assertTrue(any(f['code']=='MISSING_DIRECT_INPUT' and f['role']==key(stem) for f in faults))
+            omissions = [f for f in faults if f['code']=='MISSING_DIRECT_INPUT' and f['role']==key(stem)]
+            self.assertEqual(len(omissions),1)
+            self.assertEqual(omissions[0]['detail'],'missing direct required stages: '+
+                             ', '.join(sorted([key('design-art-jobs'),key('design-pack')])))
+            self.assertFalse(any(f['code']=='EXACT_ARTIFACT_PARENT_SCOPE' and f['role']==key(stem)
+                                 for f in report['holds']))
+            self.assertEqual(len(selected[one(stem)]),7+int(stem=='design-recipe'))
+            for k in ('character-source-context','original-design-intent',TA.SAS.SOURCE,TA.SI.MODE):
+                sid, = audit['bindings'][k]
+                self.assertIn(out[sid][0]['id'],selected[one(stem)])
         self.assertTrue(any(f['code']=='NATIVE_CHARACTER_ACTUAL_PROOF_REQUIRED'
                             and f['role']==key('design-observation') for f in report['holds']))
         self.assertFalse(report['shape_complete'] or report['production_ready'])

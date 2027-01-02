@@ -4,6 +4,8 @@ Shared source design and per-actor plan work remain distinct. A bound worker
 can still owe direct parents, native checks and independent signatures.
 """
 from pathlib import Path
+from collections import Counter
+from dataclasses import replace
 
 from studio import department_stage_requests as DS, typed_component_projection as C
 
@@ -32,12 +34,26 @@ def project(project,scope,home,graph,req):
     used = {sid for ids in bound.values() for sid in ids}
     local = TP.validate_shape(scope,project)
     by,out,edges,_,selected,guards = graph
+    from studio import typed_component_inputs as CI
+    pair = CI.planned(by)
+    need(len(pair)==2 and all(bound.get(k)==[sid] for k,sid in zip(CI.PLAN,pair))
+         and all(bound.get(k)==[k] for k in CI.SCENE),'Unbound actor authorizations.')
+    rules = dict(rules)
     added = set()
     for role,ids in actual.items():
         rule = rules[role]
         need(role not in bound and rule==req[role] and not rule.optional
              and rule.mode=='production' and rule.department=='character-design'
              and ids and (rule.many or len(ids)==1),'Invalid C2 role or multiplicity.')
+        if role.partition('@')[0] in ('design-observation','design-recipe'):
+            # Keep all native job, pack and plan requirements. The two scene
+            # inputs are additional evidence and must never replace any of them.
+            need(set(CI.PLAN)<=set(rule.direct) and not set(CI.SCENE).intersection(rule.direct)
+                 and rule.exact_parent_kinds,'Changed original actor obligations.')
+            counts = Counter(dict(rule.exact_parent_kinds))
+            counts.update([TA.SAS.SOURCE,TA.OA.KIND])
+            rule = rules[role] = replace(rule,direct=(*rule.direct,*CI.SCENE),
+                                         exact_parent_kinds=tuple(sorted(counts.items())))
         DS._bound_role(role,rule,ids,graph,scope)
         for sid in ids:
             st = by[sid]

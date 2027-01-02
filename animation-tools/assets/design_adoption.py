@@ -193,11 +193,13 @@ def actual_candidate(m,rec,obs,pack,jobs,*,palette=True,supplemental=None):
 def derive_observation(m,c,rec,selected,obs,*,review_required=False,supplemental=None):
     original=None
     if any(rec[i][1]['kind'] in OA.ORIGINAL_KINDS for i in selected):
-        ci=_role(rec,selected,DR.PACK_KIND);ji=_role(rec,selected,DD.JOB_KIND);si=next(i for i in selected if rec[i][1]['kind'] in OA.ORIGINAL_KINDS);ai=_role(rec,selected,OA.KIND)
-        pi,original=OA.original_context(m,c,rec,si,ai);need(pi in selected and approved_live(m,ci,'design-candidate-pack'),'current original source/owner intent/candidate witnesses missing')
+        ci=_role(rec,selected,DR.PACK_KIND);ji=_role(rec,selected,DD.JOB_KIND)
+        from studio import typed_actor_inputs as AI
+        si,ai,pi,original,pair=AI.context(m,c,rec,selected)
+        need(pi in selected and approved_live(m,ci,'design-candidate-pack'),'current original source/owner intent/candidate witnesses missing')
         need(obs['pack']==PC.pin(rec[ci][1]) and obs['job_set']==PC.pin(rec[ji][1]),'wrong observed original pack/job scope')
         pack=_read(rec,ci);jobs=_read(rec,ji);need(pack['job_set']==PC.pin(rec[ji][1]) and all(PC.pin(rec[x][1]) in jobs['references'] for x in (pi,ai)),'original source/intent absent from exact candidate dispatch')
-        needed={ci,ji,si,pi,ai};asof={}
+        needed={ci,ji,si,pi,ai,*pair};asof={}
     else:
         ci,ji,si,pi,pack,jobs,asof=_source_context(m,rec,selected,obs)
         needed={ci,ji,si,pi}

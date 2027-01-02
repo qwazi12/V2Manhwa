@@ -1092,3 +1092,12 @@ ROUTES[CSCO.KIND]={'chapter-scene-completion':(CSCO.gate,_csco_code)}
 for _kind in (*GMUX.MODES,TSGF.REVIEW,TSGF.COMPLETE):
     for _gate,(_fn,_deps) in list(ROUTES[_kind].items()):
         ROUTES[_kind][_gate]=(_fn,list(dict.fromkeys(_deps+_csco_code)))
+
+# The shared actor declarations and the two signed contexts are part of
+# observation and recipe replay, including routes which inherit them.
+for _checks in ROUTES.values():
+    for _tag,(_fn,_deps) in list(_checks.items()):
+        if 'studio/typed_actor_requests.py' in _deps or 'assets/design_adoption.py' in _deps:
+            _checks[_tag]=(_fn,list(dict.fromkeys([*_deps,'studio/typed_actor_inputs.py',
+                'studio/typed_component_inputs.py','assets/original_authoring.py',
+                'studio/typed_single_design.py','studio/design_work_inputs.py'])))

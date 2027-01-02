@@ -1377,7 +1377,12 @@ def coordinator_mode(st):
         from assets import generated_design_observation as GO
         from studio import role_output as RO
         ins=st.get('inputs');o=makes[0] if isinstance(makes,list) and len(makes)==1 else None
-        if st.get('diagnostic') or st.get('cwd','.')!='.' or not isinstance(ins,list) or len(ins) not in ((4,5) if mode==GO.C2 else (4,)) or len(set(ins))!=len(ins) or not isinstance(o,dict) or not RO.matches(o,GO.declaration(mode,o['id'])):raise ValueError('exact generated observation roles and declaration required')
+        counts = (4,5) if mode==GO.C2 else (4,)
+        if mode==GO.C2 and isinstance(ins,list) and len(ins)==7:
+            from studio import typed_actor_inputs as AI
+            AI.extended_shape(st)
+            counts = (7,)
+        if st.get('diagnostic') or st.get('cwd','.')!='.' or not isinstance(ins,list) or len(ins) not in counts or len(set(ins))!=len(ins) or not isinstance(o,dict) or not RO.matches(o,GO.declaration(mode,o['id'])):raise ValueError('exact generated observation roles and declaration required')
         return mode
     if mode in HISTORICAL_OBSERVATION_MODES:
         from assets import historical_character_observation as HCO
@@ -3376,7 +3381,10 @@ def load(project,out,expected_project_sha=None):
     if out==R or out in R.parents or (inside(out,(R,)) and not inside(out,(R/'out',))): bad.append('the output folder may not be inside the tools (only under their out/ folder) or contain them')
     if not bad:
         from plan import story_scene_graph as TSG
-        try:TSG.validate(P,home,R)
+        try:
+            TSG.validate(P,home,R)
+            from studio import typed_actor_inputs as AI
+            AI.validate_project(P)
         except (ValueError,TypeError,KeyError,AttributeError) as e:bad.append('typed scene graph: '+str(e))
     if bad: raise Invalid(bad)
     return P,home,out

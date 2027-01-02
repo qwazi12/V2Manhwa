@@ -228,6 +228,7 @@ SUITES = {
     'typed_evidence_projection':'regress/typed_evidence_projection.py',
     'typed_actor_projection':'regress/typed_actor_projection.py',
     'typed_component_lineage':'regress/typed_component_lineage.py',
+    'typed_actor_inputs':'regress/typed_actor_inputs.py',
     'typed_component_evidence':'regress/typed_component_evidence.py',
     'typed_pose_requests':'regress/typed_pose_requests.py',
     'typed_metric_integrity':'regress/typed_metric_integrity.py',

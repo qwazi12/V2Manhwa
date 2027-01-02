@@ -91,8 +91,13 @@ class Tests(unittest.TestCase):
             return i
         observation,recipe = one('design-observation'),one('design-recipe')
         self.assertEqual(observation,target['output_id'])
+        roles_by_stage = SD._stages(by)
+        pair = [roles_by_stage[k] for k in (SD.TS.CONTEXT,SD.OA.KIND)]
+        self.assertEqual(by[observation]['needs'],[TD.JOB,TR.PACK,TA.SAS.SOURCE,
+                                                  TD.STORY,TA.SI.MODE,*pair])
         self.assertEqual(by[observation]['inputs'],[TD.JOB,TR.PACK,TA.SAS.SOURCE,
-                                                   by[TD.JOB]['inputs'][2],TA.SI.MODE])
+                                                   by[TD.JOB]['inputs'][2],TA.SI.MODE,
+                                                   *(by[sid]['makes'][0]['id'] for sid in pair)])
         self.assertEqual(by[recipe]['inputs'],[*by[observation]['inputs'],observation])
         views = roles['design-view@'+who]
         self.assertEqual([by[i]['inputs'] for i in views],

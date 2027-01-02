@@ -30,6 +30,9 @@ def target(m,project_path,project_sha,i):
     # Before any candidate/source metadata or byte integrity lookup.
     MA.active(mode);MA.require(m,P,mode,st['makes'][0]);RI.source_owner(m)
     _,_,_,required,loose=LN.required(p,m.root);e=required[i];need(e['st']==st and not any(z[0]==st['id'] for z in loose),'future observation not exact current declared selected/guard scope')
+    from studio import typed_actor_requests as TA, typed_actor_inputs as AI
+    if TA.shared(st['inputs'],mode):
+        AI.check_declaration(P,st)
     return p,raw,P,mode,st,e,required
 
 def current_scope(m,required,e):

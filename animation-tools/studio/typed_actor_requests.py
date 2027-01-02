@@ -86,8 +86,10 @@ def _complete(jobs,pack,pins):
 def original(m,rec,selected):
     """For the ordinary, already privately scoped observation or review call only."""
     data = [i for i in selected if rec[i][1]['kind']!='code']
-    raw, context = OA.original_context(m,None,rec,SAS.SOURCE,SI.MODE)
-    need(len(data)==5 and set(data)=={TD.JOB,TR.PACK,SAS.SOURCE,SI.MODE,raw}
+    from studio import typed_actor_inputs as AI
+    si,ai,raw,context,pair = AI.context(m,None,rec,data)
+    need((si,ai)==(SAS.SOURCE,SI.MODE)
+         and len(data)==5+len(pair) and set(data)=={TD.JOB,TR.PACK,SAS.SOURCE,SI.MODE,raw,*pair}
          and rec[raw][1]['kind']=='data' and m.source_ok()
          and SAS.SOURCE in m._upstream(TD.JOB) and TD.JOB in m._upstream(TR.PACK),
          'exact shared observation roots and source grant required')
@@ -125,7 +127,8 @@ def _metadata(m,rec,selected):
 def _shape(packet, target, jobs, pack, inputs):
     obs = GO.submission_shape(packet,inputs,GO.C2)
     by = {i['id']:i for i in inputs}
-    need(len(by)==5 and obs['pack']==by[TR.PACK] and obs['job_set']==by[TD.JOB]==pack['job_set']
+    from studio import typed_actor_inputs as AI
+    need(AI.measurement_inputs(packet['inputs'],jobs) and obs['pack']==by[TR.PACK] and obs['job_set']==by[TD.JOB]==pack['job_set']
          and all(obs[k]==target[k] for k in ('actor','canonical_entity','state')),
          'wrong shared observation slot or stale pack')
     views = DA.candidates(pack,jobs,obs['canonical_entity'],obs['state'])
@@ -193,17 +196,15 @@ def packet(m,rec,selected,submission,output_id,*,review=None):
     return next(row['packet'] for row in submission['entries'] if row['output_id']==output_id)
 
 
-def _actor_requests(target,work,raw):
-    """The two shared-source workers have scene parents, not a global plan.
-    All downstream roles reuse the ordinary native character contract.
-    """
+def _actor_requests(target,work,raw,by):
+    """Keep every scene parent and select the plan pair for a single world."""
+    from studio import typed_actor_inputs as AI
     who = target['source_entity']
     order = work['actors'][who]
     need(order['canonical_job']==target['work_job']
          and order['subject']['canonical_entity']==target['canonical_entity']
          and order['subject']['asset_actor']==target['actor'], 'foreign actor order')
-    parents = [TD.JOB,TR.PACK,SAS.SOURCE,raw,SI.MODE]
-    deps = [TD.JOB,TR.PACK,SAS.SOURCE,TD.STORY,SI.MODE]
+    deps,parents = AI.declaration(by,raw)
     obs = target['output_id']
     recipe = 'typed-recipe-'+PC.digest([obs,order['order_sha256']])[:32]
     requests = [
@@ -302,7 +303,7 @@ def continuation(project,home,scope,jobs,pack,current_pins):
         need(target['work_job']==expected['job_id'] and target['state']==authors[k]['state']
              and sorted(target['jobs'])==sorted(_roles(expected['requirements'])),
              'missing, extra or foreign actor job, state or role')
-        batch,local = _actor_requests(target,work,raw)
+        batch,local = _actor_requests(target,work,raw,by)
         requests.extend(batch)
         roles.update(local)
     doc,missing = _extend(project,home,requests)

@@ -55,7 +55,7 @@ def _actors(project,scope,graph,home,*,actor_stages=None):
         target = dict(identity,output_id='typed-observation-'+PC.digest(identity)[:32],jobs=jobs[entity])
         need(sorted(target['jobs'])==sorted(TC.CB._roles(order['requirements'])),
              'missing or extra initial actor views')
-        batch,roles = TA._actor_requests(target,work,out[TD.STORY][0]['id'])
+        batch,roles = TA._actor_requests(target,work,out[TD.STORY][0]['id'],by)
         need(stages.keys().isdisjoint(roles),'duplicate C2 roles across original actors')
         stages.update(roles)
         requests.extend(batch)

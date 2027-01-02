@@ -878,7 +878,10 @@ def project_structure(p,policy,root,home):
         selected[i]={x:available[x] for x in chosen}
         guards[i]={x:v for x,v in available.items() if x not in selected[i]}
     from plan import story_scene_graph as TSG
-    try:TSG.validate(p,home,root,outputs=out,selected=selected,guards=guards)
+    try:
+        TSG.validate(p,home,root,outputs=out,selected=selected,guards=guards)
+        from studio import typed_actor_inputs as AI
+        AI.validate_project(p)
     except (ValueError,TypeError,KeyError,AttributeError) as e:raise ContractError('typed scene graph: '+str(e)) from e
     return by,out,edges,closure(by,edges),selected,guards
 
@@ -1325,6 +1328,12 @@ def examine(project_raw,scope_raw,scope_sha,*,policy,routes,root=ROOT,home=None,
                         if len(decls)!=1 or scope(decls[0])!=scope(own):issue('SHADOW_NATIVE_SCOPE',role,'physical light/depth from another native frame',i)
             # Exact predecessor requirements and anti-cycle/dependency ancestry.
             missing=required_inputs(v.direct+v.guard_direct)-edges[i]
+            # A scene job and pack have the correct kinds but do not, by
+            # themselves, prove the individual plan's acquisition. A required
+            # predecessor with no binding cannot disappear from this check.
+            if ('local_plans' in s and character_mode=='native-generated'
+                    and role.partition('@')[0] in ('design-observation','design-recipe')):
+                missing.update(k for k in v.direct if not req[k].optional and not ids(k))
             if missing:issue('MISSING_DIRECT_INPUT',role,'missing direct required stages: '+', '.join(sorted(missing)),i)
             # Exact optional source ambient proof is a single role group.
             # If a current request is supplied to the project and a source
