@@ -138,8 +138,11 @@ class Tests(unittest.TestCase):
 
     def test_performance_selects_current_plan_source_comparison_and_intent(self):
         home,p,s=self.prepare(F.B)
-        graph=self.compose(home,p,s,128)
+        from unittest.mock import patch
         role=RUN.SOURCE_PERFORMANCE_MODES[0]
+        with patch.object(TS,'verify_performance',wraps=TS.verify_performance) as checked:
+            graph=self.compose(home,p,s,128)
+        self.assertTrue(any(call.args[1]['run'][-1]==role for call in checked.call_args_list))
         sid,=graph['scope']['bindings'][role]
         doc=graph['project']
         st=R.stage(doc,sid)
@@ -167,6 +170,12 @@ class Tests(unittest.TestCase):
             h, p, s = self.prepare(scenes, pending=pending)
             rows = self.propose(h,p,s)
             self.assertEqual(rows['plan']['status'], 'WAIT_DEPENDENCIES' if pending else 'WAIT_LOCAL_PLAN')
+            if not pending:
+                performance = rows[RUN.SOURCE_PERFORMANCE_MODES[0]]
+                self.assertEqual(performance['status'],'WAIT_DEPENDENCIES')
+                self.assertIsNone(performance['proposal'])
+                self.assertIn('plan',performance['missing'])
+                self.assertEqual(performance['detail'],'Current local performance inputs required.')
             for role in ('plan', TS.CONTEXT):
                 self.assertIsNone(rows[role]['proposal'])
                 if pending:

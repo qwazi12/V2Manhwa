@@ -238,11 +238,11 @@ def enrich(project, scope, home, rows, requirements, *, manifest=None):
     # It cannot stand in for a plan-based owner intent or sign that intent.
     need('original-design-intent' not in bound or requirements['original-design-intent'].workers,
          'no current plan-based intent producer for typed original design')
-    from studio import typed_performance_requests as performance
-    local_performance = performance.local_stage(by)
+    from studio import typed_performance_requests as TPR
+    local_performance = TPR.local_stage(by)
     for role, mode in phases.items():
         actual = [sid for sid, stage in by.items() if stage.get('run', [None])[-1] == mode
-                  and not (mode==performance.P.KIND and sid==local_performance)]
+                  and not (mode==TPR.P.KIND and sid==local_performance)]
         need(actual == bound.get(role, []) and len(actual) <= 1, 'hidden or duplicate typed '+role)
     local = READING in bound and _scene_required(project, scope, home, graph)
     if local:
