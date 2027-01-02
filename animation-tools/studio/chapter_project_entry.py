@@ -136,7 +136,7 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
     """
     need(isinstance(spec_sha,str) and HEX.fullmatch(spec_sha) and digest(spec_raw)==spec_sha,'independent entry spec byte pin differs')
     spec=parse(spec_raw,'entry spec');home=Path(home).resolve()
-    fields={'format','name','mode','source','reader_pair','reading_review','reader_attestations','reader_roster','reader_protocol','prior_chapter','seconds','factory'}
+    fields={'format','name','mode','source','reader_pair','reading_review','reader_attestations','reader_roster','reader_protocol','reader_prefix','prior_chapter','seconds','factory'}
     need(type(spec) is dict and set(spec)<=fields and spec.get('format')==FORMAT and isinstance(spec.get('name'),str) and ID.fullmatch(spec['name']) and home.is_dir(),'invalid entry spec')
     need(spec.get('mode') in ('typed-text','chapter'),'mode must be typed-text or chapter')
     f=spec.get('factory');allowed={'fps','width','height','sensor_width_mm','metric_constraints','metric_layout','adaptive_layout','scene_native_metrics','scene_native_world','scene_native_transition','skeletons','world_directives','wind_authoring','precipitation_authoring','audio_intent','narration','retime_narration','population_work_orders','panel_state_work_orders','recurring_state_work_orders','typed_scene_pipeline','typed_scene_source_authority','chapter_scene_pipeline','chapter_scene_source_authority'}
@@ -162,8 +162,15 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
     CAT.utc(checked_at)
     F=RB.Files([home]);holds=[];created=[];name=spec['name'];out={}
     def hold(k,why):holds.append(dict(stage=k,reason=why))
+    reviewed='reader_prefix' in spec
+    if reviewed:
+        need(authority and seconds=='natural' and all(spec.get(k) for k in
+             ('reader_pair','reader_roster','reading_review','reader_attestations','reader_protocol')),
+             'The saved reader project requires complete original accountability.')
+        pin(F,spec['reader_prefix'],'saved reader project')
     def publish(label,b):
-        p=home/(name+'-'+label);need(not p.exists() and not p.is_symlink(),'entry output already exists: '+label)
+        suffix='reviewed-'+label if reviewed and label in ('reader-request.json','entry-report.json') else label
+        p=home/(name+'-'+suffix);need(not p.exists() and not p.is_symlink(),'entry output already exists: '+label)
         with p.open('xb') as w:w.write(b)
         created.append(p);out[label]=stable_ref(p,b);return out[label]
     def write(label,obj):return publish(label,PF.canon(obj))
@@ -307,6 +314,7 @@ def entry(spec_raw,spec_sha,home,*,trust=None,checked_at=None):
             for ref in RS.protocol_refs(spec['reader_protocol']):
                 pin(F,ref,'reader protocol document')
             fs['reader_protocol']=spec['reader_protocol']
+            if reviewed:fs['reader_prefix']=spec['reader_prefix']
         if spec.get('prior_chapter') is not None:fs['prior_chapter']=spec['prior_chapter']
         if chapter_replay is not None:fs['chapter_source']=chapter_replay
         if plan_ref is not None:fs['plan']=plan_ref

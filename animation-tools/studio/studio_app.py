@@ -198,6 +198,9 @@ def prepared(entry_spec_path,entry_spec_sha,report_path,report_sha):
     from studio import typed_preview_requests as TPV
     from studio import typed_wind_requests as TW
     factory_spec=ENTRY.parse(fs,'factory spec')
+    need(('reader_prefix' in spec)==('reader_prefix' in factory_spec)
+         and spec.get('reader_prefix')==factory_spec.get('reader_prefix'),
+         'Saved reader prefix differs from the entry')
     TPV.verify_report(spec,factory_spec)
     from studio import typed_cel_requests as TCE, typed_state_requests as TST, typed_auxiliary_requests as TAX, typed_candidate_requests as TCA
     TCE.verify_report(spec,factory_spec)

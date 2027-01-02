@@ -162,6 +162,39 @@ def protocol_refs(protocol):
     return refs
 
 
+def _restore_prefix(built, home, roots, raw, complete):
+    """Reconstruct the same ordered declarations as staged reader intake.
+
+    The reference supplies no declarations or authority. The existing factory
+    must have independently derived every stage, including normalization.
+    """
+    from series import original_source_record as OS
+    ref = built['reader_prefix']
+    need(complete and type(ref) is dict and set(ref) == {'path','sha256'}
+         and W.ishex(ref['sha256']) and ref['path'] == str(home / ('project.next-'+ref['sha256']+'.json'))
+         and built.get('render_mode') == 'ordinary-prop' and built['fps'] == [24,48,60],
+         'Complete same-project reader prefix required.')
+    att = W.exact_json(raw['reader-attestations'], 'reader attestations')
+    need(att['protocol']['register']['sha256'] == roots['reader-register']['hash'],
+         'Reader register copy differs from the attested native register.')
+    ids = ['src-story', 'source-normalization', 'src-reader-roster', RO.KIND,
+           'src-'+GROUPS['commitments'], CR.COMMIT_SET, 'src-'+GROUPS['reveals'],
+           *('src-'+k for k in PAIR), *CR.BIND_KINDS,
+           'src-reading-review', 'src-reader-attestations', READ]
+    stages = built['stages']
+    by = {s['id']:s for s in stages}
+    need(len(by) == len(stages) and len(set(ids)) == 15 and set(ids) <= by.keys(),
+         'Missing or repeated reader declarations.')
+    prefix = dict(name=built['name'], fps=built['fps'], render_mode=built['render_mode'],
+                  source=dict(origin=OS.ORIGIN, note='Original reader preparation only. No rights granted.'),
+                  stages=[by[i] for i in ids])
+    path = Path(ref['path'])
+    need(PF.ref_bytes(ref, home, 'reader prefix') == PF.canon(prefix)
+         and path.stat().st_nlink == 1 and not path.stat().st_mode & 0o111,
+         'Different saved reader prefix.')
+    built['stages'] = prefix['stages'] + [s for s in stages if s['id'] not in ids]
+
+
 def _derive(project, home, protocol, *, replay):
     from series import original_source_record as OS
     home = Path(home).resolve()
@@ -260,6 +293,8 @@ def _derive(project, home, protocol, *, replay):
     prefix = dict(project, stages=stages[:cut] + sources)
     built = DG.extend(prefix, requests, home)['project']
     built['stages'].extend(deepcopy(stages[cut + int(complete):]))
+    if 'reader_prefix' in built:
+        _restore_prefix(built, home, roots, raw, complete)
     _structure(built, home)
     if replay:
         need(W.canon(project) == W.canon(built), 'wrong selected reader documents, producers or order')
@@ -285,6 +320,7 @@ def prepared_bindings(project, home):
     home = Path(home).resolve()
     by, out, *_ = _structure(project, home)
     if not _footprint(by):
+        need('reader_prefix' not in project, 'Missing native reader protocol.')
         return {}
     protocol = {}
     for phase, role in GROUPS.items():

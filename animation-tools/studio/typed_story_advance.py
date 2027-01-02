@@ -22,7 +22,7 @@ def _result(reason,**values):
                 production_release=False,**values)
 
 
-def _entry(path,pin,report_pin):
+def _entry(path,pin,report_pin,*,reviewed=False):
     p,raw = L.pinned(path,pin)
     home = p.parent
     spec = APP.ENTRY.parse(raw,'entry spec')
@@ -30,7 +30,9 @@ def _entry(path,pin,report_pin):
          and APP.ENTRY.ID.fullmatch(spec['name']) and spec['seconds']=='natural'
          and spec['factory'].get('typed_scene_source_authority') is True,
          'Natural typed story with an original scene source required.')
-    report = home/(spec['name']+'-entry-report.json')
+    need(('reader_prefix' in spec)==reviewed,'Resume staged reading from the pinned original entry.')
+    suffix = '-reviewed-entry-report.json' if reviewed else '-entry-report.json'
+    report = home/(spec['name']+suffix)
     if report_pin is None:
         need(not report.exists() and not report.is_symlink(),
              'Resume with the saved entry report SHA-256. Existing metadata is never overwritten.')

@@ -116,6 +116,77 @@ class Tests(unittest.TestCase):
             F.ref(home,'reveal-first.json',dict(substituted=True))
             with self.assertRaises(ValueError):F.APP.prepared(*args)
 
+    def test_same_original_entry_keeps_all_reviewed_stages(self):
+        from studio import typed_story_advance as T, typed_reader_accountability as A
+        from studio import typed_reader_commitments as C, typed_reader_reveals as V
+        home = self.home()
+        spec,_ = F.fixture(home, F.B)
+        fs,docs = fixture(home, given=spec)
+        f = spec['factory']
+        production = dict(audio_mode='wordless', sound_mode='procedural', character_mode='native-generated',
+                          render_mode='ordinary-prop', environment_mode='native-generated')
+        profile = dict(F.load(f['typed_scene_design_profile']),production=production)
+        f['typed_scene_design_profile'] = F.ref(home, 'ordinary.json', profile)
+        original = {k:v for k,v in spec.items() if k not in ('reader_pair','reading_review','reader_attestations')}
+        original['reader_roster'] = fs['reader_roster']
+        first = F.ref(home, 'initial.json', original)
+        _,report,held,base = T._entry(first['path'], first['sha256'], None)
+        self.assertIsNone(base)
+        old = [Path(r['path']) for r in (report, held['outputs']['reader-request.json'])]
+        before = [p.read_bytes() for p in old]
+        initial,ref = A.SI.reader_project(first['path'],first['sha256'],report,home)
+        pair,_ = C._declarations(initial,home,docs['commitments'])
+        replies = [V._Pin(**fs['reader_pair'][k]) for k in ('first','second')]
+        disclosed,_ = V._declarations(pair, home, [V._Pin(**r) for r in docs['reveals']], replies)
+        reviewed,_ = A._declarations(disclosed,home,fs['reading_review'])
+        att = F.load(fs['reader_attestations'])
+        register = fs['reader_pair']['register']
+        for data in (att['register'],att['protocol']['register']):
+            data['sha256'] = register['sha256']
+        bundle = F.ref(home, 'attest.json', att)
+        ready,_ = A._declarations(reviewed,home,bundle)
+        saved = T.CA.store_next(ref['path'],ready,ref['sha256'])
+        prefix = {k:saved[k] for k in ('path','sha256')}
+        full = dict(original, reader_prefix=prefix, reader_pair=fs['reader_pair'], reader_protocol=docs,
+                    reading_review=fs['reading_review'], reader_attestations=bundle)
+        entry = F.ref(home, 'reviewed.json', full)
+        args = entry['path'], entry['sha256']
+        with self.assertRaisesRegex(ValueError,'pinned original entry'):
+            T._entry(*args,None)
+        _,second,row,graph = T._entry(*args,None,reviewed=True)
+        self.assertTrue(row['production_blocking'])
+        self.assertEqual(graph['reader_prefix'],prefix)
+        self.assertEqual(graph['stages'][:15],ready['stages'])
+        self.assertIn('reading-comparison', RS.prepared_bindings(graph,home))
+        self.assertEqual(T._entry(*args,second['sha256'],reviewed=True)[-1],graph)
+        self.assertEqual([p.read_bytes() for p in old],before)
+        self.assertNotIn('src-reader-register', stage(graph,RS.READ)['needs'])
+        f = F.load(row['outputs']['factory-spec.json'])
+        for case in ('order','extra','path','missing','register'):
+            bad = deepcopy(f)
+            if case=='register':
+                reg = F.load(register)
+                bad['reader_pair']['register'] = F.ref(home,'different.json',PF.canon(reg))
+                self.assertNotEqual(register['sha256'],bad['reader_pair']['register']['sha256'])
+            elif case=='missing':
+                del bad['reader_protocol']['reveals']
+            else:
+                altered = deepcopy(ready)
+                if case=='extra':altered['approved'] = True
+                if case=='order':altered['stages'][7:9] = reversed(altered['stages'][7:9])
+                raw = PF.canon(altered)
+                name = 'alias.json' if case=='path' else 'project.next-'+W.sha(raw)+'.json'
+                bad['reader_prefix'] = F.ref(home,name,raw)
+            with self.subTest(case=case),self.assertRaises(ValueError):
+                factory(home,bad)
+        changed = deepcopy(graph)
+        changed['stages'][7:9] = reversed(changed['stages'][7:9])
+        with self.assertRaises(ValueError):
+            RS.prepared_bindings(changed,home)
+        Path(prefix['path']).write_bytes(b'{}')
+        with self.assertRaises(ValueError):
+            T._entry(*args,second['sha256'],reviewed=True)
+
     def test_exact_declarations(self):
         for scenes in (F.A, F.B):
             with self.subTest(scenes=scenes):

@@ -135,7 +135,7 @@ def create(spec_bytes,spec_sha256,home):
     from studio import typed_preview_requests as TPV, typed_wind_requests as TW
     from studio import typed_cel_requests as TCE, typed_state_requests as TST, typed_auxiliary_requests as TAX, typed_candidate_requests as TCA
     from studio import typed_layout_inputs as TLI, typed_prop_requests as TPR
-    fields.update({PTI.FIELD,TLI.FIELD,TPR.FIELD,TPV.FIELD,TCO.FIELD,TW.FIELD,TCE.FIELD,TST.FIELD,TAX.FIELD,TCA.FIELD,'design_work_inputs','chapter_design_tools','typed_scene_design_profile','department_profile','preview_requests'})
+    fields.update({'reader_prefix',PTI.FIELD,TLI.FIELD,TPR.FIELD,TPV.FIELD,TCO.FIELD,TW.FIELD,TCE.FIELD,TST.FIELD,TAX.FIELD,TCA.FIELD,'design_work_inputs','chapter_design_tools','typed_scene_design_profile','department_profile','preview_requests'})
     need('preview_requests' not in s or 'department_profile' in s,'preview requests require current department orders')
     need(type(s) is dict and set(s)<=fields and s.get('format')==FORMAT and isinstance(s.get('name'),str) and ID.fullmatch(s['name']),'invalid factory spec/name')
     PTI.validate_spec(s)
@@ -154,6 +154,11 @@ def create(spec_bytes,spec_sha256,home):
                  'typed_scene_design_dispatch'))),'component inputs require a complete original design setup')
     TLI.check_spec(s)
     TPR.check_spec(s)
+    if 'reader_prefix' in s:
+        need('reader_protocol' in s and s.get('reader_pair') and s.get('reading_review')
+             and s.get('reader_attestations') and s.get('typed_scene_design_profile')
+             and s.get('fps')==[24,48,60] and not s.get('source_integrity_only'),
+             'Complete reader protocol and original character setup required.')
     if 'reader_protocol' in s:
         from studio import reader_stage_requests as RS
         need(s.get('typed_scene_source_authority') is True and s.get('typed_scene_pipeline') is True
@@ -472,6 +477,7 @@ def create(spec_bytes,spec_sha256,home):
                     stages=project['stages']
             if source_authority and work_order_stage:
                 from studio import reader_stage_requests as RS
+                if 'reader_prefix' in s:project['reader_prefix']=s['reader_prefix']
                 native=RS.attach(project,home,s.get('reader_protocol'))
                 project=native['project']
                 stages=project['stages']

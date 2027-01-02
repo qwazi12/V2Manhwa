@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `251d1bbec4f6a557443af472824b49bea4b52763`
+One scene waits at source permission. Review and accountability declarations, stale/unsigned/changed input refusals. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_reader_reveals typed_reader_disclosure typed_reader_registration typed_reader_commitments typed_reader_pair typed_reader_accountability` and `python3 regress/ci_source.py --only typed_story_advance typed_advance_guards typed_advance_problems` 67/67.
+No live signatures, full normalization, providers or media tested. 1,761 open. Next preserve the reviewed prefix through factory setup and check renewal ledger replay.
+
 ## Stage 1 · `6f8acec7196aca1bb35d2d586a0d4a11484b44cf`
 One-scene unsigned entry waits for source permission. Checked disclosure timing, response access order and refusals. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_reader_registration typed_reader_reveals typed_reader_disclosure typed_reader_commitments typed_reader_pair typed_reader_resume` and `python3 regress/ci_source.py --only typed_story_advance typed_advance_guards typed_advance_problems` 62/62.
 No live signed disclosures, registration, providers or media tested. 1,761 open. Next check reading review, accountability and native normalization.
