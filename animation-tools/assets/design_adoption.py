@@ -206,6 +206,10 @@ def derive_observation(m,c,rec,selected,obs,*,review_required=False,supplemental
     if review_required:
         from studio.art_terminal_verifier import signed
         oi=_role(rec,selected,OBS_KIND);need(_read(rec,oi)==obs,'different independent observed input');needed.add(oi)
+        from studio import typed_actor_requests as TA
+        if ji==TA.TD.JOB or ci==TA.TR.PACK:
+            from studio import typed_cast_retake_inputs as retakes
+            retakes.require_clear(m,oi)
         v=signed(m,rec[oi][1],'design-observation-review','design-observation-review-1','reviewer')
         if rec[ji][1]['kind']==DD.JOB_KIND:
             from assets.design_review_identity import independent_generated

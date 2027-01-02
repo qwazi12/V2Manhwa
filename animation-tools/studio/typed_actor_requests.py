@@ -456,6 +456,9 @@ def adoption(m,project,home,scope,stages,grant):
         a = m.d['artifacts'][i]
         with D.MA.stage_scope(m,project,mode,st['makes']):
             D.MA.active(mode)
+            if pack==TR.PACK:
+                from studio import typed_cast_retake_inputs as retakes
+                retakes.require_clear(m,i)
             verdict = signed(m,a,gate,RUN.PL.POLICY['gates'][a['kind']][gate])
             _independent(m,m.d['artifacts'][pack],verdict)
             obs = RI.metadata(m,a)
@@ -538,6 +541,10 @@ def after_run(m,project,home,project_path,base_sha,stages):
         scope = runtime_scope(project,home)
         result = checked(m,project,home,scope)
         if not result['requests']:
+            from studio import typed_cast_retake_inputs as retakes
+            held = retakes.after_actor_check(m,project,graph,project_path,base_sha,stages,current(),result)
+            if held is not None:
+                return held
             from studio import typed_component_catalog as TC
             phase = ('approved source-bound C2 rig, actor palette, component inputs and any spoken '
                      'mouth requirements or attached prop measurements required before C3. '

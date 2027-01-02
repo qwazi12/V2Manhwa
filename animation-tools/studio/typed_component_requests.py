@@ -331,6 +331,8 @@ def checked(m,project,home,scope,stages,grant):
                  and observed['actor']==target['actor'] and observed['state']==target['state']
                  and observed['canonical_entity']==target['canonical_entity'],
                  'missing or exchanged independent actor measurement')
+            from studio import typed_cast_retake_inputs as retakes
+            retakes.require_clear(m,obs)
             review = signed(m,record,'design-observation-review','design-observation-review-1')
             TA._independent(m,m.d['artifacts'][TR.PACK],review)
             TA.GO.reviewed_observation(observed,review)

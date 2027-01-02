@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `b1f0b8663bf82205cbb70b2f98d776b0b6df0397`
+The one-scene audit requires signed shared evidence before resolving actor roles. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_actor_view_roles typed_actor_views typed_cast_projection` passed 26/26.
+The command stops before unsigned source use. Separate plan intent still open. Live approvals and media untested. 1,759 open. Next protect rejected observations.
+
 ## Stage 1 · `3d4a0c9b6e65aec76c7895efa8495eabf3cbc5e9`
 The one-scene plan retains the original performance checks. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_stage_requests` passed 26/26.
 Unsigned source and design settlement still block. No live approvals or media tested. Correction for c6d845ab and this commit, 1,759 open. Next resolve settled actor roles.

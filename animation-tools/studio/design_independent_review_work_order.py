@@ -169,6 +169,9 @@ def submit(m,project_path,project_sha,i,phase,expected,submission,decision,revie
     a=m.d['artifacts'][req['artifact']['id']];snap=copy.deepcopy(m.d)
     with m._tx():
         need(m.d==snap and p.read_bytes()==raw and m.source_ok(),'current exact project/manifest/source changed before independent signature')
+        if phase=='observation' and TA.shared(s,mode):
+            from studio import typed_cast_retake_inputs as retakes
+            retakes.require_clear(m,i)
         m._record(a['id'],req['gate'],'PASS',ev,req['rule_version'],'manual-native-independent-design-review',reviewer)
         v=signed(m,a,req['gate'],req['rule_version'],'reviewer');DI.independent_generated(m,v,rec,s,x['jobs_id'],sheet_id=x['sheet_id'])
         if phase=='packet':
