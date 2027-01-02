@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `5657618c337ee106abfc1b6de6b01c7f4dc5f6ef`
+Unsigned one scene waits for owner source permission. Character choice templates cover source subjects. Pinned answers preserve frozen metadata and the original reader prefix. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_choice_resume typed_reader_roundtrip typed_story_advance typed_reader_private` 33/33.
+1,761 open. Live signatures, execution and media untested. Next verify directional shadow obligations.
+
 ## Stage 1 · `a8ad92b25f349e41eda362c2df2052ff78812a3b`
 Unsigned one scene waits for owner source permission. Compared successor quote metadata to the current first settlement, complete roster and independent preflight. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_paint_quote typed_paint_batch_requests typed_cel_provider typed_paint_route` 39/39.
 1,761 open. Live signatures, execution and media untested. No request issued. Next check the actor component decision handoff.
