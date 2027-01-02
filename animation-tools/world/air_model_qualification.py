@@ -145,11 +145,20 @@ def field_fit(ref,field):
         need(type(r) is dict and set(r)=={'i','velocity_mps'} and r['i']==q['i'] and type(r['velocity_mps']) is list and len(r['velocity_mps'])==3 and all(finite(v) for v in r['velocity_mps']),'invalid independent native field sample')
         need(AIR.norm(AIR.sub(tuple(r['velocity_mps']),tuple(q['velocity_mps'])))<=WIND.RAMP_TOL*max(1.,AIR.norm(q['velocity_mps'])),'calibrated field nominal velocity differs from native source')
 
-def review_facts(packet,stamp):
-    q=packet['request']
-    return SG.facts(action='review-air-model-calibration',project=packet['project_identity']['project'],artifact=q['id'],version=q['version'],fingerprint=q['fp'],sha256=q['sha256'],gate='air-model-calibration',rule_version=RULES,decision='independent-documented-model-calibration',evidence=digest({k:v for k,v in packet.items() if k!='signature'}),signer=stamp['signer'],key_id=stamp['key_id'],event=stamp['event'],time=stamp['time'])
+def review_evidence(packet,private_scope_sha256=None):
+    # An original source packet predates its own grant. A private reply must
+    # also cover the current grant and ordered request/reference subject.
+    unsigned={k:v for k,v in packet.items() if k!='signature'}
+    if private_scope_sha256 is None:return digest(unsigned)
+    need(packet.get('format')==PACKET and W.ishex(private_scope_sha256),
+         'exact current private AIR review subject required')
+    return digest(dict(private_scope_sha256=private_scope_sha256,packet=unsigned))
 
-def calibration_scope(req,reqpin,packet,references):
+def review_facts(packet,stamp,*,private_scope_sha256=None):
+    q=packet['request']
+    return SG.facts(action='review-air-model-calibration',project=packet['project_identity']['project'],artifact=q['id'],version=q['version'],fingerprint=q['fp'],sha256=q['sha256'],gate='air-model-calibration',rule_version=RULES,decision='independent-documented-model-calibration',evidence=review_evidence(packet,private_scope_sha256),signer=stamp['signer'],key_id=stamp['key_id'],event=stamp['event'],time=stamp['time'])
+
+def calibration_scope(req,reqpin,packet,references,*,private_scope_sha256=None):
     """Exact current packet scope and numerical independent reference fit.
     Does not confer signature authority; actual registered wrapper verifies
     independently enrolled role and current source grant.
@@ -165,11 +174,11 @@ def calibration_scope(req,reqpin,packet,references):
         reference_fit(d,expect[d['entity']]);seen[d['entity']]=pin
     wait(set(seen)==set(expect) and len(field)==1,'missing actual independent field/material calibration references')
     field_fit(field[0][1],req['scope']['field'])
-    return dict(field=field[0][0],materials=seen,review_scope_sha256=digest({k:v for k,v in packet.items() if k!='signature'}),calibrated_model_only=True,physical_instrument_verified=False,actual_force_verified=False,visual_verified=False,production_release=False)
+    return dict(field=field[0][0],materials=seen,review_scope_sha256=review_evidence(packet,private_scope_sha256),calibrated_model_only=True,physical_instrument_verified=False,actual_force_verified=False,visual_verified=False,production_release=False)
 
-def verify_review(m,packet):
+def verify_review(m,packet,*,private_scope_sha256=None):
     sig=packet['signature'];wait(isinstance(sig,dict) and sig.get('sig'),'missing current independently enrolled calibrated-model reviewer')
-    f=review_facts(packet,sig);need(all(sig.get(k)==v for k,v in f.items()),'stale or foreign exact calibration reviewer signature facts')
+    f=review_facts(packet,sig,private_scope_sha256=private_scope_sha256);need(all(sig.get(k)==v for k,v in f.items()),'stale or foreign exact calibration reviewer signature facts')
     key=SRI.role(m,sig,'reviewer');SRI.apart(key,m.d['source'].get('key_id'))
     return key,sig['event']
 
@@ -182,7 +191,7 @@ def selected_declared(c,a,rec):
     need(set(st['inputs'])=={i for i in s if rec[i][1]['kind']!='code'} and not [i for i in g if rec[i][1]['kind']!='code'],'AIR model stage selected source/guard scope differs')
     return s,g
 
-def qualify(m,c,rec,selected,guards):
+def _current_request(m,c,rec,selected,guards):
     from gateset import Ctx
     s=[i for i in selected if rec[i][1]['kind']!='code']
     rr=[i for i in s if rec[i][1]['kind']==REQUEST];need(len(rr)==1,'exact selected AIR calibration request')
@@ -192,17 +201,44 @@ def qualify(m,c,rec,selected,guards):
     # expected hash supplied by the calibration producer.
     cc=Ctx(c.root,c.project,rc,m=m,id=ri);rrec=PC.exact(m,cc,ri);need(all(rec.get(i)==v for i,v in rrec.items()),'AIR request exact ancestry changed')
     rs,rg=selected_declared(cc,ra,rrec);req=request(m,cc,rrec,rs,rg);need(doc(rec,ri)==req,'current AIR calibration request differs')
-    extras=set(s)-{ri};need(extras and all(rec[i][1]['kind']=='data' for i in extras),'exact independent raw AIR calibration documents')
-    docs={i:doc(rec,i) for i in extras};pack=[i for i,d in docs.items() if d.get('format')==PACKET]
-    need(len(pack)==1,'exact one signed independent calibration reviewer packet')
-    pi=pack[0];packet=docs.pop(pi)
+    need(ra['id']==ri,'foreign AIR calibration request identity')
+    return req,ra,s
+
+def _review(m,rec,req,ra,packet,docs,*,private):
+    ri=ra['id']
+    need(all(rec[i][1]['kind']=='data' for i in docs),'exact independent raw AIR references')
     # Raw independent reference cannot derive from model request, simulated
     # tracks, spec or anything that would merely echo the target coefficients.
     target={ri,*[r['id'] for r in req['roles'].values()]}
     for i,d in docs.items():
         need(d.get('format') in (REFERENCE,FIELD) and not (target&m._all_upstream(i)) and not any(m.d['artifacts'][j]['kind']=='air-tracks' for j in m._all_upstream(i)),'calibration reference derives from target model, track or request instead of independent input')
-    scope=calibration_scope(req,PC.pin(ra),packet,{i:(PC.pin(rec[i][1]),d) for i,d in docs.items()})
-    key,event=verify_review(m,packet)
+    need(type(private) is bool,'exact AIR review route required')
+    subject=None
+    if private:
+        from studio import typed_air_intake as TAI
+        subject=digest(TAI._subject(m,rec,[ri,*docs]))
+    scope=calibration_scope(req,PC.pin(ra),packet,{i:(PC.pin(rec[i][1]),d) for i,d in docs.items()},private_scope_sha256=subject)
+    key,event=verify_review(m,packet,private_scope_sha256=subject)
+    return scope,key,event
+
+def qualify(m,c,rec,selected,guards):
+    req,ra,s=_current_request(m,c,rec,selected,guards)
+    ri=ra['id']
+    extras=set(s)-{ri}
+    private=[i for i in extras if rec[i][1]['kind']!='data']
+    if private:
+        from studio import typed_air_intake as TAI
+        need(len(private)==1 and len(s)>=4 and s[:2]==[ri,private[0]]
+             and rec[private[0]][1]['kind']==TAI.KIND,'foreign private AIR calibration evidence')
+        pi=private[0]
+        packet=TAI.require_packet(m,c,rec,s)
+        docs={i:doc(rec,i) for i in s[2:]}
+    else:
+        need(extras and all(rec[i][1]['kind']=='data' for i in extras),'exact independent raw AIR calibration documents')
+        docs={i:doc(rec,i) for i in extras};pack=[i for i,d in docs.items() if d.get('format')==PACKET]
+        need(len(pack)==1,'exact one signed independent calibration reviewer packet')
+        pi=pack[0];packet=docs.pop(pi)
+    scope,key,event=_review(m,rec,req,ra,packet,docs,private=bool(private))
     return dict(format=RULES,request=PC.pin(ra),packet=PC.pin(rec[pi][1]),roles=req['roles'],scope=req['scope'],calibration=scope,reviewer_key_id=key,reviewer_event=event,authority='CURRENT_INDEPENDENT_DOCUMENTED_NUMERIC_MODEL_CALIBRATION_ONLY',physical_instrument_verified=False,actual_force_verified=False,visual_verified=False,production_release=False)
 def derive(m,c,rec,selected,guards,mode):
     return request(m,c,rec,selected,guards) if mode==REQUEST else qualify(m,c,rec,selected,guards)

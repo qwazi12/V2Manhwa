@@ -903,6 +903,10 @@ def declaration(mode,sid,params):
         from studio import typed_directive_intake as I
         need(set(params)=={'output_id','scope_sha256','packet_sha256'},'exact world subject and review digest required')
         return I.WORKER,'world',[I.declaration(params['output_id'],params['scope_sha256'],params['packet_sha256'])]
+    if mode==RUN.TYPED_AIR_MODE:
+        from studio import typed_air_intake as I
+        need(set(params)=={'output_id','scope_sha256','packet_sha256'},'exact world subject and review digest required')
+        return I.WORKER,'world',[I.declaration(params['output_id'],params['scope_sha256'],params['packet_sha256'])]
     if mode==RUN.TYPED_CONTINUITY_MODE:
         from studio import typed_continuity_intake as I
         need(set(params)=={'output_id','scope_sha256','packet_sha256'},'exact continuity subject and review digest required')
@@ -1670,6 +1674,14 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             from collections import Counter
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};cnt=Counter(kinds[i] for i in selected)
             if mode==AQ.REQUEST:need(cnt==Counter(AQ.ROLES.values()) and set(selected)==available,'exact current motion/material/field model request role roster')
+            elif RUN.TYPED_AIR_MODE in cnt:
+                from studio import typed_air_intake as I
+                need(len(selected)>=4 and set(selected)==available and kinds[selected[1]]==I.KIND,
+                     'exact private air review roster required')
+                review,rest=selected[1],selected[:1]+selected[2:]
+                need(review in by and RUN.coordinator_mode(by[review])==I.MODE
+                     and by[review]['inputs']==rest and I.roles([kinds[i] for i in rest]),
+                     'private air review differs from selected inputs')
             else:need(cnt[AQ.REQUEST]==1 and cnt['data']>=2 and set(cnt)=={AQ.REQUEST,'data'} and set(selected)==available,'exact model request plus independent raw signed calibration and reference docs')
         if mode in RUN.APPROVED_WIND_MODES:
             from world import approved_wind as AW
@@ -1903,6 +1915,16 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
                  and not any(o['kind']==I.KIND and by[n]['needs'][5]==q['needs'][5]
                              for n,items in out.items() for o in items),
                  'one private review required for the exact world or wind source and support')
+        if mode==RUN.TYPED_AIR_MODE:
+            from studio import typed_air_intake as I
+            need(I.dependencies(q['needs'],selected) and set(selected)==available
+                 and all(len(out[n])==1 and out[n][0]['id']==i
+                         for n,i in zip(q['needs'],selected,strict=True))
+                 and I.roles([out[n][0]['kind'] for n in q['needs']])
+                 and all(out[n][0].get('source') for n in q['needs'][1:])
+                 and not any(o['kind']==I.KIND
+                             for n,items in out.items() for o in items),
+                 'one private review required for the exact air input roster')
         if mode==RUN.TYPED_CONTINUITY_MODE:
             from studio import typed_continuity_intake as I
             need(q['needs']==selected[:3]+['src-continuity-author-source'] and len(selected)==4

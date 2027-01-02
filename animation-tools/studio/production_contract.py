@@ -682,6 +682,7 @@ def closure(nodes,edges):
 # supplies. Removing an entire gate from policy is not a legitimate completion.
 GATE_FLOOR={
  'typed-directive-review-intake':{'typed-directive-review-intake'},
+ 'typed-air-review-intake':{'typed-air-review-intake'},
  'typed-continuity-review-intake':{'typed-continuity-review-intake'},
  'typed-scene-asset-source-authority':{'source-context'},
  'typed-scene-design-work-orders':{'source-design-work'},

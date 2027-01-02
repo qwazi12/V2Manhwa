@@ -100,16 +100,16 @@ def _roots(graph,home,roles):
 
 
 def _intakes(graph):
-    from studio import typed_continuity_intake as C, typed_directive_intake as D
-    return {sid for sid,st in graph[0].items() if sid.startswith(('tci-','tdi-'))
-            or any(a.MODE in st.get('run',()) or a.WORKER in st.get('run',()) for a in (C,D))
-            or any(o['kind'] in (C.KIND,D.KIND) or o['id'].startswith(('tci-','tdi-'))
+    from studio import typed_continuity_intake as C, typed_directive_intake as D, typed_air_intake as A
+    return {sid for sid,st in graph[0].items() if sid.startswith(('tci-','tdi-','tai-'))
+            or any(a.MODE in st.get('run',()) or a.WORKER in st.get('run',()) for a in (C,D,A))
+            or any(o['kind'] in (C.KIND,D.KIND,A.KIND) or o['id'].startswith(('tci-','tdi-','tai-'))
                    for o in graph[1][sid])}
 
 
 def _deferred(graph,row,inputs):
     """Rebuild only the exact review slots reached so far, in worker order."""
-    from studio import typed_continuity_intake as C, typed_directive_intake as D
+    from studio import typed_continuity_intake as C, typed_directive_intake as D, typed_air_intake as A
     declared = _intakes(graph)
     missing = set(ROLES.values())-OPTIONAL-inputs.keys()
     if not missing or not missing<={REVIEW,DIRECTIVE,TRANSITION,AIR}:
@@ -135,7 +135,7 @@ def _deferred(graph,row,inputs):
     for slot,worker,mode in ((REVIEW,C,'approved-source-continuity'),
                              (DIRECTIVE,D,'approved-continuity-compile'),
                              (TRANSITION,D,'approved-air-spec'),
-                             (AIR,None,state.AIR_REQUEST)):
+                             (AIR,A,state.AIR_REQUEST)):
         if slot not in missing:
             continue
         # The independent ledger precedes both authoring and world adoption.
@@ -155,7 +155,7 @@ def _deferred(graph,row,inputs):
                        row['plan'],row['stage'],row['motion'],given(ROLES[raw]),
                        *(artifact(s) for s in inputs.get(ROLES[support],()))]
         need(len(parents)==len(set(parents)),'aliased review inputs')
-        q = worker.replay(graph,parents) if worker and anchor in by else None
+        q = worker.replay(graph,parents) if anchor in by else None
         reviews.append(_Review(slot,worker,anchor,parents,q))
         if not q:
             break
@@ -209,9 +209,6 @@ def resume(m,project,home,graph,scope,orders,result):
         waiting = _waiting(row,r.slot)
         need(result==(project,[],waiting) and batch(project,home,graph,scope,orders)==result,
              'current complete world inputs and pending review required')
-        if not r.worker:
-            # AIR references cannot substitute for a separate signed packet.
-            return result
         digest,q = r.worker.pending(m,project,r.parents)
         need(PC.hash_ok(digest),'current signed review scope required')
         if q is None:

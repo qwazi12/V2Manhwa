@@ -9,7 +9,7 @@ This binds who wrote what from what. It is no evidence that the content is right
 import importlib
 from types import SimpleNamespace
 
-PRIVATE=('in-process-private-directive-review','in-process-private-continuity-review','in-process-private-cel-return','in-process-private-environment-art','in-process-private-generated-observation','in-process-private-historical-source',
+PRIVATE=('in-process-private-directive-review','in-process-private-air-review','in-process-private-continuity-review','in-process-private-cel-return','in-process-private-environment-art','in-process-private-generated-observation','in-process-private-historical-source',
  'in-process-private-independent-prop-evidence','in-process-private-native-render-evidence','in-process-private-observer-media','in-process-private-prop-mixed-master','in-process-private-prop-playback')
 FINISH=('speech-mouth-frame-proof','speech-mouth-coverage','mouth-component-calibration','optical-mouth-coverage','optical-face-hand-coverage','face-hand-frame-proof','face-hand-coverage')
 PIN={'id','kind','version','fp','sha256'}
@@ -38,6 +38,7 @@ WORKERS={
  'assets/historical_character_readoption.py':(None,False,False,NO_ART),
  'assets/articulation_acquisition.py':(None,True,False,NO_PROVIDER),
  'studio/typed_directive_intake.py':(None,True,False,NO_PROVIDER),
+ 'studio/typed_air_intake.py':(None,True,False,NO_PROVIDER),
  'studio/typed_continuity_intake.py':(None,True,False,NO_PROVIDER),
  'studio/typed_pose_intake.py':(None,True,False,NO_PROVIDER),
  'assets/articulation_amodal_intake.py':(None,True,False,NO_PROVIDER),
@@ -96,6 +97,12 @@ def matches(st,w,files,inputs,guards):
         if set(S)&set(G) or {i for i,q in S.items() if q['kind']!='code'}!=set(st['inputs']):return False
         if mode==RUN.TYPED_DIRECTIVE_MODE:
             from studio import typed_directive_intake as I
+            _,digest=I.validate_declaration(o)
+            if (not G or any(p['kind']!='code' for p in G.values())
+                    or len(S)!=len(st['inputs']) or not I.roles([S[i]['kind'] for i in st['inputs']])
+                    or w['output']['sha256']!=digest):return False
+        if mode==RUN.TYPED_AIR_MODE:
+            from studio import typed_air_intake as I
             _,digest=I.validate_declaration(o)
             if (not G or any(p['kind']!='code' for p in G.values())
                     or len(S)!=len(st['inputs']) or not I.roles([S[i]['kind'] for i in st['inputs']])

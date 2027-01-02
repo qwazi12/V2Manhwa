@@ -393,6 +393,10 @@ def typed_directive_review_gate(c):
     from studio import typed_directive_intake as TDI
     return TDI.gate(c)
 
+def typed_air_review_gate(c):
+    from studio import typed_air_intake as AIR_INTAKE
+    return AIR_INTAKE.gate(c)
+
 def typed_continuity_review_gate(c):
     from studio import typed_continuity_intake as TCI
     return TCI.gate(c)
@@ -403,9 +407,11 @@ REVIEW_INTAKE_CODE=list(dict.fromkeys(CONT_CODE+[
     'finish/production_cel_worker.py','studio/typed_plan_bindings.py','studio/typed_stage_requests.py',
     'world/source_proof.py','studio/typed_design_requests.py']))
 DIRECTIVE_INTAKE_CODE=list(dict.fromkeys(WSPCODE+REVIEW_INTAKE_CODE+['studio/typed_directive_intake.py']))
+AIR_INTAKE_CODE=list(dict.fromkeys(REVIEW_INTAKE_CODE+['studio/typed_air_intake.py']+['world/air_model_qualification.py','world/approved_wind.py','world/approved_world_compile.py','world/source_proof.py','world/motion3_air.py','world/air_invariants.py','studio/signer.py','studio/manifest.py','grey3d/motion3_clock.py']+LOCAL_ENV_SOURCE_CODE))
 
 ROUTES={
  'typed-directive-review-intake':{'typed-directive-review-intake':(typed_directive_review_gate,DIRECTIVE_INTAKE_CODE)},
+ 'typed-air-review-intake':{'typed-air-review-intake':(typed_air_review_gate,AIR_INTAKE_CODE)},
  'typed-continuity-review-intake':{'typed-continuity-review-intake':(typed_continuity_review_gate,REVIEW_INTAKE_CODE)},
  'recurring-source-state-work':{'recurring-source-state-work':(recurring_state_work_gate,SNCODE+['studio/recurring_state_work_record.py','series/recurring_state_scope.py','studio/panel_state_work_record.py','series/panel_state_scope.py','plan/source_population_work.py','series/catalog.py','finish/production_cel_worker.py','finish/production_cels.py','studio/role_output.py'])},
  'chapter-panel-state-work':{'chapter-panel-state-work':(panel_state_work_gate,SNCODE+['studio/panel_state_work_record.py','series/panel_state_scope.py','plan/source_population_work.py','series/catalog.py','finish/production_cel_worker.py','finish/production_cels.py','studio/role_output.py'])},
@@ -456,7 +462,7 @@ ROUTES={
  'precipitation-model-request':{'precipitation-model-request':(precipitation_model_gate,['world/precipitation_model_qualification.py','world/precipitation.py','world/precipitation_exposure.py','world/precipitation_contact.py','world/air_model_qualification.py','world/approved_wind.py','world/source_proof.py','studio/source_normalization.py','studio/source_review_identity.py','studio/manifest.py','studio/signer.py']+LOCAL_ENV_SOURCE_CODE)},
  'precipitation-model-qualification':{'precipitation-model-qualification':(precipitation_model_gate,['world/precipitation_model_qualification.py','world/precipitation.py','world/precipitation_exposure.py','world/precipitation_contact.py','world/air_model_qualification.py','world/approved_wind.py','world/source_proof.py','studio/source_normalization.py','studio/source_review_identity.py','studio/manifest.py','studio/signer.py']+LOCAL_ENV_SOURCE_CODE)},
  'air-model-calibration-request':{'air-model-request':(air_model_gate,['world/air_model_qualification.py','world/approved_wind.py','world/approved_world_compile.py','world/source_proof.py','world/motion3_air.py','world/air_invariants.py','studio/signer.py','studio/manifest.py','grey3d/motion3_clock.py']+LOCAL_ENV_SOURCE_CODE)},
- 'air-model-calibration':{'air-model-qualification':(air_model_gate,['world/air_model_qualification.py','world/approved_wind.py','world/approved_world_compile.py','world/source_proof.py','world/motion3_air.py','world/air_invariants.py','studio/signer.py','studio/manifest.py','grey3d/motion3_clock.py']+LOCAL_ENV_SOURCE_CODE)},
+ 'air-model-calibration':{'air-model-qualification':(air_model_gate,AIR_INTAKE_CODE)},
  'prop-layer-rgba':{'prop-raster-source':(ordinary_prop_raster_gate,['render/ordinary_prop_raster.py','render/prop_raster_requests.py','render/prop_render_work.py','render/prop_layer_scope.py','render/raster_provenance.py','world/environment_art_returns.py','studio/media_authority.py','studio/manifest.py','assets/historical_character_archive.py'])},
  'actor-perception-envelope':{'perception-envelope':(actor_perception_gate,['world/actor_perception.py','motion/source_performance.py','world/actor_state.py','world/visibility_worker.py','motion/worker.py','plan/schema.py','finish/production_cels.py','finish/production_cel_worker.py','studio/role_output.py','studio/manifest.py','studio/signer.py'])},
  **{k:{'historical-environment':(HERC.gate,['assets/environment_reuse_catalog.py','assets/historical_character_archive.py','series/research_record.py','series/research_continuity.py','series/registry.py','studio/manifest.py','studio/signer.py'])} for k in HERC.MODES},
