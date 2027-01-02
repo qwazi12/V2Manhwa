@@ -406,7 +406,9 @@ def gate(c):
     a = c.m.d['artifacts'].get(c.id,{})
     try:
         need(Path(c.root)==ROOT and c.m.file(c.id)==Path(c.file),'foreign provider replay scope')
-        _readback(c.m,c.project,c.id,reviewed=False)
+        from studio import provider_request_stage as PS
+        with PS._published_check(c.m,c.project):
+            _readback(c.m,c.project,c.id,reviewed=False)
         verdict,why = 'PASS','Issuer, exact request, approved inputs and current observation agree.'
     except (Exception,SystemExit):
         verdict,why = 'FAIL','Missing or stale independent issuance, input scope, receipt or evidence.'

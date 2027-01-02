@@ -1,0 +1,249 @@
+"""Read a published typed cast request during independent evidence collection.
+
+Only reconstruct the original signed input position. Never issue a decision,
+advance the journal or qualify a return. Registered settlements always go
+through the complete settled checker.
+"""
+from pathlib import Path
+import time
+
+from studio import provider_request_input as I, provider_spending_envelope as E
+
+G, STORE, need = I.G, I.STORE, I.need
+PHASES = ('RESERVE', 'BEGIN', 'STARTED', 'TERMINAL', 'SETTLE')
+
+
+def _decisions(row, guards, auth, body, reserved_ns):
+    """Verify both guard records with their different decision-time deadlines."""
+    q, budget = body['request'], auth['budget']
+    issued, reserved = row['issued_decision'], row['provider_decision']
+    timeout = q['timeout_ms'] * 10**6
+    need(body['issued_ns'] <= auth['issued_ns'] <= reserved_ns < auth['reservation']['deadline_ns']
+         == auth['issued_ns'] + timeout <= body['expires_ns'], 'invalid reservation clock')
+    G.shape(issued, 'format version guard status production_blocking may_launch may_reserve fixture '
+            'provider_invoked actual_charge inputs provider project attempt_id scope_sha256 request_sha256 '
+            'budget_id budget_version budget_sha256 preflight_sha256 readiness_sha256 signed_events '
+            'trust_sha256 reservation counters', 'issued decision')
+    need(issued['format'] == 'provider-decision-1' and G.integer(issued['version']) and issued['version'] == 1
+         and issued['guard'] == G.VERSION and issued['status'] == 'ELIGIBLE_TO_RESERVE'
+         and issued['production_blocking'] is True and issued['fixture'] is False
+         and issued['may_reserve'] is True and issued['may_launch'] is False
+         and issued['provider_invoked'] is False and issued['actual_charge'] == 'NOT_INVOKED',
+         'refused, uncertain or foreign issued guard')
+    need(issued['inputs'] == guards and issued['project'] == auth['project']
+         and issued['provider'] == q['scope']['provider'] and issued['attempt_id'] == q['attempt_id']
+         and G.canon(issued['reservation']) == G.canon(auth['reservation'])
+         and issued['request_sha256'] == guards['request']
+         and issued['scope_sha256'] == auth['scope_sha256']
+         and issued['budget_id'] == budget['id'] and G.integer(issued['budget_version'],1)
+         and issued['budget_version'] == budget['version'] and issued['budget_sha256'] == budget['sha256']
+         and all(issued[k] == budget[k] for k in ('preflight_sha256','readiness_sha256',
+                                                  'signed_events','trust_sha256')),
+         'guard decision differs from the authorized request')
+    # provider_position.payload only publishes an explicitly signed empty ledger.
+    need(body['position']['ledger']['rows'] == [] and
+         G.canon(issued['counters']) == G.canon(dict(prior_spent_micro=0, active_reserved_micro=0,
+              active_attempts=0, prior_quota_units=0, prior_credit_units=0)),
+         'unexpected prior charge or counter')
+    need(G.hash_ok(reserved[E.STAMP]) and
+         G.canon({k:v for k,v in reserved.items() if k != E.STAMP})
+         == G.canon(dict(issued, reservation=dict(issued['reservation'], deadline_ns=reserved_ns + timeout))),
+         'conflicting issued and reserved guard decisions')
+
+
+def _cut(doc, current, body, auth, guards):
+    """Exact unbroken suffix starting at the quoted head. No later work allowed."""
+    from finish import art_authority_shape as AS, art_execution as AE
+    AS.check(auth, expected_kind='design-art-job-set')
+    q, pos = body['request'], body['position']
+    aid = q['attempt_id']
+    need(doc['mode'] == 'live' and doc['identity']['project'] == body['project']
+         and G.canon(STORE.scan(doc, doc['identity'], 'live', current['head'])) == G.canon(current)
+         and aid in current['attempts'], 'stale or missing current live journal')
+    attempt = current['attempts'][aid]
+    n, = [i for i,e in enumerate(doc['events']) if e['hash'] == attempt['reserve_event']]
+    tail = doc['events'][n:]
+    phase = tuple(e['kind'] for e in tail)
+    need(phase == PHASES[:len(phase)] and all(e['body']['attempt_id'] == aid for e in tail[1:])
+         and not attempt['uncertain'] and (not attempt['terminal'] or attempt['terminal']['outcome'] == 'completed'),
+         'conflicting or uncertain attempt history')
+    event = tail[0]
+    row, r = event['body'], auth['reservation']
+    need(event['prev'] == pos['store_head'] and G.canon(row['authorization']) == G.canon(auth)
+         and set(guards) == set(AE.GUARD_KINDS) and all(G.hash_ok(v) for v in guards.values())
+         and row['guard_pins'] == guards and 'work_claims' not in auth
+         and guards['request'] == G.digest(q) == auth['provider_request_sha256']
+         and guards['ledger'] == G.digest(pos['ledger'])
+         and auth['scope_sha256'] == G.digest(q['scope'])
+         and all(auth[k] == q['scope'][k] for k in ('executable_sha256','command_sha256'))
+         and all(G.canon(auth[k]) == G.canon(body[k]) for k in
+                 ('job_set','jobs','project','adapter','closure_sha256','owner_art_event','source_event'))
+         and all(r[k] == q[k] for k in ('attempt_id','ordinal','quota_units','credit_units'))
+         and r['reserved_micro'] == q['quote_micro'], 'foreign issued authorization or guard inputs')
+    reserved = dict(r, started_ns=event['time_ns'], status='reserved', charged_micro=None,
+                    charge_basis='pending', charge_evidence=None)
+    need(G.canon(row['provider_ledger']) == G.canon(dict(pos['ledger'], rows=[reserved])),
+         'foreign predecessor ledger or changed reservation')
+    _decisions(row, guards, auth, body, event['time_ns'])
+    before = dict(doc, events=doc['events'][:n], head=pos['store_head'])
+    prior = STORE.scan(before, doc['identity'], 'live', pos['store_head'])
+    I._position(body, prior)
+    return prior, phase[-1]
+
+
+def _issued(m, records, read, guard_ids, body, auth):
+    """Verify current signed guard issuances without asking descendants to rerun."""
+    from studio import art_terminal_verifier as AT, provider_attestation as PA
+    from studio import provider_preflight_stage as PF, provider_quote_input as Q
+    from studio import provider_readiness_stage as RD, typed_design_requests as TD
+    rid = guard_ids['request']
+
+    def signed(i, gate):
+        proof = AT.signed(m, records[i], gate, gate+'-1')
+        need(proof == m.verdict(i,gate), 'superseded guard issuance or review')
+        return proof
+
+    observation = signed(rid, PA.ISSUE)
+    flight = read(guard_ids['preflight'])
+    issue = signed(rid, PF.ISSUE)
+    need(issue['evidence'][0]['preflight'] == flight, 'changed independent preflight')
+    Q._match(Q.packet_for(m,body)['preflight'], flight, Q.prior(m,body['id']), observation, time.time_ns())
+    ids = I.CEL.selected(records[guard_ids['preflight']])
+    need(ids[0] == rid and tuple(records[i]['kind'] for i in ids[1:]) == PA.KINDS
+         and G.refs(flight['body']['evidence_refs'],'preflight') == {i:AT.full(records[i]) for i in ids[1:]},
+         'wrong preflight observations')
+    for i in ids[1:]:
+        PA._distinct(signed(i,records[i]['kind']+'-review'), observation)
+        need(read(i)['issuance_sha256'] == G.digest(observation), 'changed observation issuer')
+    prior = rid
+    for kind in RD.KINDS:
+        i = RD._id(TD.ROLE, rid, kind)
+        proof = signed(prior, RD.ISSUE)
+        doc = read(i)
+        if kind == RD.READY:
+            need(i == guard_ids['readiness'] and doc == proof['evidence'][0]['input']['payload']
+                 and doc['body']['evidence_refs'] == [AT.full(records[prior])],
+                 'foreign readiness evidence')
+        else:
+            PA._distinct(signed(i,RD.REVIEW[kind]), proof)
+            if kind == RD.EXECUTOR:
+                need(G.canon(doc) == G.canon(proof['evidence'][0]['input']['payload']),
+                     'changed executor observation')
+            else:
+                need(doc['issuance_sha256'] == G.digest(proof), 'changed readiness issuer')
+        prior = i
+    for name in ('budget','preflight','readiness'):
+        signed_body = read(guard_ids[name])['body']
+        G.document(signed_body, 'provider-'+name+'-1', m.project, auth['issued_ns'])
+        G.bounded_window(signed_body, auth['issued_ns'], body['request']['timeout_ms'])
+
+
+def pending(m, project, job_id, selected, body, request_id, current):
+    """Return just the prior snapshot, or None to require full settled replay."""
+    from finish import art_execution as AE
+    from studio import art_terminal_verifier as AT, art_executor_runtime as RT
+    from studio import provider_settlement_stage as PBS, provider_terminal_stage as PT
+    from studio import provider_readiness_stage as RD, typed_layout_discovery as D
+    from studio import typed_return_requests as TR, typed_settled_replay as TSR
+    TD = TR.TD
+    context = TD.PRQ._READBACK.get()
+    need(context and context[0] == m.path and context[1] is project
+         and job_id == body['id'] == TD.JOB and current['head'] != body['position']['store_head'],
+         'only an existing shared cast request in published replay')
+    records = m.d['artifacts']
+    ids = PBS._ids(TD.ROLE, request_id)
+    if ids[PBS.SETTLEMENT] in records:
+        return None  # no fallback from the completed evidence path
+    need(not any(a.get('kind') == PBS.SETTLEMENT and ids[PBS.AUTH] in I.CEL.selected(a)
+                 for a in records.values()), 'foreign settlement for the same authorization')
+    stamp = E.SG.stamp(m.trust)
+    home = TD._home({s['id']:s for s in project['stages']})
+    graph = TR._graph(project,home)
+    by,_,_,anc,_,_ = graph
+    aid = ids[PBS.AUTH]
+    st = by[aid]
+    need(AE.validate_inputs(st,by,st['inputs'],home)
+         and st['inputs'][:2] == [job_id,request_id]
+         and TD.verify_declaration(project,by[st['needs'][1]])
+         and I.CEL.selected(records[request_id]) == selected,
+         'wrong shared cast producer or current authorization')
+    guard_ids = dict(zip(AE.GUARD_KINDS, st['inputs'][1:]))
+    guards = {k:records[i]['sha256'] for k,i in guard_ids.items()}
+    need(all(records[i]['kind'] == AE.GUARD_KINDS[k] for k,i in guard_ids.items()),
+         'wrong guard role')
+    doc, snapshot = STORE.Store(m,'live')._load(current['head'])
+    need(snapshot == current, 'reservation changed during readback')
+    attempt = current['attempts'][body['request']['attempt_id']]
+    auth = attempt['authorization']
+    prior, phase = _cut(doc,current,body,auth,guards)
+    if phase in ('RESERVE','BEGIN'):
+        need(time.time_ns() < auth['reservation']['deadline_ns'],
+             'expired pending reservation requires independent reconciliation')
+    ex = RD._id(TD.ROLE,request_id,RD.EXECUTOR)
+    start = RT.proposal(st,by[ex])['id']
+    roots = [aid]
+    # Use only already-durable steps. A registered observation can legitimately
+    # precede its journal event. Its own gate must still witness that event.
+    if attempt['started']:
+        need(RT.verify_declaration(project,by[start]), 'foreign start producer')
+        roots.append(start)
+    if attempt['terminal']:
+        need(PT.verify_declaration(project,by[ids[PBS.TERMINAL]]), 'foreign terminal producer')
+        roots.extend([ids[PBS.CONTENT],ids[PBS.TERMINAL]])
+    if phase == 'SETTLE':
+        need(PBS.verify_declaration(project,by[ids[PBS.CHARGE]]), 'foreign charge producer')
+        roots.append(ids[PBS.CHARGE])
+    sids = set(roots).union(*(anc[s] for s in roots))
+    need(not any(TR.RUN.media_stage(by[s]) for s in sids if 'run' in by[s]),
+         'private ancestry cannot be read here')
+    pins, products, index = D._records_for(graph,sids,roots,records,m.d['source'])
+    refs = AT.refs(m,roots)
+    for i in products:
+        stage = by[index[i][0]]
+        p = m.file(i)
+        need(p == p.resolve() and p.is_file() and p.stat().st_nlink == 1
+             and Path(records[i]['path']).parts[2].startswith(D.LN.key_of(stage,records[i])+'-')
+             and D.LN.proven(m,i,stage), 'changed published metadata ancestry')
+
+    def read(i):
+        p = m.file(i)
+        need(p.suffix == '.json', 'only registered metadata may be read')
+        return G.parse(p.read_bytes(),pins[i]['sha256'],'reserved request metadata')
+
+    need(G.canon(auth) == G.canon(read(aid)), 'authorization differs from durable record')
+    AT.auth_current(m,auth,aid)
+    entry = AE.EXECUTOR_ENROLLED.get(auth['adapter'])
+    need(auth['job_set'] == pins[job_id] and type(entry) is dict and set(entry) == {'identity','backend'}
+         and entry['identity']['fixture'] is False and getattr(entry['backend'],'fixture',True) is False
+         and entry['identity']['attestation'] == AT.full(records[ex])
+         and (not attempt['begin'] or entry['identity'] == attempt['begin']['backend']),
+         'wrong job or isolated executor')
+    TSR._guards(m,project,body,job_id,doc,current,current['head'],prior,guards,guard_ids,auth,read,records,stamp)
+    _issued(m,records,read,guard_ids,body,auth)
+    for i,gate in ((start,RT.REVIEW),(ids[PBS.CONTENT],PT.REVIEW[PBS.CONTENT]),
+                   (ids[PBS.TERMINAL],PT.REVIEW[PBS.TERMINAL]),(ids[PBS.CHARGE],PBS.REVIEW[PBS.CHARGE])):
+        if i in roots:
+            need(AT.signed(m,records[i],gate,gate+'-1') == m.verdict(i,gate),
+                 'superseded independent process evidence')
+    if attempt['started']:
+        need(attempt['started']['receipt'] == AT.full(records[start])
+             and attempt['started']['receipt_sha256'] == pins[start]['sha256'],
+             'different durable process receipt')
+    if attempt['terminal']:
+        terminal = read(ids[PBS.TERMINAL])
+        need(terminal['delivery_evidence'] == pins[ids[PBS.CONTENT]], 'changed delivery evidence')
+        AT.runtime_binding(m,auth,records[ids[PBS.TERMINAL]],terminal,
+                           {k:attempt[k] for k in ('begin','started','terminal')})
+    if phase == 'SETTLE':
+        charge = read(ids[PBS.CHARGE])
+        proof = PBS._proof(charge,pins[ids[PBS.CHARGE]])
+        need(charge['budget_key'] == AT.budget_key(auth)
+             and all(charge[k] == auth[k] for k in ('project','provider_request_sha256','authorization_sha256'))
+             and G.canon({k:v for k,v in doc['events'][-1]['body'].items() if k != 'provider_ledger'})
+                 == G.canon(dict(proof,budget_key=AT.budget_key(auth))),
+             'different durable charge')
+        TR._receipts(project,read(job_id),auth,read(ids[PBS.CONTENT]),charge)
+    need(AT.refs(m,roots) == refs and STORE.live_manifest(m).d == m.d and m.source_ok()
+         and E.SG.stamp(m.trust) == stamp and I._journal(m,current['head']) == current,
+         'changed source, authority, journal or evidence')
+    return prior

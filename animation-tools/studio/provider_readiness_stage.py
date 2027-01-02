@@ -578,7 +578,9 @@ def gate(c):
     a = c.m.d['artifacts'].get(c.id,{})
     try:
         need(Path(c.root)==ROOT and c.m.file(c.id)==Path(c.file),'foreign provider replay scope')
-        _readback(c.m,c.project,c.id,reviewed=False)
+        from studio import provider_request_stage as PS
+        with PS._published_check(c.m,c.project):
+            _readback(c.m,c.project,c.id,reviewed=False)
         verdict,why = 'PASS','Exact enrollment, current request, issuance and readiness receipt agree.'
     except (Exception,SystemExit):
         verdict,why = 'FAIL','Missing or changed enrollment, isolation, issuance, review, request or receipt.'

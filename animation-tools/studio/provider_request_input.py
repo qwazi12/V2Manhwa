@@ -246,7 +246,7 @@ def _job(m,project,a,approval,scope):
     return rows,[j['id'] for j in jobs]
 
 
-def _verified(m,project,job_id,selected):
+def _verified(m,project,job_id,selected,*,published_request=None):
     """Re-read a current pinned job decision for use inside the ordinary runner.
 
     Return only the signed pre-request metadata. Recheck at consumption and
@@ -265,6 +265,8 @@ def _verified(m,project,job_id,selected):
     from studio import provider_quote_input as Q
     pre = Q.prior(live,job_id)
     if pre['gate']==Q.GATE:
+        if published_request is not None:
+            return Q._verified(live,project,job_id,selected,published_request=published_request)
         return Q.verified(live,project,job_id,selected)
     body = _decision(pre,time.time_ns())
     need(body['project']==live.project and body['id']==job_id and a['id']==job_id

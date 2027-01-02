@@ -149,7 +149,7 @@ def _usage(body,budget):
              'insufficient signed cumulative budget, quota or credits')
 
 
-def _verified(m,project,job_id,selected):
+def _verified(m,project,job_id,selected,*,published_request=None):
     from studio import art_terminal_verifier as ATV, policy as PL, manifest as M
     need(type(m) is M.Manifest and m.trust==E.SG.PINNED.resolve() and not m._held
          and PL.POLICY['human'].get(GATE)=='reviewer'
@@ -165,7 +165,10 @@ def _verified(m,project,job_id,selected):
     packet = _binding(v,job,m.d['source'],envelope,grant,art,local,time.time_ns())
     # The sole constructor verifies both detached signatures, job lineage,
     # selected sources, current owner approvals, the price and live position.
-    body = E.automatic(m,project,job_id,selected,packet)
+    if published_request is None:
+        body = E.automatic(m,project,job_id,selected,packet)
+    else:
+        body = E._automatic(m,project,job_id,selected,packet,published_request=published_request)
     _usage(body,packet['budget']['body'])
     need(E.STORE.live_manifest(m).d==m.d and E.SG.stamp(m.trust)==stamp,
          'manifest or trust changed during quote replay')

@@ -427,7 +427,9 @@ def gate(c):
     a = c.m.d['artifacts'].get(c.id,{})
     try:
         need(Path(c.root)==ROOT and c.m.file(c.id)==Path(c.file),'foreign preflight replay scope')
-        _readback(c.m,c.project,c.id)
+        from studio import provider_request_stage as PS
+        with PS._published_check(c.m,c.project):
+            _readback(c.m,c.project,c.id)
         verdict,why = 'PASS','Current exact signed preflight, observations, source and guard terms agree.'
     except (Exception,SystemExit):
         verdict,why = 'FAIL','Missing or changed preflight, observation, signature, scope or receipt.'

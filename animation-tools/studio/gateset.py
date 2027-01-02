@@ -1001,6 +1001,15 @@ from studio import provider_settlement_stage as PBS
 for _settlement_kind in ['provider-billing-record','provider-charge-source','provider-charge-attestation','provider-settlement-attestation']:
     ROUTES.setdefault(_settlement_kind,{})[PBS.GATE]=(PBS.gate,list(dict.fromkeys(PBS.CODE+PROVIDERLIVE)))
 
+# Bind the historical request verifier into every gate using that replay.
+for _checks in ROUTES.values():
+    for _gate,(_fn,_files) in list(_checks.items()):
+        if _fn in (PRQ.gate,PAT.gate,PPF.gate,PRD.gate):
+            _checks[_gate]=(_fn,list(dict.fromkeys([*_files,'studio/typed_settled_replay.py',
+                'studio/typed_reserved_replay.py',
+                'studio/provider_quote_input.py','studio/provider_spending_envelope.py',
+                'studio/typed_return_requests.py','studio/provider_position.py'])))
+
 def routed(kind,gate): return ROUTES.get(kind,{}).get(gate)
 def run_gates(m,i,policy,ctx):
     """answer every routed gate the policy requires of this file. Every gate is run every time: a verdict already on record is never taken

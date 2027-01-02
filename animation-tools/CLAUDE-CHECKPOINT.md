@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `d4de47bc146b5cc3968ac6758db6b4e02c1012db`
+One-scene edit and motion timing checked on inert data. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_edit_coverage typed_motion_coverage` passed 28/28.
+Unsigned intake and live design return still blocked. No media, signed replay or execution tested. 1,759 open. Next check durable request history.
+
 ## Stage 1 · `1703e65262d0df5f42f14635afb4df0f791c9cd8`
 One-scene setup reports current targeted retake eligibility only. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_story_advance typed_story_retake` passed 28/28.
 Unsigned source still stops. No automatic retake, live approvals or media tested. 1,759 open. Next check exact local editorial timing.

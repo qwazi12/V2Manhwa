@@ -5,6 +5,8 @@ writes the provider journal. The structural source-record gate stays separate.
 The decision is checked again at consumption against the current journal.
 """
 from pathlib import Path
+from contextlib import contextmanager
+from contextvars import ContextVar
 import re
 from typing import NamedTuple
 
@@ -296,6 +298,30 @@ def _check_replay(raw,output,proof,recorded):
          and G.canon(recorded)==G.canon(proof),'different request bytes, signed decision or input pins')
 
 
+# A new issue, reservation or start always uses the current position.
+# Only an existing record's gate may validate an issued job against
+# its immutable pre-reservation position.
+_READBACK = ContextVar('provider_published_check',default=None)
+
+
+@contextmanager
+def _published_check(m,project):
+    token = _READBACK.set((m.path,project))
+    try:
+        yield
+    finally:
+        _READBACK.reset(token)
+
+
+def _pre_request(live,project,job,selected,o,published):
+    from studio import typed_design_requests as TD
+    scope = _READBACK.get()
+    if published and o['role']==TD.ROLE and scope is not None:
+        need(scope[0]==live.path and scope[1] is project,'different published request scope')
+        return I._verified(live,project,job,selected,published_request=o['id'])
+    return I.verified(live,project,job,selected)
+
+
 def _snapshot(m,project,selected,guards,o,*,published):
     from studio import manifest as M, signer as SG, lineage as LN, policy as PL, gateset as GS
     from studio import character_code_guards as CG
@@ -338,7 +364,7 @@ def _snapshot(m,project,selected,guards,o,*,published):
         need(row['rule']=='PTV-01' and row['verdict']=='PASS' and row['units']==[i]
              and row['evidence']['kind']=='measured' and not row.get('missing_units'),
              'unverified current tool guard')
-    body = I.verified(live,project,job,selected)
+    body = _pre_request(live,project,job,selected,o,published)
     a = records[job]
     if o['role']!='art-provider-request':
         doc = G.parse(live.file(job).read_bytes(),a['sha256'],'approved job')
@@ -423,7 +449,8 @@ def gate(c):
     a = c.m.d['artifacts'][c.id]
     try:
         need(Path(c.root)==ROOT and Path(c.file)==c.m.file(c.id),'wrong request path')
-        _published(c.m,c.project,c.id)
+        with _published_check(c.m,c.project):
+            _published(c.m,c.project,c.id)
         verdict,why = 'PASS','Verified current decision, selected job, original tools, guards and receipt.'
     except (Exception,SystemExit):
         verdict,why = 'FAIL','Missing or changed decision, current ledger position, job, tool proof or receipt.'

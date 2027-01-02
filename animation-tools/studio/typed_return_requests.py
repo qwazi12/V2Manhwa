@@ -314,6 +314,9 @@ def _live(m,project,graph,*,run=None,packet=False):
          and PC.canon(PT.verified(m,project,ids['terminal_evidence']))==PC.canon(read(ids['terminal_evidence'])),
          'terminal record differs from current independently verified evidence')
     head = _journal(m,auth,settled,charge,terminal,pins,ids)
+    from studio import typed_settled_replay as TSR
+    with TD.PRQ._published_check(m,project):
+        TSR.check_current(m,project,rid,head)
     from studio.gateset import Ctx
     c = Ctx(PC.ROOT,project,m.file(TD.JOB),m=m,id=TD.JOB)
     # The existing origin worker rechecks the signed dispatch and exact

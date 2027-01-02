@@ -290,6 +290,10 @@ def automatic(m,project,job_id,selected,packet):
     owner budget, reviewer preflight and journal must all exist independently.
     No fresh root or downstream request/attestation is read to build it.
     """
+    return _automatic(m,project,job_id,selected,packet,published_request=None)
+
+
+def _automatic(m,project,job_id,selected,packet,*,published_request):
     from studio import art_terminal_verifier as ATV
     need(type(packet) is dict,'missing independent detached quote and job terms')
     packet = deepcopy(packet)
@@ -312,7 +316,11 @@ def automatic(m,project,job_id,selected,packet):
     closure = I.CEL.closure_digest(m,job_id)
     body = _assemble(packet,envelope,budget,flight,job,source,art,rows,closure)
     I._binding(body,job,selected,records,closure,source,art,rows,units)
-    snapshot = I._journal(m,packet['store_head'])
+    if published_request is None:
+        snapshot = I._journal(m,packet['store_head'])
+    else:
+        from studio import typed_settled_replay as TSR
+        snapshot = TSR.prefix(m,project,job_id,selected,body,published_request)
     check_job(envelope,body,budget,flight,snapshot,time.time_ns())
     need(STORE.live_manifest(m).d==m.d and SG.stamp(m.trust)==stamp,
          'manifest or trust changed during automatic pre-request')
