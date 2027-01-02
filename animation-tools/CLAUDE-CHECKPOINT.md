@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `5180f6dd9280d854581b378190c3bbc8eb1348ed`
+One scene checks actor membership and shared return declarations. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_actor_inputs typed_actor_requests typed_actor_membership typed_single_actor_setup typed_actor_projection typed_catalog_projection typed_cast_projection typed_evidence_projection` passed 34/34.
+Unsigned source and unsettled design work still block. Live approvals and media untested. 1,758 open. Next bind settled views under Note 18.
+
 ## Stage 1 · `271261b2e357cf4bde25358f06b24003cb7e3638`
 One scene replays its native component returns and catalog. `python3 regress/ci_source.py --only finish_list weather_rule_identity character_raster_scope typed_catalog_projection typed_catalog_return_guard typed_component_returns typed_single_catalog typed_evidence_projection typed_actor_projection typed_component_lineage` passed 42/42.
 Unsigned source still stops. Live settlement, art and approvals untested. 1,758 open. Next apply Note 18 to read-only actor views.

@@ -1019,6 +1019,8 @@ for _checks in ROUTES.values():
                 'studio/typed_actor_requests.py','studio/media_authority.py',
                 'studio/typed_component_projection.py','studio/typed_evidence_projection.py',
                 'studio/typed_actor_projection.py','studio/typed_cast_projection.py',
+                'studio/typed_actor_views.py','studio/character_batch_requests.py',
+                'studio/typed_cast_settlement.py',
                 'studio/typed_catalog_projection.py','studio/typed_component_catalog.py',
                 'studio/provider_quote_input.py','studio/provider_spending_envelope.py',
                 'studio/typed_return_requests.py','studio/provider_position.py'])))

@@ -233,7 +233,7 @@ def _approved(m,wanted,packet,*,pack_id=PACK):
     CEL.approved(None,m,wanted)
 
 
-def _live(m,project,graph,*,run=None,packet=False):
+def _live(m,project,graph,*,run=None,packet=False,actor_views=None):
     """Replay only current signed inputs. Any private ancestry needs its exact grant."""
     from manifest import Manifest
     from studio import art_terminal_verifier as AT, typed_layout_discovery as D, signer as SG
@@ -343,8 +343,19 @@ def _live(m,project,graph,*,run=None,packet=False):
         pack = DR.pack_document(m,c,rec,[TD.JOB,BATCH],[])
         if PACK in existing:
             need(AT.same(pack,read(PACK)),'wrong complete shared candidate pack')
+        from studio import typed_cast_settlement as CS
+        attempt = dict(ids=ids,auth=auth,content=read(ids['terminal_evidence']),charge=charge,
+                       terminal=terminal,settled=settled,batch=batch)
+        covered = CS.validate(project,jobs,pins,[attempt],pack=pack if PACK in existing else None)
+        if PACK in existing:
+            from studio import typed_actor_views
+            derived = typed_actor_views.checked(m,project,jobs,pack,covered)
     replay()
     TD.PRQ.I._journal(m,head)
+    if actor_views is not None:
+        need(type(actor_views) is dict and not actor_views and PACK in existing and not role,
+             'read-only actor views require one complete settled pack')
+        actor_views.update(derived)
     return role,requests,jobs,pack
 
 
@@ -355,9 +366,9 @@ def checked(m,project,home):
     return jobs,pack
 
 
-def for_observation(m,project,home):
+def for_observation(m,project,home,*,actor_views=None):
     """DCP-01 and all approved ancestors to request the independent measurement."""
-    role,_,jobs,pack = _live(m,project,_graph(project,home),packet=True)
+    role,_,jobs,pack = _live(m,project,_graph(project,home),packet=True,actor_views=actor_views)
     need(not role and pack,'checked shared candidate pack required for observation request')
     return jobs,pack
 

@@ -327,12 +327,18 @@ def checked(m,project,home,scope):
     from studio import signer as SG
     need(type(m) is Manifest and m.project==project['name']
          and Path(m.trust).resolve()==Path(SG.PINNED).resolve(), 'current production manifest required')
-    jobs,pack = TR.for_observation(m,project,home)
+    views,replayed = {},{}
+    jobs,pack = TR.for_observation(m,project,home,actor_views=views)
     pins = {i:CEL.pin(a) for i,a in m.d['artifacts'].items() if a['kind']!='code'}
     proposal = continuation(project,home,scope,jobs,pack,pins)
     need(Manifest(m.path,project=m.project,trust=m.trust).d==m.d
-         and TR.for_observation(m,project,home)==(jobs,pack),
+         and TR.for_observation(m,project,home,actor_views=replayed)==(jobs,pack)
+         and PC.canon(views)==PC.canon(replayed),
          'source, approval or return evidence changed during actor discovery')
+    if views:
+        need({a['source_entity']:sorted(a['jobs'].values()) for a in proposal['measurements']}
+             =={k:v['jobs'] for k,v in views.items()},'unbound per-actor measurements')
+        proposal['actor_views'] = views
     return proposal
 
 

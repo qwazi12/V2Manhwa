@@ -73,6 +73,13 @@ def _order(order, source, design, typed):
     return plan, state
 
 
+def actor_intent(doc,plan_id):
+    """The native dispatch and a read-only cast projection owe the same plan check."""
+    intent = DD.validate_intent(doc)
+    need(intent['work_jobs'] == [plan_id], 'intent must select exactly this actor plan job')
+    return intent
+
+
 def _jobs(doc, subject, component, plan_id, state):
     need(doc['jobs'] and doc['provider_authorized'] is doc['art_approved'] is doc['production_release'] is False
          and doc['jobs_sha256'] == PC.digest({k:v for k,v in doc.items() if k != 'jobs_sha256'}),
@@ -329,8 +336,7 @@ class _Current:
             wanted = _components(recipe,mouth)
         else:
             need(not self.source_dispatch, 'existing source-local dispatch requires exact cross-contract binding')
-            intent = DD.validate_intent(self.doc(self.one(self.ref('design-dispatch-intent'))))
-            need(intent['work_jobs'] == [self.plan['job_id']], 'intent must select exactly this actor plan job')
+            actor_intent(self.doc(self.one(self.ref('design-dispatch-intent'))),self.plan['job_id'])
             wanted = {x['crop_sha256'] for x in self.plan['source_spans']} if not self.typed else set()
         if wanted:
             key = _one(r['any_direct'])

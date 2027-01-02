@@ -233,6 +233,8 @@ SUITES = {
     'typed_catalog_return_guard':'regress/typed_catalog_return_guard.py',
     'typed_actor_membership':'regress/typed_actor_membership.py',
     'typed_cast_projection':'regress/typed_cast_projection.py',
+    'typed_actor_views':'regress/typed_actor_views.py',
+    'typed_cast_settlement':'regress/typed_cast_settlement.py',
     'typed_component_evidence':'regress/typed_component_evidence.py',
     'typed_pose_requests':'regress/typed_pose_requests.py',
     'typed_metric_integrity':'regress/typed_metric_integrity.py',
