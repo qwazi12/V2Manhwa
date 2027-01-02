@@ -10,6 +10,8 @@ from character import sheet as SH,skeleton as SK
 from finish import production_cels as PC,art_dispatch as AD
 from motion import worker as W
 HISTORICAL_INTENT='historical-component-geometry-intent-1';HISTORICAL_FORMAT='historical-current-component-geometry-1'
+DISPOSITION='PAINT_CANDIDATE'
+AUTHORITY='C3_COMPONENT_CANDIDATE_WORK_ORDER_ONLY_NO_PACK_APPROVAL'
 INTENT='component-dispatch-intent-1';VIEWS=('front','side','back','threequarter')
 class Invalid(ValueError):pass
 def need(ok,msg):
@@ -54,7 +56,7 @@ def recipe(S,K,D,observed,asof,intent,pins,refs,*,original=None,historical=False
         for r in source:srcs[r['id']]=r['sha256']
         detail=dict(geometry=geom,material=mats[material],source_roles=source,**(extra or {}))
         item=dict(work_job='component:'+actor+':'+state,subject=dict(kind='character',canonical_entity=entity,actor=actor),
-                  source_spans=[],requirements_sha256=AD.digest(detail),role=role,state=state,canvas=I['canvas'],disposition='PAINT_CANDIDATE',
+                  source_spans=[],requirements_sha256=AD.digest(detail),role=role,state=state,canvas=I['canvas'],disposition=DISPOSITION,
                   side=side,view=view,component=detail,independent_component_art=True)
         item['id']=AD.digest(item);jobs.append(item)
     for part,g in sorted(K['parts'].items()):
@@ -132,7 +134,7 @@ def recipe(S,K,D,observed,asof,intent,pins,refs,*,original=None,historical=False
     need(jobs and len({j['id'] for j in jobs})==len(jobs),'duplicate or empty component job inventory')
     expected=set(srcs.values())|{j['component']['observed_foot']['sha256'] for j in jobs if 'observed_foot' in j['component']}
     need(len(refs)==len(expected) and {r['sha256'] for r in refs}==expected and len({r['id'] for r in refs})==len(refs),'exact selected approved component reference images missing/extra/aliased')
-    out=dict(format=HISTORICAL_FORMAT if historical else DD.FORMAT,version=HISTORICAL_FORMAT if historical else DD.RULES,authority='CURRENT_HISTORICAL_COMPONENT_GEOMETRY_ONLY_NO_PROVIDER_DISPATCH' if historical else 'C3_COMPONENT_CANDIDATE_WORK_ORDER_ONLY_NO_PACK_APPROVAL',
+    out=dict(format=HISTORICAL_FORMAT if historical else DD.FORMAT,version=HISTORICAL_FORMAT if historical else DD.RULES,authority='CURRENT_HISTORICAL_COMPONENT_GEOMETRY_ONLY_NO_PROVIDER_DISPATCH' if historical else AUTHORITY,
              work_order=pins['recipe'],intent=pins['intent'],model=None if historical else I['model'],references=sorted(refs,key=lambda x:x['id']),jobs=sorted(jobs,key=lambda x:x['id']),
              component_basis=dict(sheet=pins['sheet'],skeleton=pins['skeleton'],candidate_recipe=pins['recipe'],state=state,source_record=pins['source_record'],hair_source=hf['id'],hair_status=hair['status'],hair_material=hair['material'],active_views=list(VIEWS)),
              provider_authorized=False,art_approved=False,production_release=False)

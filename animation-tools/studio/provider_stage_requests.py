@@ -268,6 +268,8 @@ def _requests(item,project,scope,req,graph,home,manifest):
             from finish import production_cels as CEL
             from studio import lineage as LN
             PRQ.I.verified(manifest,project,st['inputs'][0],st['inputs'])
+            from studio import typed_design_requests as TD
+            if role==TD.ROLE:TD.require_source_cast(manifest,project)
             CEL.approved(None,manifest,st['guard_inputs'])
             PC.need(not LN.unproven(manifest,st['guard_inputs'],project['stages']),
                     'unproven provider tool guards')
@@ -388,4 +390,6 @@ def enrich(project,scope,req,graph,rows,*,manifest=None,home=None):
     result=AE.enrich(project,scope,checked_req,checked_bound,graph,home,result,manifest=manifest)
     result=RT.enrich(project,scope,checked_req,checked_bound,graph,home,result,manifest=manifest)
     result=PT.enrich(project,scope,checked_req,checked_bound,graph,home,result,manifest=manifest)
-    return PBS.enrich(project,scope,checked_req,checked_bound,graph,home,result,manifest=manifest)
+    result = PBS.enrich(project,scope,checked_req,checked_bound,graph,home,result,manifest=manifest)
+    from studio import typed_component_evidence as TCE
+    return TCE.hold_rows(scope,checked_req,checked_bound,result)

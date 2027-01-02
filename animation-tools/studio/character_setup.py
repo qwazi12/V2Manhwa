@@ -127,4 +127,6 @@ def verify_prepared(spec, report, home):
               ((dispatch is None and name not in outputs) or
                (dispatch is not None and raw(outputs[name], name) == ENTRY.PF.canon(dispatch))),
               'missing or changed character dispatch')
+    from studio import typed_component_requests as TC
+    TC.verify_report(setup,dispatch,factory,outputs,home)
     files.verify()

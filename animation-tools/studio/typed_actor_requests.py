@@ -99,13 +99,14 @@ def original(m,rec,selected):
 
 
 def _metadata(m,rec,selected):
+    from studio import typed_single_design as TSD
     context = original(m,rec,selected)
     pins = {i:CEL.pin(a) for i,(_,a) in rec.items() if a['kind']!='code'}
     source,work,owner,jobs,pack = (RI.metadata(m,rec[i][1]) for i in
                                  (SAS.SOURCE,SAS.WORK,SI.MODE,TD.JOB,TR.PACK))
     need(source['source_event']==work['source_event']==m.d['source']['event']
          and source['source']==work['source']==pins[context['source']['id']]
-         and source['authority']=='ORIGINAL_TYPED_MULTISCENE_SOURCE_IDENTITY_AUTHORITY_ONLY'
+         and TSD.observed(m,source)
          and work['jobs']==SAS.design_jobs(source['source_scope'])
          and jobs['work_order']==pins[SAS.WORK] and pins[SI.MODE] in jobs['references']
          and source['source'] in jobs['references'], 'foreign source event, authority or design job')
@@ -501,7 +502,8 @@ def runtime_scope(project,home):
          and profile['character_mode']=='native-generated' and d['render_mode']==project['render_mode'],
          'explicit matching original department profile required')
     work = CO._orders('typed-text',list(TD._cast(project).values()),profile,d['rates'])
-    return NM.prepared_scope(PC.canon(project),work,home)
+    from studio import typed_single_design as TSD
+    return TSD.restore(project,NM.prepared_scope(PC.canon(project),work,home),home)
 
 
 def after_run(m,project,home,project_path,base_sha,stages):
@@ -524,6 +526,13 @@ def after_run(m,project,home,project_path,base_sha,stages):
         phase = 'original production profile, complete current shared design batch and DCP-01 required'
         scope = runtime_scope(project,home)
         result = checked(m,project,home,scope)
+        if not result['requests']:
+            from studio import typed_component_evidence as TC
+            phase = ('approved source-bound C2 rig, actor palette, component inputs and any spoken '
+                     'mouth requirements or attached prop measurements required before C3. '
+                     'Each request requires a signed full-actor decision and current tool proofs. '
+                     'Every actor needs independent observations, readiness and durable provider evidence.')
+            result = TC.checked(m,project,home,scope,stages,current())
         if not result['requests']:
             if not any(o['kind']==A.CC.MULTI_KIND for v in out.values() for o in v):
                 return D.CA.held('approved C2 sheets, exact component intent and independent directional returns required')
