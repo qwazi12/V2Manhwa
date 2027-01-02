@@ -143,12 +143,20 @@ def approved_review_subject(m,c,rec,selected):
     return Path(rec[ids['raw']][0]).read_bytes(),body
 
 def approved_author(m,c,rec,selected,guards):
+    from studio import typed_continuity_intake as intake
     g=[i for i in guards if rec[i][1]['kind']!='code']
     wait(g,'missing separately signed current author and reviewer packet')
-    need(len(g)==1 and rec[g[0]][1]['kind']=='data' and not set(selected)&set(guards),'exact one separate independent author review guard required')
+    need(len(g)==1 and rec[g[0]][1]['kind'] in ('data',intake.KIND) and not set(selected)&set(guards),'exact one separate independent author review guard required')
     need(all(rec[i][1].get('draft') is False for i in guards),'draft author review cannot supply approved symbolic authoring')
     raw,body=approved_review_subject(m,c,rec,selected)
-    signatures(WG.read(rec[g[0]][0]),body,m.project,m.trust,m.ledger())
+    review,=g
+    if rec[review][1]['kind']==intake.KIND:
+        doc=intake.review(m,c,rec,selected,review,body)
+    else:
+        need(not PC.selected(rec[review][1]) and not PC.guarded(rec[review][1]),
+             'original review must be an independent source')
+        doc=WG.read(rec[review][0])
+    signatures(doc,body,m.project,m.trust,m.ledger())
     return raw,body
 def fact(body,project,stamp,author=None):
     raw=body['roles']['raw']

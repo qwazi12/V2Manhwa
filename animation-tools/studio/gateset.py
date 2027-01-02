@@ -389,7 +389,18 @@ def department_roster_gate(c):
     from studio import department_work_roster_record as DWR
     return DWR.gate(c)
 
+def typed_continuity_review_gate(c):
+    from studio import typed_continuity_intake as TCI
+    return TCI.gate(c)
+
+REVIEW_INTAKE_CODE=list(dict.fromkeys(CONT_CODE+[
+    'studio/typed_continuity_intake.py','studio/signer.py','studio/media_authority.py',
+    'studio/receipt_binding.py','studio/lineage.py','studio/run.py','finish/production_cels.py',
+    'finish/production_cel_worker.py','studio/typed_plan_bindings.py','studio/typed_stage_requests.py',
+    'world/source_proof.py','studio/typed_design_requests.py']))
+
 ROUTES={
+ 'typed-continuity-review-intake':{'typed-continuity-review-intake':(typed_continuity_review_gate,REVIEW_INTAKE_CODE)},
  'recurring-source-state-work':{'recurring-source-state-work':(recurring_state_work_gate,SNCODE+['studio/recurring_state_work_record.py','series/recurring_state_scope.py','studio/panel_state_work_record.py','series/panel_state_scope.py','plan/source_population_work.py','series/catalog.py','finish/production_cel_worker.py','finish/production_cels.py','studio/role_output.py'])},
  'chapter-panel-state-work':{'chapter-panel-state-work':(panel_state_work_gate,SNCODE+['studio/panel_state_work_record.py','series/panel_state_scope.py','plan/source_population_work.py','series/catalog.py','finish/production_cel_worker.py','finish/production_cels.py','studio/role_output.py'])},
  'source-population-work-order':{'source-population-work-order':(population_work_gate,SNCODE+['studio/population_work_record.py','plan/source_population_work.py','plan/source_population.py','finish/production_cel_worker.py','finish/production_cels.py','studio/role_output.py'])},
@@ -422,7 +433,7 @@ ROUTES={
  NCP.KIND:{'native-continuity-proof':(NCP.gate,CONT_CODE+['world/native_continuity_proof.py','world/state_gate.py','world/visibility_worker.py','world/source_state_effects.py','world/prop_continuity.py','motion/rectangular_props.py','world/motion3_air.py','finish/production_cel_worker.py','world/source_fixed_support.py'])},
  CR.SOURCE_REQUIREMENTS:{'source-obligations':(CR.requirements_gate,CONT_CODE+['studio/plan_compilation.py','finish/production_cels.py','finish/production_cel_worker.py'])},
  'approved-source-continuity':{'approved-source-continuity':(CR.source,CONT_CODE+['studio/plan_compilation.py','finish/production_cels.py','finish/production_cel_worker.py'])},
- 'approved-continuity-authoring':{'approved-continuity-authoring':(CR.author,CONT_CODE+['finish/production_cels.py','finish/production_cel_worker.py']),'source-authority':(CAUTH.gate,CONT_CODE+['studio/signer.py','finish/production_cels.py','world/actor_state.py'])},
+ 'approved-continuity-authoring':{'approved-continuity-authoring':(CR.author,REVIEW_INTAKE_CODE),'source-authority':(CAUTH.gate,REVIEW_INTAKE_CODE)},
  ACC.KIND:{'approved-continuity-compile':(ACC.gate,CONT_CODE+['finish/production_cels.py','finish/production_cel_worker.py'])},
  'approved-native-state-join':{'native-state-join':(approved_native_state_join_gate,['world/approved_native_state_join.py','world/actor_review_handoff.py','world/actor_performance.py','world/source_proof.py','studio/source_review_identity.py','world/native_continuity_proof.py','world/approved_continuity_compile.py','world/approved_world_compile.py','world/air_model_qualification.py','world/source_state_effects.py','world/visibility_worker.py','world/actor_state.py','world/prop_production.py','studio/manifest.py','studio/signer.py']+LOCAL_ENV_SOURCE_CODE)},
  'aperture-kinematic-review':{'aperture-kinematic':(native_aperture_gate,['world/native_aperture.py','world/aperture_work.py','studio/source_normalization.py','studio/native_gates.py','motion/stage.py','motion/place_scope.py','motion/locomotion_chain.py','studio/signer.py','studio/manifest.py'])},

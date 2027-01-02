@@ -9,7 +9,7 @@ This binds who wrote what from what. It is no evidence that the content is right
 import importlib
 from types import SimpleNamespace
 
-PRIVATE=('in-process-private-cel-return','in-process-private-environment-art','in-process-private-generated-observation','in-process-private-historical-source',
+PRIVATE=('in-process-private-continuity-review','in-process-private-cel-return','in-process-private-environment-art','in-process-private-generated-observation','in-process-private-historical-source',
  'in-process-private-independent-prop-evidence','in-process-private-native-render-evidence','in-process-private-observer-media','in-process-private-prop-mixed-master','in-process-private-prop-playback')
 FINISH=('speech-mouth-frame-proof','speech-mouth-coverage','mouth-component-calibration','optical-mouth-coverage','optical-face-hand-coverage','face-hand-frame-proof','face-hand-coverage')
 PIN={'id','kind','version','fp','sha256'}
@@ -37,6 +37,7 @@ WORKERS={
  'assets/historical_character_observation.py':(None,False,False,NO_ART),
  'assets/historical_character_readoption.py':(None,False,False,NO_ART),
  'assets/articulation_acquisition.py':(None,True,False,NO_PROVIDER),
+ 'studio/typed_continuity_intake.py':(None,True,False,NO_PROVIDER),
  'studio/typed_pose_intake.py':(None,True,False,NO_PROVIDER),
  'assets/articulation_amodal_intake.py':(None,True,False,NO_PROVIDER),
  'render/ordinary_prop_amodal.py':PROP,'render/ordinary_prop_actor_semantics.py':PROP,'render/ordinary_prop_scene_bridge.py':PROP,
@@ -92,11 +93,14 @@ def matches(st,w,files,inputs,guards):
         if set(files)!={o['path']} or not same(w['output'],output_of(worker,mode,o,w['output'],files[o['path']])):return False
         S,G=roster(inputs),roster(guards)
         if set(S)&set(G) or {i for i,q in S.items() if q['kind']!='code'}!=set(st['inputs']):return False
-        if mode==RUN.TYPED_POSE_INTAKE_MODE:
-            from studio import typed_pose_intake as I
+        if mode in (RUN.TYPED_POSE_INTAKE_MODE,RUN.TYPED_CONTINUITY_MODE):
+            if mode==RUN.TYPED_CONTINUITY_MODE:
+                from studio import typed_continuity_intake as I
+            else:
+                from studio import typed_pose_intake as I
             _,digest=I.validate_declaration(o)
             if (not G or any(p['kind']!='code' for p in G.values())
-                    or tuple(S[i]['kind'] for i in st['inputs'])!=I.KINDS or len(S)!=3
+                    or tuple(S[i]['kind'] for i in st['inputs'])!=I.KINDS or len(S)!=len(I.KINDS)
                     or w['output']['sha256']!=digest):return False
         if rosters and (roster(w['selected'])!=S or roster(w['guards'])!=G):return False
         if mode in FINISH:                                                                # the worker's own statement of which roles it may be made from

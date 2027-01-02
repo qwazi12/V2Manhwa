@@ -144,8 +144,14 @@ def after_previews(m,project,home,base_sha,stages,graph,scope,orders,batches,*,p
         if cels.ROOT in graph[0]:
             existing.add(cels.ROOT)
         inputs = ids+[o['id'] for s in sorted(existing) for o in graph[1][s]]
+        more = sound.TW.continuity_inputs(graph,scope) if len(plans)==1 else []
+        if more:
+            need(len(inputs)==len(set(inputs)) and len(more)==len(set(more)),phase)
+            inputs = list(dict.fromkeys(inputs+more))
         before = _current(m,project,base_sha,stages,graph,inputs)
         doc,requests,holds = sound.mix_batch(project,home,graph,scope,orders)
+        if more:
+            doc,requests,holds = sound.TW.resume(m,project,home,graph,scope,orders,(doc,requests,holds))
         if not requests and not holds:
             phase = 'Current local and global sound evidence and independent listening required.'
             sound.current_record(m,project,home,base_sha,stages,graph,scope,orders)

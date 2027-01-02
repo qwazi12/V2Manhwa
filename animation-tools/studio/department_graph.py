@@ -899,6 +899,10 @@ def declaration(mode,sid,params):
         from assets import historical_character_archive as HCA
         need(set(params)==({'output_id','item'} if mode==HCA.CANDIDATE else {'output_id'}),'exact historical archive or candidate item declaration required')
         return RUN.HISTORICAL_CHAR_WORKER,'character-design',[HCA.declaration(mode,params['output_id'],params.get('item'))]
+    if mode==RUN.TYPED_CONTINUITY_MODE:
+        from studio import typed_continuity_intake as I
+        need(set(params)=={'output_id','scope_sha256','packet_sha256'},'exact continuity subject and review digest required')
+        return I.WORKER,'world',[I.declaration(params['output_id'],params['scope_sha256'],params['packet_sha256'])]
     if mode==RUN.TYPED_POSE_INTAKE_MODE:
         from studio import typed_pose_intake as I
         need(set(params)=={'output_id','scope_sha256','packet_sha256'},'exact independent packet scope and digest required')
@@ -1669,7 +1673,16 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             kinds={o['id']:o['kind'] for n in q['needs'] for o in out[n]};cnt=Counter(kinds[i] for i in selected);guard=Counter(kinds[i] for i in available-set(selected))
             if mode=='source-continuity-requirements':need(cnt==Counter({'plan-2':1}) and guard in (Counter(),Counter({'approved-chapter-coverage':1})),'exact current plan and chapter-only current approved panel coverage guard')
             elif mode=='approved-source-continuity':need(cnt==Counter({'plan-2':1,'source-continuity-requirements':1}) and not guard,'exact current plan and approved symbolic requirements directly selected')
-            elif mode=='approved-continuity-authoring':need(cnt==Counter({'plan-2':1,'stage':1,'approved-source-continuity':1,'data':1}) and guard==Counter(data=1),'exact current source author and one independent signed review guard')
+            elif mode=='approved-continuity-authoring':
+                need(cnt==Counter({'plan-2':1,'stage':1,'approved-source-continuity':1,'data':1}),
+                     'exact selected plan, stage, ledger and source required')
+                if guard==Counter({RUN.TYPED_CONTINUITY_MODE:1}):
+                    review, = available-set(selected)
+                    need(review in by and RUN.coordinator_mode(by[review])==RUN.TYPED_CONTINUITY_MODE
+                         and by[review]['inputs']==selected and 'src-continuity-author-review' not in by,
+                         'private review must match the exact current author inputs')
+                else:
+                    need(guard==Counter(data=1),'one independent signed review guard required')
             else:need(cnt==Counter({'plan-2':1,'stage':1,'motion':1,'approved-source-continuity':1,'approved-continuity-authoring':1}) and guard in (Counter(),Counter({'grounded-turn-force-authority':1})),'exact current approved symbolic source, author and native plan/stage/motion; optional exact turn authority')
         if mode in RUN.NARRATION_MODES:
             from collections import Counter
@@ -1866,6 +1879,15 @@ def extend(project,requests,home,*,root=ROOT,policy=None,render_mode=None):
             roles=[kinds[i] for i in selected]
             if mode=='environment-frame-plan':need(roles in (['renderrequest','environment-surface-package'],['renderrequest','environment-surface-package','environment-light-design']),'exact ordered environment request, source package and optional light design required')
             else:need(roles[:2] in (['background-layout','environment-light-intent'],['background-layout','environment-light-authoring-request']) and len(roles)>2 and all(k in (('panel','data','world-source-evidence','story-source') if roles[1]=='environment-light-authoring-request' else ('panel','data','world-source-evidence')) for k in roles[2:]) and selected[2:]==sorted(selected[2:]),'light design needs selected layout, signed given intent and exact ordered source refs')
+        if mode==RUN.TYPED_CONTINUITY_MODE:
+            from studio import typed_continuity_intake as I
+            need(q['needs']==selected[:3]+['src-continuity-author-source'] and len(selected)==4
+                 and all(len(out[n])==1 and out[n][0]['id']==i and out[n][0]['kind']==k
+                         for n,i,k in zip(q['needs'],selected,I.KINDS,strict=True))
+                 and out[q['needs'][-1]][0].get('source')
+                 and not any(o['kind']==I.KIND for items in out.values() for o in items)
+                 and 'src-continuity-author-review' not in by,
+                 'one private review over the original continuity source, ledger, stage and plan required')
         if mode==RUN.TYPED_POSE_INTAKE_MODE:
             from studio import typed_pose_intake as I
             need(list(q['needs'])==list(selected) and len(selected)==3

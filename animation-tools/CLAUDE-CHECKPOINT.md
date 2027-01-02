@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `904e7aca770b3c1b9e4016f7c5aebbe3c930f070`
+Unsigned one scene waits for owner source permission. Current private acquisition witness scope. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_visible_identity typed_visible_replay` 29/29 after fixing the inert fixture's missing status.
+No live observer, signing or media tested. Inventory cannot launch an observer. 1,761 open. Next verify independent continuity intake.
+
 ## Stage 1 · `8c014668bd9a8eea0b40c8abcdb8f2a2e1711e18`
 Unsigned one scene waits for owner source permission. Exact registered visible mask identities. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_visible_identity` 25/25.
 No live observer, signed acquisition or media tested. 1,761 open. Next verify the current-process witness boundary.
