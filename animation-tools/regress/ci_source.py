@@ -142,6 +142,8 @@ DATA_ONLY_REVIEWED = frozenset({
     'typed_plate_provider.py',
     'typed_plate_settlement.py',
     'typed_provider_partitions.py',
+    'typed_review_retake.py',
+    'typed_review_desk.py',
     'typed_component_evidence.py',
     'typed_pose_requests.py',
     'typed_metric_integrity.py',

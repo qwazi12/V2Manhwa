@@ -263,6 +263,8 @@ SUITES = {
     'typed_plate_provider':'regress/typed_plate_provider.py',
     'typed_plate_settlement':'regress/typed_plate_settlement.py',
     'typed_provider_partitions':'regress/typed_provider_partitions.py',
+    'typed_review_retake':'regress/typed_review_retake.py',
+    'typed_review_desk':'regress/typed_review_desk.py',
     'typed_component_evidence':'regress/typed_component_evidence.py',
     'typed_pose_requests':'regress/typed_pose_requests.py',
     'typed_metric_integrity':'regress/typed_metric_integrity.py',

@@ -77,6 +77,29 @@ class Tests(unittest.TestCase):
                         dict(project['stages'][-1],guard_inputs=[metric])])
             with self.assertRaises(ValueError):
                 T.pending(edited,h,q)
+            if declared['fps']==60:
+                # Earlier complete groups must still be present and ordered,
+                # even if the last review's direct parents are unchanged.
+                width = 3 if worker is T.VR else len(T.M.MODES)+1
+                stages = project['stages']
+                before = stages[:-3*width]
+                first,second,last = [stages[len(before)+n*width:len(before)+(n+1)*width]
+                                     for n in range(3)]
+                for tail in (last,first+last,second+last,second+first+last,
+                             first+first+last,first+second[:-1]+last):
+                    bad = dict(project,stages=before+tail)
+                    with self.assertRaises(ValueError):
+                        T.pending(bad,h,q)
+                    with patch.object(T.MA,'require',side_effect=AssertionError('late order check')):
+                        with self.assertRaises(ValueError):
+                            T.frontier(case.m,bad,h,case.proof)
+                for field,value in (('retries',False),('guard_inputs',[metric]),
+                                    ('inputs',list(reversed(first[-1]['inputs'])))):
+                    changed = dict(first[-1],**{field:value})
+                    bad = dict(project,stages=before+first[:-1]+[changed]+second+last)
+                    with self.assertRaises(ValueError):
+                        T._last(bad,h)
+                self.assertEqual(case.m.d['verdicts'],[])
             rec,visual = synthetic(case,project,q,worker,metric,v,ids)
             # Keep the real pending checks, department declaration replay,
             # qualification, assignment, witness and observation validators.
@@ -125,6 +148,11 @@ class Tests(unittest.TestCase):
                     defects=[dict(frame=1,observed='Synthetic fault')])
                 retake = send(case.reply())
                 self.assertEqual(retake['status'],'RETAKE_REQUIRED')
+                symptom, = retake['retake']['defects']
+                self.assertEqual(symptom['frame'],1)
+                self.assertEqual(symptom['native_i'],10)
+                self.assertEqual(symptom['status'],'INDEPENDENT_DIAGNOSIS_REQUIRED')
+                self.assertFalse(retake['retake']['actionable'])
                 self.assertFalse(retake['approved'] or retake['release'])
                 case.assign(expires=19)
                 self.assertRaises(ValueError,send)

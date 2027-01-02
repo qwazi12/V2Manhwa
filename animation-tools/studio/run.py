@@ -3537,6 +3537,10 @@ def run(project,out=None,quiet=False,release=None,dag=None,approved_media=False,
                 from studio import typed_story_advance as T
                 try:
                     review_request=T._review(*review_ref,home)
+                    if 'diagnosis' in review_request:
+                        # Never take project, output or manager objects from the reply.
+                        review_request['retake']=(Path(project).absolute(),target,expected_project_sha,
+                                                   review_request.pop('diagnosis'))
                 except (OSError,ValueError,KeyError,TypeError,AttributeError,IndexError) as exc:
                     raise MA.Refused('missing, malformed or changed review request') from exc
             if _blank_inventory_scope is not None:

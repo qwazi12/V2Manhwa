@@ -37,7 +37,9 @@ def _selection(project,home,q):
             params['fps'] = fps
         worker,dept,makes = TF.DG.declaration(kind,producer['id'],params)
         deps = [owners[j]['id'] for j in ids]
-        need(sole(kind,fps)==i and len(set(deps))==len(ids) and producer==dict(
+        need(sole(kind,fps)==i and type(producer.get('retries')) is int
+             and (fps is None or type(producer['makes'][0].get('fps')) is int)
+             and len(set(deps))==len(ids) and producer==dict(
              id=producer['id'],department=dept,run=['{py}',worker,kind],needs=deps,inputs=ids,
              guard_inputs=[],makes=makes,retries=0) and TF.RUN.coordinator_mode(producer)==kind,
              'changed or guarded review predecessor '+kind)
@@ -49,22 +51,40 @@ def _selection(project,home,q):
           'ordinary-prop-rendered',*(['ordinary-prop-visual-video']*3)]
          and [owners[i]['makes'][0]['fps'] for i in source[-3:]]==list(TF.FR.RATES),
          'foreign visual source, scene or delivery rates')
+    # A later rate cannot become the review frontier by deleting, inserting
+    # or exchanging an earlier branch. Check only declaration metadata here.
+    from studio import typed_global_visual_requests as visual
     check(v,M.V_ADMISSION,source)
-    c,master = sole(M.V_CLIP,rate),sole(M.V_MASTER,rate)
-    check(c,M.V_CLIP,[v,source[-3:][TF.FR.RATES.index(rate)]],rate)
-    check(master,M.V_MASTER,[v,c],rate)
-    ids = [v,c,master]
+    expected = [v]
+    rates = TF.FR.RATES
+    through = rates[:rates.index(rate)+1]
+    for n,fps in enumerate(rates if mode==F.REVIEW else through):
+        c,master = sole(M.V_CLIP,fps),sole(M.V_MASTER,fps)
+        check(c,M.V_CLIP,[v,source[-3:][n]],fps)
+        check(master,M.V_MASTER,[v,c],fps)
+        ids = [v,c,master]
+        review = sole(VR.MODE,fps)
+        check(review,VR.MODE,ids,fps)
+        expected.extend((c,master,review))
     if mode==F.REVIEW:
-        check(sole(VR.MODE,rate),VR.MODE,ids,rate)
-        base = [sole(k,rate if k in (M.V_CLIP,M.V_MASTER,M.V_REVIEW) else None)
-                for k in M.BASE.values()]
-        ids = []
-        for kind in M.MODES:
-            i = sole(kind,rate)
-            check(i,kind,[*base,*ids],rate)
-            TF.RUN.scene_global_mux_inputs(owners[i],stages,owners[i]['inputs'])
-            ids.append(i)
-    check(sid,mode,ids,rate)
+        for fps in through:
+            base = [sole(k,fps if k in (M.V_CLIP,M.V_MASTER,M.V_REVIEW) else None)
+                    for k in M.BASE.values()]
+            ids = []
+            for kind in M.MODES:
+                i = sole(kind,fps)
+                check(i,kind,[*base,*ids],fps)
+                TF.RUN.scene_global_mux_inputs(owners[i],stages,owners[i]['inputs'])
+                ids.append(i)
+            review = sole(F.REVIEW,fps)
+            check(review,F.REVIEW,ids,fps)
+            expected.extend([*ids,review])
+    kinds = set(visual.GATES).union(TF.FINAL)
+    workers = {visual.V.WORKER,visual.VM.WORKER,VR.WORKER,M.WORKER,F.WORKER}
+    actual = [s['id'] for s in stages if any(o['kind'] in kinds for o in s.get('makes',()))
+              or workers.intersection(s.get('run',()))]
+    need(actual==expected==[s['id'] for s in stages[-len(expected):]],
+         'missing, out-of-order or unrelated whole-story review stage')
     need(owners[sid] is st and sid==sole(mode,rate),'foreign pending stage')
     return st['makes'][0],metric,v,ids
 
@@ -171,31 +191,34 @@ def frontier(m,project,home,proof):
     return [s['id'] for s in project['stages'][:-1]]
 
 
-def exchange(m,project,home,proof,reply,*,stages=None,base_sha=None):
+def exchange(m,project,home,proof,reply,*,stages=None,base_sha=None,retake=None):
     """Review fresh technical witnesses without recording a verdict."""
+    need(retake is None or reply is not None,'Retake without a signed review reply.')
     if is_preview(project):
         from studio import typed_layout_discovery as D
         preview_frontier(project)
         need(R.QUALIFICATIONS and stages and PC.hash_ok(base_sha),
              'qualified assignment and current preview replay required')
-        result = D.after_run(m,project,home,None,base_sha,stages,review=(proof,reply))
+        review = (proof,reply) if retake is None else (proof,reply,retake)
+        result = D.after_run(m,project,home,None,base_sha,stages,review=review)
         need(result.get('status')=='HELD' and 'review' in result and result.get('next_project') is None
              and result['production_ready'] is result['execution_authorized'] is result['release_authorized']
              is result['provider_authorized'] is False,'preview exchange held for technical evidence')
         return result
     declared,q,hold = _last(project,home)
     with MA.stage_scope(m,project,q['mode'],declared):
-        result = stage(m,project,home,q,proof,reply)
+        result = stage(m,project,home,q,proof,reply,retake=retake)
     return dict(status='HELD',holds=[hold],review=result,production_ready=False,
                 execution_authorized=False,release_authorized=False,provider_authorized=False)
 
 
-def stage(m,project,home,q,proof=None,reply=None):
+def stage(m,project,home,q,proof=None,reply=None,*,retake=None):
     """Use the existing signed stage context for both blind issuance and reply.
 
     The request compiler reopens the current native roster and live decoder
     measurements. Only the independent reviewer's filtered output may leave.
     """
+    need(retake is None or reply is not None,'Retake without a signed review reply.')
     if proof is None or not R.QUALIFICATIONS:
         need(reply is None,'reply without a qualified independent assignment')
         return pending(project,home,q)
@@ -221,7 +244,7 @@ def stage(m,project,home,q,proof=None,reply=None):
     for i in (metric,*ids):
         producer, = [s for s in project['stages'] if any(o['id']==i for o in s.get('makes',()))]
         need(TF.A.D.LN.proven(live,i,producer),'missing current registered review input')
-    result = R.stage_review(c,live,rec,ids,[],declared,proof,reply)
+    result = R.stage_review(c,live,rec,ids,[],declared,proof,reply,retake=retake)
     if reply is None:
         need(result['approved_plan']==plan and result['work']==VR.V.pins(rec,ids[1])
              and result['rate']==declared['fps'],'different original review work or clock')

@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `65441255554993bbf5c96dc910b139e5d85b1af6`
+One unsigned story stops at source approval. Sequential environment orders require complete declarations, independent current quotes and verified settlement. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_plate_provider typed_provider_partitions typed_plate_settlement chapter_environment_returns typed_single_plates typed_reserved_replay typed_settled_replay typed_cel_provider typed_component_evidence` passed 55/55.
+No live provider, owner signatures, paid operations or media tested. 1,759 open. Next check review failures through the pinned private retake path.
+
 ## Stage 1 · `c7ace0a835d20cdb92041d15887b2f8179018154`
 One unsigned story stops at owner source approval. Exact drawing returns, job replay, original story and film declarations checked. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_single_composite typed_cel_returns typed_reserved_replay typed_settled_replay typed_painted_handoff typed_cel_settlement typed_cel_provider` 41/41, `python3 regress/ci_source.py --only typed_drawing_resume typed_scene_record_link` 2/2.
 No live approvals, payments or media tested. More than 128 painted jobs held. 1,759 open. Next check sequential environment declarations.

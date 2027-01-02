@@ -185,8 +185,9 @@ def current(m,req):
          'changed preview scope, frame roster, question or evidence')
 
 
-def stage(c,proof,reply=None,*,stages=None):
+def stage(c,proof,reply=None,retake=None,*,stages=None):
     """Only inside the signed inventory replay. Never produce a gate verdict."""
+    need(retake is None or reply is not None,'Retake without a signed review reply.')
     need(R.QUALIFICATIONS and proof is not None and stages,
          'current qualified assignment and live preview inventory required')
     MA.active(A.MODE)
@@ -196,6 +197,7 @@ def stage(c,proof,reply=None,*,stages=None):
         req = request(c,stages=stages)
         if reply is None:
             return R.review_request(c.m,req,proof)
-        return R.check_answer(c.m,req,proof,reply)
+        from studio import typed_review_retake as TR
+        return TR.checked(c.m,req,proof,reply,reference=retake)
     finally:
         _LIVE.reset(token)

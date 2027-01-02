@@ -149,6 +149,15 @@ def _review(path,pin,home):
     """Check only the envelope here. The signed runner verifies the evidence."""
     from studio import independent_reviewer as R
     request = PC.strict(L.pinned(path,pin,home)[1])
+    diagnosis = None
+    if type(request) is dict and request.get('format')=='typed-review-diagnosis-1':
+        R._exact(request,'format review desk')
+        from studio import typed_review_desk as RD
+        diagnosis = request['desk']
+        RD.validate(diagnosis)
+        request = request['review']
+        need(type(request) is dict and request.get('reply') is not None,
+             'A separate signed review reply is required before diagnosis.')
     R._exact(request,'proof reply')
     proof,reply = request['proof'],request['reply']
     R._exact(proof,'qualification assignment')
@@ -167,7 +176,7 @@ def _review(path,pin,home):
         R._identity(maker)
     if reply is not None:
         packet(reply,'assignment_sha256 payload_sha256 answers')
-    return request
+    return request if diagnosis is None else dict(request,diagnosis=diagnosis)
 
 
 def advance(entry_spec,entry_sha256,report_sha256=None,project=None,project_sha256=None,

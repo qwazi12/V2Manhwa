@@ -367,12 +367,13 @@ def check_answer(m, req, proof, reply):
                 approved=False, release=False, provider_authorized=False)
 
 
-def stage_review(c, m, rec, selected, guards, declared, proof, reply=None):
+def stage_review(c, m, rec, selected, guards, declared, proof, reply=None, *, retake=None):
     """Enter from an already authorized global visual or mixed review stage.
 
     Rebuild the roster from the existing live worker on both issuance and
     return. Never accept a reviewer-supplied roster or recorded-only replay.
     """
+    require(retake is None or reply is not None, 'Retake without a signed review reply.')
     require(QUALIFICATIONS, 'no independently pinned reviewer qualification')
     from film import scene_global_final_review as final, scene_global_visual_review as visual
     worker = {visual.KIND: visual, final.REVIEW: final}.get(declared['kind'])
@@ -380,4 +381,5 @@ def stage_review(c, m, rec, selected, guards, declared, proof, reply=None):
     req = worker.request(c, m, rec, selected, guards, declared, recorded=False)
     if reply is None:
         return review_request(m, req, proof)
-    return check_answer(m, req, proof, reply)
+    from studio import typed_review_retake as TR
+    return TR.checked(m, req, proof, reply, reference=retake)
