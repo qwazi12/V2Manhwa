@@ -25,8 +25,8 @@ def project(project,scope,home,graph,req):
          'Local scene and original design cast differ.')
     # Replay all shared job, raw view, pack and original actor edges through
     # the same derivation used for the current component request.
-    actual = {}
-    C._actors(project,scope,graph,Path(home).resolve(),actor_stages=actual)
+    actual,groups = {},{}
+    C._actors(project,scope,graph,Path(home).resolve(),actor_stages=actual,return_groups=groups)
     need(set(actual)=={stem+'@'+who for who in cast for stem in STEMS},
          'Incomplete or foreign C2 actor roles.')
     bound = dict(audit['bindings'])
@@ -74,4 +74,6 @@ def project(project,scope,home,graph,req):
         need(bound['character-sheet@'+who]==[package['sheet']]
              and bound['skeleton@'+who]==[package['rig']],
              'Different actor sheet or rig in local scene.')
-    return rules,dict(audit,bindings=bound,auxiliary=[sid for sid in aux if sid not in added])
+    from studio import typed_cast_projection as shared
+    updated = dict(audit,bindings=bound,auxiliary=[sid for sid in aux if sid not in added])
+    return shared.project(project,updated,home,graph,rules,groups)

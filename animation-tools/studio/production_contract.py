@@ -921,6 +921,9 @@ def expected_coordinator(role,sound_mode='procedural',audio_mode='wordless',char
     if role in ('typed-scene-asset-source-authority','typed-scene-design-work-orders',
                 'typed-scene-original-design-intent'):return role
     if role=='scene-design-art-jobs':return 'design-art-jobs'
+    if role.startswith('scene-design-'):
+        from studio import typed_cast_projection as shared
+        if role in shared.MODES:return shared.MODES[role]
     if role in V.ROLES:return V.MODE
     from studio import provider_attestation as PA
     if role in PA.ROLE_KEYS:return PA.MODE

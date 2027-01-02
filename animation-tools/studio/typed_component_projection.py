@@ -13,7 +13,7 @@ TC, TA, need = TCT.TC, TCT.TA, PC.need
 TR = TA.TR
 
 
-def _actors(project,scope,graph,home,*,actor_stages=None):
+def _actors(project,scope,graph,home,*,actor_stages=None,return_groups=None):
     """Rebuild the C2 declarations from original identities and declared raw jobs."""
     by,out,_,_,selected,guards = graph
     source,reading = TP._documents(project,home,graph,scope)
@@ -74,6 +74,9 @@ def _actors(project,scope,graph,home,*,actor_stages=None):
     if actor_stages is not None:
         need(not actor_stages,'actor stages must be independently derived')
         actor_stages.update(stages)
+    if return_groups is not None:
+        need(not return_groups,'shared return groups must be independently derived')
+        return_groups.update(groups)
     return actors
 
 

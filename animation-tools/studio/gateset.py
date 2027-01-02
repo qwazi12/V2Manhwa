@@ -1018,6 +1018,8 @@ for _checks in ROUTES.values():
                 'studio/typed_single_design.py','studio/typed_layout_discovery.py',
                 'studio/typed_actor_requests.py','studio/media_authority.py',
                 'studio/typed_component_projection.py','studio/typed_evidence_projection.py',
+                'studio/typed_actor_projection.py','studio/typed_cast_projection.py',
+                'studio/typed_catalog_projection.py','studio/typed_component_catalog.py',
                 'studio/provider_quote_input.py','studio/provider_spending_envelope.py',
                 'studio/typed_return_requests.py','studio/provider_position.py'])))
 
@@ -1099,5 +1101,6 @@ for _checks in ROUTES.values():
     for _tag,(_fn,_deps) in list(_checks.items()):
         if 'studio/typed_actor_requests.py' in _deps or 'assets/design_adoption.py' in _deps:
             _checks[_tag]=(_fn,list(dict.fromkeys([*_deps,'studio/typed_actor_inputs.py',
+                'studio/typed_actor_membership.py',
                 'studio/typed_component_inputs.py','assets/original_authoring.py',
                 'studio/typed_single_design.py','studio/design_work_inputs.py'])))

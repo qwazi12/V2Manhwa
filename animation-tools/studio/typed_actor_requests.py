@@ -115,6 +115,8 @@ def _metadata(m,rec,selected):
     OA.scene_validate(owner,work,context['source'],context['source_record'],A.auth(pins[SAS.WORK]))
     cast,authors = A.source_actors(work,owner)
     actors = _complete(jobs,pack,pins)
+    from studio import typed_actor_membership as membership
+    membership.verify(actors,cast,authors,jobs,pins[SI.MODE])
     need([r['source_entity'] for r in actors]==sorted(cast), 'incomplete current character roster')
     for r in actors:
         k = r['source_entity']
@@ -294,6 +296,8 @@ def continuation(project,home,scope,jobs,pack,current_pins):
     active = SAS.design_jobs(SAS.source_scope(src,reading,source['sha256']))
     choices = PC.strict(DWI._root(by,out,home,TD.CHOICE))
     cast,authors = A.source_actors(dict(jobs=active),choices)
+    from studio import typed_actor_membership as membership
+    membership.verify(actors,cast,authors,jobs,current_pins[SI.MODE])
     need([r['source_entity'] for r in actors]==sorted(cast)==sorted(work['actors']),
          'source character roster differs from exact return')
     requests,roles = [],{}
