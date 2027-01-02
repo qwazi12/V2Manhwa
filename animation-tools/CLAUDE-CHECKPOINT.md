@@ -1,5 +1,9 @@
 # Integration and finishing workstream handoff
 
+## Stage 1 · `7c8ecd5ead0882ba4a073de7952d40850a90eb6b`
+One-scene declarations reach the mixed playback and completion orders at all three rates. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_single_final chapter_final_requests` passed 26/26.
+Inert local picture and scene records only. Signed evidence, codecs and release untested. 1,759 open. Next check source obligations and reviewer handoff.
+
 ## Stage 1 · `72501a35d24684000978cee5a703a52c9d79d211`
 One-scene metadata reaches whole-source visual review orders at 24/48/60 fps. `python3 regress/ci_source.py --only finish_list weather_rule_identity typed_prop_visual_admission typed_prop_visual_master typed_global_visual scene_global_visual_admission typed_story_scene_assembly scene_actor_global_work` passed 39/39.
 Live creation, independent observation and signed review remain untested. 1,759 open. Next verify mixed playback declarations.

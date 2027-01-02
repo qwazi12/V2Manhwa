@@ -15,6 +15,7 @@ from studio import native_narration_coverage as NNC
 # kind : (exact trusted modes, document format, required machine/human gates)
 OWNERS={
  'chapter-source-record':(('chapter-current-source-replay',),'chapter-source-record-1',('source-context',)),
+ 'original-story-source-record':(('original-source',),'original-story-source-record-1',('source-context',)),
  'series-research':(('series-research',),'series-research-1',('series-research',)),
  'series-research-continuity':(('series-research-continuity',),'series-research-continuity-1',('series-research-continuity',)),
  'approved-chapter-coverage':(('approved-chapter-coverage',),'approved-chapter-coverage-1',('approved-chapter-coverage',)),
@@ -146,7 +147,74 @@ def _typed_plan_evidence(m,project,files,policy,scope,i,mode,witness):
     return _projected_story(scope,row,plan,current,m.d['source']['event'])
 
 
-def declared(m,project,files,policy,i,*,local_scope=None,witness=None):
+def _original_contract(m,files,i,st,d):
+    """Exact ordered factory inputs and text-only scope. No authority by itself."""
+    from series import original_source_record as OS
+    from motion import worker as W
+    from studio import native_role_selection as NRS
+    a=m.d['artifacts'][i];grant=m.d['source']
+    need(grant.get('origin')==OS.ORIGIN and grant.get('authorised') is True
+         and d['permission_sha256']==W.sha(W.canon(grant)),'foreign original source grant')
+    need(d['format']==OS.FORMAT and d['authority']=='ORIGINAL_TYPED_TEXT_SOURCE_ONLY'
+         and all(d[k] is False for k in ('source_artwork','art_approved','provider_authorized','production_release')),
+         'original text record asserts additional authority')
+    roles=OS.roles(m,st['inputs'])
+    ids=[roles[k] for k in ('data','story-source','story-reading','plan-2')]
+    need(st['inputs']==ids==[p['id'] for p in a['parents']] and not st.get('guard_inputs')
+         and not NRS.noncode_guards(m,i),'wrong original source input roster')
+    need(ids[0] in {p['id'] for p in grant['scope']['inputs']},'original text absent from signed grant')
+    for name,j in zip(('source','normalized','reading','plan'),ids):
+        pin=NRS.exact_pin(m,j,files)
+        pin['fingerprint']=pin.pop('fp')
+        need(W.canon(d[name])==W.canon(pin),'different original source parent '+name)
+
+def _original_finding(i,findings,seen):
+    """One exact live measurement, without competing raw findings."""
+    rows=[f for f in findings if f.get('entity')==i or f.get('evidence',{}).get('artifact')==i]
+    need(len(rows)==1,'missing or conflicting original source finding')
+    f=rows[0]
+    need(f['entity']==i and f['gate']=='source-context' and not f.get('not_run') and not f.get('legacy')
+         and f['rule']=='OSR-01' and f['verdict']=='PASS' and f['unit']=='item' and f['units']==[i]
+         and f['evidence']['kind']=='measured' and f['evidence']['artifact']==i
+         and sum(q.get('key')==f['key'] for q in findings)==1
+         and seen==[{k:v for k,v in f.items() if k not in ('gate','not_run')}],
+         'exact live OSR-01 measurement missing')
+
+def _original_evidence(m,project,files,policy,i,st,d,findings,registry,witness):
+    """Only a current OSR-01 replay can own the implicit asset row."""
+    from series import original_source_record as OS
+    from studio import native_role_selection as NRS,run as RUN
+    from motion import worker as W
+    import gateset as GS
+    a=m.d['artifacts'][i];gate='source-context'
+    need(project['source']['origin']==OS.ORIGIN and m.source_ok()
+         and st['makes']==[dict(id=i,kind=OS.KIND,path='original-source-record.json')]
+         and W.sha(W.canon(d)+b'\n')==a['sha256'],'unsigned or noncanonical original source metadata')
+    _original_contract(m,files,i,st,d)
+    decl=NRS.declarations(project)
+    for j,mode in zip([i,*st['inputs'][1:]],('original-source','normalize-source','normalize-reading','compile-plan')):
+        NRS.declared_current(m,files,j,decl[j])
+        need(RUN.coordinator_mode(decl[j][0])==mode,'foreign original source producer')
+    route=GS.routed(OS.KIND,gate)
+    need(policy['gates'][OS.KIND]=={gate:OS.RULES} and gate not in policy.get('human',{})
+         and route and route[0] is GS.CSR.original_source_gate and route[1][0]==RUN.ORIGINAL_SOURCE_WORKER,
+         'wrong original source gate')
+    rule=registry.qualify('OSR-01',gate)
+    need(rule and registry.by_id[rule]['checker']==RUN.ORIGINAL_SOURCE_WORKER+':gate','unregistered original source checker')
+    args=(i,a['version'],a['fp'],gate,OS.RULES)
+    seen=GS.witness_rows(m,*args)
+    _original_finding(i,findings,seen)
+    need((witness or GS.witness(m))(*args)=='PASS'
+         and not m.problems([i],policy) and not m.unwitnessed([i],policy,GS.witness(m)),
+         'current source or upstream witness missing')
+    # Recheck the independent reader pair, signatures and grant against
+    # current bytes even if a previous verdict survives in this process.
+    ctx=GS.Ctx(RUN.R,project,m.file(i),m=m,id=i)
+    pin=dict(artifact=i,version=a['version'],fingerprint=a['fp'],sha256=a['sha256'])
+    live=GS.shaped(route[0](ctx),pin,route[1][0],OS.RULES,allowed_checkers=route[1])
+    need(live==seen,'current independent original source replay differs')
+
+def declared(m,project,files,policy,i,*,local_scope=None,witness=None,findings=(),registry=None):
     from studio import run as RUN
     from motion import worker as W
     import gateset as GS
@@ -245,6 +313,8 @@ def declared(m,project,files,policy,i,*,local_scope=None,witness=None):
     q=policy['gates'].get(kind,{})
     need(set(q)==set(gates) and all(type(v) is str and v and not v.startswith('not-') for v in q.values()),'wrong exact native metadata policy gate roster')
     need(all(g in policy.get('human',{}) or GS.ROUTES.get(kind,{}).get(g) for g in q),'native metadata gate has no actual route')
+    if kind=='original-story-source-record':
+        _original_evidence(m,project,files,policy,i,st,d,findings,registry,witness)
     return dict(id=i,kind=kind,mode=mode,gate_versions=dict(q),version=a['version'],fingerprint=a['fp'],sha256=a['sha256'])
 
 def pre_art_scope(m,project,policy,owned,far,construction,inputs,witness):
@@ -264,6 +334,20 @@ def pre_art_scope(m,project,policy,owned,far,construction,inputs,witness):
             matches.append(p)
         except (ValueError,TypeError,KeyError,AttributeError):continue
     return matches[0] if len(matches)==1 else None
+
+def _asset_rows(pack,owned,policy_rows):
+    """Keep explicit assets. Original text also needs the reconciled measurement."""
+    assets=pack.get('assets',[])
+    counts=collections.Counter(r['id'] for r in assets if isinstance(r,dict) and isinstance(r.get('id'),str))
+    # Already excluded by pack_from_run, so even one such row is explicit.
+    preexcluded={'chapter-source-record','series-research','series-research-continuity','story-source','story-reading','plan-2','reader-work-orders','reader-commitment-set','reader-reveal-set','reader-reveal-register','reader-reveal-comparison','audio-intent'}
+    measured={f['entity'] for f in policy_rows if f.get('rule')=='OSR-01' and f.get('gate')=='source-context' and f.get('verdict')=='PASS'}
+    def implicit(r):
+        if not isinstance(r,dict) or set(r)!={'id'} or r['id'] not in owned or counts[r['id']]!=1:return False
+        kind=owned[r['id']]['kind']
+        if kind=='original-story-source-record':return r['id'] in measured
+        return kind not in preexcluded
+    return [r for r in assets if not implicit(r)]
 
 def project(m,project,root,policy,pack,findings,registry,*,inputs=None,construction=None,witness=None,direct_inputs=None,direct_guards=None):
     """Return exact policy-owned metadata projection, unmodified remaining
@@ -304,17 +388,9 @@ def project(m,project,root,policy,pack,findings,registry,*,inputs=None,construct
             typed_whole=(a['kind']=='plan-2' and scope.get('format')==SRS.RULES
                          and scope.get('origin')=='typed-original'
                          and scope.get('scope') in ('whole-source-construction','whole-source'))
-            owned[i]=declared(m,project,pack['files'],policy,i,local_scope=scope if local or typed_whole else None,witness=witness)
+            owned[i]=declared(m,project,pack['files'],policy,i,local_scope=scope if local or typed_whole else None,witness=witness,findings=findings,registry=registry)
         except (ValueError,KeyError,TypeError,OSError,AttributeError,RUN.Invalid) as e:
-            if i in far and a['draft'] is False:issues.append(dict(code='NATIVE RECORD SCOPE HOLD',artifact=i,gate='coverage',detail=str(e)[:240]))
-    # Retain any explicitly declared coverage-file asset semantics; only the
-    # old automatic single id row is replaced with exact policy ownership.
-    counts=collections.Counter(r['id'] for r in pack.get('assets',[]) if isinstance(r,dict) and isinstance(r.get('id'),str))
-    # These source roles are already excluded by pack_from_run; even a
-    # unique row for one of them was therefore explicitly requested by
-    # the project and must not be discarded.
-    preexcluded={'chapter-source-record','series-research','series-research-continuity','story-source','story-reading','plan-2','reader-work-orders','reader-commitment-set','reader-reveal-set','reader-reveal-register','reader-reveal-comparison','audio-intent'}
-    cleaned=dict(pack,assets=[r for r in pack.get('assets',[]) if not (isinstance(r,dict) and set(r)=={'id'} and r['id'] in owned and owned[r['id']]['kind'] not in preexcluded and counts[r['id']]==1)])
+            if i in far and (a['draft'] is False or a['kind']=='original-story-source-record'):issues.append(dict(code='NATIVE RECORD SCOPE HOLD',artifact=i,gate='coverage',detail=str(e)[:240]))
     for i in owned:
         if i in far:
             issues+=m.own(i,policy)
@@ -348,6 +424,7 @@ def project(m,project,root,policy,pack,findings,registry,*,inputs=None,construct
             accept=True
         except (ValueError,TypeError,KeyError,AttributeError,OSError):pass
         (policy_rows if accept else filtered).append(f)
+    cleaned=dict(pack,assets=_asset_rows(pack,owned,policy_rows))
     plan=pre_art_scope(m,project,policy,owned,far,construction,inputs,witness)
     if plan is None and narration_kinds:plan=NNC.pre_art_scope(m,project,policy,pack,owned,far,construction,inputs,witness)
     from studio import native_chapter_coverage as NC
